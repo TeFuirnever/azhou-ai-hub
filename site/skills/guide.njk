@@ -1,0 +1,32 @@
+---
+layout: base.njk
+route: skills
+bodyClass: doc
+pagination:
+  data: skillGuides
+  size: 1
+  alias: guide
+  addAllPagesToCollections: true
+permalink: "{{ guide.path }}index.html"
+eleventyComputed:
+  lang: "{{ guide.locale }}"
+  title: "{{ guide.skill.summary[guide.locale].title }}"
+  description: "{{ guide.skill.summary[guide.locale].task }}"
+  alternatePaths:
+    en: "{{ guide.skill.paths.en }}"
+    zh: "{{ guide.skill.paths.zh }}"
+---
+{% set zh = lang == 'zh' %}
+{% set other = 'en' if zh else 'zh' %}
+<article class="doc-card">
+  <a id="skill-return" data-catalog-return="skill" href="{{ site.routes[lang].skills | url }}"
+     data-other-catalog="{{ site.routes[other].skills | url }}"
+     data-results-label="{{ '返回技能搜索结果' if zh else 'Back to skill search results' }}">{{ '返回技能列表' if zh else 'Back to Skills' }}</a>
+  <h1>{{ title | escape }}</h1>
+  <p>{{ description | escape }}</p>
+  <p><a href="{{ guide.skill.guideUrl }}">{{ '在 GitHub 查看原文' if zh else 'Read the original on GitHub' }}</a></p>
+  <div class="skill-guide-text">
+    {{ guide.skill.guide | renderContent("md") | skillGuideLinks(guide.skill.guideUrl) | safe }}
+  </div>
+</article>
+<script type="module" src="{{ '/assets/catalog-return.js' | url }}"></script>

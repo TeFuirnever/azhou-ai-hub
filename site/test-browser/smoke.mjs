@@ -164,6 +164,47 @@ try {
       assert.equal(await page.evaluate('document.querySelector("#skill-search").value'), "super-archify");
     });
 
+    await check(`${lang}: translated skill guide restores applied search, draft and focus at ${width}px`, { width }, skillsPath, async page => {
+      const row = "#super-archify";
+      const search = "#skill-search";
+      const guide = `${row} [data-catalog-link]`;
+      await page.click(search);
+      await page.command("Input.insertText", { text: "super-archify" });
+      assert.equal(await page.evaluate('new URLSearchParams(location.search).has("q")'), false);
+      await page.key("Enter");
+      await until(() => page.evaluate('new URLSearchParams(location.search).get("q") === "super-archify"'), "The catalog applies the submitted term");
+      const otherRow = "#super-rederive";
+      assert.equal(await page.evaluate(`document.querySelector("${otherRow}").hidden`), true);
+      await page.command("Input.insertText", { text: " draft " });
+      assert.equal(await page.evaluate('new URLSearchParams(location.search).get("q")'), "super-archify");
+      assert.equal(await page.evaluate(`document.querySelector("${row}").hidden`), false);
+      await page.evaluate(`document.querySelector("${row} summary").focus()`);
+      await page.key("Enter");
+      await until(() => isOpen(page, `${row} > details`), "The relevant result opens");
+      await page.evaluate(`document.querySelector("${guide}").focus()`);
+      await page.key("Enter");
+      await until(() => page.evaluate('Boolean(document.querySelector("#skill-return"))'), "The full guide opens on the site");
+      assert.ok(await page.evaluate(`Boolean(document.querySelector('.skill-guide-text a[href*="references/repository-authoring.md"]'))`));
+      assert.ok(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"));
+      await page.evaluate('document.querySelector("#switch-language").focus()');
+      await page.key("Enter");
+      const other = lang === "en" ? "zh" : "en";
+      const translated = site.pathPrefix + site.routes[other].skills.slice(1);
+      await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated + "super-archify/")} && Boolean(document.querySelector("#skill-return"))`), "The same guide opens in the other language");
+      await page.evaluate('document.querySelector("#skill-return").focus()');
+      await page.key("Enter");
+      await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated)} &&
+        document.activeElement.matches("${guide}")`), "Return restores focus to the guide link");
+      assert.equal(await page.evaluate('new URLSearchParams(location.search).get("q")'), "super-archify");
+      assert.equal(await page.evaluate('document.querySelector("#skill-search").value'), "super-archify draft ");
+      assert.equal(await page.evaluate(`document.querySelector("${otherRow}").hidden`), true);
+      assert.equal(await page.evaluate("location.hash"), row);
+      await page.click("#clear-skill-search");
+      await page.click("#clear-skill-search");
+      assert.equal(await page.evaluate('new URLSearchParams(location.search).get("q")'), "super-archify");
+      assert.equal(await page.evaluate('document.querySelector("#skill-search").value'), "super-archify draft ");
+    });
+
     const foundation = "#super-azhou-doctor";
     await check(`${lang}: Foundation install shows the local checkout path`, { width }, `${skillsPath}?q=super-archify${foundation}`, async page => {
       const guide = `${site.blobBase}/docs/installation.md#checkout-assisted-setup`;

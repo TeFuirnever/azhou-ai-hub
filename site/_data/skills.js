@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const matter = require("gray-matter");
-const { treeBase: GITHUB_TREE_BASE } = require("./site");
+const { routes, blobBase } = require("./site");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const SKILLS_ROOT = path.join(REPO_ROOT, "skills");
@@ -49,7 +49,7 @@ module.exports = function () {
       );
     }
 
-    const { data } = matter(raw);
+    const { data, content } = matter(raw);
     if (typeof data.name !== "string" || data.name.trim() === "") {
       throw new Error(
         `site/_data/skills.js: skills/${name}/SKILL.md frontmatter has no name`
@@ -67,7 +67,12 @@ module.exports = function () {
     skills.push({
       name: data.name.trim(),
       summary: { en, zh },
-      url: `${GITHUB_TREE_BASE}/skills/${name}/`,
+      guide: content.replace(/^\s*# [^\n]+\n/, ""),
+      guideUrl: `${blobBase}/skills/${name}/SKILL.md`,
+      paths: {
+        en: `${routes.en.skills}${name}/`,
+        zh: `${routes.zh.skills}${name}/`,
+      },
     });
   }
 

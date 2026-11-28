@@ -6,7 +6,7 @@
   {% if sourceLibrary.preview %}<meta name="robots" content="noindex, nofollow">{% endif %}
   <title>{{ title | escape }}{% if title != "Azhou AI Hub" %} · Azhou AI Hub{% endif %}</title>
   {%- if description %}
-  <meta name="description" content="{{ description }}">
+  <meta name="description" content="{{ description | escape }}">
   {%- endif %}
   {%- set ogImage = site.siteUrl ~ "/assets/azhou-workspace.png" %}
   <link rel="canonical" href="{{ site.siteUrl }}{{ page.url }}">
@@ -24,14 +24,14 @@
   <meta property="og:site_name" content="Azhou AI Hub">
   <meta property="og:title" content="{{ title | escape }}">
   {%- if description %}
-  <meta property="og:description" content="{{ description }}">
+  <meta property="og:description" content="{{ description | escape }}">
   {%- endif %}
   <meta property="og:url" content="{{ site.siteUrl }}{{ page.url }}">
   <meta property="og:image" content="{{ ogImage }}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ title | escape }}">
   {%- if description %}
-  <meta name="twitter:description" content="{{ description }}">
+  <meta name="twitter:description" content="{{ description | escape }}">
   {%- endif %}
   <meta name="twitter:image" content="{{ ogImage }}">
   <script>
@@ -338,7 +338,8 @@
     .hub-arrived { border-radius: 2px; }
     #skill-filter { margin-top: 24px; }
     #skill-filter label { display: block; margin-block-end: .25rem; }
-    .skill-search-controls { display: flex; align-items: center; gap: .5rem; }
+    .skill-search-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .skill-search-controls > button { flex: none; }
     #skill-search {
       width: min(100%, 24rem); min-width: 0; min-height: 44px; padding: .5rem .75rem; border-radius: 4px;
       border: 1px solid var(--az-border); background: var(--az-card); color: var(--az-text); font: inherit;

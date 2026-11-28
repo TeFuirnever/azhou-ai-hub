@@ -1,8 +1,11 @@
-const back = document.getElementById("library-return");
+const back = document.querySelector("[data-catalog-return]");
+const list = document.querySelector("[data-catalog-list]");
+const catalog = back?.dataset.catalogReturn ?? list?.dataset.catalogList;
 const language = document.getElementById("switch-language");
-const transferKey = "hub-library-reading-context";
-const draftKey = "hub-library-language-draft";
-const focusKey = "hub-library-return-focus";
+const transferKey = `hub-${catalog}-reading-context`;
+const draftKey = `hub-${catalog}-language-draft`;
+const focusKey = `hub-${catalog}-return-focus`;
+const historyKey = `${catalog}Return`;
 
 const sameTab = (event) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -23,17 +26,17 @@ function receiveContext() {
   } catch {}
 }
 
-function trackArticleLinks() {
-  const list = document.querySelector(".edition-list");
+function trackGuideLinks() {
   if (!list) return;
   list.addEventListener("click", event => {
-    const link = event.target.closest("[data-entry-id] h3 a");
+    const link = event.target.closest("[data-catalog-link]");
     if (!link || !sameTab(event)) return;
     sendContext(link, {
       listing: location.href,
       entryKey: window.navigation?.currentEntry?.key,
       entryId: link.closest("[data-entry-id]").dataset.entryId,
-      draft: document.getElementById("library-query")?.value,
+      draft: document.getElementById(list.dataset.query)?.value,
+      undo: list.dataset.undo ? history.state?.[list.dataset.undo] : undefined,
     });
   });
 
@@ -47,7 +50,7 @@ function trackArticleLinks() {
     if (typeof context.entryId !== "string") return;
     const focusResult = () => {
       if (document.activeElement !== document.body && document.activeElement !== document.documentElement) return;
-      list.querySelector(`[data-entry-id="${CSS.escape(context.entryId)}"] h3 a`)?.focus();
+      list.querySelector(`[data-entry-id="${CSS.escape(context.entryId)}"] [data-catalog-link]`)?.focus();
     };
     if (list.getAttribute("aria-busy") !== "true") {
       focusResult();
@@ -60,13 +63,15 @@ function trackArticleLinks() {
     });
     observer.observe(list, { attributes: true, attributeFilter: ["aria-busy"] });
   }
-  restoreFocus();
-  window.addEventListener("pageshow", restoreFocus);
+  // Native fragment and history restoration can run through pageshow.
+  const restoreAfterNavigation = () => requestAnimationFrame(restoreFocus);
+  if (document.readyState === "complete") restoreAfterNavigation();
+  window.addEventListener("pageshow", restoreAfterNavigation);
 }
 
-function articleReturn() {
+function guideReturn() {
   const root = new URL(back.href);
-  const otherRoot = new URL(back.dataset.otherLibrary, root);
+  const otherRoot = new URL(back.dataset.otherCatalog, root);
 
   function listing(value) {
     let url;
@@ -75,11 +80,11 @@ function articleReturn() {
     for (const base of [root, otherRoot]) {
       if (!url.pathname.startsWith(base.pathname)) continue;
       const relative = url.pathname.slice(base.pathname.length);
-      if (!relative || /^sources\/[a-z0-9-]+\/$/.test(relative)) return { url, relative };
+      if (!relative || (back.dataset.sourceLabel && /^sources\/[a-z0-9-]+\/$/.test(relative))) return { url, relative };
     }
   }
 
-  const saved = receiveContext() ?? history.state?.libraryReturn;
+  const saved = receiveContext() ?? history.state?.[historyKey];
   const origin = listing(saved?.listing);
   const referrerListing = listing(document.referrer);
   const source = origin ?? referrerListing;
@@ -93,7 +98,7 @@ function articleReturn() {
   if (source.relative) back.textContent = back.dataset.sourceLabel;
   else if (target.search) back.textContent = back.dataset.resultsLabel;
   const keepContext = () => {
-    try { history.replaceState({ ...history.state, libraryReturn: context }, ""); } catch {}
+    try { history.replaceState({ ...history.state, [historyKey]: context }, ""); } catch {}
   };
   keepContext();
   window.addEventListener("hashchange", keepContext);
@@ -101,7 +106,7 @@ function articleReturn() {
   function restoreDraft() {
     if (typeof context.draft !== "string") return;
     try {
-      sessionStorage.setItem(draftKey, JSON.stringify({ target: target.href, draft: context.draft }));
+      sessionStorage.setItem(draftKey, JSON.stringify({ target: target.href, draft: context.draft, undo: context.undo }));
     } catch {}
   }
 
@@ -140,5 +145,5 @@ function articleReturn() {
   });
 }
 
-if (back) articleReturn();
-else trackArticleLinks();
+if (back) guideReturn();
+else trackGuideLinks();
