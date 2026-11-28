@@ -194,7 +194,8 @@ try {
       await page.evaluate('document.querySelector("#skill-return").focus()');
       await page.key("Enter");
       await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated)} &&
-        document.activeElement.matches("${guide}")`), "Return restores focus to the guide link");
+        document.readyState === "complete" && document.activeElement?.matches("${guide}")`),
+        "Return restores focus to the guide link");
       assert.equal(await page.evaluate('new URLSearchParams(location.search).get("q")'), "super-archify");
       assert.equal(await page.evaluate('document.querySelector("#skill-search").value'), "super-archify draft ");
       assert.equal(await page.evaluate(`document.querySelector("${otherRow}").hidden`), true);
