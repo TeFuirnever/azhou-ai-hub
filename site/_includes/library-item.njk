@@ -4,7 +4,7 @@
     <span>{{ item.sourceName | escape }}</span>
     {% if item.published %}<time datetime="{{ item.published | escape }}">{{ item.published | truncate(10, true, '') | escape }}</time>{% endif %}
   </div>
-  <h3><a href="{{ entryPath | url }}" lang="{{ item.lang | escape }}">{{ item.title | escape }}</a></h3>
+  <h3><a data-catalog-link href="{{ entryPath | url }}" lang="{{ item.lang | escape }}">{{ item.title | escape }}</a></h3>
   {% if item.scope == "full" %}
     <span class="entry-type">{{ '可读归档' if lang == 'zh' else 'Archived text' }}</span>
   {% else %}
