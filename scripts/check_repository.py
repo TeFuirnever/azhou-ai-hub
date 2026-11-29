@@ -614,6 +614,10 @@ def public_files(root: Path = ROOT) -> list[Path]:
 
 PYTHON_COMMENT_BASELINE = {
     "scripts/azhou_hub.py": ("# type: ignore[assignment]",),
+    "scripts/azhou_runtime_state.py": (
+        "# A source that was itself a migration target carries its own receipt; the",
+        "# receipt is metadata of that earlier migration, not content to move.",
+    ),
 }
 
 
