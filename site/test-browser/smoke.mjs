@@ -586,6 +586,7 @@ try {
         await page.key("Enter");
         await until(() => page.evaluate(`location.pathname.startsWith(${JSON.stringify(translated + "articles/")}) &&
           document.querySelector("#library-return")?.hash === "#results-title"`), "The translated archive remembers the list");
+        await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
         if (!await isOpen(page, ".article-toc")) {
           await page.evaluate('document.querySelector(".article-toc summary").focus()');
           await page.key("Enter");
