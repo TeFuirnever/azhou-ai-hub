@@ -79,8 +79,6 @@ def main() -> int:
             red = True
         svg = src.with_suffix(".svg")
         if svg.exists():
-            # the official engine only embeds faces for families the scene's
-            # text actually uses — a textless scene ships no Virgil face
             for msg in check_svg(svg, has_cjk, need_virgil=has_text):
                 print(f"RED {svg.name}: {msg}")
                 red = True

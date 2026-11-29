@@ -197,9 +197,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def _force_utf8_stdio() -> None:
-    # Console pipes inherit the host locale codec (cp1252 under Git Bash on
-    # Windows, #236); output is UTF-8 by contract, so the streams are
-    # reconfigured before any I/O happens.
     for stream in (sys.stdout, sys.stderr, sys.stdin):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:

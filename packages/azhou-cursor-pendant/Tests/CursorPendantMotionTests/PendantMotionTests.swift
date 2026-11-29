@@ -12,7 +12,6 @@ import Testing
     #expect(motion.update(pointer: end, time: 0).pivot.x == 438)
     let halfway = motion.update(pointer: end, time: 0.020)
 
-    // CSS ease-out covers about 68.46% of the distance at half the duration.
     #expect(abs(halfway.pivot.x - 506.46) < 0.05)
     #expect(motion.update(pointer: end, time: 0.040).pivot.x == 538)
 }
@@ -26,7 +25,6 @@ import Testing
     #expect(motion.update(pointer: end, time: 0.016).angle == 0)
     let angle = motion.update(pointer: end, time: 0.032).angle
 
-    // At 120%, the 16 ms frame advances the original spring by 19.2 ms.
     #expect(abs(angle - (-2.326)) < 0.01)
     var peak = abs(angle)
     for frame in 3..<24 {

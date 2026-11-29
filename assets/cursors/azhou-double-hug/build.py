@@ -60,7 +60,6 @@ def place(sprite_image, height, center_x, top, max_width=N-5):
     return frame
 
 
-# Same upper face and camera angle across the approved motion strip.
 sweep = sprite(approved, 3, 2, 0, 0)
 hug = sprite(approved, 3, 2, 0, 1)
 portrait = sprite(companion_atlas,2,2,0,0)
@@ -68,7 +67,6 @@ open_hands = sprite(companion_atlas,2,2,1,0)
 clock = sprite(companion_atlas,2,2,0,1)
 finger = sprite(companion_atlas,2,2,1,1)
 poses = {
-    # Match the accepted portrait's alpha rounding in the two exported scales.
     'arrow': place(portrait, 70, 92, 51, 67).transform(
         (N, N), Image.Transform.AFFINE, (1, 0, 0, 0, 1, 0), Image.Resampling.BICUBIC,
     ),
@@ -79,8 +77,6 @@ poses = {
     'clock': place(clock, 65, 94, 56, 61),
 }
 def softened_polygon(vertices, inset, tip_inset=None):
-    # Round each vertex with a short quadratic arc. The edge remains straight
-    # between corners, so the silhouette survives downsampling at 1x.
     def near(point, neighbor, corner_inset):
         length = math.dist(point, neighbor)
         return tuple(a + (b-a) * min(corner_inset/length, .4)
@@ -112,9 +108,6 @@ cream_pointer = pointer_surface('fffcf3', 'ffdfb7')
 
 
 def locator(frame):
-    # Keep the triangle inside the left half of the portrait's visual space.
-    # Only the shoulder and base get a generous rounding, so the hotspot
-    # remains covered at the tip.
     hull = [(2.0, 2.0), (20.8, 12.4), (8.0, 22.7)]
     shape = Image.new('L', (N, N))
     ImageDraw.Draw(shape).polygon(pts(softened_polygon(hull, 2.5, tip_inset=.7)), fill=255)
@@ -127,7 +120,6 @@ def locator(frame):
     surface.putalpha(shape)
     frame.alpha_composite(surface)
 
-    # Rounded bevel stays inside the triangle with room around the tip.
     bevel = blank()
     band = [(8.4, 19.8), (18.5, 12.6), (11.3, 17.0), (9.1, 17.5)]
     poly(bevel, softened_polygon(band, .8), '#e9ab76', None)
@@ -176,7 +168,6 @@ def beam(t=0):
     frame = blank()
     stroke(frame, [(16,5.9),(16,26.1)], C, 2.3)
     stroke(frame, [(12.5,26.6),(19.5,26.6)], C, 1.7)
-    # Small fox-tail tip at the top, with a stable text hotspot.
     sway = .8*math.sin(2*math.pi*t)
     vertices = [(11.5,5.5),(13.2+sway,2.7),(16.6,4.3),
                 (20.7+sway,3.1),(18.2,7.2),(14.2,7.1)]
@@ -287,13 +278,11 @@ def build_cape():
         for key in keys:
             roles[key] = data
 
-    # The arrow tip is the hotspot in every directional-arrow state.
     tip = (2.5, 2.5)
     grip = (16, 21)
     add([CG+'Arrow', CG+'ArrowS'], [arrow()], hotspot=tip)
     add([CG+'ArrowCtx'], [badge('ctx')], hotspot=tip)
 
-    # Preselect the same frames used by 3.6 before encoding either PNG scale.
     phases = [i/24 for i in range(24)]
     text_phases = [(i*32//24)/32 for i in range(24)]
     ibeams = [beam(t) for t in text_phases]

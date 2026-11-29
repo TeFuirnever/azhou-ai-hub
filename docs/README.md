@@ -18,7 +18,7 @@
 | Try the Arch Doc reference demo | [Arch Doc demo](demos/super-arch-doc.md) |
 | Write a minimal behavior eval case for a package without a behavior benchmark | [Eval-case contract](eval-case-contract.md) |
 | Understand repository boundaries | [Architecture](architecture.md) |
-| Review maintenance decisions | [Source comment ratchet](decisions/source-comment-ratchet.md), [Foundation invariants](decisions/foundation-maintenance-invariants.md), and [pstack adapter constraints](decisions/pstack-adapter-receipt-constraints.md), [site invariants](decisions/site-maintenance-invariants.md), [Agent Workbench invariants](decisions/agent-workbench-maintenance-invariants.md), and [test invariants](decisions/repository-test-invariants.md) |
+| Review maintenance decisions | [Source comment ratchet](decisions/source-comment-ratchet.md), [Foundation invariants](decisions/foundation-maintenance-invariants.md), and [pstack adapter constraints](decisions/pstack-adapter-receipt-constraints.md), [site invariants](decisions/site-maintenance-invariants.md), [Agent Workbench invariants](decisions/agent-workbench-maintenance-invariants.md), [test invariants](decisions/repository-test-invariants.md), and [tooling invariants](decisions/repository-tooling-invariants.md) |
 | Build or evolve a skill | [Azhou Skill Standard](skill-standard.md) |
 | Release a version | [Releasing](releasing.md) |
 | See planned work | [Roadmap](roadmap.md) |

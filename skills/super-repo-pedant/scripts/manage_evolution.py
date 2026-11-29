@@ -17,7 +17,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-# Keep read-only CLI startup from writing caches into an installed package.
 sys.dont_write_bytecode = True
 
 SCRIPT_DIRECTORY = Path(__file__).resolve().parent
@@ -54,8 +53,6 @@ class EvolutionError(ValueError):
     pass
 
 
-# flock failures that will never succeed on retry (unsupported filesystem),
-# as opposed to contention (EAGAIN/EACCES), which is what the wait loop is for.
 PERMANENT_LOCK_ERRNOS = frozenset({errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL, errno.EPERM})
 
 
@@ -702,8 +699,6 @@ def validate_promotion(candidate: Any, evaluation: Any) -> list[str]:
         if any(vote.get("preference") not in {"candidate", "baseline", "tie"} for vote in votes if isinstance(vote, dict)):
             errors.append("paired_votes contain invalid preference")
         candidate_votes, baseline_votes, _ = preference_summary(votes)
-        # Majority of all judges: a tie does not support the candidate, which is
-        # why the panel itself must be odd (evolution-contract gate 3).
         if candidate_votes * 2 <= len(votes):
             errors.append("candidate lacks paired majority")
     safety = evaluation.get("safety_review")
@@ -711,8 +706,6 @@ def validate_promotion(candidate: Any, evaluation: Any) -> list[str]:
         errors.append("safety review must pass with no regression")
     holds = evaluation.get("holds")
     if "holds" in evaluation and holds is None:
-        # An omitted field stays backward-compatible; an explicit null is a
-        # malformed value and must not slip past the gate by looking absent.
         errors.append("holds entries must carry a resolved/unresolved status and a non-empty reason")
     elif holds is not None:
         if not isinstance(holds, list) or any(
@@ -796,8 +789,6 @@ def cmd_health(args: argparse.Namespace) -> int:
     try:
         project = args.project.expanduser().resolve()
         state_root = safe_state_root(project, args.state_root)
-        # Archives are published before live rows are removed. Read live first
-        # so an archive published during this scan cannot hide a moved row.
         rows, parse_errors = read_jsonl([state_root / "signals.jsonl"])
         archived, archive_errors = read_jsonl(sorted((state_root / "archive").glob("*.jsonl")))
         rows.extend(archived)

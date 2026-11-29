@@ -22,7 +22,6 @@ ARGPARSE_USAGE = re.compile(r"(?i)^usage:\s+\S")
 ARGPARSE_ERROR = re.compile(r"(?i)^\S.*?: error:\s+\S")
 
 
-# Foundation emits schema_version as the first field of the setup result.
 SETUP_RECEIPT_START = re.compile(
     r'(?m)^[ \t]*(\{)[ \t\r\n]*"schema(?:_|\\u005[fF])version"[ \t\r\n]*:[ \t\r\n]*'
     r'"azhou-ai-hub\.setup\.v1(?=["\r\n]|$)'
@@ -64,9 +63,6 @@ def setup_conflicts(text: str, *, depth: int = 0) -> list[str]:
         if receipt.get("status") not in ("pass", "dry_run"):
             conflicts.append(f"non-passing Foundation setup receipt status: {receipt.get('status')!r}")
 
-    # Some hosts place captured command output inside a JSON string or object.
-    # Inspect only decoded string values that look like nested JSON, keeping
-    # ordinary prose and expected negative-test messages out of the scan.
     if depth < 3:
         wrapper_decoder = json.JSONDecoder()
 
@@ -101,10 +97,6 @@ def argparse_conflicts(lines: list[str]) -> list[str]:
             continue
         if not ARGPARSE_ERROR.match(line):
             continue
-        # Sub-gates can intentionally exercise argparse rejection inside
-        # passing tests. Their process status and the aggregate verdict are
-        # authoritative for those marked sections; an outer CLI parse error
-        # occurs before the verifier emits its first gate marker.
         if inside_gate_output:
             continue
         previous = index - 1

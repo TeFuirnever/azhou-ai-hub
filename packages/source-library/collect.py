@@ -198,7 +198,6 @@ def from_list(source, raw, url):
 
 
 def from_zhipu_research(source, raw, url):
-    # The visible cards are buttons. The publisher ships their IDs in Next.js data.
     soup = BeautifulSoup(raw, "html.parser")
     decoder = json.JSONDecoder()
     chunks = []
