@@ -56,7 +56,7 @@ The tracked workflows under `.agents/skills/` adapt [DeepSeek Harness](https://g
 
 ## Azhou brand assets
 
-`assets/github/social-preview.jpg` (1280×640 JPEG, 325 KB, replacing the 2026-08-23 `social-preview.png` on 2026-11-28) is derived directly from the maintainer's own `assets/azhou/wallpaper-scene-q-v3.png` under [CC BY-NC-ND 4.0](assets/azhou/NOTICE.md). It intentionally contains no third-party logos or copied assets and stays well below GitHub's 1 MB limit. After committing, upload it in the GitHub repository Social Preview settings to take effect on GitHub.
+`assets/github/social-preview.jpg` (1280×640 JPEG, 325 KB, replacing the 2026-08-23 `social-preview.png` on 2026-11-28) is derived directly from the maintainer's own `assets/azhou/wallpaper-scene-q-v3.png` under [CC BY-NC-ND 4.0](assets/azhou/NOTICE.md). It intentionally contains no third-party logos or copied assets and stays well below GitHub's 1 MB limit. The GitHub repository Social Preview is configured separately; upload the JPEG in repository settings to use it there.
 
 `assets/github/readme-banner-*.jpg` (24 files: six text-only README section banners — install, skills, try, trust, checkout, integrations — each in English and Chinese, light and dark) and `assets/github/readme-hero.png` (together with `assets/site/hero.webp`, `assets/site/hero-640.webp`, and `assets/github/readme-proof.png`) were retired and removed from the working tree on 2026-11-28 after the README and site landing page moved away from them; Git history retains their prior bytes and records.
 
