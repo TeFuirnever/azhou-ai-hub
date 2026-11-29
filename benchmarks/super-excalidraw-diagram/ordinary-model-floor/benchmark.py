@@ -127,8 +127,6 @@ def visual_review_ok(vr: dict) -> bool:
     if not isinstance(vr, dict):
         return False
     reviewer = vr.get("reviewer")
-    # The reviewer must be a real non-empty string: JSON null/false/0/[] all
-    # stringify to non-empty words and must not pass as an identified person.
     if (
         vr.get("status") != "passed"
         or not isinstance(reviewer, str)
@@ -161,9 +159,6 @@ def cmd_verify(args) -> int:
 
     vr = run.get("visual_review", {})
     vr_status = vr.get("status", "skipped")
-    # Holds are preserved verbatim (str-form): a blank or malformed entry is
-    # kept, so verify and report judge the same data and malformed input can
-    # never be filtered into a pass.
     holds = [str(h) for h in (vr.get("holds") or [])]
     if not holds and vr_status == "skipped":
         holds = ["visual review not recorded"]
@@ -220,7 +215,6 @@ def cmd_check(args) -> int:
         assert case["id"] == c["id"], f"{c['id']}: manifest/case id mismatch"
         assert case["semantic"].get("required_texts"), f"{c['id']}: no required_texts"
         assert case["semantic"].get("required_flows"), f"{c['id']}: no required_flows"
-    # reference fixture must verify green — proves the verifier is wired
     ref = Path(__file__).parent / "fixtures" / "reference"
     rc = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()),
@@ -231,7 +225,6 @@ def cmd_check(args) -> int:
         capture_output=True, text=True, encoding="utf-8")
     assert rc.returncode == 0, f"reference fixture failed verify:\n{rc.stdout}\n{rc.stderr}"
 
-    # sandbox-blocked fixture must hold explicitly — a silent skip cannot wire
     rc = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()),
          "verify",
@@ -246,8 +239,6 @@ def cmd_check(args) -> int:
     assert holds == ["sandbox blocked preview"], f"holds drift: {holds}"
     assert receipt["firstPassUsable"] is False
 
-    # the sandbox-friendly visual-check fallback receipt must bind the exact
-    # fixture bytes and a clean geometry audit
     fallback_svg = ref / "reference.architecture.svg"
     fallback_receipt_path = ref / "reference.architecture.svg.visual-check.json"
     assert fallback_svg.exists(), "missing sandbox fallback fixture SVG"
@@ -286,8 +277,6 @@ def cmd_report(args) -> int:
             continue
         seen.setdefault(r["case_id"], []).append(r)
         attempt = r.get("attempt")
-        # JSON true compares equal to 1; the attempt identity must be a real
-        # integer, so boolean rows count as later attempts, never as attempt 1.
         if isinstance(attempt, bool) or attempt != 1:
             later_attempts += 1
         if r.get("status") == "operational-failure":

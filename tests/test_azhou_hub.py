@@ -964,9 +964,6 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(before, self._host_tree_snapshot(host), "host migration probe must not mutate the host")
 
     def test_doctor_host_migration_judges_absolute_references_by_their_target(self) -> None:
-        # A config pointing OUTSIDE the host root must be judged by its own
-        # target, not by a same-named directory under host_root (review
-        # follow-up on #315).
         with tempfile.TemporaryDirectory() as directory:
             root, _, _ = self._fixture_repo(directory)
             shared_root = Path(directory) / "shared"
@@ -974,9 +971,6 @@ class AzhouHubCliTest(unittest.TestCase):
             (shared_root / "skills" / "tdd" / "scripts" / "notice.py").write_text("print('hi')\n", encoding="utf-8")
             host = Path(directory) / "host"
             (host / "skills").mkdir(parents=True)
-            # A second, earlier absolute reference must not steal the prefix
-            # binding: each path judges its own target (review follow-up on
-            # #315).
             (host / "settings.json").write_text(
                 json.dumps(
                     {
@@ -1150,8 +1144,6 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(first["planId"], second["planId"])
 
     def test_published_command_lines_match_the_real_parsers(self) -> None:
-        # Every command line super-azhou-setup SKILL.md and docs/foundations.md
-        # publish must be accepted by the real argparse surface (F11).
         with tempfile.TemporaryDirectory() as directory:
             root, _, target = self._fixture_repo(directory)
             receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"

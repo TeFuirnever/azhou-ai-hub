@@ -283,7 +283,6 @@
         if (ready) result = await rpc("tools/call", { name: "session_performance", arguments: {} });
         else result = await window.openai.callTool("session_performance", {});
 
-        // A host push may already have replaced the visible session while the call was pending.
         if (activeRefresh === current) {
           if (!acceptSnapshot(result?.structuredContent, false)) throw Error("missing snapshot");
           feedback.textContent = "已刷新。";

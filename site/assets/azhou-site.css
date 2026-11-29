@@ -47,7 +47,6 @@
   outline-offset: 3px;
 }
 
-/* Hairline grid frame */
 .grid-frame {
   background: var(--az-bg);
 }
@@ -83,7 +82,6 @@
   .grid-pad, .grid-heading-cell, .grid-band-head {
     padding-inline: clamp(1.5rem, 3vw, 2.75rem);
   }
-  /* Keep focus rings above neighbor borders; inset only on flush full-cell links/headings. */
   .grid-frame :where(a, button, summary, input, select, [tabindex]):focus-visible {
     position: relative;
     z-index: 2;
@@ -94,7 +92,6 @@
   }
 }
 
-/* Hero */
 .home-hero {
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
@@ -201,7 +198,6 @@
   .home-art { transition: opacity var(--motion-change) var(--motion-ease); }
 }
 
-/* Section headings */
 .home-section h2, .doc-card h1 {
   margin: 0 0 .5rem;
   font: 700 clamp(1.9rem, 1.3rem + 1.8vw, 3.2rem)/1.14 var(--az-display);
@@ -209,7 +205,6 @@
 }
 .grid-band-head h2 { margin: 0; }
 
-/* Capabilities 3x2 / 2x3 / 1x6 hairline grid */
 .capability-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -263,7 +258,6 @@
 }
 .capability-link:active { background: var(--az-accent-surface); }
 
-/* Setup / two-column rows */
 .home-setup {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
@@ -278,7 +272,6 @@
 .home-setup-copy { min-inline-size: 0; max-inline-size: 74ch; }
 .home-setup-copy > :first-child { margin-block-start: 0; }
 
-/* Terminal panels */
 .term-panel {
   background: var(--az-term-bg);
   color: var(--az-term-text);
@@ -321,7 +314,6 @@
   padding: 14px 18px;
 }
 
-/* Source Library home row */
 .home-edition-grid {
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
@@ -356,7 +348,6 @@
   margin-block: 1.5rem 0;
 }
 
-/* Cursor demo grid */
 .cursor-demo-grid {
   position: relative;
   overflow: clip;
@@ -415,7 +406,6 @@
   color: var(--az-text-2);
 }
 
-/* The pendant is decorative and stays inside the demo grid. */
 .cursor-pendant-toggle { margin-block-start: 1rem; margin-inline-end: .65rem; }
 .cursor-pendant-toggle[aria-pressed="true"] {
   background: var(--az-btn-bg);
@@ -451,7 +441,6 @@
   .cursor-pendant-toggle[aria-pressed="true"]:not([hidden]) + .cursor-pendant-hint { display: none; }
 }
 
-/* Catalog / Skills / Docs lists */
 .doc-shell { padding-block: clamp(2rem, 5vw, 4.5rem) 4rem; }
 .doc-card { background: transparent; padding: 0; max-inline-size: 1060px; }
 .doc-card:has(#skill-list) { max-inline-size: none; }
@@ -518,7 +507,6 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
   text-decoration: none;
 }
 
-/* Shared fine-pointer hover & motion */
 @media (hover: hover) and (pointer: fine) {
   .btn-primary { --az-hover-fill: color-mix(in srgb, var(--az-btn-bg) 82%, var(--az-accent) 18%); }
   .term-copy-btn { --az-hover-fill: var(--az-term-hover); }
@@ -541,7 +529,6 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
     pointer-events: none;
     transition: none;
   }
-  /* When nav-indicator is active, it owns the hover fill across header links. */
   .has-nav-indicator a::before { display: none; }
 
   :is(.site-head nav a, .btn, .gcard, .capability-link, summary):hover {
@@ -591,7 +578,6 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
   }
 }
 
-/* Azhou custom cursors (fine pointer devices only; preserve OS pointers in forced-colors) */
 @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
   html {
     cursor: url("cursors/arrow.png") 3 3, auto;
@@ -641,7 +627,6 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
   }
 }
 
-/* Source Library */
 .library-intro {
   background: var(--az-bg-2);
   border-block-end: 1px solid var(--az-border-2);

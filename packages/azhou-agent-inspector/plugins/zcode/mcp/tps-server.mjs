@@ -1,19 +1,10 @@
 #!/usr/bin/env node
-// azhou-agent-inspector 的 stdio MCP server。协议实现沿用官方 example-plugin 的
-// 使用 MCP 的换行 JSON；旧客户端发送 Content-Length 帧时沿用其格式。
-//
-// 手工冒烟测试:
-//   printf '%s\n' \
-//     '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"manual","version":"0"}}}' \
-//     '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-//     | node mcp/tps-server.mjs
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { snapshot, watch, formatSnapshot, formatWatch } from "../scripts/lib/collect-core.mjs";
 
-// 版本号自动跟随插件清单,避免与插件版本脱节
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 let VERSION = "0.0.0";
 try {
@@ -62,7 +53,7 @@ async function handleRequest(msg) {
   const { id, method, params } = msg;
 
   if (id === undefined || id === null) {
-    return; // 通知(如 initialized)直接忽略
+    return;
   }
 
   switch (method) {

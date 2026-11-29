@@ -41,8 +41,6 @@ export async function checkBuiltSite({ root } = {}) {
     return resources.get(address);
   };
   try {
-    // Public metadata supplies the expected routes; a missing page/feed cannot
-    // disappear from a directory scan and turn the check into an empty loop.
     for (const page of pages) {
       const address = absolute(page.path);
       const { document } = parseHTML(await get(address));
@@ -76,8 +74,6 @@ export async function checkBuiltSite({ root } = {}) {
     }
     const payload = [];
     for (const address of feedAddresses) payload.push({ url: address, xml: await get(address) });
-    // LinkeDOM is suitable for HTML but accepts malformed XML. The stdlib XML
-    // parser rejects bad entities and mismatched tags in the actual HTTP body.
     const parsed = JSON.parse(execFileSync(process.platform === "win32" ? "python" : "python3",
       [fileURLToPath(new URL("./parse-rss.py", import.meta.url))], {
         input: JSON.stringify(payload), encoding: "utf8", timeout: 10_000, maxBuffer: 4 * 1024 * 1024,

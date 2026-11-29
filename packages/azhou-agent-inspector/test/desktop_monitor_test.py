@@ -93,7 +93,6 @@ class PanelTests(unittest.TestCase):
             interrupted = monitor.snapshot(home, sid)
             self.assertEqual("interrupted", interrupted["state"])
             self.assertEqual(running["lastCompleted"], interrupted["lastCompleted"])
-            # A rate-limit event can replay the preceding turn's cumulative usage.
             repeated = events[2][1]
             second = [*events, ("event_msg", repeated),
                       ("token_usage_record", {"turn_id": "second", "turn_token_usage": {"output_tokens": 1}}),

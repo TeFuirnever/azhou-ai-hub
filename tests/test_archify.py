@@ -197,8 +197,6 @@ try {
             self.assertEqual(state["lastVerified"]["checkCount"], state["lastVerified"]["checksPassed"])
 
     def test_official_update_identity_is_distinct_from_canonical_name(self) -> None:
-        # Exact official v3.1.0 stable manifest archived at the v3.2.0 source tag.
-        # This checks protocol compatibility, not whether that historical version is newer.
         manifest = {
             "schemaVersion": 1, "skillId": "archify", "channel": "stable", "version": "3.1.0",
             "publishedAt": "2026-10-13T17:01:11Z",
@@ -1843,8 +1841,6 @@ console.log(JSON.stringify({ sinks, withEscapedPayload: escaped.length, passed: 
         assert.deepEqual(missing, [], 'every helper family rendered');
         assert.equal(leaks.length, 0, 'no sink received a raw payload');
 """
-        # The program is ~79 KB; as a -e argument it exceeds the 32767-char
-        # Windows command-line limit (WinError 206), so it is piped on stdin.
         result = subprocess.run(
             ["node", "--input-type=module", "-", str(SKILL_DIR)],
             input=program,

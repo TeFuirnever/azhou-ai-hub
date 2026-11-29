@@ -1,9 +1,6 @@
 #!/usr/bin/env node
-// SessionStart hook: 记录会话身份，供大屏及手动查询使用。
 import { recordPrompt } from "../scripts/lib/session.mjs";
 
-// stdin 是钩子入参 JSON(含 session_id 与 cwd);设超时兜底,客户端不给 stdin 也不挂起
-// (钩子预算 3000ms,兜底取 1000ms)
 function readStdin() {
   return new Promise((resolve) => {
     let raw = "";

@@ -9,8 +9,6 @@ if [[ -z "$tag" || "$tag" == -* || ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || ! git
   exit 2
 fi
 
-# Git advertises both the tag object and the peeled target of annotated tags.
-# Only exit 2 from ls-remote with no output means the exact ref is absent.
 tag_commit() {
   local refs status sha name direct="" peeled=""
   if refs="$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$ref" "$ref^{}")"; then
@@ -50,8 +48,6 @@ if [[ -n "$before" ]]; then
 fi
 gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" "$@"
 
-# GitHub does not atomically bind creating a draft to a tag's current target.
-# Catch a concurrent change before reporting success; never move or delete it.
 if ! after="$(tag_commit)" || ! verify_commit "$after" || [[ -n "$before" && -z "$after" ]]; then
   echo "draft may remain unpublished; do not publish it until the tag is verified" >&2
   exit 1

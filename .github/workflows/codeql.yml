@@ -40,8 +40,6 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          # pstack/ is vendored upstream and harness/ its generated copies;
-          # the quilt patch queue governs defects there, not code scanning.
           config: |
             paths-ignore:
               - packages/pstack-agent-harness/pstack/**

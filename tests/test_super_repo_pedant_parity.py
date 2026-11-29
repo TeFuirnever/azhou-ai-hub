@@ -111,7 +111,6 @@ class RepoPedantParityTest(unittest.TestCase):
         self.assertTrue((SKILL_DIR / "scripts" / "manage_evolution.py").is_file())
 
     def test_current_stable_baseline_retains_prior_lineage_and_capability_contract(self) -> None:
-        # Stable metadata must agree while preserving all historical baselines.
         self.assertIn("Contract version: v6 (2026-11-23)", CONTRACT_TEXT)
         self.assertEqual("v1.3.1", PARITY["baseline_release"])
         self.assertEqual("4.0.0", PARITY["baseline_skill_version"])
@@ -125,23 +124,19 @@ class RepoPedantParityTest(unittest.TestCase):
         self.assertIn(V3_OBSERVATION_COMMIT, PROVENANCE_TEXT)
         self.assertIn(AUDIT_DOC_RELPATH, PROVENANCE_TEXT)
         self.assertIn("Previous reference baseline (2026-10-18 re-baseline", PROVENANCE_TEXT)
-        # The audit document exists and carries the per-capability ledger the contract cites.
         self.assertTrue((ROOT / AUDIT_DOC_RELPATH).is_file())
         self.assertIn("pin `bab17831` 语义", AUDIT_TEXT)
         for verdict_count in ("kept 20", "changed 8", "removed 0"):
             self.assertIn(verdict_count, AUDIT_TEXT)
         self.assertIn(V3_OBSERVATION_COMMIT, AUDIT_TEXT)
-        # The absorption pin survives as recorded lineage in contract and provenance.
         self.assertIn(PIN_COMMIT, CONTRACT_TEXT)
         self.assertIn(PIN_COMMIT, PROVENANCE_TEXT)
         self.assertIn("Every ledger row below is judged against this baseline", CONTRACT_TEXT)
         self.assertIn("not new mandatory rows", CONTRACT_TEXT)
         self.assertEqual(28, len(PARITY["capabilities"]))
         self.assertIn("## Required original behavior", CONTRACT_TEXT)
-        # The bare-tidy trigger divergence is recorded, not silently adopted from v3.
         self.assertEqual("reconcile", {case["id"]: case["expected"] for case in TRIGGER_CASES["cases"]}["bare-tidy"])
         self.assertIn("bare-tidy", CONTRACT_TEXT)
-        # Negative controls: the local stronger-than-v3 forms are still in force.
         validator = (SKILL_DIR / "scripts" / "inventory_knowledge.py").read_text(encoding="utf-8")
         self.assertIn("agent-rule net growth above 30 lines is a red flag", validator)
         self.assertIn("上次收尾遗漏", SKILL_TEXT)

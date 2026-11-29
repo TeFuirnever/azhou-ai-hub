@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// 悬浮窗服务冒烟测试:以临时端口与 --cwd 拉起 overlay/server.mjs,断言 GET / 与
-// /api/live 的字段存在且类型正确(允许 no-data,但结构必须完整),结束后杀掉子进程。
-// 自带临时 usage 库夹具(用 node:sqlite 写入临时文件,字段对齐真实 model_usage/
-// session/part 表中被查询的列),不依赖也不触碰真机 ~/.zcode 数据库与钩子状态文件
-// (ZCODE_USAGE_DB / TPS_MONITOR_STATE_FILE / TPS_MONITOR_SESSIONS_DIR /
-// TPS_MONITOR_OVERLAY_PID 全部指向临时目录)。文件名刻意不以 .test.mjs 结尾,
-// 避免进入单元测试自动发现。用法:node smoke-test.mjs,退出码 0 通过 / 1 失败。
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -15,7 +8,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-// 抑制 node:sqlite 的 ExperimentalWarning 噪音(须在动态 import 之前,同 server.mjs)
 process.removeAllListeners("warning");
 process.on("warning", () => {});
 const { DatabaseSync } = await import("node:sqlite");
@@ -28,11 +20,6 @@ const DB = path.join(TMP, "usage.sqlite");
 const children = [];
 let failures = 0;
 
-// —— 夹具:三个分属不同目录的会话,覆盖 generating 的两条判定路径与 idle;场景 E 再
-// 补一个与 A 同目录的 actor 会话(time_updated 更新)——
-//   A:最近一段 2.5s 前完成 → completed_at 窗口内 → generating;本轮两段(模型→工具→模型)
-//   B:最近完成在 60s 前(窗口外),但 part 表有 running 的 tool part → generating(part 路径)
-//   C:只有 90s 前的完成记录、无 running part → idle
 function buildFixture() {
   const db = new DatabaseSync(DB);
   const now = Date.now();
@@ -53,32 +40,27 @@ function buildFixture() {
     "INSERT INTO model_usage (id, session_id, turn_id, query_source, provider_id, model_id, status," +
     " started_at, first_token_at, completed_at, time_to_first_token_ms," +
     " input_tokens, output_tokens, reasoning_tokens, cache_read_input_tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-  // 会话 A:两段均有效(gen ≥ 200ms 且有产出),本轮即时速率 = (600+700)/3.0s = 433.3
   insSession.run("smoke-a", path.join(TMP, "dirA"), now, now);
   insUsage.run("a1", "smoke-a", "turn-a", "main_turn", "p", "m", "completed",
     now - 13000, now - 12000, now - 11000, 900, 1000, 500, 100, 0);
   insUsage.run("a2", "smoke-a", "turn-a", "main_turn", "p", "m", "completed",
     now - 5000, now - 4500, now - 2500, 700, 2000, 700, 0, 0);
-  // 会话 B:完成于窗口外 + running 的 tool part(json_extract 判定路径)
   insSession.run("smoke-b", path.join(TMP, "dirB"), now, now);
   insUsage.run("b1", "smoke-b", "turn-b", "main_turn", "p", "m", "completed",
     now - 62000, now - 61000, now - 60000, 800, 900, 400, 0, 0);
   db.prepare("INSERT INTO part (id, message_id, session_id, time_created, time_updated, data) VALUES (?,?,?,?,?,?)")
     .run("pb1", "msg-b1", "smoke-b", now - 30000, now - 1000,
       JSON.stringify({ type: "tool", tool: "Bash", state: { status: "running" } }));
-  // 会话 C:只有久远的完成记录 → idle
   insSession.run("smoke-c", path.join(TMP, "dirC"), now, now);
   insUsage.run("c1", "smoke-c", "turn-c", "main_turn", "p", "m", "completed",
     now - 92000, now - 91000, now - 90000, 750, 800, 300, 0, 0);
   db.close();
 }
 
-// —— 工具函数 ——
 function sleep(ms) {
   return new Promise(function (res) { setTimeout(res, ms); });
 }
 
-// 让内核分配一个空闲端口后立即释放(存在极小的复用竞争,失败时会以"未就绪"报错暴露)
 function freePort() {
   return new Promise(function (res, rej) {
     const s = net.createServer();
@@ -90,7 +72,6 @@ function freePort() {
   });
 }
 
-// 拉起一个悬浮窗服务实例:环境变量全部指向临时路径,隔离真机数据
 async function startServer(cwd, extraEnv, script = SERVER) {
   const port = await freePort();
   const child = spawn(process.execPath, [script, "--port", String(port), "--cwd", cwd], {
@@ -99,7 +80,7 @@ async function startServer(cwd, extraEnv, script = SERVER) {
       USERPROFILE: TMP,
       TPS_URL: "",
       ZCODE_USAGE_DB: DB,
-      TPS_MONITOR_STATE_FILE: path.join(TMP, "state.json"), // 不存在 → 全局状态兜底必然为空
+      TPS_MONITOR_STATE_FILE: path.join(TMP, "state.json"),
       TPS_MONITOR_SESSIONS_DIR: path.join(TMP, "sessions"),
       TPS_MONITOR_OVERLAY_PID: path.join(TMP, "overlay-" + port + ".pid"),
     }, extraEnv || {}),
@@ -111,7 +92,6 @@ async function startServer(cwd, extraEnv, script = SERVER) {
   child.stdout.on("data", function (d) { out += d; });
   child.stderr.on("data", function (d) { err += d; });
   const base = "http://127.0.0.1:" + port;
-  // 轮询 / 直到就绪(最长 10s),失败时带回子进程输出便于定位
   for (let i = 0; i < 100; i++) {
     try {
       const r = await fetch(base + "/", { cache: "no-store" });
@@ -129,10 +109,6 @@ async function live(base) {
   return r.json();
 }
 
-// 字段存在且类型正确:八个顶层字段齐全;ts 为有限数字;sessionId string|null;
-// follow.source 为 string;status 属于三值;turn/latest/session 为 null 或对象,
-// history 为数字数组(近段速率曲线,旧→新,供悬浮窗 sparkline),
-// 且对象内部的关键字段类型正确(结构对齐 token-rate.mjs 的 queryTurn/query 返回)。
 function assertStructure(d) {
   assert.deepEqual(Object.keys(d).sort(),
     ["follow", "history", "latest", "session", "sessionId", "status", "ts", "turn"], "顶层字段");
@@ -162,7 +138,6 @@ function assertStructure(d) {
   }
 }
 
-// 单项检查:通过打 ✓,失败记一笔并打 ✗(继续跑完其余项,最后统一退出码)
 function check(name, fn) {
   return Promise.resolve()
     .then(fn)
@@ -204,7 +179,6 @@ async function main() {
     assert.equal((await fetch(dashboard + "/missing")).status, 404);
   });
 
-  // 场景 A:completed_at 落在 8s 窗口内 → generating;turn/latest/session 数据齐全
   const A = await startServer(path.join(TMP, "dirA"));
   await check("GET / 返回 overlay.html", async function () {
     const r = await fetch(A + "/", { cache: "no-store" });
@@ -230,7 +204,6 @@ async function main() {
     assert.equal(d.latest.outputTokens, 700, "latest 为最近一段");
   });
 
-  // 场景 B:completed_at 在窗口外 + running tool part → generating(json_extract 判定路径)
   const B = await startServer(path.join(TMP, "dirB"));
   await check("会话 B:running tool part → generating", async function () {
     const d = await live(B);
@@ -242,7 +215,6 @@ async function main() {
     assert.equal(d.turn.requests, 1);
   });
 
-  // 场景 C:数据久远且无 running part → idle
   const C = await startServer(path.join(TMP, "dirC"));
   await check("会话 C:无近期活动 → idle", async function () {
     const d = await live(C);
@@ -252,7 +224,6 @@ async function main() {
     assert.ok(d.turn, "idle 仍保留最近一轮数据");
   });
 
-  // 场景 D:库不存在 → 结构完整的 no-data
   const D = await startServer(TMP, { ZCODE_USAGE_DB: path.join(TMP, "missing.sqlite") });
   await check("库缺失 → 结构完整的 no-data", async function () {
     const d = await live(D);
@@ -265,13 +236,9 @@ async function main() {
     assert.equal(typeof d.follow.source, "string");
   });
 
-  // 场景 E:同目录多会话(主会话 + 子代理 actor)——全局状态文件里 cwd 匹配的显式记录
-  // (prompt-submit 由用户本人写入,actor 不触发用户钩子)须优先于 time_updated 最新的
-  // actor 会话;否则主会话跑过子代理后,悬浮窗会跟着 actor 显示别人的速率
   {
     const db = new DatabaseSync(DB);
     const now = Date.now();
-    // actor 与 A 共享 directory 且 time_updated 更新:cwd 解析(次级手段)会误选它
     db.prepare("INSERT INTO session (id, directory, time_created, time_updated, time_deleted) VALUES (?,?,?,?,NULL)")
       .run("smoke-a-actor", path.join(TMP, "dirA"), now, now + 1000);
     db.close();
@@ -300,7 +267,6 @@ function cleanup() {
 main()
   .then(function () {
     cleanup();
-    // 给子进程一点时间退出并触发其 PID 清理
     return sleep(300);
   })
   .then(function () {
@@ -317,7 +283,6 @@ main()
     process.exit(1);
   });
 
-// 兜底清理:异常路径也要杀干净子进程并删除临时目录
 process.on("exit", function () {
   children.forEach(function (c) {
     try { c.kill("SIGKILL"); } catch {}

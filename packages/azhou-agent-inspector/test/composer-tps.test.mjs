@@ -174,9 +174,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.match(current.tooltips.get("sess-a"), /^42\.1 tok\/s · 流式估算/);
   assert.match(current.tooltips.get("sess-a"), /会话 2 轮 · 本轮等待请求完成/);
   assert.doesNotMatch(current.tooltips.get("sess-a"), /输出 98 tok/);
-  addRequest.run("sess-a", 1500, now - 1600, now - 1401, 200, "turn-2"); // 199 ms：仅计总量和耗时
-  addRequest.run("sess-a", 80, now - 1300, now - 1100, 60, "turn-2"); // 200 ms：有效，400 tok/s
-  addRequest.run("sess-a", 120, now - 1000, now - 600, 100, "turn-2"); // 400 ms：有效，300 tok/s
+  addRequest.run("sess-a", 1500, now - 1600, now - 1401, 200, "turn-2");
+  addRequest.run("sess-a", 80, now - 1300, now - 1100, 60, "turn-2");
+  addRequest.run("sess-a", 120, now - 1000, now - 600, 100, "turn-2");
   await current.generate("sess-a", "final", 39.8);
   addRequest.run("sess-a", 20, now - 550, now - 349, 100, "turn-2");
   await current.generate("sess-a", "final", 39.8);

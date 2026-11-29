@@ -85,11 +85,7 @@ def classify(events, records, target_path):
     """
     basename = Path(target_path).name
     ops_pattern = '|'.join(OPERATIONS)
-    # Direct shell-form candidates only: a quoted or assigned basename is a
-    # literal, not an invocation token.
     candidate = re.compile(r"(?<!['\"=\w])" + re.escape(basename) + r'\s+(' + ops_pattern + r')\b')
-    # Python list form, e.g. subprocess.run([sys.executable, target_path, "render"]):
-    # exactly the invocation shape a bare shell-token scan historically missed.
     list_form = re.compile(
         re.escape(basename) + r"""['\"]?\s*,\s*['\"](""" + ops_pattern + r""")['\"]""")
     bare_name = re.compile(r"(?<!['\"=\w])" + re.escape(basename))
@@ -207,7 +203,6 @@ def bind_freeze(freeze_dir, copy_dir):
         copy_dir.chmod(0o555)
     except BaseException as original:
         try:
-            # Windows cannot unlink read-only files, so restore every member before rmtree.
             for item in sorted(copy_dir.rglob('*'), reverse=True):
                 item.chmod(0o700 if item.is_dir() else 0o600)
             copy_dir.chmod(0o700)
@@ -247,8 +242,6 @@ def record_command(args):
     work = Path(args.work).resolve()
     if not work.is_dir():
         raise SystemExit(f'working directory does not exist: {work}')
-    # The recorder must be importable from the child's own cwd, and the target
-    # comparison uses realpaths, so both are pinned absolute here.
     recorder_dir = Path(args.recorder_dir).resolve()
     target = Path(args.target).resolve()
     if not (recorder_dir / 'sitecustomize.py').is_file():
@@ -275,10 +268,6 @@ def record_command(args):
         if not Path(bound).is_file():
             raise SystemExit(f'bound file does not exist: {bound}')
 
-    # The recorder emitter opens the FIFO from inside the observed process, so
-    # when the output directory is not writable by that process (for example a
-    # private evidence tree behind a sandbox deny rule) the caller moves the
-    # FIFO into the observed workspace with --fifo-path.
     fifo = Path(args.fifo_path).resolve() if args.fifo_path else out / 'recorder-events.fifo'
     if fifo.exists():
         raise SystemExit(f'FIFO path already exists: {fifo}')

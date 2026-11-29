@@ -48,8 +48,6 @@ def main() -> int:
     text = src.read_text(encoding="utf-8")
     for placeholder in ("<产品或系统名称>", "<主题>", "<产品需求主题>"):
         text = text.replace(placeholder, args.title)
-    # 模板内的选择器链接只在 skill 包内可达；实例化副本改为纯文本标注，
-    # 否则产物在任何输出路径都会带断链（含锚点链接一并处理）。
     import re
     text = re.sub(r"\[([^\]]+)\]\(design-doc\.md(#[^)]*)?\)",
                   r"\1（super-arch-doc skill 内 design-doc.md\2）", text)

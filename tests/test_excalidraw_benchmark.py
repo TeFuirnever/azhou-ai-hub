@@ -90,9 +90,6 @@ class OrdinaryModelFloorEvidenceGateTest(unittest.TestCase):
         self.assertFalse(json.loads(result.stdout)["firstPassUsable"])
 
     def test_verify_and_report_agree_on_blank_string_holds(self) -> None:
-        # A raw [""] hold is filtered out of the receipt's serialized holds;
-        # the criterion must judge the normalized data so the receipt verify
-        # rejected can never be counted usable by report.
         run = self.write_run("blank-holds.run.json", lambda r: r["visual_review"].update({"holds": [""]}))
         result = self.verify(run)
         self.assertEqual(1, result.returncode)
@@ -158,9 +155,6 @@ class OrdinaryModelFloorEvidenceGateTest(unittest.TestCase):
         self.assertEqual(0, payload["firstPassUsable"])
 
     def test_report_rejects_boolean_attempt_values(self) -> None:
-        # JSON true compares equal to 1; a boolean attempt row must count as a
-        # later attempt, never as attempt-1 evidence (review follow-up on
-        # #311).
         case_ids = [f"case-{index}" for index in range(5)]
         rows = [self.receipt(case_id, attempt=True) for case_id in case_ids]
         payload = self.run_report(rows, case_ids)
@@ -174,8 +168,6 @@ class OrdinaryModelFloorEvidenceGateTest(unittest.TestCase):
         self.assertEqual(5, payload["firstPassUsable"])
 
     def test_reviewer_must_be_a_real_string(self) -> None:
-        # JSON null/false/0/[] all stringify to non-empty words; an unnamed
-        # review can never count as identified (review follow-up on #311).
         for bad in (None, False, 0, [], {}):
             with self.subTest(reviewer=bad):
                 run = self.write_run(

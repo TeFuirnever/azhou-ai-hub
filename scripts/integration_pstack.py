@@ -38,15 +38,8 @@ MARKETPLACE = "azhou-hub"
 PLUGIN = "pstack-azhouzhou@azhou-hub"
 PLUGIN_NAME = PLUGIN.split("@")[0]
 PLUGIN_ROOT = "harness/pstack/codex/"
-# A receipt written before the upstream-quilt migration may still own the
-# original native plugin. A removal must use the *snapshot's* identity, never
-# the current source-tree identity. These are the only two reviewed layouts.
 LEGACY_PLUGIN = "pstack@pstack-claude"
 LEGACY_PLUGIN_ROOT = "plugins/pstack/"
-# The maintained marketplace was renamed from pstack-claude to azhou-hub.
-# Installs whose receipts predate recorded native identities registered the
-# old name; they stay removable and verifiable only through the identity
-# their receipt resolves to, never through the current constants.
 LEGACY_MARKETPLACE = "pstack-claude"
 RECEIPT_SCHEMA = "azhou-hub.pstack-install.v1"
 TRANSITION_SCHEMA = "azhou-hub.pstack-transition.v1"
@@ -57,14 +50,6 @@ SHEET_HEADER = "# pstack model configuration"
 SHARED_SKILL_PREFIX = PLUGIN_ROOT + "skills/"
 DEPENDENCY_DIR = "skills/poteto-mode/scripts/node_modules"
 HOOK_TRUST_UNKNOWN = "unknown; only the host's /hooks review decides whether the hook runs"
-# Byproducts the native runtime itself writes into a Codex home that is merely
-# opened (a native validation pass leaves exactly these behind). They carry no
-# configuration or installation ownership and the adapter neither reads nor
-# writes them. ``skills/.system`` is the runtime's own system-Skill directory;
-# user-placed Skills under ``skills`` stay a block reason, and any unknown name
-# still blocks. This is the observed byproduct list of the tested client build,
-# not a general allowance; a new client writing new names fails closed for
-# review instead of being silently accepted.
 HOST_RUNTIME_STATE = frozenset({
     ".sandbox_migration", ".tmp", "tmp", "shell_snapshots", "installation_id",
     "goals_1.sqlite", "goals_1.sqlite-shm", "goals_1.sqlite-wal",
@@ -146,7 +131,7 @@ def _sheet_hook(raw: bytes | None) -> str | None:
         return None
     text = _sheet_text(raw)
     if text is None:
-        return "on"  # an undecodable sheet counts as missing, so injection stays on
+        return "on"
     if text.startswith("\ufeff"):
         text = text[1:]
     lines = [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
@@ -187,8 +172,6 @@ def _sheet_conversion(raw: bytes | None, home: Path) -> tuple[str, bytes] | None
     if bom:
         result = "\ufeff" + result
     encoded = result.encode("utf-16" if utf16 else "utf-8")
-    # An already-satisfied sheet is no change at all: return ``None`` so plans
-    # and receipts report "already established", never a pending no-op edit.
     return None if encoded == raw else ("set-line", encoded)
 
 
@@ -244,7 +227,7 @@ def _establish_sheet(home: Path, change: dict, receipt: dict, receipt_file: Path
     if current == change["after_sha256"]:
         record = (receipt.get("coexistence") or {}).get("sheet") or {}
         if record.get("after_sha256") == change["after_sha256"]:
-            return  # already established by this receipt's recorded attempt
+            return
         raise common.IntegrationError(
             "the pstack model sheet changed after the plan (planned sha256 "
             + f"{change['after_sha256']}, found sha256 {current})")
@@ -280,7 +263,7 @@ def _restore_sheet(home: Path, record: dict) -> None:
     raw = _sheet_bytes(home)
     current = _digest_bytes(raw) if raw is not None else None
     if current == record["before_sha256"]:
-        return  # already restored, or nothing recorded to remove
+        return
     if current != record["after_sha256"]:
         raise common.IntegrationError(
             "the pstack model sheet was modified after the coexistence install; automatic restore refused: "
@@ -497,9 +480,6 @@ def make_plan(*, source: Path | None, workspace: Path, codex_home: Path, codex_b
                  or (home / "config.toml").is_file()
                  and _config_mentions_managed_pstack(
                      (home / "config.toml").read_text(encoding="utf-8")))):
-        # A completed removal leaves its receipt behind. A registration that
-        # reappeared afterwards was not installed by the Hub, and installing
-        # over it — or converting the sheet around it — would be adoption.
         raise common.IntegrationError(
             "this target's completed-removal receipt is stale: a pstack registration is present again and was not "
             "installed by the Hub; remove it through its own lifecycle before a new Hub install here")
@@ -764,8 +744,6 @@ def _shared_skills_report(shared: Path, lock: dict) -> dict:
         try:
             for path in sorted(root.rglob("*")):
                 name = path.relative_to(root).as_posix()
-                # The same upstream Bun bootstrap output the plugin-copy comparison
-                # excludes; present in a shared install is not a local modification.
                 if name == "scripts/node_modules" or name.startswith("scripts/node_modules/"):
                     continue
                 if path.is_symlink():
@@ -927,8 +905,6 @@ def transition(*, workspace: Path, codex_home: Path, codex_bin: Path,
     try:
         copies, anomalies = _plugin_copies(home)
     except common.IntegrationError as exc:
-        # A symlinked plugins directory is a block reason inside the report,
-        # never a reason to leave the reviewer without one.
         anomalies = [str(exc)]
     config_registered = False
     config = home / "config.toml"
@@ -1186,9 +1162,6 @@ def apply_plan(plan: dict, *, plan_id: str, hub_root: Path = ROOT) -> dict:
         if fresh["plan_id"] != plan_id:
             raise common.IntegrationError("target, source or Codex binary changed after the plan")
         old = common.read_receipt(receipt_file) if receipt_file.exists() else {}
-        # A completed install is a no-op only when the fresh plan has nothing
-        # pending. An existing receipt updated to coexistence rules still owes
-        # its reviewed sheet conversion, so it must be applied, not skipped.
         pending_sheet = (plan.get("coexistence") or {}).get("sheet_change")
         if plan["operation"] == "install" and old.get("state") == "installed" and not pending_sheet:
             return {**doctor(workspace=workspace, codex_home=home, codex_bin=binary, hub_root=hub_root), "changed": False}
@@ -1227,9 +1200,6 @@ def apply_plan(plan: dict, *, plan_id: str, hub_root: Path = ROOT) -> dict:
                 if _registered(marketplaces, marketplace, "marketplaces"):
                     _verify_registry_source(marketplaces, snapshot, marketplace=marketplace)
                     plugins = _native(binary, home, ["list", "--marketplace", marketplace])
-                    # Native JSON may be syntactically valid but missing required
-                    # registry fields. Never interpret a missing/invalid list as
-                    # no installed plugins and then remove the shared marketplace.
                     is_registered = _registered(plugins, plugin_id, "installed")
                     rows = plugins["installed"]
                     if any(not isinstance(row.get("pluginId"), str) or not row["pluginId"]
@@ -1244,9 +1214,6 @@ def apply_plan(plan: dict, *, plan_id: str, hub_root: Path = ROOT) -> dict:
                         _verify_registry_source(marketplaces, snapshot, plugins,
                                                 plugin_id=plugin_id, plugin_root=plugin_root,
                                                 marketplace=marketplace, require_enabled=False)
-                        # A failed-remove receipt is *not* a waiver of byte
-                        # verification: inspect the actual installed copy on
-                        # every retry before allowing the destructive CLI.
                         _installed_copy(home, snapshot_lock)
                 elif old.get("operation") == "remove" and 0 in old.get("completed_steps", []):
                     receipt["completed_steps"] = [0, 1]
@@ -1263,13 +1230,10 @@ def apply_plan(plan: dict, *, plan_id: str, hub_root: Path = ROOT) -> dict:
                                     plugin_root=plugin_root)
                 if plan["operation"] == "remove":
                     if index == 0:
-                        # Recheck immediately before touching the owned copy.
                         _installed_copy(home, snapshot_lock)
                     elif index == 1:
-                        # The shared marketplace must be empty at the exact
-                        # point of removal, including on a resumed operation.
                         current = _native(binary, home, ["list", "--marketplace", marketplace])
-                        _registered(current, plugin_id, "installed")  # validates registry shape
+                        _registered(current, plugin_id, "installed")
                         rows = current["installed"]
                         if rows:
                             raise common.IntegrationError(

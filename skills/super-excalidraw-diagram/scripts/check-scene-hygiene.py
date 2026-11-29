@@ -40,7 +40,6 @@ def check_scene(data: dict) -> list[dict]:
         fixes = [fixes] if isinstance(fixes, str) else fixes
         diags.append({"code": code, "subject": subject, "evidence": evidence, "fixes": fixes})
 
-    # ---- phase 1: per-element shape
     seeds: dict[int, str] = {}
     seen_ids: dict[str, str] = {}
     for e in els:
@@ -73,7 +72,6 @@ def check_scene(data: dict) -> list[dict]:
                 if e.get(k) not in ARROWHEADS:
                     add("H-ARROWHEAD", eid, f"{k}={e.get(k)!r}", f"pick from {sorted(str(a) for a in ARROWHEADS)}")
 
-    # ---- phase 2: cross-collection
     for e in els:
         eid = e.get("id") or "<no-id>"
         if e["type"] == "text" and e.get("containerId"):

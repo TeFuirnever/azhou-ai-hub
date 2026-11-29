@@ -175,8 +175,6 @@ def plan_directory_migration(
     if source_relative not in allowed:
         raise StateError(f"unrecognized compatibility source: {source_relative}")
     source_directory = _contained_path(canonical_root, source_parts)
-    # A source that was itself a migration target carries its own receipt; the
-    # receipt is metadata of that earlier migration, not content to move.
     contents = _inventory(source_directory, omit_receipt=True)
     target_part_values = tuple(target_parts)
     target = state_path(canonical_root, namespace, *target_part_values)

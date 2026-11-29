@@ -4,9 +4,6 @@
 <meta charset="UTF-8" />
 <title>TPS 悬浮窗</title>
 <style>
-  /* DSH 风格紧凑小框:卡片约 330×184、单行条约 620×40(?style=line);
-     body 零边距零滚动;配色对齐监控大屏(index.html)。零外部资源(无 CDN/字体/图片),
-     系统字体栈；卡片和单行模式均在 WKWebView 中运行。 */
   :root {
     color-scheme: dark light;
     --motion-press: 100ms;
@@ -50,8 +47,6 @@
   .scope { margin-left: auto; font-size: 11px; color: var(--secondary); }
   .info { margin-top: auto; font-size: 11px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 
-  /* 交互按钮区:悬浮在右上角(单行模式垂直居中)。面板的透明拖动层只覆盖左侧,
-     右侧 120pt 不覆盖(见 OverlayPanel.swift),按钮可点击、其余区域按住拖动。 */
   .ctrls { position: absolute; top: 8px; right: 8px; display: flex; }
   .cbtn {
     width: 30px; height: 30px; margin-left: 5px; padding: 0; box-sizing: border-box;
@@ -72,12 +67,10 @@
   #btnPause[aria-pressed="false"] .resume-icon,
   #btnPause[aria-pressed="true"] .pause-icon { opacity: 0; }
 
-  /* 速率曲线(卡片模式,点 📈 开关):细 sparkline,高约 26px */
   .spark { flex: none; margin-top: 6px; width: 100%; height: 26px; opacity: 0; }
   .spark.on { opacity: 1; }
   .spark polyline { stroke: var(--accent); }
 
-  /* 单行模式(?style=line):一条细横条,配合面板 --size 620x40 贴在输入框上方 */
   body.line { border-radius: 8px; }
   body.line .wrap { flex-direction: row; align-items: center; padding: 0 82px 0 12px; }
   body.line .top { flex: none; margin-right: 10px; }
@@ -129,7 +122,6 @@
 <script>
 (function () {
   "use strict";
-  // 单行模式:URL 带 style=line 时切换为细横条布局(配合面板 --size 参数)
   var lineMode = /style=line/.test(location.search);
   if (lineMode) {
     document.documentElement.className += " line";
@@ -137,13 +129,12 @@
   }
   var $ = function (id) { return document.getElementById(id); };
   var busy = false;
-  var paused = false;   // 暂停自动刷新(手动 ↻ 仍可拉取)
-  var sparkOn = false;  // 速率曲线开关(卡片模式)
+  var paused = false;
+  var sparkOn = false;
   var lastData;
   var connectionFailed = false;
   var manualRefresh = false;
 
-  // 紧凑单位:千以下原始、千~万一位小数 k、万~百万取整 k、百万以上一位小数 M(与 token-rate.mjs 的 fmtCompact 一致)
   function fmtCompact(n) {
     if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
     if (n >= 10000) return Math.round(n / 1000) + "k";
@@ -158,7 +149,6 @@
     if (el.textContent !== value) el.textContent = value;
   }
 
-  // 速率曲线:history 为旧→新的 tok/s 数组,映射到 300×26 的 viewBox
   function drawSpark(hist) {
     var poly = $("sparkline");
     if (!sparkOn || !hist || hist.length < 2) {
@@ -196,7 +186,6 @@
   function render(d) {
     var st = d && d.status ? d.status : "no-data";
 
-    // 主数字:优先本轮(turn),无本轮数据时退回上轮(latest)并把标注从「本轮」换成「上轮」
     var t = d ? d.turn : null;
     var l = d ? d.latest : null;
     var s = d ? d.session : null;
@@ -213,7 +202,6 @@
       setText("scope", "");
     }
 
-    // 统计小字:单行模式空间有限,只留输出与累计;卡片模式给全量
     var cum = s ? fmtCompact((s.totalOutput || 0) + (s.totalReasoning || 0)) : "-";
     if (lineMode) {
       if (src) {
@@ -241,8 +229,6 @@
     drawSpark(d ? d.history : null);
   }
 
-  // 每秒增量刷新;上一拍未返回时跳过本拍,避免请求堆积(页面可能被系统挂起后恢复);
-  // 暂停时不再轮询(点 ↻ 可立即手动拉一次)
   function tick(manual) {
     if (busy) return;
     busy = true;
@@ -271,7 +257,6 @@
       });
   }
 
-  // 交互按钮:立即刷新 / 暂停自动刷新 / 曲线开关(曲线仅卡片模式显示)
   $("btnRefresh").addEventListener("click", function () { tick(true); });
   $("btnPause").addEventListener("click", function () {
     paused = !paused;

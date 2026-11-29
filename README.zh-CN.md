@@ -143,6 +143,8 @@ python scripts/azhou_hub.py setup --skill super-repo-pedant --target /absolute/p
 python scripts/azhou_hub.py verify
 ~~~
 
+仓库验证会使用[贡献指南](CONTRIBUTING.md#start)中固定版本的注释词法分析器。
+
 查看[完整确定性测试套件](docs/foundations.md#commands)和[验证依据](docs/skill-evidence.md)。
 
 </details>

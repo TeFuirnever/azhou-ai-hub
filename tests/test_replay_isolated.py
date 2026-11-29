@@ -33,8 +33,6 @@ class IsolatedReplayTests(unittest.TestCase):
         self.output = self.root / 'output'
 
     def frozen_fixture(self, *, passed=16, action=''):
-        # The reviewed production evaluator pin is patched only for this isolated
-        # verifier-wiring fixture. These are not model or natural-task results.
         evaluator = (
             "import argparse, json\n"
             "from pathlib import Path\n"

@@ -6,9 +6,6 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-# Direct execution (`python tests/test_check_retired_surfaces.py`) does not
-# put the repository root on sys.path, so bootstrap it before importing the
-# scripts package the way `unittest discover` from the root already does.
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -148,10 +145,8 @@ class RetiredSurfaceReverseScanTest(unittest.TestCase):
                 "WebKit and SDKs are unrelated.\n",
             )
             self.assertEqual([], check_retired_surface_references([prose], root))
-            # The bare noun is Markdown-only: vendored code may spell it freely.
             bundle = write(root, "skills/demo/references/vendor/app.js", "const Kit = 1;\n")
             self.assertEqual([], check_retired_surface_references([bundle], root))
-            # The product phrase still fails outside Markdown.
             script = write(root, "scripts/new_tool.py", "# wraps the Orchestration Kit\n")
             self.assertEqual(
                 ["retired-surface reference: scripts/new_tool.py:1: Orchestration Kit"],
@@ -258,7 +253,6 @@ class RetiredSurfaceReverseScanTest(unittest.TestCase):
                 ["retired-surface reference: README.md:2: codex-startup-animation"],
                 check_retired_surface_references([readme], root),
             )
-            # The frozen statement belongs to the README surface only.
             mirror = write(
                 root,
                 "docs/new-guide.md",

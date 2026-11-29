@@ -495,14 +495,11 @@ class RenameResidueTest(unittest.TestCase):
             literal = "const cliPath = path.join(here, 'archify.mjs');\n"
             preview.write_text(literal, encoding="utf-8")
             self.assertEqual([], check_rename_residue([preview], root))
-            # The exception must not hide another residue in the same file.
             preview.write_text(literal + "// Run archify as the canonical skill.\n", encoding="utf-8")
             self.assertTrue(check_rename_residue([preview], root))
-            # The same literal in an unrelated file is not an upstream boundary.
             other = root / "unexpected.mjs"
             other.write_text(literal, encoding="utf-8")
             self.assertTrue(check_rename_residue([other], root))
-            # Other renamed skills never inherit archify's source exception.
             preview.write_text(literal + "// repo-pedant\n", encoding="utf-8")
             self.assertTrue(any("repo-pedant ->" in e for e in check_rename_residue([preview], root)))
 
@@ -709,7 +706,6 @@ class RepositoryPolicyTest(unittest.TestCase):
             self.assertEqual([], artwork_errors())
             subprocess.run(["git", "add", "-f", "--", *private_assets], cwd=root, check=True)
             subprocess.run(["git", "add", "--", public_fixture, published_asset], cwd=root, check=True)
-            # A worktree deletion does not remove a previously staged entry.
             (root / private_assets[1]).unlink()
             self.assertCountEqual(
                 [f"private startup artwork is public: {name}" for name in private_assets],
@@ -834,8 +830,6 @@ class RepositoryPolicyTest(unittest.TestCase):
             root = Path(directory)
             surface = root / "skills" / "probe" / "brand-layer.md"
             surface.parent.mkdir(parents=True)
-            # Concatenated so this test file itself stays free of the legacy
-            # literal the delimiter scan rejects.
             pipe = "｜"
             surface.write_text(
                 f"🦊 阿舟 · Probe 启动{pipe}mode=route{pipe}scope=/repo\n", encoding="utf-8"
@@ -959,7 +953,6 @@ class RepositoryPolicyTest(unittest.TestCase):
             self.assertEqual(1, len(errors))
             self.assertIn("docs/missing.md", errors[0])
             self.assertNotIn("agent-orchestration-kit", errors[0])
-            # The allowance is for frozen evidence text only.
             living = root / "README.md"
             living.write_text("[kit](packages/agent-orchestration-kit/UPSTREAM.md)\n", encoding="utf-8")
             errors = check_markdown_links([living], root)

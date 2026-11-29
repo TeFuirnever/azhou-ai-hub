@@ -165,7 +165,6 @@ class PstackHostSafetyReviewTest(unittest.TestCase):
                 return subprocess.run(["/bin/sh", str(hook), "claude"],
                                       cwd=folder, env=env, capture_output=True,
                                       text=True, encoding="utf-8", timeout=12)
-            # Wrong rules-directory sheet must not accidentally disable injection.
             wrong = invoke()
             self.assertEqual(wrong.returncode, 0, wrong.stderr)
             self.assertIn("poteto", wrong.stdout.lower())

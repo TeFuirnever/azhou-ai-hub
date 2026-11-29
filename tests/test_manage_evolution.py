@@ -608,9 +608,6 @@ class ManageEvolutionTest(unittest.TestCase):
                 nonlocal racer
                 original(path, text, root=root)
                 if path.name.startswith("processed-") and racer is None:
-                    # The racer attempts its append inside the archive window;
-                    # with the transaction lock it commits only after the
-                    # archive releases, and must still land in live or archive.
                     racer = subprocess.Popen(
                         [sys.executable, str(SCRIPT), *self.add_signal_args(project, session="racer")],
                         stdout=subprocess.PIPE,
@@ -618,12 +615,6 @@ class ManageEvolutionTest(unittest.TestCase):
                         text=True,
                         encoding="utf-8",
                     )
-                    # Handshake: give the child its interpreter startup, then
-                    # prove it is blocked on the held lock — add-signal stores
-                    # only the evidence digest, so the observable marker is the
-                    # live line count: an early append would add one line while
-                    # the archive still holds the lock, meaning the lock is a
-                    # no-op and this test must fail here.
                     time.sleep(0.3)
                     live_during_window = (
                         project / ".azhou" / "super-repo-pedant" / "evolution" / "signals.jsonl"
@@ -1067,7 +1058,6 @@ class ManageEvolutionTest(unittest.TestCase):
                 )
                 live.write_bytes(fixture_bytes)
 
-                # Anchor the assertion in bytes that were actually written and read back.
                 before_live_bytes = live.read_bytes()
                 before_bad_line = before_live_bytes.splitlines(keepends=True)[-1]
                 self.assertEqual(malformed_bytes + malformed_ending, before_bad_line)

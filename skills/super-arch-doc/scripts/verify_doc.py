@@ -36,12 +36,10 @@ def main() -> int:
     text = doc.read_text(encoding="utf-8")
     errors: list[str] = []
 
-    # 1) PlantUML 配平
     opens, closes = text.count("@startuml"), text.count("@enduml")
     if opens != closes:
         errors.append(f"plantuml unbalanced: @startuml={opens} @enduml={closes}")
 
-    # 2) 相对链接目标存在
     root = doc.parent
     for m in re.finditer(r"\]\(([^)#\s]+?)(?:#[^)]*)?\)", text):
         target = m.group(1)
@@ -50,14 +48,12 @@ def main() -> int:
         if not (root / target).exists():
             errors.append(f"broken relative link: {target}")
 
-    # 3) 图注版本入账
     caption_versions = set(re.findall(r"版本/日期：`(\d+(?:\.\d+)*)\s*/", text))
     changelog_versions = set(re.findall(r"^\|\s*`v?(\d+(?:\.\d+)*)`\s*\|", text, re.M))
     unaccounted = sorted(caption_versions - changelog_versions, key=lambda v: [int(x) for x in v.split(".")])
     if unaccounted:
         errors.append(f"caption versions missing from changelog: {unaccounted}")
 
-    # 4) changelog 有序无重复
     versions = [v for v in re.findall(r"^\|\s*`v?(\d+(?:\.\d+)*)`\s*\|", text, re.M) if "." in v]
     nums = [[int(x) for x in v.split(".")] for v in versions]
     if len(nums) != len(set(map(tuple, nums))):
@@ -65,7 +61,6 @@ def main() -> int:
     if nums != sorted(nums):
         errors.append(f"changelog rows out of order: {versions}")
 
-    # 5) 空白纪律（代码块内豁免）
     in_code = False
     for i, line in enumerate(text.split("\n"), 1):
         if line.strip().startswith("```"):
@@ -76,7 +71,6 @@ def main() -> int:
         if re.search(r"\s+$", line):
             errors.append(f"trailing whitespace at line {i}")
 
-    # 6) 状态词提示（不计失败）
     if args.states:
         vocab = {w.strip() for w in args.states.split(",") if w.strip()}
         body = text
@@ -88,7 +82,6 @@ def main() -> int:
         if used_foreign:
             print(f"HINT states outside --states vocabulary: {used_foreign}")
 
-    # 追溯校验（可选项）：Fxx 行的 PRD 锚点与 DETAIL 文件必须存在
     if args.trace_prd or args.trace_detail_dir:
         prd_text = args.trace_prd.read_text(encoding="utf-8") if args.trace_prd and args.trace_prd.is_file() else ""
         detail_files = [p.name for p in args.trace_detail_dir.iterdir()] if args.trace_detail_dir and args.trace_detail_dir.is_dir() else []
@@ -101,7 +94,6 @@ def main() -> int:
             if detail_files and not any(n.lower().startswith(det.lower()) for n in detail_files):
                 errors.append(f"trace: DETAIL 文件缺失: {det}")
 
-    # PlantUML 渲染门（可选项）：本地有 plantuml 才执行，否则 skipped
     if args.plantuml_cli:
         import shutil as _sh
         import subprocess as _sp

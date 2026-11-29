@@ -58,9 +58,6 @@ class ValidateExecutionProtocolTest(unittest.TestCase):
             self.assertTrue(json.loads(result.stdout)["valid"])
 
     def test_rejection_errors_print_utf8_under_cp1252_console(self) -> None:
-        # Git Bash piped stdio on windows-latest defaults to the cp1252 ANSI
-        # codec (T6 receipt, #236); rejection errors echo CJK/emoji anchors
-        # and must stay parseable regardless of the console locale.
         env = dict(os.environ, PYTHONIOENCODING="cp1252")
         result = subprocess.run(
             [sys.executable, str(SCRIPT), str(FIXTURES / "freeform-drift.execution.json")],

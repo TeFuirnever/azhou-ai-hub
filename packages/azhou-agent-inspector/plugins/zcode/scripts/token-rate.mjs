@@ -1,21 +1,5 @@
 #!/usr/bin/env node
-// Token 输出速率:从 ZCode 自身的 usage 数据库(model_usage 表)计算真实的模型生成速率。
-// 用法:
-//   node token-rate.mjs            最近一次请求 + 会话统计(人类可读)
-//   node token-rate.mjs --turn     最新一问(本次提问触发的轮次)即时速率
-//   node token-rate.mjs --turn --current
-//                                  同上,但本问尚无入库数据时输出为空(--current 守卫,
-//                                  绝不把上一轮数据当作本问返回)
-//   node token-rate.mjs --json     JSON 输出
-//   ZCODE_SESSION_ID=xxx node ...  只统计指定会话
-//   ZCODE_USAGE_DB=/path/db.sqlite 指定数据库路径(默认按用户主目录解析)
-//   TPS_MONITOR_STATE_FILE=/path   指定钩子全局状态文件(默认 ~/.zcode/tps-monitor.last-session.json)
-//   TPS_MONITOR_SESSIONS_DIR=/path 指定分会话状态目录(默认与全局状态文件同目录的 tps-monitor.sessions)
-// 未显式指定会话时按:全局状态文件(cwd 匹配的显式记录)→ process.cwd() 查 usage 库
-// session 表 → 全局状态文件 → 全局最新完成请求(详见 fallbackSessionId)。只读打开 WAL 数据库,不影响运行中的客户端。
 
-// 抑制 node:sqlite 的 ExperimentalWarning 噪音:必须在动态 import 之前接管 warning 通道
-// (静态 import 的内置模块在模块体执行前就已求值,届时再监听就晚了)。
 if (!process.versions.electron) {
   process.removeAllListeners("warning");
   process.on("warning", () => {});
@@ -27,14 +11,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { readGlobalState, globalSessionIdMatchingCwd, resolveSessionIdByCwd, lastPromptTs } from "./lib/session.mjs";
 
-// --- 统计行可配置项(~/.zcode/tps-monitor.config.json 的 "statsFormat" 段)---
-//   wrap: "quote"|"code"|"plain"|"italic"  包裹样式(引用块(带加粗)/行内代码胶囊/
-//         裸行/斜体;默认 quote——模型按钩子指令把整行放 Markdown 引用块;
-//         code 内不渲染加粗,wrap=code 时脚本不输出 **)
-//   sep:  "dot"|"bar"                      分隔符(· / │,默认 ·)
-//   clock: true|false                      行尾 ⏱ 时刻
-//   spark: true|false                      桌面卡片走势条开关(默认开;单行只显示段数)
-//   sparkMax: 1-8                          卡片走势条最多段数
 function readStatsConfig() {
   try {
     return JSON.parse(
@@ -56,34 +32,20 @@ function normalizeStatsCfg(raw) {
 }
 const STATS_CFG = normalizeStatsCfg(readStatsConfig());
 
-// 跨平台默认路径(macOS/Linux: ~/.zcode/...;Windows: %USERPROFILE%\.zcode\...),可用 ZCODE_USAGE_DB 覆盖
 const DB_PATH =
   process.env.ZCODE_USAGE_DB ||
   path.join(os.homedir(), ".zcode", "cli", "db", "db.sqlite");
-const N = Number(process.env.TOKEN_RATE_WINDOW) || 5;           // 统计窗口(均/峰)
-const HIST = Number(process.env.TOKEN_RATE_HIST) || 60;         // 曲线历史点数
+const N = Number(process.env.TOKEN_RATE_WINDOW) || 5;
+const HIST = Number(process.env.TOKEN_RATE_HIST) || 60;
 const COMPOSER_MIN_GEN_MS = 200;
-const MIN_GEN_MS = Number(process.env.TOKEN_RATE_MIN_MS) || COMPOSER_MIN_GEN_MS; // 有效样本:最短生成耗时
-const MAX_GEN_MS = Number(process.env.TOKEN_RATE_MAX_MS) || 3_600_000; // 有效样本:最长生成耗时(1h)
+const MIN_GEN_MS = Number(process.env.TOKEN_RATE_MIN_MS) || COMPOSER_MIN_GEN_MS;
+const MAX_GEN_MS = Number(process.env.TOKEN_RATE_MAX_MS) || 3_600_000;
 
-// 钩子状态文件(全局 + 分会话)的读写与提问时刻解析统一在 lib/session.mjs,
-// 供 token-rate / 钩子 / 后续悬浮窗服务复用。
 
 function openDb() {
   return new DatabaseSync(DB_PATH, { readOnly: true });
 }
 
-// 未显式指定会话时的解析顺序:
-//   ① 全局状态文件里 cwd 与 process.cwd() 一致的 sessionId——prompt-submit 已由用户本人
-//      为本目录显式记下会话(子代理 actor 等后台会话不触发该钩子,不会覆写);同目录
-//      多会话(主会话与共享 directory 的 actor)时,这是唯一能区分两者的依据,须放在
-//      time_updated 最新之前(2026-10-21 二次串数据事故:主会话收尾把 actor 的 450 tok/s
-//      当作本问,正确值 166.7);
-//   ② 按 process.cwd() 查 usage 库 session 表(directory 精确匹配、未删除行里
-//      time_updated 最新)——全局记录缺失/过期/目录不匹配时的并发隔离手段
-//      (2026-10-21 首次串数据事故的修复,跨目录场景仍然有效);
-//   ③ 全局状态文件里「用户最后所处的会话」(切会话即跟随,旧路径兜底);
-//   ④ 全局最近一次完成请求所属的会话
 function fallbackSessionId(db) {
   const fromGlobal = globalSessionIdMatchingCwd(process.cwd());
   if (fromGlobal) return fromGlobal;
@@ -102,7 +64,6 @@ function resolveSession(db, sessionId) {
   return { sid, scoped: sessionId ? "explicit" : "auto" };
 }
 
-// 主对话优先的过滤范围:有 main_turn 数据时只统计 main_turn,否则回退为全部请求
 function scopeFor(db, sid) {
   const base =
     "SELECT model_id, output_tokens, reasoning_tokens, input_tokens, cache_read_input_tokens," +
@@ -121,10 +82,8 @@ function scopeFor(db, sid) {
 function toItem(r, minGenMs = MIN_GEN_MS) {
   const tok = r.output_tokens ?? 0;
   const reasoning = r.reasoning_tokens ?? 0;
-  // 部分行(如非流式/中断请求)缺 first_token_at,须判无效
   const hasTime = Number.isFinite(r.first_token_at) && Number.isFinite(r.completed_at) && r.completed_at > r.first_token_at;
-  const genMs = hasTime ? r.completed_at - r.first_token_at : null; // 纯生成耗时(不含首 token 等待)
-  // 速率分子含思考 token:思考内容同样是流式输出,ZCode 未单独记录时该列为 0,行为不变
+  const genMs = hasTime ? r.completed_at - r.first_token_at : null;
   const rateTokens = tok + reasoning;
   const valid = genMs != null && genMs >= minGenMs && genMs < MAX_GEN_MS && rateTokens > 0;
   return {
@@ -140,7 +99,6 @@ function toItem(r, minGenMs = MIN_GEN_MS) {
   };
 }
 
-// 会话累计用独立 SUM(不受展示窗口限制);速率均值/峰值由调用方按窗口传入
 function sessionAggregate(db, scopeSql, args, rated) {
   if (!rated.length) return null;
   const sumRow = db
@@ -167,11 +125,9 @@ function query(sessionId) {
   try {
     const { sid, scoped } = resolveSession(db, sessionId);
     const { scopeSql, args } = scopeFor(db, sid);
-    // 曲线历史(大窗口)与统计(小窗口)分别查询,刷新/重开不丢
     const histRows = db.prepare(scopeSql + " ORDER BY completed_at DESC LIMIT ?").all(...args, HIST);
     const items = histRows.slice(0, N).map((row) => toItem(row));
     const rated = items.filter((i) => i.tokPerSec != null);
-    // 展示用 latest 优先取最近一条"有效"记录,避免在途/缺字段行顶掉头条
     const latest = rated[0] ?? items[0] ?? null;
     const session = sessionAggregate(db, scopeSql, args, rated);
     return { sessionId: sid, scoped, latest, session, history: items.slice().reverse() };
@@ -180,10 +136,6 @@ function query(sessionId) {
   }
 }
 
-// 本轮 = 会话里最新的 turn_id(一次用户消息触发的全部请求共享同一个 turn_id,
-// 含"模型→工具→模型"的每一段)。回复收尾时(模型运行 --turn --current)本轮已完成
-// 的各段均已实时入库,因此能给出真正的"本问即时速率";而 prompt-submit 时刻本问
-// 尚未发生,只能看到上一轮。
 function latestTurnId(db, sid) {
   try {
     const row = db
@@ -191,13 +143,10 @@ function latestTurnId(db, sid) {
       .get(sid);
     return row ? row.turn_id : null;
   } catch {
-    return null; // 旧版客户端的库没有 turn_id 列
+    return null;
   }
 }
 
-// 本问提问时刻(--current 守卫依据)的解析在 lib/session.mjs:lastPromptTs(sid)——
-// 优先本会话的分状态文件(会话由全局显式记录或 cwd 匹配解析),拿不到再回退全局文件;
-// 其他会话对全局文件的覆写不再影响守卫判定。
 
 function countSessionTurns(db, sid) {
   try {
@@ -245,8 +194,6 @@ function queryTurn(sessionId, opts = {}) {
       return { sessionId: sid, turnId: null, turn: null, session, ...composer };
     }
     if (!turnRows.length) return { sessionId: sid, turnId, turn: null, session, ...composer };
-    // --current 守卫:最新 turn 的行全部早于本次提问时刻 → 本问还没有任何模型请求
-    // (典型场景:纯问答轮在回答结束前),绝不把上一轮数据冒充"本问"返回。
     if (opts.current) {
       const ts = lastPromptTs(sid);
       const lastAt = Math.max(...turnRows.map((r) => r.completed_at ?? 0));
@@ -259,9 +206,6 @@ function queryTurn(sessionId, opts = {}) {
     const rated = items.filter((i) => i.tokPerSec != null);
     const ratedTokens = rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0);
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
-    // 总用时(墙钟):提问时刻 → 最后一段完成;提问时刻不可用/不合理时退回首段请求
-    // 开始(首 token 时刻 - TTFT)。与净生成时长(genMs,各段纯输出时间之和)互补,
-    // 两者之差 ≈ 首字等待 + 段间工具执行等待。
     const lastAtMs = items[items.length - 1].completedAt;
     const pTs = lastPromptTs(sid);
     let startTs = pTs && pTs < lastAtMs && lastAtMs - pTs < 6 * 3600_000 ? pTs : null;
@@ -274,21 +218,17 @@ function queryTurn(sessionId, opts = {}) {
         if (est < lastAtMs) startTs = est;
       }
     }
-    // 近 ≤sparkMax 段速率的方块字走势(▁▂▃▄▅▆▇█):段多了成噪音,默认只留最近 4 段;
-    // statsFormat.spark=false 可整体关闭(段数与峰值仍在卡片/峰值字段里)
     const sparkRates = rated.slice(-STATS_CFG.sparkMax).map((i) => i.tokPerSec);
     const turn = {
       requests: items.length,
       rated: rated.length,
-      ttftMs: items[0].ttftMs, // 本轮第一段的首字延迟
+      ttftMs: items[0].ttftMs,
       firstAt: items[0].completedAt,
       lastAt: items[items.length - 1].completedAt,
-      // 底栏净生成包含所有可计时的请求；速率分子和分母只使用同一组有效样本。
       genMs: opts.composer ? items.reduce((s, i) => s + (i.genMs ?? 0), 0) : ratedGenMs,
       totalMs: startTs != null ? lastAtMs - startTs : null,
       totalOutput: items.reduce((s, i) => s + i.outputTokens, 0),
       totalReasoning: items.reduce((s, i) => s + i.reasoningTokens, 0),
-      // 本轮即时速率:总产出 / 总纯生成时长(按段加权,排除段间工具等待),单段时即该段速率
       tokPerSec: rated.length ? Math.round((ratedTokens / ratedGenMs) * 10000) / 10 : null,
       peak: rated.length ? Math.max(...rated.map((i) => i.tokPerSec)) : null,
       spark: STATS_CFG.spark ? sparkBars(sparkRates) : "",
@@ -300,31 +240,22 @@ function queryTurn(sessionId, opts = {}) {
   }
 }
 
-// --- 多会话泳道(大屏「每个会话」视图,0.10.0) ---
-// 枚举近 SESSIONS_WITHIN_MS 内有活动的全部会话,每会话给出 status / 最新一轮 turn /
-// latest 段速率 / 近若干段速率曲线 / 会话终身累计,供大屏泳道与 CLI --sessions 使用。
-// 性能(1s 轮询的长驻进程):状态全量增量维护——首轮拉窗口内整行 + GROUP BY 建终身
-// 累计。后续每轮回看最近的完成时间窗口，用 rowid 对窗口内的记录去重。
 const SESSIONS_WITHIN_MS = Number(process.env.TPS_SESSIONS_WITHIN_MS) || 24 * 3600 * 1000;
-const SESSIONS_HIST = Number(process.env.TPS_SESSIONS_HIST) || 40; // 曲线点数上限
-const SESSIONS_RING = 64;                    // 每会话速率样本环形上限(曲线/均峰窗口)
-const SESSIONS_ACTIVE_MS = 10 * 60 * 1000;   // 最近一次活动在该窗口内 → active
-const SESSIONS_GENERATING_MS = 8000;         // 与悬浮窗 live 判定一致 → generating
-const SESSIONS_OVERLAP_MS = 10000;           // 增量回看窗口(容忍乱序/迟到提交)
+const SESSIONS_HIST = Number(process.env.TPS_SESSIONS_HIST) || 40;
+const SESSIONS_RING = 64;
+const SESSIONS_ACTIVE_MS = 10 * 60 * 1000;
+const SESSIONS_GENERATING_MS = 8000;
+const SESSIONS_OVERLAP_MS = 10000;
 
-const sessionsStore = new Map(); // 近期活动窗口 -> 增量缓存
+const sessionsStore = new Map();
 
 function newSubsetState() {
   return { lastAt: 0, lastItem: null, ring: [], totals: { n: 0, o: 0, r: 0, i: 0, c: 0 }, turn: null };
 }
 function newLaneState(cwd) {
-  // main/all 两套并行口径:main_turn 行进 main,全部行进 all;读取时 main 有量则用
-  // main(与会话视图一致),子代理 actor 会话(无 main 行)退回 all——免掉口径翻转时
-  // 的整体重建,代价只是双份环形缓冲(行对象很小,窗口内)
   return { cwd: cwd || null, main: newSubsetState(), all: newSubsetState() };
 }
 
-// 输入按完成时间和 rowid 排序。迟交记录可能早于此前已处理的样本。
 function ingestRow(st, row) {
   const t = toItem(row);
   if (row.completed_at >= st.lastAt) {
@@ -383,13 +314,11 @@ function turnView(st) {
     genMs: t.genMs,
     totalOutput: t.totalOutput,
     totalReasoning: t.totalReasoning,
-    // 与 queryTurn 同式:分子与分母使用同一组有效样本。
     tokPerSec: t.rated ? Math.round((t.ratedTokens / t.ratedGenMs) * 10000) / 10 : null,
     peak: t.peak,
   };
 }
 
-// 多会话查询:opts.fresh 绕过增量缓存(测试);opts.withinMs/histMax/laneMax 覆盖默认
 function querySessions(opts = {}) {
   const withinMs = opts.withinMs ?? SESSIONS_WITHIN_MS;
   const histMax = Math.min(opts.histMax ?? SESSIONS_HIST, SESSIONS_RING);
@@ -399,11 +328,9 @@ function querySessions(opts = {}) {
     const now = Date.now();
     const existing = opts.fresh ? null : sessionsStore.get(withinMs);
     const cache = existing ?? { lastSeenAt: 0, seen: new Map(), lanes: new Map() };
-    // 首轮的窗口和全量累计必须来自同一个 SQLite 快照。
     db.exec("BEGIN");
 
-    // ① 会话清单:session 表(近窗口、未删除、带 directory);旧库无该表时仅靠 usage 行
-    const known = new Map(); // sid -> { cwd, timeUpdated }
+    const known = new Map();
     try {
       const rows = db
         .prepare(
@@ -426,7 +353,6 @@ function querySessions(opts = {}) {
     };
     for (const [sid, session] of known) laneFor(sid).cwd = session.cwd || null;
 
-    // ② 回看窗口保留已读 rowid，让比水位更早完成的迟交记录也能入账。
     const since = Math.max(now - withinMs, cache.lastSeenAt - SESSIONS_OVERLAP_MS);
     const rows = db
       .prepare(
@@ -450,7 +376,6 @@ function querySessions(opts = {}) {
       if (completedAt <= cutoff) cache.seen.delete(id);
     }
 
-    // ③ 每次创建泳道都从同一快照填入累计，覆盖重新打开的历史会话。
     if (newSessions.size) {
       const totals = db.prepare(
         "SELECT session_id, COUNT(*) n, SUM(output_tokens) o, SUM(reasoning_tokens) r," +
@@ -470,17 +395,10 @@ function querySessions(opts = {}) {
       }
     }
 
-    // ④ 磁盘中没有新的会话或用量活动时，淘汰过期泳道。
     for (const [sid, lane] of cache.lanes) {
       if (!known.has(sid) && lane.all.lastAt <= activityStart) cache.lanes.delete(sid);
     }
 
-    // ⑤ 生成中迹象之二:part 表有 running 的 tool part(首段在途时 usage 尚无行)。
-    //    性能:part 表十几万行且 data 是大 JSON,绝不能全表 json_extract——先限定
-    //    "近 60 分钟有活动的会话"(session_id IN 可走 part_session_idx),再限定
-    //    "近 10 分钟更新过的 part"(整数比较廉价,json_extract 只落在个位数的行上)。
-    //    代价:跑超过 10 分钟未更新 time_updated 的超长工具会漏判,由其结束后的
-    //    下一段完成兜底,可接受。
     const generatingSids = new Set();
     try {
       const cand = [...cache.lanes.entries()]
@@ -498,12 +416,11 @@ function querySessions(opts = {}) {
           generatingSids.add(r.session_id);
         }
       }
-    } catch {} // 旧版客户端的库没有 part 表
+    } catch {}
 
-    // ⑥ 汇总泳道视图(按最近活动排序)
     const lanes = [];
     for (const [sid, lane] of cache.lanes) {
-      const st = lane.main.totals.n > 0 ? lane.main : lane.all; // main_turn 优先口径
+      const st = lane.main.totals.n > 0 ? lane.main : lane.all;
       const lastAt = Math.max(lane.all.lastAt, known.get(sid)?.timeUpdated || 0);
       const status =
         (lane.all.lastAt > 0 && now - lane.all.lastAt <= SESSIONS_GENERATING_MS) || generatingSids.has(sid)
@@ -550,7 +467,6 @@ function querySessions(opts = {}) {
   }
 }
 
-// 紧凑单位(注入行等需一眼扫读处):千以下原始、千~万一位小数 k、万~百万取整 k、百万以上一位小数 M
 function fmtCompact(n) {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
   if (n >= 10_000) return Math.round(n / 1000) + "k";
@@ -558,7 +474,6 @@ function fmtCompact(n) {
   return String(n);
 }
 
-// 千分位精确数字(每轮输出与 CLI 明细):2,762
 function fmtNum(n) {
   return n.toLocaleString("en-US");
 }
@@ -568,7 +483,6 @@ function formatLine(r) {
   if (!l) return "暂无已完成的模型请求";
   const t = new Date(l.completedAt).toLocaleTimeString("zh-CN", { hour12: false });
   const parts = [
-    // 采样发生在发送消息的瞬间,头条描述的是上一条已完成回复
     `⚡ ${l.tokPerSec ?? "-"} tok/s(上轮)`,
     `首字 ${l.ttftMs != null ? (l.ttftMs / 1000).toFixed(1) : "-"}s`,
     `输出 ${fmtNum(l.outputTokens)}${l.reasoningTokens ? `(+${fmtNum(l.reasoningTokens)} 思考)` : ""} tok / 生成 ${l.genMs != null ? (l.genMs / 1000).toFixed(1) : "-"}s`,
@@ -581,7 +495,6 @@ function formatLine(r) {
   return parts.join(" · ");
 }
 
-// 方块字走势:数值归一化到 8 级柱高;不足两点(无从谈趋势)返回空串
 function sparkBars(vals) {
   if (!vals || vals.length < 2) return "";
   const min = Math.min(...vals), max = Math.max(...vals);
@@ -589,7 +502,6 @@ function sparkBars(vals) {
   return vals.map((v) => bars[Math.round(((v - min) / (max - min || 1)) * 7)]).join("");
 }
 
-// 时长展示:秒级一位小数,分钟/小时取整紧凑写法(总用时可能远大于净生成)
 function fmtDur(ms) {
   const s = ms / 1000;
   if (s < 60) return s.toFixed(1) + "s";
@@ -597,10 +509,6 @@ function fmtDur(ms) {
   return Math.floor(s / 3600) + "h" + String(Math.floor(((s % 3600) / 60))).padStart(2, "0") + "m";
 }
 
-// 本问统计行(回复收尾自测、Stop 钩子共用;可配置项见文件头 statsFormat 说明):
-// 结构(用户确认):速率 · 首字 · N 段(单段不显示)· 输出·峰 · 累计 · 净/总(在累计后)· ⏱;
-// 默认 wrap=quote(引用块,速率加粗);wrap=code 不输出 **。走势柱不进单行(桌面卡片才有),
-// 单行只给段数
 function formatTurnLine(r, cfg = STATS_CFG) {
   const t = r.turn;
   if (!t) return "暂无本轮请求记录";
@@ -619,8 +527,6 @@ function formatTurnLine(r, cfg = STATS_CFG) {
   return head.join(" ") + sepStr + seg.join(sepStr);
 }
 
-// 本问统计表格(回复收尾注入用):GFM 表格在客户端渲染成真表格,比引用块一行字
-// 更易读;CLI 加 --table 输出,Stop 钩子的 systemMessage 仍用单行(瞬时消息不渲染表格)
 function formatTurnTable(r) {
   const t = r.turn;
   if (!t) return "";
@@ -640,9 +546,6 @@ function formatTurnTable(r) {
   return [line(head), "|" + head.map(() => ":---:").join("|") + "|", line(row)].join("\n");
 }
 
-// 本问统计卡片(Gen UI,桌面端渲染):全静态片段,竖条高度与时刻都在 Node 侧算好,
-// 无内联脚本;CLI --card --out 直接落盘,模型侧只需一条命令 + ::visualize 引用。
-// 样式契约:单张 .card 横条,宿主主题变量(--viz-series-1/--card/--muted),禁止硬编码色。
 function buildTurnCard(r) {
   const t = r.turn;
   if (!t) return "";
@@ -685,7 +588,6 @@ function buildTurnCard(r) {
 </div>`;
 }
 
-// --- CLI ---
 if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
   const json = process.argv.includes("--json");
   const turnOnly = process.argv.includes("--turn");
@@ -697,7 +599,6 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
   const outFile = outIdx !== -1 ? process.argv[outIdx + 1] : null;
   const sid = process.env.ZCODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || null;
   if (sessionsMode) {
-    // 多会话总览:每个近期会话一行,○ 生成中 / ◦ 活跃 / · 空闲
     const r = querySessions();
     if (json) console.log(JSON.stringify(r, null, 2));
     else {
@@ -721,7 +622,6 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
       const { turnId, turn, session, noCurrentTurnData } = r;
       console.log(JSON.stringify({ turnId, turn, session, noCurrentTurnData }, null, 2));
     } else if (card) {
-      // --card --out <file>:有本问数据才落盘卡片(静默成功/失败,无输出即"无统计")
       if (r.turn && outFile) {
         try {
           fs.mkdirSync(path.dirname(outFile), { recursive: true });
@@ -731,7 +631,6 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
     }
     else if (table && r.turn) console.log(formatTurnTable(r));
     else if (r.turn) console.log(formatTurnLine(r));
-    // --current 且本问尚无数据:不输出任何行,调用方据此不显示统计(绝不回退到上一轮)
   } else {
     const r = query(sid);
     if (json) {
@@ -741,7 +640,6 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
       const s = r.session;
       console.log(formatLine(r));
       if (s) {
-        // CLI 明细面向细读,全部千分位精确数字
         console.log(`会话累计:输出 ${fmtNum(s.totalOutput)}${s.totalReasoning ? `(+${fmtNum(s.totalReasoning)} 思考)` : ""} tok · 输入 ${fmtNum(s.totalInput)} tok(其中缓存读 ${fmtNum(s.totalCacheRead)}) · 请求 ${s.requests} 次`);
       }
     }

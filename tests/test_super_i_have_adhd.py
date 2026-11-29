@@ -24,13 +24,10 @@ ROOT = Path(__file__).parents[1]
 SKILL_DIR = ROOT / "skills" / "super-i-have-adhd"
 SKILL = SKILL_DIR / "SKILL.md"
 
-# Upstream baseline: ayghri/i-have-adhd, frozen main HEAD (U0 snapshot).
 UPSTREAM_COMMIT = "1ecea1993b7fce257ffbd686c070948b5e07eda6"
 UPSTREAM_SKILL_SHA256 = "88955c019bbb1419ff4b49dbb1f80a867467de6233d7865af2e06a7d7b76c7d3"
 UPSTREAM_LICENSE_SHA256 = "8acbb618089b738404f76ac60fca1aaa995d9a87995eddf95f0b777acd7f7d2c"
 
-# The upstream instruction body as embedded in SKILL.md: everything below the
-# upstream `# i-have-adhd` title, from its first sentence to its last.
 FROZEN_BODY_FIRST = "The reader has ADHD. Output is not just brief."
 FROZEN_BODY_LAST = "If yes, send."
 FROZEN_BODY_SHA256 = "24a41f84841eead396469689c2c50abccd3774c4730f51edb98e16ee6b5dccdf"
@@ -187,9 +184,6 @@ class SuperIHaveAdhdPackageTest(unittest.TestCase):
         self.assertIn("pending_decisions", self.brand)
 
     def test_showcase_effect_image_is_metadata_sanitized(self) -> None:
-        # The generation pipeline embeds the scene prompt, local paths and
-        # runtime identity in eXIf/iTXt/tEXt chunks; the published showcase
-        # must carry none of them (sanitized before publishing, 2026-11-17).
         data = (ROOT / "assets" / "skills" / "super-i-have-adhd-effect.png").read_bytes()
         pos = 8
         present = []

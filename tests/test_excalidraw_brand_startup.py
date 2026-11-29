@@ -63,10 +63,6 @@ class ExcalidrawBrandStartupTest(unittest.TestCase):
         self.assertIn("scope=unresolved after requirement lock", out)
 
     def test_ok_line_prints_utf8_under_cp1252_console(self) -> None:
-        # Git Bash piped stdio on windows-latest defaults to the cp1252 ANSI
-        # codec (T6 receipt, #236); the validator's own echo must not depend
-        # on the console locale. The line travels in via argv, isolating the
-        # write side.
         env = dict(os.environ, PYTHONIOENCODING="cp1252")
         result = subprocess.run(
             [sys.executable, str(VALIDATOR), PREFIX + "mode=create, deliverable=svg, scope=checkout-flow）\n"],

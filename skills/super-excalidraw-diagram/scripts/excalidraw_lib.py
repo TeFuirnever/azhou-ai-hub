@@ -113,8 +113,6 @@ def bbox(els):
 def place(els, tx, ty, prefix, scale):
     x0, y0, _, _ = bbox(els)
     els = copy.deepcopy(els)
-    # normalize corrupt library data natively present in some items:
-    # duplicate ids inside one item, and colliding/invalid seeds
     counts: dict = {}
     for e in els:
         eid = e.get("id")
@@ -136,23 +134,20 @@ def place(els, tx, ty, prefix, scale):
     for e in els:
         e = copy.deepcopy(e)
         if e.get("boundElements") == []:
-            e["boundElements"] = None  # library items ship []; null is the hygiene contract
+            e["boundElements"] = None
         if "id" in e:
             e["id"] = idmap[e["id"]]
-        e["groupIds"] = [prefix]  # one group per merged item — audits exempt intra-icon art
+        e["groupIds"] = [prefix]
         e["x"] = (e.get("x", 0) - x0) * scale + tx
         e["y"] = (e.get("y", 0) - y0) * scale + ty
         for k in ("width", "height"):
             if k in e:
                 e[k] *= scale
         if "points" in e and e["points"]:
-            # points may carry extra dims (freedraw pressure) — scale x/y only
             pts = [list(p) for p in e["points"]]
             for q in pts:
                 q[0] *= scale
                 q[1] *= scale
-            # re-base to origin (hygiene contract: points[0][:2] == [0,0]) while
-            # preserving absolute geometry; snap float noise first
             p0x = 0.0 if abs(pts[0][0]) < 1e-9 else pts[0][0]
             p0y = 0.0 if abs(pts[0][1]) < 1e-9 else pts[0][1]
             if p0x or p0y:
@@ -169,7 +164,7 @@ def place(els, tx, ty, prefix, scale):
         if e.get("containerId") in idmap:
             e["containerId"] = idmap[e["containerId"]]
         elif e.get("containerId"):
-            e["containerId"] = None  # library items reference elements outside the item
+            e["containerId"] = None
         be = e.get("boundElements")
         if isinstance(be, list):
             kept = []
@@ -177,15 +172,12 @@ def place(els, tx, ty, prefix, scale):
                 if isinstance(b, dict) and b.get("id") in idmap:
                     b["id"] = idmap[b["id"]]
                     kept.append(b)
-                # entries pointing outside the merged item (e.g. sibling arrows the
-                # library kept in a different item) are dropped — they are dangling
-                # refs by the time the item lands in a scene
             e["boundElements"] = kept or None
         for b in ("startBinding", "endBinding"):
             if e.get(b) and e[b].get("elementId") in idmap:
                 e[b]["elementId"] = idmap[e[b]["elementId"]]
             elif e.get(b):
-                e[b] = None  # binding to an element outside the merged item
+                e[b] = None
         out.append(e)
     return out
 
@@ -259,7 +251,7 @@ def cmd_merge(args):
     if args.strip_text:
         stripped = {e["id"] for e in els if e.get("type") == "text"}
         els = [e for e in els if e.get("type") != "text"]
-        for e in els:  # keep no dangling refs to the stripped labels
+        for e in els:
             be = e.get("boundElements")
             if isinstance(be, list):
                 e["boundElements"] = [b for b in be if not (isinstance(b, dict) and b.get("id") in stripped)] or None

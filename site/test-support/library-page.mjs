@@ -52,9 +52,6 @@ export async function libraryPage({ lang = "en", url, state = null, storage = ne
   assert.equal(form.dataset.index, `${site.pathPrefix}pagefind/pagefind.js`);
   form.dataset.index = new URL("./pagefind-fixture.mjs", import.meta.url).href;
 
-  // LinkeDOM omits these standard browser properties. These shims supply DOM
-  // boundaries only; search, filtering, draft, and history logic stay in the
-  // unmodified production script. No browser layout or navigation is simulated.
   Object.defineProperty(form, "elements", { value: { namedItem: name => fields[name] } });
   for (const select of form.querySelectorAll("select")) {
     Object.defineProperty(select, "value", {

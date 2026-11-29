@@ -83,7 +83,6 @@ public struct PendantMotion {
         )
     }
 
-    // AppKit flips Quartz's display coordinates in Y, so the top edge belongs to this screen.
     public static func screenContains(_ point: CGPoint, on screen: CGRect) -> Bool {
         point.x >= screen.minX && point.x < screen.maxX && point.y > screen.minY && point.y <= screen.maxY
     }
@@ -187,7 +186,6 @@ private struct MotionCurve {
     let x2: Double
     let y2: Double
 
-    // Invert the horizontal Bézier component to sample its vertical component.
     func sample(_ progress: Double) -> Double {
         var lower = 0.0
         var upper = 1.0

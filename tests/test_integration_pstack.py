@@ -142,7 +142,6 @@ class PstackIntegrationTest(unittest.TestCase):
         (legacy / ".codex-plugin/plugin.json").write_text(
             json.dumps({"name": "pstack", "version": "0.9.102"}), encoding="utf-8"
         )
-        # A pre-rename snapshot carried the fork-era marketplace manifest.
         (self.source / ".agents/plugins/marketplace.json").write_text(
             json.dumps({"name": "pstack-claude", "plugins": []}), encoding="utf-8"
         )
@@ -198,7 +197,6 @@ class PstackIntegrationTest(unittest.TestCase):
         self.assertTrue(installed.is_dir())
         self.assertNotIn(["remove", "pstack@pstack-claude"], self.calls())
         self.assertNotIn(["marketplace", "remove", "pstack-claude"], self.calls())
-        # The owned state can be recovered once an external plugin is gone.
         self.assertEqual(self.apply("remove")["status"], "removed")
         self.assertFalse(installed.exists())
 
@@ -464,8 +462,6 @@ class PstackIntegrationTest(unittest.TestCase):
                 with self.assertRaisesRegex(common.IntegrationError, "no Hub ownership receipt"):
                     pstack.make_plan(source=None, workspace=self.workspace, codex_home=home,
                                      codex_bin=self.binary, operation="install", hub_root=self.hub)
-                # The no-adoption guard must hold before any target write, so
-                # the coexistence sheet was never created either.
                 self.assertFalse((home / "pstack-models.md").exists())
 
     def test_unrelated_marketplace_name_does_not_block_receipt_less_target(self):

@@ -195,7 +195,6 @@ def validate_reflection(e, result):
             check_refs(group, segments)
     changes = result.get('changes')
     require(isinstance(changes, list), 'invalid changes')
-    # Previous reports must be supplied as evidence; never load a path from a result.
     for change in changes:
         fields(change, ['previous_report_digest', 'previous_insight_id', 'current_insight_id', 'type', 'old_status', 'new_status', 'reason', 'prior_segment_id'])
         require(not any(unsafe_path(change[key]) for key in ('previous_insight_id', 'current_insight_id', 'prior_segment_id')), 'unsafe identifier')
@@ -361,7 +360,6 @@ def parent_matches(fd, path):
 
 
 def publish_exclusive(parent_fd, source, dest):
-    # Both supported calls publish relative to the pinned directory, without replacement.
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == 'darwin' and hasattr(libc, 'renameatx_np'):
         call = libc.renameatx_np

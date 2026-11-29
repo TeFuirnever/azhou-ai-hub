@@ -165,7 +165,7 @@ def main() -> int:
         try:
             page = browser.new_page(viewport={"width": max(widths) + 40, "height": 1000})
             page.goto(f"file://{svg.resolve()}")
-            page.wait_for_timeout(600)  # embedded fonts settle
+            page.wait_for_timeout(600)
             el = page.query_selector("svg")
             if el is None:
                 raise RuntimeError("no <svg> element in artifact")
