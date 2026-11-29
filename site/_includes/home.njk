@@ -25,8 +25,8 @@ layout: base.njk
   <pre class="wrap-text"><code id="{{ source }}">{{ commandText }}</code></pre>
 </div>
 {% endmacro %}
-{% macro capability(label, description, href, external=false, idx=1) %}
-<li class="grid-cell capability-cell"><a class="capability-link" href="{{ href }}" data-reveal style="--reveal-i: {{ idx }}">
+{% macro capability(label, description, href, external=false) %}
+<li class="grid-cell capability-cell"><a class="capability-link" href="{{ href }}">
   <strong>{{ label }}</strong>
   <small>{{ description }}</small>
   <span class="list-arrow" data-arrow="{{ 'ext' if external else 'right' }}" aria-hidden="true">{{ '↗' if external else '→' }}</span>
@@ -43,13 +43,13 @@ layout: base.njk
       </div>
       <div class="hero-stage-inner">
         {% if zh %}
-        <h1 class="hero-lead-item" style="--stagger-i: 0">把 Agent<br>用进真实工作</h1>
-        <p class="lede hero-lead-item" style="--stagger-i: 1">找趁手的 Agent 技能，<span>订阅值得读的 AI 官方文章。</span></p>
+        <h1>把 Agent<br>用进真实工作</h1>
+        <p class="lede">找趁手的 Agent 技能，<span>订阅值得读的 AI 官方文章。</span></p>
         {% else %}
-        <h1 class="hero-lead-item" style="--stagger-i: 0">Put agents<br>to work</h1>
-        <p class="lede hero-lead-item" style="--stagger-i: 1">Find agent skills for the job, and follow selections from official AI sources.</p>
+        <h1>Put agents<br>to work</h1>
+        <p class="lede">Find agent skills for the job, and follow selections from official AI sources.</p>
         {% endif %}
-        <div class="cta hero-lead-item" style="--stagger-i: 2">
+        <div class="cta">
           <a class="btn btn-primary" href="{{ site.routes[lang].skills | url }}">{{ '找技能' if zh else 'Find skills' }}</a>
           <a class="btn btn-outline" href="{{ site.routes[lang].library | url }}">{{ '打开来源库' if zh else 'Browse Source Library' }}</a>
         </div>
@@ -69,21 +69,21 @@ layout: base.njk
   <section class="home-section grid-row" aria-labelledby="capabilities">
     <div class="capability-grid">
       <div class="grid-cell grid-heading-cell">
-        <h2 id="capabilities" data-reveal style="--reveal-i: 0">{{ '从任务开始' if zh else 'Start with a task' }}</h2>
+        <h2 id="capabilities">{{ '从任务开始' if zh else 'Start with a task' }}</h2>
       </div>
       <ul class="capability-list" role="list">
-        {{ capability("Hub Skills", "找一个可以装进 Agent 的技能" if zh else "Find a skill to add to your agent", site.routes[lang].skills | url, false, 1) }}
-        {{ capability("Agent Rules Books", "把工程书里的方法用到代码和评审中" if zh else "Apply lessons from engineering books to code and reviews", site.routes[lang].books | url, false, 2) }}
-        {{ capability("安装 Ask Azhou" if zh else "Install Ask Azhou", "让阿舟按任务推荐技能" if zh else "Get skill recommendations for your task", "#install", false, 3) }}
-        {{ capability("阿舟 Agent 工作台" if zh else "Azhou Agent Workbench", "在 Codex 或 ZCode 的插件管理器里安装，查看对话耗时和速度" if zh else "Install through the Codex or ZCode plugin manager to see turn duration and speed", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true, 4) }}
-        {{ capability("pstack", "通过候选版工程工作流推进实现与审查" if zh else "Use candidate engineering workflows for implementation and review", site.blobBase ~ "/packages/pstack-agent-harness/README.md", true, 4) }}
+        {{ capability("Hub Skills", "找一个可以装进 Agent 的技能" if zh else "Find a skill to add to your agent", site.routes[lang].skills | url) }}
+        {{ capability("Agent Rules Books", "把工程书里的方法用到代码和评审中" if zh else "Apply lessons from engineering books to code and reviews", site.routes[lang].books | url) }}
+        {{ capability("安装 Ask Azhou" if zh else "Install Ask Azhou", "让阿舟按任务推荐技能" if zh else "Get skill recommendations for your task", "#install") }}
+        {{ capability("阿舟 Agent 工作台" if zh else "Azhou Agent Workbench", "在 Codex 或 ZCode 的插件管理器里安装，查看对话耗时和速度" if zh else "Install through the Codex or ZCode plugin manager to see turn duration and speed", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true) }}
+        {{ capability("pstack", "通过候选版工程工作流推进实现与审查" if zh else "Use candidate engineering workflows for implementation and review", site.blobBase ~ "/packages/pstack-agent-harness/README.md", true) }}
       </ul>
     </div>
   </section>
 
   <section class="home-section grid-row home-edition" aria-labelledby="sources">
     <div class="grid-cell grid-band-head">
-      <div class="library-section-head" data-reveal style="--reveal-i: 0">
+      <div class="library-section-head">
         <h2 id="sources">{{ '阿舟来源库' if zh else 'Azhou Source Library' }}</h2>
         {{ rssSubscribe('rss-all', site.siteUrl ~ '/library/rss.xml', zh, '阿舟来源库' if zh else 'Azhou Source Library') }}
       </div>
@@ -93,7 +93,7 @@ layout: base.njk
       {% if sourceLibrary.featured %}
       {% set feature = sourceLibrary.featured %}
       <article class="edition-feature grid-cell">
-        <div class="edition-feature-inner" data-reveal style="--reveal-i: 1">
+        <div class="edition-feature-inner">
           <p class="entry-meta">{{ feature.sourceName | escape }} <a href="{{ feature.license_url | escape }}">{{ feature.license | escape }}</a></p>
           <h3 lang="{{ feature.lang | escape }}">{{ feature.title | escape }}</h3>
           <p>{{ (feature.note if zh else feature.noteEn) | escape }}</p>
@@ -104,7 +104,7 @@ layout: base.njk
       </article>
       {% endif %}
       <div class="grid-cell edition-list-cell">
-        <div data-reveal style="--reveal-i: 2">
+        <div>
           <ul class="edition-list">
             {% for item in sourceLibrary.entries %}
             {% if not sourceLibrary.featured or item.id != sourceLibrary.featured.id %}{% include "library-item.njk" %}{% endif %}
@@ -115,7 +115,7 @@ layout: base.njk
       </div>
     </div>
     {% else %}
-    <div class="grid-cell grid-pad" data-reveal>
+    <div class="grid-cell grid-pad">
       <p>{{ '首批选文即将发布。现在可以先浏览官方来源，或订阅更新。' if zh else 'The first selections are coming soon. Browse the official sources or subscribe for updates.' }}</p>
       <ul class="channel-list home-sources">
         {% for source in sourceLibrary.channels %}
@@ -130,13 +130,13 @@ layout: base.njk
   <section class="home-section grid-row" aria-labelledby="install">
     <div class="home-setup">
       <div class="grid-cell grid-heading-cell">
-        <h2 id="install" tabindex="-1" data-reveal style="--reveal-i: 0">
+        <h2 id="install" tabindex="-1">
           <img class="brand-mark" src="{{ '/assets/azhou-avatar.png' | url }}" width="32" height="32" alt="">
           {{ '安装 Ask Azhou' if zh else 'Install Ask Azhou' }}
         </h2>
       </div>
       <div class="grid-cell grid-pad">
-        <div class="home-setup-copy" data-reveal style="--reveal-i: 1">
+        <div class="home-setup-copy">
           {% set installGuide = site.blobBase ~ '/docs/installation.md' %}
           {{ installActions("super-ask-azhou", zh, installGuide, site) }}
           <details>
@@ -163,12 +163,12 @@ layout: base.njk
       {% set cursor = '/assets/cursors/azhou-double-hug/' %}
       {% set cursorGuide = site.blobBase ~ cursor ~ 'README.md' %}
       <div class="grid-cell grid-heading-cell">
-        <h2 id="cursor-theme" data-reveal style="--reveal-i: 0">{{ '阿舟 macOS 鼠标指针' if zh else 'Azhou cursor theme for macOS' }}</h2>
+        <h2 id="cursor-theme">{{ '阿舟 macOS 鼠标指针' if zh else 'Azhou cursor theme for macOS' }}</h2>
       </div>
       <div class="grid-cell grid-pad">
-        <div class="home-setup-copy" data-reveal style="--reveal-i: 1">
+        <div class="home-setup-copy">
           <p>{{ '包含 41 个手绘指针状态：常规指针保持安静，指向链接或按住抓取时会动起来。在 Mousecape 导入「百变阿舟 · 抱一下」后，选中主题并点击 Apply 生效。' if zh else '41 hand-drawn cursor states for macOS: the default arrow stays calm, while links and grabs come alive. Import Azhou Double Hug in Mousecape, then select the theme and click Apply.' }}</p>
-          <p><a href="{{ '/assets/Azhou-Double-Hug-3.6.1.cape' | url }}" download>{{ '下载鼠标指针主题' if zh else 'Download the cursor theme' }}</a>
+          <p><a href="{{ '/assets/Azhou-Double-Hug-3.6.2.cape' | url }}" download>{{ '下载鼠标指针主题' if zh else 'Download the cursor theme' }}</a>
           · <a href="{{ cursorGuide }}">{{ '查看预览和安装步骤' if zh else 'Preview and install' }}</a>
           · <a href="{{ cursorGuide }}#restore">{{ '恢复系统指针' if zh else 'Restore system cursors' }}</a></p>
           <div class="cursor-demo-grid">
@@ -192,7 +192,7 @@ layout: base.njk
               <span class="cursor-demo-label">{{ '抓取（按住）' if zh else 'Grab (hold)' }}</span>
             </div>
             <span class="cursor-pendant" data-cursor-pendant hidden aria-hidden="true">
-              <span class="cursor-pendant-swing"><span class="cursor-pendant-string"></span><img src="{{ '/assets/cursors/grabbing@2x.png' | url }}" width="32" height="32" alt="" draggable="false"></span>
+              <span class="cursor-pendant-swing"><span class="cursor-pendant-string"></span><img src="{{ '/assets/cursors/grab@2x.png' | url }}" data-idle="{{ '/assets/cursors/grab@2x.png' | url }}" data-blink="{{ '/assets/cursors/pendant-blink@2x.png' | url }}" data-hug="{{ '/assets/cursors/grabbing@2x.png' | url }}" width="32" height="32" alt="" draggable="false"></span>
             </span>
           </div>
           <button class="btn btn-outline cursor-pendant-toggle" type="button" data-cursor-pendant-toggle aria-pressed="false" hidden>{{ '试玩跟随挂件' if zh else 'Try the cursor pendant' }}</button>
@@ -208,7 +208,6 @@ layout: base.njk
 <script>
   (() => {
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
 
     // Hero image smooth load fade only when not already cached/complete.
     const heroImg = document.querySelector(".home-art");
@@ -218,118 +217,6 @@ layout: base.njk
       heroImg.addEventListener("load", done, { once: true });
       heroImg.addEventListener("error", done, { once: true });
     }
-
-    // Hero AZHOU spotlight + workspace 3D tilt (fine mouse + reduced-motion off).
-    const stage = document.querySelector(".hero-stage");
-    const field = stage?.querySelector(".hero-field");
-    const scene = document.querySelector(".home-scene");
-    let glow = null;
-    let stageRect = null;
-    let sceneRect = null;
-    let stageFrame = 0;
-    let sceneFrame = 0;
-    let lastStagePos = null;
-    let lastScenePos = null;
-
-    const invalidateRects = () => { stageRect = null; sceneRect = null; };
-    window.addEventListener("scroll", invalidateRects, { passive: true });
-    window.addEventListener("resize", invalidateRects, { passive: true });
-
-    function teardownHeroPointer() {
-      cancelAnimationFrame(stageFrame);
-      cancelAnimationFrame(sceneFrame);
-      if (glow) { glow.remove(); glow = null; }
-      if (scene) {
-        scene.classList.remove("is-tilting", "is-settling");
-        scene.style.removeProperty("--rx");
-        scene.style.removeProperty("--ry");
-      }
-    }
-
-    function syncHeroPointer() {
-      const active = finePointer.matches && !motion.matches;
-      if (!active) {
-        teardownHeroPointer();
-        return;
-      }
-      if (stage && field && !glow) {
-        glow = field.cloneNode(true);
-        glow.classList.remove("hero-field");
-        glow.classList.add("hero-field-glow");
-        field.after(glow);
-      }
-    }
-
-    if (stage) {
-      stage.addEventListener("pointerenter", (event) => {
-        if (event.pointerType === "touch" || !glow || motion.matches) return;
-        stageRect = stage.getBoundingClientRect();
-        glow.style.setProperty("--mx", (event.clientX - stageRect.left) + "px");
-        glow.style.setProperty("--my", (event.clientY - stageRect.top) + "px");
-        glow.setAttribute("data-lit", "");
-      });
-      stage.addEventListener("pointermove", (event) => {
-        if (event.pointerType === "touch" || !glow || motion.matches) return;
-        lastStagePos = { x: event.clientX, y: event.clientY };
-        if (stageFrame) return;
-        stageFrame = requestAnimationFrame(() => {
-          stageFrame = 0;
-          if (!glow || !lastStagePos) return;
-          stageRect ??= stage.getBoundingClientRect();
-          glow.style.setProperty("--mx", (lastStagePos.x - stageRect.left) + "px");
-          glow.style.setProperty("--my", (lastStagePos.y - stageRect.top) + "px");
-          glow.setAttribute("data-lit", "");
-        });
-      }, { passive: true });
-      stage.addEventListener("pointerleave", () => {
-        cancelAnimationFrame(stageFrame);
-        stageFrame = 0;
-        glow?.removeAttribute("data-lit");
-      });
-    }
-
-    if (scene) {
-      let enterTimer = 0;
-      scene.addEventListener("pointerenter", (event) => {
-        if (event.pointerType === "touch" || !finePointer.matches || motion.matches) return;
-        sceneRect = scene.getBoundingClientRect();
-        clearTimeout(enterTimer);
-        scene.classList.remove("is-settling");
-        scene.classList.add("is-entering", "is-tilting");
-        enterTimer = setTimeout(() => scene.classList.remove("is-entering"), 120);
-      });
-      scene.addEventListener("pointermove", (event) => {
-        if (event.pointerType === "touch" || !finePointer.matches || motion.matches) return;
-        lastScenePos = { x: event.clientX, y: event.clientY };
-        if (sceneFrame) return;
-        sceneFrame = requestAnimationFrame(() => {
-          sceneFrame = 0;
-          if (!lastScenePos) return;
-          sceneRect ??= scene.getBoundingClientRect();
-          if (!sceneRect.width || !sceneRect.height) return;
-          const nx = Math.max(-1, Math.min(1, ((lastScenePos.x - sceneRect.left) / sceneRect.width) * 2 - 1));
-          const ny = Math.max(-1, Math.min(1, ((lastScenePos.y - sceneRect.top) / sceneRect.height) * 2 - 1));
-          scene.style.setProperty("--rx", (-ny * 3).toFixed(2) + "deg");
-          scene.style.setProperty("--ry", (nx * 3).toFixed(2) + "deg");
-        });
-      }, { passive: true });
-      const resetTilt = () => {
-        clearTimeout(enterTimer);
-        cancelAnimationFrame(sceneFrame);
-        sceneFrame = 0;
-        scene.classList.remove("is-tilting", "is-entering");
-        scene.classList.add("is-settling");
-        scene.style.setProperty("--rx", "0deg");
-        scene.style.setProperty("--ry", "0deg");
-      };
-      scene.addEventListener("pointerleave", resetTilt);
-      scene.addEventListener("pointercancel", resetTilt);
-    }
-
-    for (const mq of [motion, finePointer]) {
-      mq.addEventListener("change", syncHeroPointer);
-    }
-    syncHeroPointer();
 
     // Grab demo tile: press-and-hold swaps Azhou open hands -> hugging tail on touch & mouse.
     const grabTile = document.getElementById("cursor-demo-grab");

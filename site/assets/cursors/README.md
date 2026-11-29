@@ -1,6 +1,6 @@
 # Azhou Web Cursor Stills
 
-Static 1× (`32×32`) and 2× (`64×64`) PNG cursor stills extracted from [Azhou Double Hug 3.6.1](../../../assets/cursors/azhou-double-hug/Azhou-Double-Hug-3.6.1.cape).
+Static 1× (`32×32`) and 2× (`64×64`) PNG cursor stills extracted from [Azhou Double Hug 3.6.2](../../../assets/cursors/azhou-double-hug/Azhou-Double-Hug-3.6.2.cape), plus a 64×64 blink frame derived from its source atlases.
 
 ## Source mapping
 
@@ -11,6 +11,9 @@ Static 1× (`32×32`) and 2× (`64×64`) PNG cursor stills extracted from [Azhou
 | `text.png` / `text@2x.png` | `com.apple.coregraphics.IBeam` | `0` | `16 16` |
 | `grab.png` / `grab@2x.png` | `com.apple.cursor.12` | `0` | `16 21` |
 | `grabbing.png` / `grabbing@2x.png` | `com.apple.cursor.11` | `1` | `16 21` |
+| `pendant-blink@2x.png` | Open-hands pose with closed eyes from the hug atlas | — | Not a cursor |
+
+The pendant uses `grab@2x.png` at rest and `grabbing@2x.png` for the hug. The blink keeps the same placement as the resting pose and uses the closed eyes from the hug atlas.
 
 ## Regenerate and check
 

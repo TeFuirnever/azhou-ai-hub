@@ -78,3 +78,63 @@ import Testing
     #expect(PendantMotion.screenContains(seam, on: lower))
     #expect(!PendantMotion.screenContains(CGPoint(x: 1512, y: 982), on: upper))
 }
+
+@Test func edgePlacementSlidesAndDoesNotOscillateAcrossTheSwitch() {
+    let screen = CGRect(x: 0, y: 0, width: 400, height: 300)
+    var motion = PendantMotion(pointer: CGPoint(x: 320, y: 150), screen: screen, time: 0)
+    func settled(_ x: CGFloat, _ time: Double, _ motion: inout PendantMotion) -> CGPoint {
+        let pointer = CGPoint(x: x, y: 150)
+        _ = motion.update(pointer: pointer, time: time)
+        return motion.update(pointer: pointer, time: time + 0.041).pivot
+    }
+    #expect(settled(330, 0.1, &motion).x == 366)
+    #expect(settled(345, 0.2, &motion).x == 366)
+    _ = motion.update(pointer: CGPoint(x: 347, y: 150), time: 0.3)
+    let halfway = motion.update(pointer: CGPoint(x: 347, y: 150), time: 0.32).pivot.x
+    #expect(halfway < 366 && halfway > 309)
+    #expect(motion.update(pointer: CGPoint(x: 347, y: 150), time: 0.34).pivot.x == 309)
+    #expect(settled(344, 0.4, &motion).x == 306)
+    #expect(settled(338, 0.5, &motion).x == 366)
+}
+
+@Test func verticalEdgeSlidesAndReturnsOnlyWithExtraRoom() {
+    let screen = CGRect(x: 0, y: 0, width: 400, height: 300)
+    var motion = PendantMotion(pointer: CGPoint(x: 150, y: 100), screen: screen, time: 0)
+    func settled(_ y: CGFloat, _ time: Double, _ motion: inout PendantMotion) -> CGPoint {
+        let pointer = CGPoint(x: 150, y: y)
+        _ = motion.update(pointer: pointer, time: time)
+        return motion.update(pointer: pointer, time: time + 0.041).pivot
+    }
+    #expect(settled(62, 0.1, &motion).y == 52)
+    #expect(settled(55, 0.2, &motion).y == 121)
+    #expect(settled(60, 0.3, &motion).y == 126)
+    #expect(settled(64, 0.4, &motion).y == 52)
+}
+
+@Test func reactionsBlinkOnlyAtRestAndHugOnlyAfterDragging() {
+    let start = CGPoint(x: 50, y: 50)
+    var reaction = PendantReaction(pointer: start, time: 0)
+    #expect(reaction.update(pointer: start, pressed: false, time: 1.49) == .idle)
+    #expect(reaction.update(pointer: start, pressed: false, time: 1.5) == .blink)
+    #expect(reaction.update(pointer: start, pressed: false, time: 1.63) == .idle)
+    #expect(reaction.update(pointer: start, pressed: false, time: 5.5) == .blink)
+    #expect(reaction.update(pointer: start, pressed: false, time: 5.63) == .idle)
+    #expect(reaction.update(pointer: start, pressed: true, time: 6) == .idle)
+    #expect(reaction.update(pointer: start, pressed: false, time: 6.1) == .idle)
+    let moved = CGPoint(x: 56, y: 50)
+    #expect(reaction.update(pointer: start, pressed: true, time: 8) == .idle)
+    #expect(reaction.update(pointer: moved, pressed: true, time: 8.1) == .idle)
+    #expect(reaction.update(pointer: moved, pressed: false, time: 8.2) == .hug)
+    #expect(reaction.update(pointer: CGPoint(x: 57, y: 50), pressed: false, time: 8.3) == .hug)
+    #expect(reaction.update(pointer: moved, pressed: true, time: 8.4) == .idle)
+    #expect(reaction.update(pointer: moved, pressed: false, time: 8.5) == .idle)
+    #expect(reaction.update(pointer: moved, pressed: false, time: 8.71) == .idle)
+    #expect(reaction.update(pointer: moved, pressed: false, time: 10) == .blink)
+}
+
+@Test func dragCanBeDetectedFromTheReleaseSample() {
+    let start = CGPoint(x: 50, y: 50)
+    var reaction = PendantReaction(pointer: start, time: 0)
+    _ = reaction.update(pointer: start, pressed: true, time: 1)
+    #expect(reaction.update(pointer: CGPoint(x: 55, y: 50), pressed: false, time: 1.1) == .hug)
+}

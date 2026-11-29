@@ -4,8 +4,8 @@ import struct
 import unittest
 from pathlib import Path
 
-
 PACKAGE = Path(__file__).resolve().parents[1] / 'assets/cursors/azhou-double-hug'
+WEB_CURSORS = Path(__file__).resolve().parents[1] / 'site/assets/cursors'
 CG = 'com.apple.coregraphics.'
 NS = 'com.apple.cursor.'
 CORE_ROLES = ('Arrow', 'ArrowCtx', 'ArrowS', 'IBeam', 'IBeamS', 'IBeamXOR', 'Move', 'Wait')
@@ -23,14 +23,16 @@ class AzhouDoubleHugPackageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.files = sorted(p.name for p in PACKAGE.glob('*.cape'))
-        with (PACKAGE / 'Azhou-Double-Hug-3.6.1.cape').open('rb') as src:
+        with (PACKAGE / 'Azhou-Double-Hug-3.6.2.cape').open('rb') as src:
             cls.cape = plistlib.load(src)
+        with (PACKAGE / 'Azhou-Double-Hug-3.6.1.cape').open('rb') as src:
+            cls.previous = plistlib.load(src)
         cls.roles = cls.cape['Cursors']
 
     def test_release_identity_and_complete_role_set(self):
-        self.assertEqual(self.files, ['Azhou-Double-Hug-3.6.1.cape'])
-        self.assertEqual(self.cape['Identifier'], 'lab.azhou.cursors.doublehug.v361')
-        self.assertEqual(self.cape['CapeVersion'], 3.61)
+        self.assertEqual(self.files, ['Azhou-Double-Hug-3.6.1.cape', 'Azhou-Double-Hug-3.6.2.cape'])
+        self.assertEqual(self.cape['Identifier'], 'lab.azhou.cursors.doublehug.v362')
+        self.assertEqual(self.cape['CapeVersion'], 3.62)
         self.assertTrue(self.cape['HiDPI'])
         self.assertEqual(set(self.roles), {
             *(CG+name for name in CORE_ROLES),
@@ -56,6 +58,24 @@ class AzhouDoubleHugPackageTests(unittest.TestCase):
                     self.assertEqual(data[:16], b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR')
                     self.assertEqual(struct.unpack('>II', data[16:24]), (n, n*frame_count))
         self.assertEqual(self.roles[CG+'Arrow'], self.roles[CG+'ArrowS'])
+
+    def test_other_roles_match_published_release(self):
+        for key, previous in self.previous['Cursors'].items():
+            if key != NS+'13':
+                with self.subTest(role=key):
+                    self.assertEqual(self.roles[key], previous)
+        self.assertNotEqual(self.roles[NS+'13'], self.previous['Cursors'][NS+'13'])
+
+    def test_pendant_frames(self):
+        def png(name):
+            data = (WEB_CURSORS / name).read_bytes()
+            self.assertEqual(data[:16], b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR')
+            self.assertEqual(struct.unpack('>II', data[16:24]), (64, 64))
+            return data
+        idle = png('grab@2x.png')
+        blink = png('pendant-blink@2x.png')
+        self.assertNotEqual(idle, blink)
+        self.assertNotEqual(idle, png('grabbing@2x.png'))
 
 
 if __name__ == '__main__':

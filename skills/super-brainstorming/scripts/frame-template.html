@@ -23,7 +23,7 @@
     /* ===== THEME VARIABLES ===== */
     :root {
       --motion-press: 100ms;
-      --motion-feedback: 140ms;
+      --motion-feedback: 120ms;
       --motion-ease: cubic-bezier(.23, 1, .32, 1);
       --bg-primary: #f5f5f7;
       --bg-secondary: #ffffff;
@@ -152,13 +152,13 @@
     }
     @media (prefers-reduced-motion: no-preference) {
       :is(.option, .card) {
-        transition: border-color var(--motion-feedback) ease, background-color var(--motion-feedback) ease,
+        transition: border-color var(--motion-feedback) var(--motion-ease), background-color var(--motion-feedback) var(--motion-ease),
                     transform var(--motion-feedback) var(--motion-ease);
       }
       :is(.option, .card)[data-choice]:active {
         transform: scale(.99); transition-duration: var(--motion-press);
       }
-      .option .letter { transition: background-color var(--motion-feedback) ease, color var(--motion-feedback) ease; }
+      .option .letter { transition: background-color var(--motion-feedback) var(--motion-ease), color var(--motion-feedback) var(--motion-ease); }
     }
     .card-image { background: var(--bg-tertiary); aspect-ratio: 16/10; display: flex; align-items: center; justify-content: center; }
     .card-body { padding: 1rem; }

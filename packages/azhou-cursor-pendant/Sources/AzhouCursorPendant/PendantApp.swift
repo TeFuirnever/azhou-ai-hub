@@ -23,20 +23,24 @@ final class PendantController: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var followingItem: NSMenuItem?
     private var motion: PendantMotion?
+    private var reaction: PendantReaction?
     private var visibility = PendantVisibility()
     private var screenFrame: CGRect?
     private var timer: Timer?
     private var wantsFollowing = true
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard let url = Bundle.main.url(forResource: "Pendant", withExtension: "png"),
-              let image = NSImage(contentsOf: url) else {
-            logger.error("Pendant.png is missing from the application bundle")
+        func load(_ name: String) -> NSImage? {
+            Bundle.main.url(forResource: name, withExtension: "png").flatMap(NSImage.init(contentsOf:))
+        }
+        guard let image = load("PendantIdle"), let blink = load("PendantBlink"),
+              let hug = load("PendantHug") else {
+            logger.error("Pendant images are missing from the application bundle")
             NSApp.terminate(nil)
             return
         }
 
-        panel = PendantPanel(image: image)
+        panel = PendantPanel(images: [.idle: image, .blink: blink, .hug: hug])
         addMenu(image: image)
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
@@ -105,6 +109,7 @@ final class PendantController: NSObject, NSApplicationDelegate {
         visibility.setVisible(wantsFollowing, at: ProcessInfo.processInfo.systemUptime)
         guard wantsFollowing else {
             motion = nil
+            reaction = nil
             screenFrame = nil
             return
         }
@@ -127,6 +132,7 @@ final class PendantController: NSObject, NSApplicationDelegate {
 
     private func resetMotion() {
         motion = nil
+        reaction = nil
         screenFrame = nil
         panel?.orderOut(nil)
     }
@@ -152,8 +158,10 @@ final class PendantController: NSObject, NSApplicationDelegate {
             motion = PendantMotion(pointer: pointer, screen: frame, time: time)
         }
 
+        if reaction == nil { reaction = PendantReaction(pointer: pointer, time: time) }
+        let expression = reaction?.update(pointer: pointer, pressed: NSEvent.pressedMouseButtons & 1 != 0, time: time) ?? .idle
         if let pose = motion?.update(pointer: pointer, time: time) {
-            panel?.show(pose)
+            panel?.show(pose, expression: expression)
         }
     }
 }

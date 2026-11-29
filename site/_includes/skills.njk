@@ -25,7 +25,7 @@ layout: base.njk
        data-linked="{{ '同时显示链接指定的技能。' if zh else 'Showing the linked skill as well.' }}"
        data-empty="{{ '没有匹配的技能。试试更短的关键词，或清空搜索。' if zh else 'No matching skills. Try fewer words or clear the search.' }}"></p>
   </form>
-  <ul class="cardgrid" id="skill-list" data-reveal data-catalog-list="skill" data-query="skill-search" data-undo="hubSkillUndo">
+  <ul class="cardgrid" id="skill-list" data-catalog-list="skill" data-query="skill-search" data-undo="hubSkillUndo">
     {%- set other = 'en' if zh else 'zh' %}
     {%- for skill in skills %}
     <li id="{{ skill.name }}" data-entry-id="{{ skill.name }}" data-other-language="{{ (skill.summary[other].title ~ ' ' ~ skill.summary[other].task) | escape }}">

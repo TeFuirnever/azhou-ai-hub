@@ -10,8 +10,8 @@ import plistlib
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent
-FILENAME = 'Azhou-Double-Hug-3.6.1.cape'
-IDENTIFIER = 'lab.azhou.cursors.doublehug.v361'
+FILENAME = 'Azhou-Double-Hug-3.6.2.cape'
+IDENTIFIER = 'lab.azhou.cursors.doublehug.v362'
 S=4
 N=32*S
 D='#59301f'; C='#fff0d9'; O='#f59443'
@@ -109,10 +109,9 @@ def pointer_surface(top, bottom):
 
 
 cream_pointer = pointer_surface('fffcf3', 'ffdfb7')
-orange_pointer = pointer_surface('ffd495', 'f48837')
 
 
-def locator(frame, link=False):
+def locator(frame):
     # Keep the triangle inside the left half of the portrait's visual space.
     # Only the shoulder and base get a generous rounding, so the hotspot
     # remains covered at the tip.
@@ -124,22 +123,52 @@ def locator(frame, link=False):
     rim.putalpha(edge)
     frame.alpha_composite(rim)
 
-    surface = (orange_pointer if link else cream_pointer).copy()
+    surface = cream_pointer.copy()
     surface.putalpha(shape)
     frame.alpha_composite(surface)
 
     # Rounded bevel stays inside the triangle with room around the tip.
     bevel = blank()
     band = [(8.4, 19.8), (18.5, 12.6), (11.3, 17.0), (9.1, 17.5)]
-    poly(bevel, softened_polygon(band, .8), '#d27a42' if link else '#e9ab76', None)
-    if link:
-        line(bevel, [(4.9, 5.2), (10.9, 8.6)], '#ffeccf', .62)
+    poly(bevel, softened_polygon(band, .8), '#e9ab76', None)
     frame.alpha_composite(bevel)
 
 
 def arrow():
     frame = poses['arrow'].copy()
     locator(frame)
+    return frame
+
+
+def pendant_blink():
+    closed_eyes_pose = place(sprite(approved, 3, 2, 1, 1), 117, 64, 5, 116)
+    eye_patch = Image.new('L', (N, N))
+    ImageDraw.Draw(eye_patch).rounded_rectangle((42, 58, 88, 74), radius=3, fill=255)
+    eye_patch = eye_patch.filter(ImageFilter.GaussianBlur(1))
+    frame = poses['open'].copy()
+    frame.paste(closed_eyes_pose, (0, 0), eye_patch)
+    return frame
+
+
+def link_pointer():
+    vertices = [(2.5,2.5),(5.1,2.1),(13.0,10.3),(13.5,8.2),(15.5,7.6),
+                (17.2,9.5),(18.9,8.6),(21.0,9.4),(21.5,11.2),(23.2,10.7),
+                (25.1,12.1),(25.4,18.3),(22.3,23.2),(15.0,23.8),
+                (11.1,20.2),(6.7,17.0),(6.3,14.5),(8.2,13.8),(10.7,15.0)]
+    tip = 2.5
+    vertices = [(tip+(x-tip)*.65, tip+(y-tip)*.65) for x,y in vertices]
+    shape = Image.new('L', (N, N))
+    ImageDraw.Draw(shape).polygon(pts(softened_polygon(vertices, .8, tip_inset=.2)), fill=255)
+    frame = poses['point'].copy()
+    for width, color in ((13, '#fff8e8'), (7, D)):
+        rim = Image.new('RGBA', (N, N), color)
+        rim.putalpha(shape.filter(ImageFilter.MaxFilter(width)))
+        frame.alpha_composite(rim)
+    surface = cream_pointer.copy()
+    surface.putalpha(shape)
+    frame.alpha_composite(surface)
+    line(frame, [(11.2,8.5),(11.6,10.0)], '#b66a3a', .5)
+    line(frame, [(13.4,8.8),(13.8,10.3)], '#b66a3a', .5)
     return frame
 
 
@@ -185,8 +214,7 @@ def move():
 
 def badge(role,t=0):
     if role=='point':
-        frame = poses['point'].copy()
-        locator(frame,link=True)
+        frame = link_pointer()
         arc(frame,24.4,6.5,3.1,-95+36*math.sin(t*math.tau),75,O,1.65)
         return frame
     frame = arrow()
@@ -297,8 +325,8 @@ def build_cape():
         add([NS+str(key)], [dirig(angle, both, divider)])
 
     return {
-        'Author': 'Azhou Agent Lab', 'CapeName': '百变阿舟 · 抱一下 3.6.1',
-        'CapeVersion': 3.61, 'Cloud': False, 'HiDPI': True,
+        'Author': 'Azhou Agent Lab', 'CapeName': '百变阿舟 · 抱一下 3.6.2',
+        'CapeVersion': 3.62, 'Cloud': False, 'HiDPI': True,
         'Identifier': IDENTIFIER, 'MinimumVersion': 2.0,
         'Version': 2.0, 'Cursors': roles,
     }

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Extract static 1x (32px) and 2x (64px) PNG cursors from Azhou-Double-Hug-3.6.1.cape."""
+"""Extract cursor and pendant frames from Azhou Double Hug and its source atlases."""
 
 from __future__ import annotations
 
 import argparse
 import io
+import importlib.util
 import plistlib
 import sys
 from pathlib import Path
@@ -12,7 +13,8 @@ from pathlib import Path
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CAPE_PATH = REPO_ROOT / "assets" / "cursors" / "azhou-double-hug" / "Azhou-Double-Hug-3.6.1.cape"
+PACKAGE = REPO_ROOT / "assets" / "cursors" / "azhou-double-hug"
+CAPE_PATH = PACKAGE / "Azhou-Double-Hug-3.6.2.cape"
 OUT_DIR = REPO_ROOT / "site" / "assets" / "cursors"
 
 # (output stem, cape cursor key, frame index)
@@ -51,6 +53,15 @@ def expected_outputs(cape_path: Path = CAPE_PATH) -> dict[str, bytes]:
             raise ValueError(f"Cursor {key} has fewer than 2 representations")
         outputs[f"{stem}.png"] = extract_frame(reps[0], 32, frame_index)
         outputs[f"{stem}@2x.png"] = extract_frame(reps[1], 64, frame_index)
+    spec = importlib.util.spec_from_file_location("azhou_cursor_builder", PACKAGE / "build.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Cannot load Azhou cursor builder")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    blink = builder.downsample(builder.pendant_blink(), (64, 64))
+    with io.BytesIO() as buf:
+        blink.save(buf, format="PNG", optimize=True)
+        outputs["pendant-blink@2x.png"] = buf.getvalue()
     return outputs
 
 

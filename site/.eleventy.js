@@ -17,6 +17,7 @@ module.exports = function (eleventyConfig) {
     "../assets/site/azhou-avatar.png": "./assets/azhou-avatar.png",
     "../assets/site/apple-touch-icon.png": "./assets/apple-touch-icon.png",
     "../assets/cursors/azhou-double-hug/Azhou-Double-Hug-3.6.1.cape": "./assets/Azhou-Double-Hug-3.6.1.cape",
+    "../assets/cursors/azhou-double-hug/Azhou-Double-Hug-3.6.2.cape": "./assets/Azhou-Double-Hug-3.6.2.cape",
     "./assets": "./assets",
   });
   eleventyConfig.addNunjucksFilter("scriptJson", (data) => JSON.stringify(data).replaceAll("<", "\\u003c"));

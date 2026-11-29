@@ -1,18 +1,18 @@
-# Azhou Double Hug 3.6.1
+# Azhou Double Hug 3.6.2
 
-A standalone Mousecape theme for macOS with 41 cursor states and 32 px and 64 px image strips. The ordinary arrow is still. Links and waiting use short loops, and the grab state shows Azhou hugging her tail.
+A standalone Mousecape theme for macOS with 41 cursor states and 32 px and 64 px image strips. The ordinary arrow is still. Links use a pointing hand, waiting uses a short loop, and the grab state shows Azhou hugging her tail.
 
 ![Azhou Double Hug in dark and light contexts at 3× and 1×](preview.png)
 
 ## Install / 安装
 
-[Download the theme](https://tefuirnever.github.io/azhou-ai-hub/#cursor-theme) · [下载主题](https://tefuirnever.github.io/azhou-ai-hub/zh/#cursor-theme) · [Browse the .cape file / 查看主题文件](Azhou-Double-Hug-3.6.1.cape) · [Get Mousecape / 获取 Mousecape](https://github.com/alexzielenski/Mousecape/releases) · [Restore / 恢复](#restore)
+[Download the theme](https://tefuirnever.github.io/azhou-ai-hub/#cursor-theme) · [下载主题](https://tefuirnever.github.io/azhou-ai-hub/zh/#cursor-theme) · [Browse the .cape file / 查看主题文件](Azhou-Double-Hug-3.6.2.cape) · [Previous 3.6.1](Azhou-Double-Hug-3.6.1.cape) · [Get Mousecape / 获取 Mousecape](https://github.com/alexzielenski/Mousecape/releases) · [Restore / 恢复](#restore)
 
 1. Open Mousecape and import the downloaded `.cape` file.
-2. Select **百变阿舟 · 抱一下 3.6.1** and choose **Apply**. Check the arrow and text selection in Finder or a document.
+2. Select **百变阿舟 · 抱一下 3.6.2** and choose **Apply**. Check the arrow and text selection in Finder or a document.
 
 1. 打开 Mousecape，导入下载的 `.cape` 文件。
-2. 选中「百变阿舟 · 抱一下 3.6.1」并点击 **Apply**。在访达或文档里检查箭头和文字选择指针。
+2. 选中「百变阿舟 · 抱一下 3.6.2」并点击 **Apply**。在访达或文档里检查箭头和文字选择指针。
 
 ## Restore
 
@@ -25,8 +25,9 @@ To switch back to another theme, select it and choose **Apply**. To restore the 
 With Python 3 and Pillow 13.0.0, run from this directory:
 
 ```sh
-python3 build.py --output /tmp/Azhou-Double-Hug-3.6.1.cape
-cmp Azhou-Double-Hug-3.6.1.cape /tmp/Azhou-Double-Hug-3.6.1.cape
+python3 build.py --output /tmp/Azhou-Double-Hug-3.6.2.cape
+cmp Azhou-Double-Hug-3.6.2.cape /tmp/Azhou-Double-Hug-3.6.2.cape
+python3 preview.py
 ```
 
 Both source atlases are required. The builder draws the symbols and assembles the 1× and 2× strips without fonts or network access. Byte-for-byte results were checked with CPython 3.15.2, Pillow 13.0.0 and its bundled zlib-ng 1.3.1. Different encoders may produce different PNG bytes.

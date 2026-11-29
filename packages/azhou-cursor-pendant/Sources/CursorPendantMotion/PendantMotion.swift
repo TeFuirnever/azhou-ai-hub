@@ -22,22 +22,30 @@ public struct PendantMotion {
     private var target: CGPoint
     private var lastInput: TimeInterval
     private var lastFrame: TimeInterval?
+    private var horizontalPreferred = true
+    private var verticalPreferred = true
     private var springAngle = 0.0
     private var velocity = 0.0
 
     public init(pointer: CGPoint, screen: CGRect, time: TimeInterval) {
-        let pivot = Self.pivot(for: pointer, on: screen)
+        let placement = Self.placement(for: pointer, on: screen, horizontalPreferred: true, verticalPreferred: true)
+        let pivot = placement.pivot
         self.screen = screen
         self.pointer = pointer
         self.from = pivot
         self.target = pivot
         self.lastInput = time
+        self.horizontalPreferred = placement.horizontalPreferred
+        self.verticalPreferred = placement.verticalPreferred
     }
 
     public mutating func update(pointer newPointer: CGPoint, time: TimeInterval) -> Pose {
         if newPointer.x != pointer.x || newPointer.y != pointer.y {
             from = position(at: time)
-            target = Self.pivot(for: newPointer, on: screen)
+            let placement = Self.placement(for: newPointer, on: screen, horizontalPreferred: horizontalPreferred, verticalPreferred: verticalPreferred)
+            target = placement.pivot
+            horizontalPreferred = placement.horizontalPreferred
+            verticalPreferred = placement.verticalPreferred
             lastInput = time
             velocity = min(180, max(-180, velocity - (newPointer.x - pointer.x) * 3))
             pointer = newPointer
@@ -80,22 +88,93 @@ public struct PendantMotion {
         point.x >= screen.minX && point.x < screen.maxX && point.y > screen.minY && point.y <= screen.maxY
     }
 
-    private static func pivot(for pointer: CGPoint, on screen: CGRect) -> CGPoint {
-        let x = pointer.x - screen.minX
-        let y = screen.maxY - pointer.y
-        let width = spriteSize
-        let height = spriteSize + cordLength
-        let offsetX: CGFloat = 22
-        let offsetY: CGFloat = 18
-        let left = x + offsetX + width + 18 <= screen.width ? x + offsetX : x - offsetX - width
-        let top = y + offsetY + height + 4 <= screen.height ? y + offsetY : y - offsetY - height
-
-        // Room for the sprite at full swing, including its width and the cord.
+    private static func placement(
+        for pointer: CGPoint, on screen: CGRect,
+        horizontalPreferred: Bool, verticalPreferred: Bool
+    ) -> (pivot: CGPoint, horizontalPreferred: Bool, verticalPreferred: Bool) {
         let sideMargin = min(34, screen.width / 2)
         let bottomMargin = min(52, screen.height)
-        let pivotX = min(screen.width - sideMargin, max(sideMargin, left + width / 2))
-        let pivotY = min(screen.height - bottomMargin, max(2, top))
-        return CGPoint(x: screen.minX + pivotX, y: screen.maxY - pivotY)
+        let minX = screen.minX + sideMargin
+        let maxX = screen.maxX - sideMargin
+        let minY = screen.minY + bottomMargin
+        let maxY = max(minY, screen.maxY - min(2, screen.height))
+        func clamp(_ value: CGFloat, _ lower: CGFloat, _ upper: CGFloat) -> CGFloat {
+            min(upper, max(lower, value))
+        }
+
+        let right = clamp(pointer.x + 38, minX, maxX)
+        let left = clamp(pointer.x - 38, minX, maxX)
+        let rightClearance = right - pointer.x - spriteSize / 2
+        let leftClearance = pointer.x - left - spriteSize / 2
+        let useRight = keepPreferredSide(horizontalPreferred, preferredRoom: rightClearance, alternateRoom: leftClearance)
+
+        let below = clamp(pointer.y - 18, minY, maxY)
+        let above = clamp(pointer.y + 18 + spriteSize + cordLength, minY, maxY)
+        let belowClearance = pointer.y - below
+        let aboveClearance = above - spriteSize - cordLength - pointer.y
+        let useBelow = keepPreferredSide(verticalPreferred, preferredRoom: belowClearance, alternateRoom: aboveClearance)
+        return (CGPoint(x: useRight ? right : left, y: useBelow ? below : above), useRight, useBelow)
+    }
+
+    private static func keepPreferredSide(_ preferred: Bool, preferredRoom: CGFloat, alternateRoom: CGFloat) -> Bool {
+        let minimumClearance: CGFloat = 4
+        let preferredSideReturnClearance: CGFloat = 12
+        if preferred { return preferredRoom >= minimumClearance || alternateRoom < minimumClearance }
+        return preferredRoom >= preferredSideReturnClearance ||
+            (alternateRoom < minimumClearance && preferredRoom >= minimumClearance)
+    }
+}
+
+public struct PendantReaction {
+    public enum Expression: Equatable {
+        case idle, blink, hug
+    }
+
+    private var pointer: CGPoint
+    private var lastMovement: TimeInterval
+    private var nextBlink: TimeInterval
+    private var blinkUntil: TimeInterval = 0
+    private var hugUntil: TimeInterval = 0
+    private var pressOrigin: CGPoint?
+    private var dragged = false
+
+    public init(pointer: CGPoint, time: TimeInterval) {
+        self.pointer = pointer
+        lastMovement = time
+        nextBlink = time + 1.5
+    }
+
+    public mutating func update(pointer newPointer: CGPoint, pressed: Bool, time: TimeInterval) -> Expression {
+        if newPointer != pointer {
+            pointer = newPointer
+            lastMovement = time
+            blinkUntil = 0
+        }
+        if pressed {
+            if pressOrigin == nil {
+                pressOrigin = newPointer
+                hugUntil = 0
+            }
+            if let origin = pressOrigin, hypot(newPointer.x - origin.x, newPointer.y - origin.y) >= 5 {
+                dragged = true
+            }
+            blinkUntil = 0
+        } else if let origin = pressOrigin {
+            if hypot(newPointer.x - origin.x, newPointer.y - origin.y) >= 5 { dragged = true }
+            if dragged { hugUntil = time + 0.5 }
+            pressOrigin = nil
+            dragged = false
+        }
+
+        if time < hugUntil { return .hug }
+        if pressed { return .idle }
+        if time < blinkUntil { return .blink }
+        if time >= nextBlink && time - lastMovement >= 1.5 {
+            blinkUntil = time + 0.12
+            nextBlink = time + 4
+            return .blink
+        }
+        return .idle
     }
 }
 
