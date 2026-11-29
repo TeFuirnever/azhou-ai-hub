@@ -806,13 +806,15 @@
         return new Promise((resolve) => {
           const from = scrollY;
           const span = to - from;
+          const distance = Math.abs(span);
           const current = { listener: new AbortController(), expected: from, frame: 0, resolve };
           const settle = (arrived) => {
             stopGlide();
             if (arrived) scrollTo(0, to);
             resolve(arrived);
           };
-          if (Math.abs(span) < 1) {
+          // A distant heading can confirm arrival without sweeping past unrelated content.
+          if (distance < 1 || distance > innerHeight) {
             settle(true);
             return;
           }
@@ -828,7 +830,7 @@
             if (glide && Math.abs(scrollY - glide.expected) > 2.5) settle(false);
           }, options);
           const started = performance.now();
-          const time = Math.min(320, 180 + Math.abs(span) * .08);
+          const time = Math.min(320, 180 + distance * .08);
           const tick = (now) => {
             const progress = Math.min(1, Math.max(0, (now - started) / time));
             current.expected = from + span * (bezier ? bezier(progress) : progress);

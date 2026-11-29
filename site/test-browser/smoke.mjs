@@ -590,11 +590,21 @@ try {
           await page.evaluate('document.querySelector(".article-toc summary").focus()');
           await page.key("Enter");
         }
-        const chapter = await page.evaluate('document.querySelector(".article-toc ol a").hash');
-        await page.evaluate('document.querySelector(".article-toc ol a").focus()');
+        const chapter = await page.evaluate(`(() => {
+          const link = document.querySelector(".article-toc li:last-child a");
+          const heading = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+          if (heading.getBoundingClientRect().top < 2 * innerHeight) throw new Error("Choose a distant chapter");
+          link.focus({ preventScroll: true });
+          window.addEventListener("click", () => {
+            window.chapterTopAtClick = heading.getBoundingClientRect().top;
+          }, { once: true });
+          return link.hash;
+        })()`);
         await page.key("Enter");
         await until(() => page.evaluate(`location.hash === ${JSON.stringify(chapter)} && Boolean(history.state?.libraryReturn)`),
           "Following the chapter preserves the return information");
+        assert.ok(await page.evaluate("window.chapterTopAtClick >= 0 && window.chapterTopAtClick < innerHeight"),
+          "A distant chapter is visible in the click that selects it");
         const loaded = await page.evaluate("performance.timeOrigin");
         await page.command("Page.reload");
         await until(() => page.evaluate(`performance.timeOrigin > ${loaded} &&
