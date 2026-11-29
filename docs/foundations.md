@@ -9,7 +9,7 @@ The separate `integrations` command exposes exactly two optional external integr
 Four independently installable, open-format adapter packages expose this control surface without duplicating its implementation. Independent installation makes each `SKILL.md` discoverable on its own; it does not bundle a standalone copy of the repository CLI:
 
 - [`super-azhou-info`](../skills/super-azhou-info/SKILL.md) selects the read-only `info` or `version` contract.
-- [`super-azhou-doctor`](../skills/super-azhou-doctor/SKILL.md) builds a read-only diagnostic request and never auto-fixes it.
+- [`super-azhou-doctor`](../skills/super-azhou-doctor/SKILL.md) builds a diagnostic request and never auto-fixes it. Its optional Treehouse probe reads a recorded lease and Git registration without repairing pool state.
 - [`super-azhou-setup`](../skills/super-azhou-setup/SKILL.md) requires a dry-run before any explicitly authorized setup or receipt-owned lifecycle mutation.
 - [`super-azhou-verify`](../skills/super-azhou-verify/SKILL.md) invokes the one authoritative full-repository gate.
 
@@ -26,7 +26,7 @@ python scripts/azhou_hub.py verify
 
 - `info` reports the checked-out repository, Git revision when available, Python runtime, canonical skill list, support-matrix path and verification command. The `azhou-ai-hub.info.v1` schema adds `primary_commands` as the preferred five-command field while retaining the original `commands` field with the same value; changing the schema discriminator requires an explicitly approved incompatible migration.
 - `version` reports only the provable Git revision and dirty state. It does not invent installed or released version metadata.
-- `doctor` is read-only. It checks repository shape, Python, Git metadata, canonical package presence, and optional install-target package integrity. It does not claim that package-specific runtimes, host activation, Node, Chromium, hooks, or harness tools are ready. With `--verify`, it runs the public deterministic repository gate. The verification subprocess has a 600-second deadline. Doctor retains the last 8 KiB of combined output and reports the last nonempty line when available. On timeout, it fails the check and stops the verifier. On POSIX it signals the verifier's process group. On Windows it stops the direct verifier process and reports that the state of its descendants is unverified.
+- `doctor` checks repository shape, Python, Git metadata, canonical package presence, and optional install-target package integrity without automatically repairing them. The optional Treehouse probe reads a recorded lease and Git registration without repairing pool state; see [Treehouse diagnostics](#treehouse-diagnostics). Doctor does not claim that package-specific runtimes, host activation, Node, Chromium, hooks, or harness tools are ready. With `--verify`, it runs the public deterministic repository gate. The verification subprocess has a 600-second deadline. Doctor retains the last 8 KiB of combined output and reports the last nonempty line when available. On timeout, it fails the check and stops the verifier. On POSIX it signals the verifier's process group. On Windows it stops the direct verifier process and reports that the state of its descendants is unverified.
 - `verify` delegates to `python scripts/verify.py` and preserves its exit code. The default mode is reproducible from a clean public checkout: it checks repository policy, unit tests, checked-in benchmark integrity, and Git whitespace without private evidence.
 - `install` is the [unified entry for Codex projects](installation.md#install-hub-components-in-codex). It previews the selected Skill copies and native pstack installation, then applies the reviewed plans after confirmation.
 
@@ -57,7 +57,7 @@ When interfaces, state, receipts, generation, installation or verification entry
 
 ### Treehouse diagnostics
 
-When a task is running inside a Treehouse pool, the doctor can also verify the explicit pool without changing its lease:
+When a task is running inside a Treehouse pool, doctor can inspect the recorded lease within an explicit boundary without asking Treehouse to heal pool state. Direct Treehouse commands have their own effects; see the [worktree policy](worktree-policy.md#boundary).
 
 ~~~bash
 python scripts/azhou_hub.py doctor \
@@ -65,7 +65,7 @@ python scripts/azhou_hub.py doctor \
   --json
 ~~~
 
-This check requires Treehouse 2.3.0 or newer, runs `treehouse status --json` from the current checkout, and treats `--treehouse-root` as the expected pool path boundary. It fails when the checkout is outside that boundary or is not an actively leased member with a lease id and holder. The path is not forwarded as Treehouse's own `--root` override because that flag selects a pool configuration rather than verifying the current checkout's pool. Doctor never calls `get`, `return`, `prune` or `destroy`.
+This check requires Treehouse 2.3.0 or newer and calls only `treehouse --version`. It checks the boundary first, then reads one existing `treehouse-state.json` on the checkout's ancestor path and verifies the recorded lease id, holder, and reciprocal Git worktree registration. It accepts state format versions 0 through 4, rejects malformed, ambiguous, symlinked or changing evidence, and does not repair state. A pass describes a recorded snapshot; it does not prove an active writer lock or exclude changes immediately after inspection. Custom layouts whose state file is not on the checkout's ancestor path cannot be verified by this probe. Doctor never calls `status`, `get`, `return`, `prune` or `destroy`.
 
 Use `--help` on the root command or any subcommand for current options.
 

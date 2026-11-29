@@ -805,83 +805,116 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(6, result.returncode, result.stdout + result.stderr)
             self.assertNotIn("ModuleNotFoundError", result.stderr)
 
-    def _treehouse_run(self, root: Path, *, version: str = "treehouse version 2.3.0", status: object | None = None,
-                       version_error: BaseException | None = None, status_error: BaseException | None = None):
-        treehouse_path = str(root.expanduser().resolve())
-        if status is None:
-            status = [{"path": str(root), "status": "leased", "lease_id": "lease-1", "lease_holder": "tester"}]
+    def _treehouse_fixture(self, directory: str) -> tuple[Path, Path, Path]:
+        pool = Path(directory) / "pool"
+        root = pool / "1" / "repo"
+        root.mkdir(parents=True)
+        (root / "README.md").write_text("fixture\n", encoding="utf-8")
+        (root / "docs").mkdir()
+        (root / "docs" / "skill-standard.md").write_text("fixture\n", encoding="utf-8")
+        (root / "scripts").mkdir()
+        (root / "scripts" / "verify.py").write_text("fixture\n", encoding="utf-8")
+        admin = Path(directory) / "source" / ".git" / "worktrees" / "slot"
+        admin.mkdir(parents=True)
+        (root / ".git").write_text(f"gitdir: {admin}\n", encoding="utf-8")
+        (admin / "gitdir").write_text(f"{root / '.git'}\n", encoding="utf-8")
+        (admin / "commondir").write_text("../..\n", encoding="utf-8")
+        state = pool / "treehouse-state.json"
+        state.write_text(json.dumps({"version": 4, "worktrees": [
+            {"path": str(root), "leased": True, "lease_id": "lease-1", "lease_holder": "tester"},
+            {"path": str(pool / "missing"), "leased": False},
+        ]}), encoding="utf-8")
+        return root, pool, state
 
+    def _treehouse_run(self, *, version: str = "treehouse version 3.1.8", error: BaseException | None = None):
         def run(command, **kwargs):
             if command[:2] == ["treehouse", "--version"]:
-                if version_error:
-                    raise version_error
+                if error:
+                    raise error
                 return mock.Mock(returncode=0, stdout=version, stderr="")
-            if command == ["treehouse", "status", "--json"]:
-                if status_error:
-                    raise status_error
-                return mock.Mock(returncode=0, stdout=json.dumps(status), stderr="")
             if command and command[0] == "git":
                 return mock.Mock(returncode=0, stdout="ok\n", stderr="")
-            raise AssertionError(command)
-
+            raise AssertionError(f"unexpected subprocess: {command}")
         return run
 
-    def test_doctor_treehouse_healthy_requires_exact_leased_identity(self) -> None:
+    def test_doctor_treehouse_reads_recorded_lease_without_healing_state(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "repo"
-            root.mkdir()
-            (root / "README.md").write_text("fixture\n", encoding="utf-8")
-            (root / "docs").mkdir()
-            (root / "docs" / "skill-standard.md").write_text("fixture\n", encoding="utf-8")
-            (root / "scripts").mkdir()
-            (root / "scripts" / "verify.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
-            with mock.patch("scripts.azhou_hub.subprocess.run", side_effect=self._treehouse_run(root)):
-                report = azhou_hub.run_doctor(root=root, target=None, skills=[], run_verification=False, treehouse_root=root)
+            root, pool, state = self._treehouse_fixture(directory)
+            before = (state.read_bytes(), state.stat().st_mtime_ns, state.stat().st_ctime_ns)
+            with mock.patch("scripts.azhou_hub.subprocess.run", side_effect=self._treehouse_run()) as runner:
+                report = azhou_hub.run_doctor(root=root, target=None, skills=[], run_verification=False, treehouse_root=pool)
             check = next(item for item in report["checks"] if item["name"] == "treehouse")
-            self.assertEqual("pass", check["status"])
+            self.assertEqual("pass", check["status"], check)
+            self.assertIn("not a writer lock", check["details"])
             self.assertTrue(report["valid"])
+            self.assertEqual(before, (state.read_bytes(), state.stat().st_mtime_ns, state.stat().st_ctime_ns))
+            self.assertEqual([["treehouse", "--version"]], [call.args[0] for call in runner.call_args_list if call.args[0][0] == "treehouse"])
 
-    def test_doctor_treehouse_unavailable_malformed_and_timeout_fail(self) -> None:
-        cases = [
-            (FileNotFoundError("treehouse"), None),
-            (None, "not-json"),
-            (TimeoutError("timed out"), None),
-        ]
-        for version_error, malformed in cases:
-            with self.subTest(error=version_error or malformed), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory) / "repo"
-                root.mkdir()
-                (root / "README.md").write_text("fixture\n", encoding="utf-8")
-                (root / "docs").mkdir()
-                (root / "docs" / "skill-standard.md").write_text("fixture\n", encoding="utf-8")
-                (root / "scripts").mkdir()
-                (root / "scripts" / "verify.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
-                if malformed is not None:
-                    runner = self._treehouse_run(root, status=malformed)
+    def test_doctor_treehouse_unavailable_version_timeout_and_boundary_fail(self) -> None:
+        for error, version in ((FileNotFoundError("treehouse"), "3.1.8"), (TimeoutError("timed out"), "3.1.8"), (None, "invalid"), (None, "2.2.9")):
+            with self.subTest(error=error, version=version), tempfile.TemporaryDirectory() as directory:
+                root, pool, _ = self._treehouse_fixture(directory)
+                with mock.patch("scripts.azhou_hub.subprocess.run", side_effect=self._treehouse_run(version=version, error=error)):
+                    report = azhou_hub.run_doctor(root=root, target=None, skills=[], run_verification=False, treehouse_root=pool)
+                self.assertEqual("fail", next(item for item in report["checks"] if item["name"] == "treehouse")["status"])
+        with tempfile.TemporaryDirectory() as directory:
+            root, pool, state = self._treehouse_fixture(directory)
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            before = state.read_bytes()
+            with mock.patch("scripts.azhou_hub.subprocess.run", side_effect=self._treehouse_run()) as runner:
+                report = azhou_hub.run_doctor(root=root, target=None, skills=[], run_verification=False, treehouse_root=outside)
+            self.assertFalse(report["valid"])
+            self.assertEqual(before, state.read_bytes())
+            self.assertFalse(any(call.args[0][0] == "treehouse" for call in runner.call_args_list))
+
+    def test_treehouse_snapshot_fails_closed_on_invalid_state(self) -> None:
+        for case in ("missing", "malformed", "duplicate-key", "future-version", "nonmember", "unleased", "missing-holder", "duplicate-row", "destroying", "recovery", "symlink", "bad-backlink", "bad-common"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root, pool, state = self._treehouse_fixture(directory)
+                data = json.loads(state.read_text())
+                row = data["worktrees"][0]
+                if case == "missing":
+                    state.unlink()
+                elif case == "malformed":
+                    state.write_text("{", encoding="utf-8")
+                elif case == "duplicate-key":
+                    state.write_text('{"version":4,"version":4,"worktrees":[]}', encoding="utf-8")
+                elif case == "symlink":
+                    state.unlink()
+                    state.symlink_to(root / "README.md")
+                elif case == "bad-backlink":
+                    (Path(directory) / "source/.git/worktrees/slot/gitdir").write_text("/wrong\n")
+                elif case == "bad-common":
+                    (Path(directory) / "source/.git/worktrees/slot/commondir").write_text(".\n")
                 else:
-                    runner = self._treehouse_run(root, version_error=version_error)
-                with mock.patch("scripts.azhou_hub.subprocess.run", side_effect=runner):
-                    report = azhou_hub.run_doctor(root=root, target=None, skills=[], run_verification=False, treehouse_root=root)
-                check = next(item for item in report["checks"] if item["name"] == "treehouse")
-                self.assertEqual("fail", check["status"])
-                self.assertFalse(report["valid"])
+                    if case == "future-version": data["version"] = 5
+                    if case == "nonmember": row["path"] = str(pool / "other")
+                    if case == "unleased": row["leased"] = False
+                    if case == "missing-holder": row["lease_holder"] = ""
+                    if case == "duplicate-row": data["worktrees"].append(row.copy())
+                    if case == "destroying": row["destroying"] = True
+                    if case == "recovery": row["recovery_reason"] = "quarantined"
+                    state.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaises((OSError, ValueError, RuntimeError)):
+                    azhou_hub._treehouse_lease_snapshot(root, pool)
 
-    def test_doctor_treehouse_rejects_nonmember_and_unleased_rows(self) -> None:
-        for row in (
-            {"path": "/elsewhere", "status": "leased", "lease_id": "x", "lease_holder": "y"},
-            {"path": "PLACEHOLDER", "status": "available", "lease_id": "", "lease_holder": ""},
-            {"path": 42, "status": "leased", "lease_id": "x", "lease_holder": "y"},
-        ):
-            with self.subTest(row=row), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory) / "repo"
-                root.mkdir()
-                if row["path"] == "PLACEHOLDER":
-                    row["path"] = str(root)
-                runner = self._treehouse_run(root, status=[row])
-                with mock.patch("scripts.azhou_hub.subprocess.run", side_effect=runner):
-                    report = azhou_hub.run_doctor(root=root, target=None, skills=[], run_verification=False, treehouse_root=root)
-                check = next(item for item in report["checks"] if item["name"] == "treehouse")
-                self.assertEqual("fail", check["status"])
+    def test_treehouse_snapshot_rejects_state_changed_during_inspection(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, pool, state = self._treehouse_fixture(directory)
+            original = azhou_hub._stable_read_regular_file
+            reads = 0
+            def changing(path, *, limit):
+                nonlocal reads
+                result = original(path, limit=limit)
+                if path == state.resolve():
+                    reads += 1
+                    if reads == 2:
+                        return result[0] + b" ", result[1]
+                return result
+            with mock.patch("scripts.azhou_hub._stable_read_regular_file", side_effect=changing):
+                with self.assertRaisesRegex(RuntimeError, "changed during inspection"):
+                    azhou_hub._treehouse_lease_snapshot(root, pool)
 
     def _host_tree_snapshot(self, root: Path) -> dict[str, tuple]:
         snapshot: dict[str, tuple] = {}

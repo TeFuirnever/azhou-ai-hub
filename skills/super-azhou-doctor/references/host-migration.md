@@ -17,7 +17,7 @@ The probe scans:
 
 Status semantics follow the doctor contract: a stale hook path fails the check (the recorded failure mode is a startup hook error), residual installs alone degrade it to a warning, a clean host passes, and a host root that exposes neither a skills directory nor a config file warns that nothing was scanned. Informational notes never change the status. The probe is harness-neutral: it does not infer which harness owns the host root, so the path must be supplied explicitly.
 
-Doctor stays read-only. Removing residual installs and rewriting hook paths are operator actions and are never performed by the skill.
+The host-migration scan is read-only. Removing residual installs and rewriting hook paths are operator actions and are never performed by the skill. The [Skill workflow](../SKILL.md) describes the separate optional Treehouse snapshot probe.
 
 ## Migration steps (operator actions)
 

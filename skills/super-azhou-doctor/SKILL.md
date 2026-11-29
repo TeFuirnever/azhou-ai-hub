@@ -1,6 +1,6 @@
 ---
 name: super-azhou-doctor
-description: Azhou skill. Renamed from azhou-doctor (the old name still triggers this skill). Diagnose Azhou AI Hub checkout, package, explicit install-target, Treehouse lease, or host stale-install migration health without mutation. Use for health checks, broken installs, environment diagnostics, stale hook paths, residual installs after a canonical rename, or support verification; also for "is my checkout healthy", "what broke", 仓库体检, 哪里坏了, or a stuck-lease question.
+description: Azhou skill. Renamed from azhou-doctor (the old name still triggers this skill). Diagnose Azhou AI Hub checkout, package, explicit install-target, Treehouse lease, or host stale-install migration health. The optional Treehouse probe reads a recorded lease without repairing pool state. Use for health checks, broken installs, environment diagnostics, stale hook paths, residual installs after a canonical rename, or support verification; also for "is my checkout healthy", "what broke", 仓库体检, 哪里坏了, or a stuck-lease question.
 invocation: user-invoked orchestrator
 ---
 
@@ -10,7 +10,7 @@ invocation: user-invoked orchestrator
 
 > 🩺 先诊断，不越权修复。
 
-Run the repository Foundation CLI and keep diagnosis read-only. Never turn a doctor request into setup, repair, cleanup, cache removal, or configuration edits.
+Run the repository Foundation CLI for diagnosis. Never turn a doctor request into setup, repair, cleanup, cache removal, or configuration edits. The optional Treehouse probe reads recorded pool state and Git registration. A recorded lease is a snapshot, not proof of a live writer lock.
 
 ## Brand protocol
 
@@ -35,6 +35,6 @@ In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<pro
    - `--host-root <host-root>` for the read-only stale-install migration probe (residual installs and stale hook paths left behind by a canonical rename).
    - `--verify` only when the user requests the complete repository gate or the claim requires it.
 3. Preserve the CLI distinction between `healthy`, `degraded`, and failed diagnostics. A warning is not a deterministic failure.
-4. Report findings and recommended next actions without applying them. End with a receipt containing `schema`, `status`, `mode`, `scope`, `command`, `changes`, `verification`, `holds`, and `next_action`. `changes` is always empty.
+4. Report findings and recommended next actions without applying them. End with a receipt containing `schema`, `status`, `mode`, `scope`, `command`, `changes`, `verification`, `holds`, and `next_action`. When the Treehouse probe ran, describe its snapshot boundary and report any observed changes.
 
 If no valid checkout is available, stop with `status=hold` and request one explicit checkout path. For requirements and supported checks, read [setup and compatibility](references/setup.md). For the operator-applied host migration after a canonical rename, read [host install migration](references/host-migration.md).

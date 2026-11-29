@@ -5,7 +5,7 @@ Use the [support matrix](support-matrix.md) for host-specific discovery, invocat
 | Skill | Verification basis |
 |---|---|
 | [Azhou Info](../skills/super-azhou-info/SKILL.md) | Stable `info`/`version` JSON contracts; read-only checks. |
-| [Azhou Doctor](../skills/super-azhou-doctor/SKILL.md) | Read-only doctor contract; Treehouse lease smoke contract (subprocess-boundary unit tests); fail-closed. |
+| [Azhou Doctor](../skills/super-azhou-doctor/SKILL.md) | Package and host checks do not auto-repair; Treehouse lease checks read existing state and Git registration, with regression tests for unchanged pool state and malformed evidence. See [Treehouse diagnostics](foundations.md#treehouse-diagnostics). |
 | [Azhou Setup](../skills/super-azhou-setup/SKILL.md) | Dry-run-first setup; mutation lock, identity guards and rollback regressions. |
 | [Azhou Verify](../skills/super-azhou-verify/SKILL.md) | Repository policy, retired-surface reverse scan, unit, package manifest/lifecycle, benchmark-integrity, wiring-integrity and whitespace gates. |
 | [Super Repo Pedant](../skills/super-repo-pedant/SKILL.md) | All 28 capabilities of the upstream `neat-freak` baseline ([Khazix-Skills](../THIRD_PARTY_NOTICES.md#super-repo-pedant-baseline)) accounted; 4 registered behavior cases. |
