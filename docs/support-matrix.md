@@ -94,6 +94,10 @@ Source paths for this limited inventory are the pinned pstack `package.json`, ma
 
 The [Azhou Cursor Pendant](../packages/azhou-cursor-pendant/README.md) is an experimental AppKit menu bar app that builds on macOS with Swift 6. On the maintainer's Apple Silicon Mac running macOS 27.2.1, version 0.2.0 was tested across apps and the signed 0.3.0 build was launched. Swift tests cover the new edge placement and reactions. The package supplies a local build script and a user-level install procedure. Broader macOS version, display, and Space coverage is unverified.
 
+## Website
+
+The Hub website supports desktop browsers. Desktop checks include narrow and wide windows, light and dark themes, and reduced motion. iPhone, Android, and other phone browsers are outside the website support scope.
+
 ## Operating system support (deterministic gate)
 
 The deterministic verification gate (`python scripts/verify.py`, Python 3.11+ standard library only) is enforced per operating system. This table covers the gate and the shipped runtime scripts; the harness rows above are OS-neutral claims about adapters and receipts and are not extended by it.

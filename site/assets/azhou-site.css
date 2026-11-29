@@ -657,7 +657,10 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
   margin-inline: 0;
   padding: .55rem .35rem;
 }
-.library-section-head > .rss-subscribe { margin-inline-start: auto; }
+.library-section-head > .rss-subscribe {
+  inline-size: min(100%, 32rem);
+  margin-inline-start: auto;
+}
 .library-section-head > .rss-subscribe > summary { margin-inline-start: auto; }
 .rss-panel {
   padding: 1rem;
@@ -685,6 +688,7 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
   flex-wrap: wrap;
   column-gap: 1rem;
 }
+.library-section-head:has(> .rss-subscribe) { align-items: flex-start; }
 .library-search {
   display: grid;
   gap: .55rem;
