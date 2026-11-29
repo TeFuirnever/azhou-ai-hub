@@ -874,7 +874,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertFalse(any(call.args[0][0] == "treehouse" for call in runner.call_args_list))
 
     def test_treehouse_snapshot_fails_closed_on_invalid_state(self) -> None:
-        for case in ("missing", "malformed", "duplicate-key", "future-version", "old-version", "nonmember", "unleased", "missing-holder", "duplicate-row", "destroying", "recovery", "recovered-holder", "invalid-digest", "nonascii-digest", "missing-key", "invalid-key", "symlink-key", "seeded-type", "symlink", "bad-backlink", "bad-common"):
+        for case in ("missing", "malformed", "duplicate-key", "future-version", "old-version", "nonmember", "unleased", "missing-holder", "duplicate-row", "destroying", "recovery", "recovery-type", "recovered-holder", "invalid-digest", "nonascii-digest", "legacy-invalid-known", "missing-key", "invalid-key", "symlink-key", "seeded-type", "symlink", "bad-backlink", "bad-common"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
                 root, pool, state = self._treehouse_fixture(directory)
                 data = json.loads(state.read_text())
@@ -909,9 +909,14 @@ class AzhouHubCliTest(unittest.TestCase):
                     if case == "duplicate-row": data["worktrees"].append(row.copy())
                     if case == "destroying": row["destroying"] = True
                     if case == "recovery": row["recovery_reason"] = "quarantined"
+                    if case == "recovery-type": row["recovery_error"] = []
                     if case == "recovered-holder": row["lease_holder"] = "recovered: state file was corrupt or truncated; verify before reuse"
                     if case == "invalid-digest": row["seed_inventory_digest"] = "0" * 64
                     if case == "nonascii-digest": row["seed_inventory_digest"] = "中" * 64
+                    if case == "legacy-invalid-known":
+                        data["version"] = 0
+                        row["seed_inventory_known"] = 0
+                        row["seed_inventory_digest"] = ""
                     if case == "seeded-type": row["seeded_paths"] = ""
                     state.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaises((OSError, ValueError, RuntimeError)):

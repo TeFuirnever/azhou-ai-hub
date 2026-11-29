@@ -1727,6 +1727,8 @@ def _treehouse_lease_snapshot(root: Path, boundary: Path) -> tuple[str, str]:
             "quarantined: acquisition state incomplete",
         )
         or row.get("destroying", False) is not False
+        or not isinstance(row.get("recovery_error", ""), str)
+        or not isinstance(row.get("recovery_reason", ""), str)
         or row.get("recovery_error") or row.get("recovery_reason")
     ):
         raise RuntimeError("current repository has no usable recorded lease identity")
@@ -1748,6 +1750,10 @@ def _treehouse_lease_snapshot(root: Path, boundary: Path) -> tuple[str, str]:
     seeded = raw_seeded or []
     backend = row.get("seed_backend", "")
     auth_id = row.get("seed_auth_identity", "")
+    if (type(row.get("seed_inventory_known", False)) is not bool
+        or not isinstance(row.get("seed_inventory_digest", ""), str)
+        or not isinstance(backend, str) or not isinstance(auth_id, str)):
+        raise RuntimeError("Treehouse seed inventory metadata is invalid")
     if version == 0:
         if row.get("seed_inventory_known") or seeded or row.get("seed_inventory_digest") or backend or auth_id:
             raise RuntimeError("legacy Treehouse state has unexpected seed metadata")
