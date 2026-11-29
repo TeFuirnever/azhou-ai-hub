@@ -14,3 +14,9 @@ This receipt records a headless Codex CLI experience check of the Doctor repair 
 In a disposable Git repository and isolated Treehouse pool, an explicit Skill invocation ran the candidate Doctor against the requested boundary. Doctor reported a healthy recorded lease and explained that the snapshot does not prove a live writer lock. An unrelated missing-path entry remained in the pool state; state bytes, modification time and change time were unchanged. The temporary lease was returned by its ID and holder. Source and checkout HEAD remained unchanged during the run.
 
 This check covers one headless Codex CLI scenario, not the interactive desktop or other hosts. The previous [2026-11-29 receipt](doctor-treehouse-codex-2026-11-29.md) records the invalid-boundary experience and installed project copy against the earlier candidate; those observations are not a second replay on this candidate.
+
+## Seed-inventory follow-up
+
+The next candidate, `b864ddfc934557f2177e3d8d32a6d42a291627c9`, also rejects an invalid Treehouse seed-inventory digest. Its `scripts/azhou_hub.py` SHA-256 is `9725598cb2c9b13a7e0ba75054fdbaa4388dc1837baa0938588f64095545852e`, and its `super-azhou-doctor/SKILL.md` SHA-256 is `ebb40e7a853b5b9c19cb9c933f4648774a29dda3117ec8fb185277674a062028`.
+
+A second headless Codex invocation used the same host and read-only configuration, an isolated pool, a seeded file and a path with non-ASCII and HTML-sensitive characters. Doctor returned healthy, explained that the digest does not authenticate the lease identity, and left state and key bytes and modification times unchanged. A separate isolated Treehouse 3.1.8 check established that a modified seed digest fails Doctor and causes Treehouse to classify the entry as recovered. Both temporary leases were returned by ID and holder. The installed project-scoped Doctor copy was synchronized to this candidate; other hosts and the desktop remain unverified.
