@@ -4,6 +4,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Optimized the site social preview and JPEG fallback, removed retired images, and sanitized three showcase PNGs. The Archify retouch received a separate maintainer visual review. The GitHub repository Social Preview is configured separately. [PR #655](https://github.com/TeFuirnever/azhou-ai-hub/pull/655)
 - Added full skill guides on the site. Returning from a skill guide or Source Library article in the same tab restores the applied search, draft, and keyboard focus across language switches. [PR #648](https://github.com/TeFuirnever/azhou-ai-hub/pull/648), [PR #649](https://github.com/TeFuirnever/azhou-ai-hub/pull/649), [PR #650](https://github.com/TeFuirnever/azhou-ai-hub/pull/650)
 - Added an opt-in cursor pendant on the site and an experimental macOS menu bar app that follows the mouse across apps. [PR #643](https://github.com/TeFuirnever/azhou-ai-hub/pull/643), [PR #644](https://github.com/TeFuirnever/azhou-ai-hub/pull/644)
 - Foundation setup previews print the complete apply command for the current shell. [PR #648](https://github.com/TeFuirnever/azhou-ai-hub/pull/648)
