@@ -42,6 +42,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 ## Skills
 
 [按任务搜索技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/)。已知道要做什么时，可以直接打开对应的[例子](#上手试试)。
+在站内打开技能说明后，即使切换了语言，也能回到原来的搜索结果。
 
 <details>
 <summary>全部 21 个可安装包</summary>

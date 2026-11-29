@@ -42,6 +42,7 @@ Open a new chat in the same project. Ask your agent to use `super-ask-azhou` for
 ## Skills
 
 [Search skills by task](https://tefuirnever.github.io/azhou-ai-hub/skills/) or start with a [worked example](#worked-examples).
+Read a skill guide on the site and return to the same search, even after switching languages.
 
 <details>
 <summary>All 21 installable packages</summary>
