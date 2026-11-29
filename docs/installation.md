@@ -99,7 +99,9 @@ Open a new Codex session in the same project and look for `$refactoring`. Use `n
 
 ## Package-manager install
 
-Find the package name in the [skill catalog](https://tefuirnever.github.io/azhou-ai-hub/skills/). The four `super-azhou-*` skills require a local Hub checkout to run. `super-imagegen` requires the private `azhou-imagegen` skill. In a terminal opened in your agent's project folder, run this example with the chosen package name.
+Find the package name in the [skill catalog](https://tefuirnever.github.io/azhou-ai-hub/skills/). Select **Search** or press Enter to apply your query. Open a skill guide to read its original text. When you return in the same tab, even after a language switch, the catalog restores your applied search and filter, any unsubmitted edits, and keyboard focus on the guide link.
+
+The four `super-azhou-*` skills require a local Hub checkout to run. `super-imagegen` requires the private `azhou-imagegen` skill. In a terminal opened in your agent's project folder, run this example with the chosen package name.
 
 ~~~bash
 npx skills add TeFuirnever/azhou-ai-hub --skill super-archify --agent codex
@@ -173,6 +175,8 @@ Check the preview for the skill name and destination. Replace `<reviewed-planId>
 python scripts/azhou_hub.py setup --skill "$SKILL" --target "$SKILLS_HOME" --mode link --apply --plan-id '<reviewed-planId>' --json
 python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json
 ~~~
+
+For an interactive install, omit `--json` from the preview. When there is work to do, Setup prints the complete apply command for your shell. Review the destination before running it.
 
 Use `--mode copy` for a standalone snapshot. Setup is idempotent and fails closed on different or unowned destination content. It never replaces a package-manager installation or rewrites harness configuration.
 
