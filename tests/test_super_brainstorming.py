@@ -25,9 +25,6 @@ PACKAGE = ROOT / "skills" / "super-brainstorming"
 
 UPSTREAM_COMMIT = "22f0b463e7a5e579904dd6211a520321035526f7"
 
-# SHA-256 of each upstream skills/brainstorming/ file at the pin, as recorded
-# in references/provenance.md. Verbatim files assert equality; delta files
-# use these as drift anchors only.
 UPSTREAM_SHA256 = {
     "SKILL.md": "2c9ca71f94886f9ca9f4aef055f7cafb3e1a9bdf3aeebf8f4cb547c69405d207",
     "builder-check-prompt.md": "36d51a4723d6f0a3ce5811a0ea3b3a8424f07533947e1355f5d8cb8cce40c55e",
@@ -72,7 +69,6 @@ EXPECTED_FILES = frozenset(
     }
 )
 
-# Local anchor-span digests pinned between anchors (sha256 of text between anchors).
 SEGMENTS = {
     "SKILL.md": (
         ("## Red Flags", None, "014a99130262e31b5aeb5cbc60cf2d531ceaf70eed98e51969fe8ebdda4b4470"),

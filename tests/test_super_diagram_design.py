@@ -26,13 +26,6 @@ SKILL = SKILL_DIR / "SKILL.md"
 
 UPSTREAM_LICENSE_SHA256 = "bb7e12e91fecef43024111123ff784cec6c485585561d8b552557c0173b3ed29"
 
-# One pin per shipped package file. Every vendored file's pin is the upstream
-# byte digest at the immutable provenance commit recorded in
-# references/provenance.md, with two groups of exceptions: SKILL.md's
-# pin is the landed packaged bytes (upstream body plus the recorded packaging
-# increments; the unmodified upstream digest is recorded there too), and
-# the hub-authored records (THIRD_PARTY_LICENSES.md is upstream, the three
-# references/provenance, setup and upstream-compatibility files are not).
 PINNED_SHA256 = {
     "LICENSE": "bb7e12e91fecef43024111123ff784cec6c485585561d8b552557c0173b3ed29",
     "SKILL.md": "cb2e0139339802a937c730209686699813760aeffd24acbffc91a649bf1a5dc1",
@@ -388,7 +381,6 @@ class SuperDiagramDesignPackageTest(unittest.TestCase):
             self.assertEqual(expected, hashlib.sha256(data).hexdigest(), relative)
 
     def test_package_file_whitelist_is_exhaustive(self) -> None:
-        # git-ignored bytecode caches are import side effects, not shipped files
         shipped = sorted(
             p.relative_to(SKILL_DIR).as_posix()
             for p in SKILL_DIR.rglob("*")

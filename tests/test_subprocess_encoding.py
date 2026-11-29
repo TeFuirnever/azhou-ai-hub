@@ -20,11 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 
-# Repository-owned Python surfaces this guard walks. ``skills/*/scripts`` is
-# appended at walk time because each skill is an independent package.
 SCAN_ROOTS = ("tests", "benchmarks", "scripts")
 
-# The four subprocess entry points whose text mode requires an explicit codec.
 TEXT_MODE_CALLS = {"run", "check_output", "Popen", "check_call"}
 
 
@@ -42,9 +39,9 @@ class SubprocessEncodingTest(unittest.TestCase):
             for path in sorted(base.rglob("*.py")):
                 directories = path.relative_to(ROOT).parts[:-1]
                 if any(segment.startswith(".") for segment in directories):
-                    continue  # dot-prefixed directory segment (e.g. .venv, .mimocode)
+                    continue
                 if "node_modules" in directories or "upstream" in directories:
-                    continue  # vendored / upstream trees
+                    continue
                 files.append(path)
         return files
 
@@ -82,7 +79,6 @@ class SubprocessEncodingTest(unittest.TestCase):
                     f'{relative}:{node.lineno}: subprocess.{call_name}(text=True) must pass '
                     f'encoding="utf-8" explicitly (found: {found})'
                 )
-        # The walker must actually reach calls; an empty scan would pass vacuously.
         self.assertGreater(checked, 0)
         self.assertEqual([], violations)
 

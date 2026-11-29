@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// 自检:检查插件运行依赖的各个环节,定位"速率行不见了"之类的问题。
-// 用法:
-//   node scripts/doctor.mjs           人类可读
-//   node scripts/doctor.mjs --json    JSON(供程序消费)
-// 退出码:存在 ❌ 项时为 1,否则 0。
 
 import fs from "node:fs";
 import os from "node:os";
@@ -20,7 +15,6 @@ const STATE_FILE =
 const CONFIG_FILE = path.join(HOME, ".zcode", "tps-monitor.config.json");
 const PID_FILE = path.join(HOME, ".zcode", "tps-monitor.dashboard.pid");
 
-// 钩子查询依赖的列(model_usage 表)
 const REQUIRED_COLS = [
   "session_id", "status", "query_source", "model_id",
   "output_tokens", "reasoning_tokens", "input_tokens", "cache_read_input_tokens",
@@ -49,7 +43,6 @@ async function dbCheck() {
   }
   let db;
   try {
-    // 动态加载,避免不支持 node:sqlite 的 Node 在 import 阶段就崩
     const { DatabaseSync } = await import("node:sqlite");
     db = new DatabaseSync(DB_PATH, { readOnly: true });
   } catch (e) {
@@ -92,7 +85,6 @@ function stateFileCheck() {
   try {
     const st = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
     const age = Math.round((Date.now() - (st.ts || 0)) / 60000);
-    // ts 是「本问统计」--current 守卫的依据:缺失则守卫退化为放行,可能显示旧数据
     const hasTs = Number.isFinite(st.ts);
     return {
       name: "会话状态文件",
@@ -129,7 +121,7 @@ function configCheck() {
 function dashboardCheck() {
   try {
     const pid = Number(fs.readFileSync(PID_FILE, "utf8").trim());
-    process.kill(pid, 0); // 探活
+    process.kill(pid, 0);
     const stopCmd = process.platform === "win32" ? `taskkill /PID ${pid} /F` : `kill ${pid}`;
     return {
       name: "大屏进程",
@@ -152,7 +144,6 @@ export async function runDoctor() {
   return { checks: results, failed: results.filter((r) => !r.ok).length };
 }
 
-// --- CLI ---
 if (process.argv[1] && process.argv[1].endsWith("doctor.mjs")) {
   const report = await runDoctor();
   if (process.argv.includes("--json")) {

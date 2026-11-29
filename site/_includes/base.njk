@@ -70,8 +70,6 @@
       --motion-change: 160ms;
       --motion-expand: 240ms;
       --motion-ease: cubic-bezier(.23, 1, .32, 1);
-      /* State and opacity lean forward; anything that travels a distance
-         (a disclosure's box, an anchor glide, a tilt settle) starts and settles gently. */
       --motion-move: cubic-bezier(.4, 0, .2, 1);
       --az-bg: #f6f5f2;
       --az-bg-2: #eeece8;
@@ -167,8 +165,6 @@
         animation: route-enter var(--motion-change) var(--motion-ease) both;
       }
     }
-    /* Resting underlines stay legible on every surface, then answer the pointer
-       with the shared feedback curve. */
     a {
       color: var(--az-accent);
       text-decoration: underline;
@@ -215,7 +211,6 @@
         backdrop-filter: none;
       }
     }
-    /* Paint-only elevation avoids WebKit opacity-layer teardown jumps. */
     @media (min-width: 46rem) {
       .site-head[data-elevated] {
         box-shadow: var(--az-shadow-head);
@@ -592,7 +587,6 @@
         }).observe(top);
       }
 
-      // Header hover/focus sliding indicator on wide fine-pointer viewports.
       const nav = document.querySelector(".site-head nav");
       if (nav) {
         const indicator = document.createElement("span");
@@ -705,7 +699,6 @@
         if (document.hidden) for (const settle of settleDisclosures) settle();
       });
 
-      // Arrival answers "where did I land" once, fading softly if interrupted.
       let arrival = [];
       let marked = [];
       let retiring = false;
@@ -813,7 +806,6 @@
             if (arrived) scrollTo(0, to);
             resolve(arrived);
           };
-          // A distant heading can confirm arrival without sweeping past unrelated content.
           if (distance < 1 || distance > innerHeight) {
             settle(true);
             return;

@@ -27,8 +27,6 @@ export const messages = {
   en: { pending: "Copying…", success: "Copied", error: "Copy failed. Select and copy the text below." },
 };
 
-// Render the real templates/macros and base layout, including the source page's
-// computed feed path. No generated _site directory or network is needed.
 export function renderPage(kind, lang, sourceId, overrides = {}) {
   const key = JSON.stringify([kind, lang, sourceId, overrides]);
   if (rendered.has(key)) return rendered.get(key);
@@ -75,10 +73,6 @@ export function controls(root) {
   });
 }
 
-// Run production code, not a replica of its handlers. Only browser boundaries
-// (clipboard, media query, style tokens, timers) are controlled. Base-layout and
-// catalog-search scripts are outside these copy tests; layout/permissions and
-// native disclosure keyboard activation still require browser experience review.
 export function startPage(page, { clipboard = true } = {}) {
   const { document, window } = parsePage(page);
   const writes = [];
@@ -120,7 +114,6 @@ export function expectStatus(control, state, lang) {
 export async function settle(write, outcome = "success") {
   if (outcome === "success") write.resolve();
   else write.reject(new Error("Clipboard permission denied"));
-  // The event listener awaits a promise from this realm inside its VM realm.
   await Promise.resolve();
   await Promise.resolve();
 }

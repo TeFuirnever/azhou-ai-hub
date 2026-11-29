@@ -1,3 +1,2 @@
-# Repository-safe defaults for maintainer and coding-agent worktree leases.
 max_trees = 8
 vcs = "git"

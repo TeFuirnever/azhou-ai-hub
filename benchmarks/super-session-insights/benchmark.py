@@ -31,8 +31,6 @@ S6 = "66666666-6666-6666-6666-666666666666"
 ALPHA = "-Users-test-dev-alpha"
 BETA = "-Users-test-dev-beta"
 
-# Secret-shaped strings are assembled at check time so no credential shape is
-# ever checked into the repository; the store only exists in a temp dir.
 SEED_SK = "sk-" + "FAKE" * 12
 SEED_GHP = "ghp" + "_" + "0123456789abcdef" * 3
 SEED_AKIA = "AKIA" + "0" * 16
@@ -399,8 +397,6 @@ def build_store(root: Path) -> None:
         json.dumps({"meta": {"status": "done"}, "messages": []}, ensure_ascii=False),
         encoding="utf-8",
     )
-    # populated-but-unrecognized zcode shapes (#168): the fail-closed hold
-    # must not move even when the store looks richer
     (zcode_dir / "session-data.json").write_text(
         json.dumps({"meta": {"status": "done"}, "messages": []}, ensure_ascii=False),
         encoding="utf-8",
@@ -544,8 +540,6 @@ def cmd_check(_: argparse.Namespace) -> int:
             errors.append(f"fail-closed section drift for zcode: {zcode_section}")
         if aggregate["holds"] != ["zcode unsupported"]:
             errors.append(f"holds drift: {aggregate['holds']}")
-        # zcode fail-closed delivery (#168): the hold stays regardless of how
-        # populated or plausible the unrecognized store looks
         zcode_detect = cli_json("detect", "--harness", "zcode", "--store-root", str(store))
         zcode_detect_entry = zcode_detect["harnesses"]["zcode"]
         if (
@@ -610,7 +604,6 @@ def cmd_check(_: argparse.Namespace) -> int:
         if digest_third == digest_first:
             errors.append("composite digest did not change after a fixture file content change")
 
-        # --- incremental metadata cache (#167) ----------------------------
         cache_cwd = Path(directory) / "cache-cwd"
         cache_cwd.mkdir()
         cache_path = cache_cwd / ".azhou" / "super-session-insights" / "metadata-cache.json"
@@ -677,8 +670,6 @@ def cmd_check(_: argparse.Namespace) -> int:
         if codex_warm_out != codex_cold_out:
             errors.append("cache: warm codex output differs from the cold run")
 
-        # A hit whose entry lost consumed fields (or carries wrong types) must
-        # be a cache miss: re-parse and reproduce the cold output byte for byte.
         def store_key(harness: str) -> str:
             resolved = str(store.resolve())
             return hashlib.sha256(f"{harness}\n{resolved}".encode("utf-8")).hexdigest()
@@ -834,7 +825,6 @@ def cmd_check(_: argparse.Namespace) -> int:
         if numeric_keys:
             errors.append(f"zcode fail-closed section carries speculative metrics: {sorted(numeric_keys)}")
 
-        # --- roast tone (#164): presentation-only tone over one number set --
         roast_report = out_dir / "report-roast.md"
         roast_receipt = cli_json(
             "report", "--aggregate", str(plain_aggregate), "--out", str(roast_report), "--tone", "roast"

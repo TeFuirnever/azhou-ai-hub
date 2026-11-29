@@ -16,7 +16,6 @@ ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 
 
 def thread_id(meta):
-    # openai/session is an anonymized correlation ID, unsuitable for local file lookup.
     fields = meta.get("x-codex-turn-metadata", {})
     if isinstance(fields, str):
         try:
@@ -45,8 +44,6 @@ def rollout_path(home, sid):
     if len(paths) == 1:
         return paths[0]
     if paths:
-        # Desktop can keep both an old rollout and a suffixed continuation.
-        # Pick one only when the host's read-only index identifies the exact path.
         db = home / "state_5.sqlite"
         if db.is_file():
             try:

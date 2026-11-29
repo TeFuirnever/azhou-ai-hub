@@ -50,7 +50,6 @@ def skill_description(skill: Path) -> str:
 
 class PstackDistributionContractTest(unittest.TestCase):
     def test_harness_ci_parity_detects_untracked_generator_outputs(self) -> None:
-        # A clean git diff alone does not notice a newly generated file.
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("git diff --exit-code -- harness/", workflow)
         self.assertIn("git ls-files --others --exclude-standard -- harness/", workflow)
@@ -166,10 +165,6 @@ class PstackDistributionContractTest(unittest.TestCase):
     def test_hub_portable_orchestration_overlays_preserve_recovery_and_gates(self) -> None:
         overlay = PACKAGE / "hub-skills/poteto-mode/playbooks"
         pristine = PACKAGE / "pstack/skills/poteto-mode/playbooks"
-        # Upstream sunset its orchestrate playbook before the 0.15.43 pin and
-        # the Hub followed on 2026-11-19: no orchestrate playbook ships
-        # anywhere. autopilot-full keeps a pristine counterpart the overlay
-        # must differ from.
         self.assertFalse((pristine / "orchestrate.md").exists())
         self.assertFalse((overlay / "orchestrate.md").exists())
         self.assertTrue((pristine / "autopilot-full.md").is_file())
@@ -197,8 +192,6 @@ class PstackDistributionContractTest(unittest.TestCase):
         self.assertTrue((tree / "agents/comment-sicko.md").is_file())
 
     def test_statechart_scanner_helpers_remain_test_only_and_identical(self) -> None:
-        # Security-review boundary: these are test oracles, not HTML sanitizers.
-        # This asserts only static import separation, not arbitrary DOM safety.
         source = PACKAGE / "pstack/skills/statechart/scripts"
         flagged = ("labels.ts", "cli.test.ts", "differential.test.ts")
         for host in ("claude-code", "codex", "zcode", "skills-root"):
@@ -219,11 +212,6 @@ class PstackDistributionContractTest(unittest.TestCase):
                                       f"{host}: production code imports test oracle {file}")
 
     def test_hub_distribution_version_follows_the_re_pinned_upstream(self) -> None:
-        # Since the 2026-11-18 re-pin, the pristine tree itself carries a
-        # version newer than every past Hub stamp, so the distribution takes
-        # the upstream version directly (#372 precedent) and the stamp
-        # patches are gone from the queue. A future Hub-only payload change
-        # re-introduces a stamp past the then-current pin.
         pinned = json_file(PACKAGE / "pstack/plugin.json")
         hub = json_file(PACKAGE / "hub-package.json")
         native_marketplace = json_file(PACKAGE / ".claude-plugin/marketplace.json")
@@ -293,8 +281,6 @@ class PstackDistributionContractTest(unittest.TestCase):
         commands = {p.stem for p in (payload / "commands").glob("*.md")}
         self.assertEqual(len(commands), EXPECTED_COMMANDS)
         self.assertTrue(commands <= skills_for("zcode"))
-        # The bundled payload carries the full inventory, so ZCode no longer
-        # needs shared-root links to serve these skills.
         bundled = skills_for(f"zcode-plugin/{EXPECTED_PLUGIN}")
         self.assertEqual(len(bundled), EXPECTED_SKILLS)
         self.assertEqual(bundled, skills_for("zcode"))
@@ -324,8 +310,6 @@ class PstackDistributionContractTest(unittest.TestCase):
                          {".zcode-plugin", "commands", "skills", "agents", "docs",
                           "LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos",
                           "NOTICE.md", "NOTICE-skills.md", "README.md"})
-        # Standalone distribution: the component notices the bundled Cursor
-        # Team Kit and thermos skills require travel inside the payload.
         for notice in ("NOTICE.md", "NOTICE-skills.md",
                        "LICENSE-cursor-team-kit", "LICENSE-thermos"):
             with self.subTest(notice=notice):
@@ -334,9 +318,6 @@ class PstackDistributionContractTest(unittest.TestCase):
 
 
     def test_copilot_setup_overlay_cites_only_existing_setup_steps_and_anchors(self) -> None:
-        # The Hub-authored Copilot overlay outlived the fork-era setup-pstack
-        # (ten steps plus a Models section); its references must resolve
-        # against the setup-pstack SKILL.md it ships beside.
         overlay = PACKAGE / "hub-skills/setup-pstack/copilot.md"
         source = overlay.read_text(encoding="utf-8")
         for host in ("claude-code", "codex", "zcode", "skills-root"):

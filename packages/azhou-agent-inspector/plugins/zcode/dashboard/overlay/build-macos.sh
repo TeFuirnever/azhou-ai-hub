@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-#
-# build-macos.sh —— 用 swiftc 编译 OverlayPanel.swift 并组装 OverlayPanel.app
-#
-# 用法:./build-macos.sh
-# 产物:./build/OverlayPanel.app(Contents/MacOS/OverlayPanel 二进制 + Contents/Info.plist)
-# 特性:幂等(每次全量重建,先清理旧产物);任何一步失败立即以非零码退出。
 
 set -euo pipefail
 
-# 定位到脚本所在目录(overlay/),保证在任意工作目录下执行都正确
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
@@ -18,7 +11,6 @@ APP_DIR="build/${APP_NAME}.app"
 CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 
-# ---- 前置检查 ----
 if ! command -v swiftc >/dev/null 2>&1; then
     echo "[build-macos] 错误:未找到 swiftc,请先安装 Xcode Command Line Tools(xcode-select --install)" >&2
     exit 1
@@ -28,14 +20,10 @@ if [ ! -f "$SWIFT_SOURCE" ]; then
     exit 1
 fi
 
-# ---- 幂等:先清理旧产物,再全量重建 ----
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR"
 
-# ---- 1) swiftc 编译(Swift 6 语言模式;AppKit/WebKit 由 import 自动链接)----
 echo "[build-macos] swiftc 编译 ${SWIFT_SOURCE}(-swift-version 6)……"
-#   -parse-as-library:允许源文件使用 @main(否则单文件被当作含顶层代码的 main 文件)
-#   -target arm64-apple-macos12.0:部署目标 macOS 12,与 Info.plist 的 LSMinimumSystemVersion 一致
 swiftc \
     -swift-version 6 \
     -parse-as-library \
@@ -44,7 +32,6 @@ swiftc \
     -o "${MACOS_DIR}/${APP_NAME}" \
     "$SWIFT_SOURCE"
 
-# ---- 2) 组装 Info.plist(LSUIElement=true:无 Dock 图标、无菜单栏)----
 echo "[build-macos] 生成 Info.plist……"
 cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

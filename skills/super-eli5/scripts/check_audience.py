@@ -68,11 +68,11 @@ def _is_cjk_word(char: str) -> bool:
     """Return True for characters that each count as one word on their own."""
     code = ord(char)
     return (
-        0x4E00 <= code <= 0x9FFF  # CJK Unified Ideographs
-        or 0x3400 <= code <= 0x4DBF  # Extension A
-        or 0xF900 <= code <= 0xFAFF  # Compatibility Ideographs
-        or 0x3040 <= code <= 0x30FF  # Hiragana and Katakana
-        or 0xAC00 <= code <= 0xD7AF  # Hangul syllables
+        0x4E00 <= code <= 0x9FFF
+        or 0x3400 <= code <= 0x4DBF
+        or 0xF900 <= code <= 0xFAFF
+        or 0x3040 <= code <= 0x30FF
+        or 0xAC00 <= code <= 0xD7AF
     )
 
 

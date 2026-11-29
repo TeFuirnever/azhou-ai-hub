@@ -143,6 +143,8 @@ python scripts/azhou_hub.py setup --skill super-repo-pedant --target /absolute/p
 python scripts/azhou_hub.py verify
 ~~~
 
+Repository verification uses the pinned comment lexer from the [contributor setup](CONTRIBUTING.md#start).
+
 See the [complete deterministic test suite](docs/foundations.md#commands) and [verification basis](docs/skill-evidence.md).
 
 </details>

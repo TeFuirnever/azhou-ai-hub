@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>阿舟 Agent 工作台 · ZCode</title>
 <script>
-  /* 主题预置:样式应用前读持久化选择,避免日间用户看到暗色闪屏 */
   try {
     var t = localStorage.getItem("zcode-tps-theme");
     if (t === "light" || (t !== "dark" && matchMedia("(prefers-color-scheme: light)").matches))
@@ -60,7 +59,6 @@
   }
   .shell { position: relative; z-index: 1; max-width: 1480px; margin: 0 auto; padding: clamp(0.75rem, 3vw, 1.5rem); }
 
-  /* --- 头部 --- */
   .top { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.875rem; }
   .brand { display: flex; flex: 1 1 12rem; min-width: 0; align-items: center; gap: 0.625rem; }
   .brand img { flex: none; width: 40px; height: 40px; border-radius: 0.5rem; }
@@ -72,7 +70,6 @@
   .live[data-state="live"] .dot { background: var(--em); }
   .live[data-state="disconnected"] .dot { background: var(--rd); }
 
-  /* --- 总览条 --- */
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 10px; margin: 22px 0 14px; }
   .chip { border: 1px solid var(--hair); background: var(--surface); border-radius: 0.75rem; }
   .chip .in {
@@ -108,7 +105,6 @@
   }
   .theme-toggle:active { background: var(--core2); }
 
-  /* 详情区 */
   .dhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .dhead .nm { font-size: 1.125rem; font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
   .state {
@@ -150,7 +146,6 @@
   .chartbox .cap span:last-child { margin-left: auto; font-family: var(--mono); }
   #chart { width: 100%; height: 230px; display: block; }
 
-  /* 系统条 */
   .sys { display: flex; gap: 0.75rem 1.5rem; flex-wrap: wrap; align-items: center; margin-top: 14px; padding: 13px 18px;
     border: 1px solid var(--hair); border-radius: 0.75rem; background: var(--surface); font-size: 12px; color: var(--dim); }
   .sys-readings { display: contents; }
@@ -369,7 +364,6 @@ const translations = {
 let language = "zh-CN", copy = translations[language];
 let lastSessions, lastSystem, connection = "connecting";
 
-/* ---------- 日间/夜间主题 ---------- */
 const themeBtn = $("themeBtn");
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
@@ -382,7 +376,7 @@ themeBtn.addEventListener("click", () => {
   theme = theme === "light" ? "dark" : "light";
   try { localStorage.setItem("zcode-tps-theme", theme); } catch {}
   applyTheme(theme);
-  chartSig = ""; drawChart(); // 曲线颜色随主题重取
+  chartSig = ""; drawChart();
 });
 
 const fmtCompact = (n) => {
@@ -404,10 +398,8 @@ function sessionRate(s) {
   return null;
 }
 
-/* ---------- 聚焦详情 ---------- */
 let chartHist = [], chartSig = "", detailSig = "";
 
-// 画布取色:每次绘制现读 CSS 变量,主题切换即生效(不缓存,避免主题状态滞留)
 function chartPalette() {
   const s = getComputedStyle(document.documentElement);
   return {
@@ -448,7 +440,7 @@ function drawChart() {
     ctx.fillText(Math.round(max - ((max - min) * g) / 3), w - right + 8, gy + 3);
   }
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, pal.soft); grad.addColorStop(1, pal.soft.replace(/,\s*[\d.]+\)$/, ",0)")); // 同色透明收尾
+  grad.addColorStop(0, pal.soft); grad.addColorStop(1, pal.soft.replace(/,\s*[\d.]+\)$/, ",0)"));
   ctx.beginPath();
   data.forEach((v, i) => { const px = x(i), py = y(v); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
   ctx.lineTo(x(data.length - 1), h - bottom); ctx.lineTo(x(0), h - bottom); ctx.closePath();
@@ -564,7 +556,6 @@ function syncHostLanguage() {
   clock();
 }
 
-/* ---------- 轮询 ---------- */
 let languageHost;
 async function readDashboardData(name, signal) {
   const host = window.zcode;

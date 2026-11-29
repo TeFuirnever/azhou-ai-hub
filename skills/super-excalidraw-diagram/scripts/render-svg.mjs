@@ -1,8 +1,3 @@
-// Render a diagram to hand-drawn style SVG using roughjs (excalidraw's sketch
-// engine) + embedded Virgil font when available.
-// Usage: node render-svg.mjs <input.(excalidraw|json)> <out.svg>
-// Input may be a native .excalidraw scene ({"type":"excalidraw","elements":[...]})
-// or a simplified element array (same schema as to-excalidraw.mjs input).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -27,7 +22,6 @@ try {
 }
 
 const FONT = "Virgil, 'Comic Sans MS', 'Segoe Print', cursive";
-// Official fontFamily ids → CSS stacks (see references/element-types.md)
 const FONT_STACKS = {
   1: "Virgil, 'Comic Sans MS', 'Segoe Print', cursive",
   2: "Helvetica, 'Liberation Sans', Arial, sans-serif",
@@ -36,7 +30,6 @@ const FONT_STACKS = {
 };
 const fontStack = (f) => FONT_STACKS[f] ?? FONT_STACKS[1];
 
-// Official Excalifont subsets (excalidraw repo packages/excalidraw/fonts/Excalifont/index.ts)
 const EXCALIFONT_SUBSETS = [
   ['a88b72a24fb54c9f94e3b5fdaa7481c9', 'U+20-7e,U+a0-a3,U+a5-a6,U+a8-ab,U+ad-b1,U+b4,U+b6-b8,U+ba-ff,U+131,U+152-153,U+2bc,U+2c6,U+2da,U+2dc,U+304,U+308,U+2013-2014,U+2018-201a,U+201c-201e,U+2020,U+2022,U+2024-2026,U+2030,U+2039-203a,U+20ac,U+2122,U+2212'],
   ['be310b9bcd4f1a43f571c46df7809174', 'U+100-130,U+132-137,U+139-149,U+14c-151,U+154-17e,U+192,U+1fc-1ff,U+218-21b,U+237,U+1e80-1e85,U+1ef2-1ef3,U+2113'],
@@ -112,9 +105,6 @@ const track = (x0, y0, x1, y1) => {
   bounds.maxX = Math.max(bounds.maxX, x1); bounds.maxY = Math.max(bounds.maxY, y1);
 };
 const chunks = [];
-// Wrap text to maxW so bound labels stay inside their container (the official
-// engine auto-wraps; this mirrors it for the local renderer). Word-based, keeps
-// manual \n. Virgil runs wider than Helvetica — budget 0.62 × fontSize per char.
 const wrapTo = (body, size, maxW) => {
   const charW = size * 0.62;
   const out = [];
@@ -140,7 +130,6 @@ const text = (cx, cy, body, size, fill, anchor, ff = 1, maxW = 0) => {
 };
 
 for (const e of elements) {
-  // harden against string coordinates (string + number concat explodes bounds)
   for (const k of ['x', 'y', 'width', 'height', 'fontSize']) {
     if (e[k] != null && typeof e[k] !== 'number') e[k] = Number(e[k]) || 0;
   }

@@ -26,6 +26,7 @@ LAUNCH_FAILURE_EXIT = 127
 def commands(python: str) -> list[tuple[str, list[str]]]:
     return [
         ("repository policy", [python, "scripts/check_repository.py"]),
+        ("source comment ratchet", [python, "scripts/check_comments.py"]),
         (
             "retired-surface reverse scan",
             [python, "scripts/check_retired_surfaces.py"],

@@ -15,12 +15,8 @@ export async function until(predicate, description, timeout = 10_000) {
   throw new Error(`Timed out: ${description}`);
 }
 
-// A fresh headless process, profile and browser context keep these checks apart
-// from personal browser sessions. CDP supplies real input and permission APIs.
 export async function launchChrome() {
   const profile = await mkdtemp(join(tmpdir(), "azhou-site-browser-"));
-  // Headless runners may have no physical mouse. Match the desktop input this suite sends.
-  // Chromium's pointer and hover bitfields use 4 for fine and 2 for hover.
   const desktopPointer = "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
   const args = ["--headless", "--no-first-run", "--disable-background-networking",
     "--disable-dev-shm-usage", "--remote-debugging-port=0", desktopPointer, `--user-data-dir=${profile}`, "about:blank"];
@@ -103,9 +99,6 @@ export async function launchChrome() {
             if (message.method === "Target.attachedToTarget") {
               const worker = message.params.sessionId;
               sessions.add(worker);
-              // Pagefind fetches its WASM and fragments from a worker. Observe
-              // that target before resuming it so an empty page-only network
-              // log cannot conceal a missing or substituted real index.
               (async () => {
                 await send("Network.enable", {}, worker);
                 await send("Runtime.enable", {}, worker);

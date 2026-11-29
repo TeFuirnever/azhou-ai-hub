@@ -158,8 +158,6 @@ def write_private_file(path: Path, text: str, *, base: Path) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags, 0o600)
     if hasattr(os, "fchmod"):
-        # The mode argument only applies at creation; re-assert it so an
-        # over-written report cannot keep a broader mode from an older run.
         os.fchmod(descriptor, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(text)
@@ -186,14 +184,6 @@ def harness_store_present(harness: str, root: Path) -> bool:
     return markers[harness].is_dir()
 
 
-# --- metadata cache ------------------------------------------------------
-#
-# The cache makes the second aggregate run fast. It lives in the invoking
-# project's gitignored runtime-state namespace (never inside the read-only
-# session store), keys entries by per-file mtime+size, and stores only
-# metadata and aggregate-grade fields: the first-prompt text (transcript
-# text) is replaced by its SHA-256, which still pins repeated-prompt
-# detection. Deleting the cache rebuilds it without changing any report.
 
 
 def empty_metadata_cache() -> dict[str, Any]:
@@ -247,9 +237,6 @@ def cache_store_section(cache: dict[str, Any], harness: str, root: Path) -> dict
     return section
 
 
-# Fields every scanner consumes from a cache hit. A hit missing any of them,
-# or carrying a wrong type, is a miss: the file is re-parsed and the entry
-# rewritten, so a damaged cache can never masquerade as zero counts.
 CACHED_METADATA_TYPES: dict[str, tuple[type, ...]] = {
     "session_id": (str,),
     "start": (str, type(None)),
@@ -292,7 +279,6 @@ def cached_metadata(
         return None
     tool_calls = metadata["tool_calls"]
     if any(not isinstance(name, str) or not isinstance(count, int) for name, count in tool_calls.items()):
-        # Nested corruption: the aggregate consumes name->count arithmetic.
         return None
     return dict(metadata)
 
@@ -302,7 +288,6 @@ def cache_entry(metadata: dict[str, Any], mtime_ns: int, size: int) -> dict[str,
     return {"mtime_ns": mtime_ns, "size": size, "metadata": stored}
 
 
-# --- Claude Code adapter -------------------------------------------------
 
 
 def claude_session_files(root: Path, project: str | None) -> list[tuple[Path, str]]:
@@ -421,16 +406,6 @@ def parse_session_file(path: Path) -> dict[str, Any]:
     return parsed
 
 
-# --- Codex adapter --------------------------------------------------------
-#
-# Store layout verified locally (2026-09): dated rollout files under
-# ``<store-root>/sessions/YYYY/MM/DD/rollout-*.jsonl``. Each line is one
-# JSON record (``session_meta`` / ``response_item`` / ``event_msg`` /
-# ``turn_context`` / ...). Only user-authored activity enters the
-# statistics: subagent rollouts (``thread_source != "user"``), developer
-# messages and injected user text (environment context, tag-wrapped
-# bookkeeping notifications) are skipped. Codex exposes no verified
-# API-error marker, so ``errors`` stays 0 for this adapter.
 
 
 def codex_session_files(root: Path, project: str | None) -> list[Path]:
@@ -796,8 +771,6 @@ def aggregate_sessions(
 def build_aggregate(args: argparse.Namespace) -> dict[str, Any]:
     harnesses: dict[str, Any] = {}
     holds: list[str] = []
-    # Excerpt runs bypass the cache: they need the first-prompt text, which
-    # the cache deliberately never stores.
     cache = load_metadata_cache(Path.cwd()) if not args.include_excerpts else None
     for harness in selected_harnesses(args.harness):
         root = store_root(harness, args.store_root)
@@ -828,7 +801,6 @@ def build_aggregate(args: argparse.Namespace) -> dict[str, Any]:
     return aggregate
 
 
-# --- subcommands ---------------------------------------------------------
 
 
 def cmd_detect(args: argparse.Namespace) -> int:
@@ -940,7 +912,6 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
     return 0
 
 
-# --- report --------------------------------------------------------------
 
 
 def read_aggregate(path: str | None) -> dict[str, Any]:
@@ -1177,7 +1148,6 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
-# --- argument parsing ----------------------------------------------------
 
 
 def add_common(parser: argparse.ArgumentParser) -> None:
@@ -1259,9 +1229,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def _force_utf8_stdio() -> None:
-    # Console pipes inherit the host locale codec (cp1252 under Git Bash on
-    # Windows, #236); every byte this CLI exchanges over stdio is UTF-8 by
-    # contract, so the streams are reconfigured before any I/O happens.
     for stream in (sys.stdout, sys.stderr, sys.stdin):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:

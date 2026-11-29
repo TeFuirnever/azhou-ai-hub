@@ -16,8 +16,6 @@ CLI = ROOT / "skills" / "super-session-insights" / "scripts" / "session_insights
 
 
 def load_benchmark_module():
-    # Load under a unique name: other test modules import their own benchmark
-    # modules, and sys.modules must not collide.
     spec = importlib.util.spec_from_file_location("session_insights_benchmark", BENCHMARK)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -50,9 +48,6 @@ class SessionInsightsBenchmarkTest(unittest.TestCase):
 
 class SessionInsightsBenchmarkConsoleTest(unittest.TestCase):
     def test_check_passes_under_cp1252_parent_locale(self) -> None:
-        # The benchmark harness pipes the CLI's UTF-8 output through its own
-        # locale decoder (T6 receipt follow-up, #236); the harness pipes are
-        # pinned to UTF-8 so a cp1252 parent cannot crash the reader thread.
         env = dict(os.environ, PYTHONIOENCODING="cp1252")
         result = subprocess.run(
             [sys.executable, str(BENCHMARK), "check"],
@@ -84,9 +79,6 @@ class SessionInsightsCliTest(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_aggregate_excerpts_print_utf8_under_cp1252_console(self) -> None:
-        # Git Bash piped stdio on windows-latest defaults to the cp1252 ANSI
-        # codec (T6 receipt, #236); excerpt text must survive the console
-        # locale instead of dying in print().
         env = dict(os.environ, PYTHONIOENCODING="cp1252")
         result = subprocess.run(
             [
@@ -139,7 +131,6 @@ class SessionInsightsCliTest(unittest.TestCase):
         self.assertNotIn("session_count", zcode)
 
     def test_zcode_hold_survives_populated_unrecognized_shapes(self) -> None:
-        # #168: populated-but-unrecognized store shapes must not move the hold
         detected = run_cli("detect", "--harness", "zcode", "--store-root", str(self.store))
         self.assertEqual(0, detected.returncode, detected.stderr)
         entry = json.loads(detected.stdout)["harnesses"]["zcode"]
@@ -209,7 +200,6 @@ class SessionInsightsCliTest(unittest.TestCase):
         self.assertEqual(0, codex_metadata.returncode, codex_metadata.stderr)
         codex_payload = json.loads(codex_metadata.stdout)
         self.assertEqual("ok", codex_payload["status"])
-        # metadata lists every parsed session without window trimming
         self.assertEqual(3, len(codex_payload["sessions"]))
         for session in codex_payload["sessions"]:
             self.assertNotIn("cwd", session)
@@ -527,8 +517,6 @@ class SessionInsightsPrivateStateTest(unittest.TestCase):
         )
         report_path = namespace / "super-session-insights" / "report-2026-09-09.md"
         self.assertEqual(0o600, report_path.stat().st_mode & 0o777)
-        # Re-running over an existing broader-mode report must reassert 0600,
-        # not preserve the old mode through O_TRUNC (review follow-up, #308).
         report_path.chmod(0o644)
         overwrote = self.run_cli_with_umask(
             0o022, "report", "--aggregate", str(aggregate_path), cwd=self.cwd

@@ -22,8 +22,6 @@ ROOT = Path(__file__).parents[1]
 SKILL_DIR = ROOT / "skills" / "super-imagegen"
 SKILL = SKILL_DIR / "SKILL.md"
 
-# Registered 2026-11-16 maintainer-host snapshot of the private install.
-# Observation pins in provenance, never a redistribution.
 BASELINE_DATE = "2026-11-16"
 BASELINE_SKILL_MD_SHA256 = "0dcca3866f5ec6910040d639f92fc2b01785f6c3baeb9f6ec9f43e16d8b1a92d"
 BASELINE_CLI_SHA256 = "681ea164c306d8ee3a0500e279485c5a256eb6c26ef3d565a9e294b405dad5d0"
@@ -165,9 +163,6 @@ class SuperImagegenPackageTest(unittest.TestCase):
                 self.assertEqual(digest, _sha256(path), f"private baseline drifted: {relative}")
 
     def test_showcase_effect_image_is_metadata_sanitized(self) -> None:
-        # The generation pipeline embeds the scene prompt, local paths and
-        # runtime identity in eXIf/iTXt/tEXt chunks; the published showcase
-        # must carry none of them (sanitized before publishing, 2026-11-16).
         data = (ROOT / "assets" / "skills" / "super-imagegen-effect.png").read_bytes()
         pos = 8
         present = []

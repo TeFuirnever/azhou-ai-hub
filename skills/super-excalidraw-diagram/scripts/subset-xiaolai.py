@@ -69,7 +69,7 @@ def main() -> int:
     for f in sorted(FONTDIR.glob("*.woff2")):
         try:
             cmap = TTFont(f).getBestCmap() or {}
-        except Exception as e:  # broken subset file — skip, others cover the ranges
+        except Exception as e:
             print(f"  skip {f.name}: {e}", file=sys.stderr)
             continue
         if any(ord(c) in cmap for c in chars):
@@ -80,7 +80,6 @@ def main() -> int:
 
     import tempfile
 
-    # single covering file: Merger is built for >=2 fonts; load it directly
     merged = TTFont(next(iter(covering))) if len(covering) == 1 else Merger().merge([str(f) for f in covering])
     tmp = Path(tempfile.mkdtemp(prefix="xiaolai-")) / "merged.ttf"
     try:
@@ -99,8 +98,6 @@ def main() -> int:
         shutil.rmtree(tmp.parent, ignore_errors=True)
 
     final_cmap = TTFont(args.output).getBestCmap() or {}
-    # Xiaolai exists to cover CJK; latin/digits render via Virgil, which sits
-    # first in the injected font-family chain — so only CJK coverage is required.
     missing = sorted(c for c in chars if ord(c) > 0x2E00 and ord(c) not in final_cmap)
     print(f"subset: {args.output} ({args.output.stat().st_size / 1024:.1f} KB)")
     if missing:

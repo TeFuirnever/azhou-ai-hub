@@ -12,12 +12,15 @@ Contributions start with a real task or observed failure and end with reproducib
 4. Run the repository gate before opening the PR:
 
 ~~~bash
+python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
 python3 scripts/verify.py
 ~~~
 
 The repository gate requires Python 3.11+. Excalidraw render/export work also follows its [locked dependency setup](skills/super-excalidraw-diagram/references/setup.md).
 
 Maintainer and coding-agent workflows that need parallel local checkouts follow the [Treehouse worktree policy](docs/worktree-policy.md). Ordinary contributors can continue to use a normal fork and focused task branch.
+
+The repository gate bans new comments across Hub-maintained source. Record design rationale in an ADR and use the project’s `delete-comment` workflow to remove legacy comments. See the [comment ratchet decision](docs/decisions/source-comment-ratchet.md).
 
 ### Component tests
 

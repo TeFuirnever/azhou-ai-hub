@@ -105,8 +105,7 @@ def export(src: Path, dst: Path, png_dst: Path | None, subset: Path | None) -> N
             if not isinstance(result, dict) or result.get("ok") is not True:
                 print(f"ERROR: {result}", file=sys.stderr)
                 sys.exit(1)
-            # drawScene resolves only after document.fonts.ready; settle once more.
-            page.wait_for_timeout(300)  # let injected fonts settle
+            page.wait_for_timeout(300)
             svg_html = page.evaluate(MUTATE_JS, font_b64) if font_b64 else page.evaluate(PLAIN_JS)
             dst.write_text(svg_html, encoding="utf-8")
             if png_dst:

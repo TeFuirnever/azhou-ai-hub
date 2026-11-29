@@ -1,22 +1,17 @@
-// 采集核心:CLI(scripts/collect.mjs)与 MCP server(mcp/tps-server.mjs)共用。
-// 零第三方依赖,要求 Node >= 18(全局 fetch)。
 
 import os from "node:os";
 
-// ---------- 工具 ----------
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const r1 = (v) => Math.round(v * 10) / 10;
 const r2 = (v) => Math.round(v * 100) / 100;
 
 export function resolveUrl(env = process.env) {
-  // 未配置的 user_config 占位符原样传入时视为未配置
   const url = (env.TPS_URL || "").trim();
   if (!url || url.startsWith("${")) return null;
   return url;
 }
 
-// ---------- 演示数据(随机游走,数值连续且逼真) ----------
 
 const demo = { tps: 820, p50: 12.4, err: 0.12 };
 
@@ -33,7 +28,6 @@ function demoStep() {
   };
 }
 
-// ---------- 远程接口(字段名宽松匹配,支持一层嵌套) ----------
 
 const TPS_KEYS = ["tps", "qps", "throughput", "transactionsPerSecond"];
 const LAT_KEYS = { p50: ["p50", "latency_p50"], p95: ["p95", "latency_p95"], p99: ["p99", "latency_p99"] };
@@ -73,7 +67,6 @@ export async function fetchRemoteMetrics(url, timeoutMs = 5000) {
   };
 }
 
-// ---------- 本机系统资源(Windows 下 loadavg 恒为 0,用 CPU 时间差采样) ----------
 
 function cpuTimes() {
   let idle = 0, total = 0;
@@ -102,7 +95,6 @@ async function systemMetrics() {
   try {
     hostUptimeHours = r1(os.uptime() / 3600);
   } catch {
-    // Some host sandboxes restrict the uptime syscall.
   }
   return {
     cpuPercent,
@@ -115,7 +107,6 @@ async function systemMetrics() {
   };
 }
 
-// ---------- 快照与采样 ----------
 
 export async function snapshot(env = process.env) {
   const url = resolveUrl(env);
@@ -172,7 +163,6 @@ export async function watch(seconds, env = process.env) {
   };
 }
 
-// ---------- 人类可读输出 ----------
 
 const GB = (mb) => (mb / 1024).toFixed(1);
 

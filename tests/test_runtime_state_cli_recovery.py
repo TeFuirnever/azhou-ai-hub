@@ -34,8 +34,6 @@ class RuntimeStateCliRecoveryTest(unittest.TestCase):
 
     @staticmethod
     def snapshot(root: Path) -> dict[str, bytes | None]:
-        # Include empty directories so leaked staging directories or Hub mutation
-        # locks cannot disappear from the preservation assertion.
         return {
             path.relative_to(root).as_posix(): None if path.is_dir() else path.read_bytes()
             for path in root.rglob("*")
@@ -113,7 +111,6 @@ class RuntimeStateCliRecoveryTest(unittest.TestCase):
             source = target / ".azhou-ai-hub/receipts"
             source.mkdir(parents=True)
             shutil.copy2(current, source / current.name)
-            # Recreate a legacy namespace using only this test's generated state.
             shutil.rmtree(target / ".azhou")
             self.assert_recovery(
                 HUB, ("migrate-receipts", "--target", target, "--json"), project, source, current.parent,

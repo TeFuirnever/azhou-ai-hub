@@ -44,10 +44,6 @@ UPSTREAM_BODY_SECTIONS = (
     "## More on writing in design",
 )
 UPSTREAM_INTRO_OPENING = "Approach this as the design lead at a design studio"
-# The contiguous embedded upstream region: the pinned upstream file's tail from
-# the intro sentence through upstream EOF (9,056 characters including the
-# upstream trailing newline — the intro plus all five sections), embedded
-# byte-identical between the brand protocol and the wrapper boundary sections.
 UPSTREAM_BODY_CHARS = 9056
 UPSTREAM_BODY_SHA256 = "2db4877f31dfe7ea245b55ee9cc2ddcb3ff022951f3d65031644c8b6e278bd86"
 UPSTREAM_BODY_TAIL = "Let each written element do exactly one job.\n"
@@ -88,9 +84,6 @@ class SuperFrontendDesignPackageTest(unittest.TestCase):
         self.assertEqual(sorted(offsets), offsets)
 
     def test_upstream_body_digest_is_pinned(self) -> None:
-        # Binds the embedded upstream region itself, not just its headings: any
-        # byte change inside the span (including the trailing newline boundary)
-        # changes the digest and fails the suite.
         start = self.text.index(UPSTREAM_INTRO_OPENING)
         span = self.text[start : start + UPSTREAM_BODY_CHARS]
         self.assertEqual(
@@ -171,10 +164,6 @@ class SuperFrontendDesignPackageTest(unittest.TestCase):
         )
 
     def test_showcase_effect_image_is_metadata_sanitized(self) -> None:
-        # The azhou-scenes local candidate pipeline embeds the scene prompt,
-        # local paths and runtime identity in eXIf/iTXt/tEXt chunks; the
-        # published showcase must carry none of them (sanitized before
-        # publishing, 2026-11-22).
         image = ROOT / "assets" / "skills" / "super-frontend-design-effect.png"
         self.assertEqual(SHOWCASE_SHIPPED_SHA256, hashlib.sha256(image.read_bytes()).hexdigest())
         data = image.read_bytes()

@@ -1,5 +1,3 @@
-// This module replaces only the Pagefind API boundary. The production search
-// script imports it through the rendered form's data-index attribute.
 let handlers;
 export const calls = { options: [], search: [] };
 

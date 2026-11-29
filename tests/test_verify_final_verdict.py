@@ -100,7 +100,6 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             {"FAILED: unit tests (exit 1)"},
             {line for line in err.splitlines() if line.startswith("FAILED:")},
         )
-        # Every gate runs to completion; the aggregate reflects all of them.
         self.assertEqual(len(commands(sys.executable)), len(runner.calls))
 
     def test_multiple_failures_aggregate_into_one_line(self) -> None:

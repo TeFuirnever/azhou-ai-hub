@@ -29,7 +29,7 @@ if str(SCRIPT_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIRECTORY))
 try:
     import azhou_runtime_state
-except ModuleNotFoundError:  # Direct `verify` fixtures intentionally copy only this file.
+except ModuleNotFoundError:
     azhou_runtime_state = None  # type: ignore[assignment]
 
 
@@ -50,8 +50,6 @@ LINK_SUPPORTS_DIR_FD = (
 IGNORED_PACKAGE_PARTS = {".git", ".omc", ".omx", ".venv", "__pycache__", "node_modules"}
 HOST_CONFIG_SUFFIXES = {".json", ".toml"}
 HOST_SKILL_PATH_PATTERN = re.compile(r"skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/")
-# Canonical renames whose host-side wiring is known to be left behind;
-# skills/super-azhou-doctor/references/host-migration.md keeps the human table.
 KNOWN_RENAMES = {
     "ci-test-reliability": "super-ci-test-reliability",
     "prose-standard": "super-prose-standard",
@@ -502,11 +500,7 @@ def info_payload(root: Path = ROOT) -> dict[str, Any]:
         "installable_skills": canonical_skills(root),
         "optional_integrations": ["pstack", "azhou-agent-inspector"],
         "integration_entry": "python scripts/azhou_hub.py integrations list --json",
-        # Keep this list limited to the five portable foundation commands. The
-        # receipt-owned lifecycle verbs are intentionally a separate contract.
         "primary_commands": COMMANDS,
-        # Backward-compatible v1 alias. Remove only through an explicitly
-        # approved schema migration.
         "commands": COMMANDS,
         "verification_command": "python3 scripts/verify.py",
         "support_matrix": "docs/support-matrix.md",
@@ -1479,8 +1473,6 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
             if name in KNOWN_RENAMES:
                 findings.append(f"residual install: {name} ({kind})")
             else:
-                # A foreign name with no rename record is somebody else's
-                # skill, not residue; surface it without degrading the check.
                 notes.append(f"foreign skill: {name} ({kind})")
 
     scanned_configs = 0
@@ -1500,9 +1492,6 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
             if name in KNOWN_RENAMES:
                 findings.append(f"stale hook path: {config.name}: {match.group(0)}")
                 continue
-            # Judge a foreign reference by its own target: an absolute path
-            # elsewhere on disk may be a legitimate shared skill, so only a
-            # reference whose resolvable target is missing is stale.
             referenced = _referenced_skill_directory(text, match)
             if (referenced is not None and referenced.is_dir()) or (host_root / "skills" / name).is_dir():
                 notes.append(f"non-canonical skill reference with an existing target: {config.name}: {match.group(0)}")
@@ -1559,7 +1548,6 @@ def _doctor_verify(root: Path) -> tuple[str, str]:
         except OSError as exc:
             read_error = exc
 
-    # A descendant can retain the pipe after the verifier exits. Bound both waits.
     reader = threading.Thread(target=drain_output, daemon=True)
     finished = False
     details = "verification interrupted"
@@ -1733,8 +1721,6 @@ def _treehouse_lease_snapshot(root: Path, boundary: Path) -> tuple[str, str]:
     ):
         raise RuntimeError("current repository has no usable recorded lease identity")
 
-    # Treehouse 3.1.8 quarantines entries whose seed inventory cannot be
-    # authenticated. Its digest covers the seed metadata, not the lease holder.
     key_path = state_path.parent / "treehouse-state.key"
     key_evidence: tuple[bytes, tuple[int, ...]] | None = None
     try:
@@ -2004,7 +1990,6 @@ def _setup_apply_command(root: Path, args: argparse.Namespace, plan_id: str) -> 
         command.extend(("--managed", "--receipt", str(args.receipt)))
     command.extend(("--apply", "--plan-id", plan_id))
     if os.name == "nt":
-        # PowerShell accepts typographic apostrophes as quote delimiters too.
         return "& " + " ".join(
             "'" + re.sub(r"['‘’‚‛]", lambda quote: quote[0] * 2, part) + "'" for part in command
         )
@@ -2280,8 +2265,6 @@ def change_scope(project: Path, base: str, head: str) -> dict[str, Any]:
     object_format = git("rev-parse", "--show-object-format").decode("ascii").strip()
     if object_format not in {"sha1", "sha256"}:
         raise ScopeError("unsupported Git object format")
-    # Do not call gettempdir(): its writable-directory probe creates a file
-    # before we have established that the candidate is outside every repo.
     temp_setting = next((os.environ[name] for name in ("TMPDIR", "TEMP", "TMP") if os.environ.get(name)), None)
     if temp_setting is None:
         if os.name == "nt":
@@ -2324,7 +2307,6 @@ def change_scope(project: Path, base: str, head: str) -> dict[str, Any]:
             "GIT_CONFIG_SYSTEM": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
         }
-        # Recreate the isolated index entries so copied stat-cache timestamps cannot hide edits.
         git("update-index", "-z", "--index-info", input_bytes=index_entries, isolated=True)
         first = snapshot()
         second = snapshot()
@@ -2435,7 +2417,6 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "integrations":
-        # Lazy import keeps independently copied Foundation verify fixtures valid.
         try:
             from . import azhou_integrations
         except ImportError:

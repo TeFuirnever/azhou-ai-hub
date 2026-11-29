@@ -36,9 +36,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Retired object 1 (deleted with ticket #445) and retired object 2 (deleted
-# with ticket #446). Any tracked or not-ignored untracked file under these
-# roots is a resurrection regardless of its content.
 RETIRED_PACKAGE_ROOTS = (
     "packages/agent-orchestration-kit/",
     "packages/codex-startup-animation/",
@@ -46,9 +43,6 @@ RETIRED_PACKAGE_ROOTS = (
     "skills/super-pdf/",
 )
 
-# Retired object 3: agent-skin's ZCode host layer, deleted with ticket #444.
-# The shared core and the Codex/DSH hosts survive; only these host-layer
-# files must never come back. The last five paths are retired Pet tooling.
 RETIRED_AGENT_SKIN_FILES = (
     "scripts/integration_startup_animation.py",
     "packages/agent-skin/Native/ZCodeSkinDriver.swift",
@@ -69,26 +63,14 @@ RETIRED_AGENT_SKIN_FILES = (
     "packages/agent-skin/tools/test-import-codex-pet.py",
 )
 
-# Live-reference tokens for the three retired objects. Kept precise on
-# purpose: the bare word "zcode" stays out because the zcode *harness*
-# (skills under ZCode, pstack targets, session-store adapters) is a living,
-# publicly declared surface unrelated to agent-skin's retired host layer,
-# and the frozen identifier strings below are masked before this search.
 RETIRED_REFERENCE_TOKENS = (
     ("super-pdf", re.compile(r"(?<![\w-])super[- _]pdf(?![\w-])", re.IGNORECASE)),
     ("Codex Pet tooling", re.compile(r"(?<![\w-])(?:manage|import|test|test-import)-codex-pet(?![\w-])")),
     ("Codex Pet theme path", re.compile(r"(?<![\w-])pet/theme\.json(?![\w-])")),
-    # agent-orchestration-kit: package name, deleted adapter script stem,
-    # and the deleted Kit-shared coexistence verdict seam (#445).
     ("agent-orchestration-kit", re.compile(r"(?<![\w-])agent-orchestration-kit(?![\w-])")),
     ("integration_model_router", re.compile(r"(?<![\w/])integration_model_router(?!\w)")),
     ("pstack_coexistence", re.compile(r"(?<!\w)pstack_coexistence(?!\w)")),
-    # codex-startup-animation: the legacy source root's name (#446). Path
-    # mentions ("packages/codex-startup-animation/") match on purpose.
     ("codex-startup-animation", re.compile(r"(?<![\w-])codex-startup-animation(?![\w-])")),
-    # agent-skin ZCode host surface: driver/runtime/transport symbols, the
-    # page-adapter path, the controller owner id, and the deleted test and
-    # runbook stems (#444).
     ("ZCodeSkin", re.compile(r"ZCodeSkin")),
     ("ZCodeRuntime", re.compile(r"ZCodeRuntime")),
     ("ZCodeTransport", re.compile(r"ZCodeTransport")),
@@ -98,29 +80,14 @@ RETIRED_REFERENCE_TOKENS = (
     ("test-zcode-", re.compile(r"(?<![\w-])test-zcode-")),
     ("native-zcode-", re.compile(r"(?<![\w-])native-zcode-")),
     ("offline-acceptance-runbook", re.compile(r"(?<![\w-])offline-acceptance-runbook")),
-    # agent-orchestration-kit prose names: the product name in either
-    # spelling and the hyphenated router/routing nouns. The spaced phrase
-    # "model router" stays out on purpose: it is ordinary English for any
-    # model-facing router (super-ask-azhou describes the text "a model
-    # router sees"), not the retired package.
     ("Orchestration Kit", re.compile(r"Orchestrat(?:or|ion)\s+Kit(?![\w-])")),
     ("model-router", re.compile(r"(?<![\w-])model-rout(?:er|ing)(?![\w-])", re.IGNORECASE)),
 )
 
-# Markdown-only live-reference tokens. The bare product noun "Kit" is
-# precise in prose (docs called the retired package "the Kit") but collides
-# with vendored code and minified bundles, so it is matched only in Markdown.
-# "Cursor Team Kit" is a living pstack upstream component and stays allowed;
-# compounds such as "Kit-owned" or "cursor-team-kit" do not match.
 MARKDOWN_ONLY_REFERENCE_TOKENS = (
     ("Kit", re.compile(r"(?<![\w-])(?<!Team )Kit(?![\w-])")),
 )
 
-# Exemption class 1 — frozen identifiers. Installed Codex/DSH 0.9.0 state
-# migrates onto these exact historical strings (naming freeze, HUB-RET-001
-# decision 2), so they are masked in every scanned file: the owner/project
-# id, the Pet receipt owner id, and the two immutable source-origin
-# pointers recorded by the package provenance.
 FROZEN_IDENTITY_STRINGS = (
     "azhou.codex-startup-animation",
     "codex-startup-animation/native-pet-v1",
@@ -128,9 +95,6 @@ FROZEN_IDENTITY_STRINGS = (
     "TeFuirnever/codex-startup-animation",
 )
 
-# Exemption class 1 (site comments) — the one-line "inherited from"
-# provenance notes the freeze contract mandates at each frozen-identifier
-# site. Path-scoped: the same words in any other file still fail.
 FROZEN_SITE_FRAGMENTS = {
     "packages/agent-skin/Native/InstallRegistryCore.swift": (
         "inherited from codex-startup-animation",
@@ -149,10 +113,6 @@ FROZEN_SITE_FRAGMENTS = {
     ),
 }
 
-# Exemption class 2 — historical original text, exempt by prefix. Evidence
-# receipts (root and package-local) and CHANGELOG history are immutable
-# records; the dated decisions/design/research/specs trees are superseded
-# records kept as history (same boundary the rename-residue check draws).
 HISTORY_PATH_PREFIXES = (
     "evidence/",
     "packages/agent-skin/evidence/",
@@ -165,14 +125,6 @@ HISTORY_FILES = (
     "CHANGELOG.md",
 )
 
-# Exemption class 2 (frozen narrative) — the retirement statements
-# published with the cut in otherwise-live documents: the README exit
-# statement and Pet-ownership notes (#447), the historical provenance,
-# support, integrations and architecture rows, and the package's own
-# provenance/migration records. Exact path-scoped literals: any other
-# occurrence of a retired name in these same files still fails, and
-# rewording a frozen statement turns the gate red until the exemption is
-# consciously updated.
 FROZEN_NARRATIVE_FRAGMENTS = {
     "README.md": (
         "Legacy `codex-startup-animation` package",
@@ -229,10 +181,6 @@ FROZEN_NARRATIVE_FRAGMENTS = {
     ),
 }
 
-# Gate self-reference: these files hold the retired-identifier definitions,
-# allowlists and test fixtures themselves, so they must be able to spell the
-# identifiers (same exemption the legacy-broadcast check grants its own
-# definition file).
 GATE_DEFINITION_PATHS = (
     "scripts/check_repository.py",
     "scripts/check_retired_surfaces.py",

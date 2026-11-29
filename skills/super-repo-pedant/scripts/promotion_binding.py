@@ -85,8 +85,6 @@ def git(project: Path, *args: str, data: bytes | None = None,
         private: dict[str, str] | None = None) -> bytes:
     env = git_environment()
     env.update(private or {})
-    # read-tree/apply can invoke post-index-change even with a private index.
-    # Disable repository hooks for every observational Git operation.
     command = ['git', '--no-pager', '-c', 'core.hooksPath=' + os.devnull,
                '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false',
                '-c', 'core.splitIndex=false', '-c', 'index.sparse=false',
@@ -203,8 +201,6 @@ def describe(project: Path, candidate_bytes: bytes, patch_bytes: bytes,
     if len(paths) > 1000 or any(x and x[0] not in ('100644', '100755') for p in paths for x in (old.get(p), new.get(p))):
         raise BindingError('candidate scope or changed path modes require separate review')
     common = Path(git(project, 'rev-parse', '--path-format=absolute', '--git-common-dir').decode('utf-8').strip()).resolve()
-    # gettempdir() creates a probe file before returning a directory. Select
-    # without probing so rejected source/worktree roots receive no writes.
     temp_setting = tempfile.tempdir
     if temp_setting is None:
         temp_setting = next((os.environ[name] for name in ('TMPDIR', 'TEMP', 'TMP')

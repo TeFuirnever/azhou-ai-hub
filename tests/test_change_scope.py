@@ -111,7 +111,7 @@ class ChangeScopeCliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             other = Path(directory) / "other.git"
             subprocess.run(["git", "init", "--bare", "-q", str(other)], check=True)
-            (other / "config").unlink()  # Git accepts bare repositories without a config file.
+            (other / "config").unlink()
             result = self.call("--base", self.base, "--head", "HEAD", env_overrides={"TMPDIR": str(other)})
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn("temporary directory", result.stderr)

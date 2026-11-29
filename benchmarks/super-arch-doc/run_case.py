@@ -105,7 +105,6 @@ def main() -> int:
         results.append(("selector links rewritten",
                         "](design-doc.md" not in body and "super-arch-doc skill 内 design-doc.md" in body, ""))
 
-    # 4) 模板哈希 vs PROVENANCE
     hash_ok, detail = check_template_hashes(SKILL / "references" / "templates")
     results.append(("template hashes match PROVENANCE", hash_ok, detail))
 

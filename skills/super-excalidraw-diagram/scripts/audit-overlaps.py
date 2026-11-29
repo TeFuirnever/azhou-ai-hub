@@ -23,7 +23,7 @@ Usage: audit-overlaps.py scene.excalidraw [--margin N]   # margin: border cleara
 import argparse, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from excalidraw_lib import _elem_bounds as bb  # points- and rotation-aware bounds
+from excalidraw_lib import _elem_bounds as bb
 
 
 def main():
@@ -45,7 +45,6 @@ def main():
                     return t[0]["text"].split("\n")[0][:30]
         return r["id"][:12]
 
-    # 1) elements straddling a rectangle border
     def icon_prefix(i):
         return i.split("_")[0] + "_" + i.split("_")[1] if i.count("_") >= 1 else i
 
@@ -54,8 +53,6 @@ def main():
         for e in els:
             if e is r or e["type"] in ("rectangle", "arrow", "line", "freedraw"):
                 continue
-            # skip intra-icon composition: elements of the same merged library icon
-            # (same groupIds tag, or the legacy same-id-prefix heuristic)
             if set(e.get("groupIds") or []) & set(r.get("groupIds") or []) \
                     or icon_prefix(e["id"]) == icon_prefix(r["id"]):
                 continue
@@ -68,7 +65,6 @@ def main():
                 print(f"STRADDLE: [{label(r)}] <- {e['type']} '{what}'"
                       " — fixes: move element fully inside/outside | shrink an inflated declared width to the rendered text")
 
-    # 2) text-text overlaps
     for i in range(len(texts)):
         for j in range(i + 1, len(texts)):
             t, u = texts[i], texts[j]
@@ -79,7 +75,6 @@ def main():
                 print(f"TEXT-TEXT: {t['text'][:20]!r} <-> {u['text'][:20]!r} ({ox:.0f}x{oy:.0f}px)"
                       " — fixes: move one label | shorten wording | wrap with \\n")
 
-    # 3) child rects poking out of parents
     for i in range(len(rects)):
         for j in range(len(rects)):
             if i == j:

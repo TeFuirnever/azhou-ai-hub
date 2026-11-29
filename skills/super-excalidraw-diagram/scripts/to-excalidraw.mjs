@@ -1,10 +1,3 @@
-// Convert a simplified element array (JSON) into a native .excalidraw scene file.
-// Usage: node to-excalidraw.mjs <elements.json> <out.excalidraw>
-// elements.json = the exact array sent to the excalidraw MCP create_view,
-// with pseudo-elements (cameraUpdate/delete/restoreCheckpoint) removed.
-// Element fields: rectangle/ellipse/diamond: x,y,width,height,strokeColor,backgroundColor,
-//   label (string, or {text,fontSize,fontFamily}); arrow/line: x,y,points[[dx,dy]..],
-//   startBinding/endBinding {elementId}, label (same forms); text: x,y,text,fontSize.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const [,, inPath, outPath] = process.argv;
