@@ -273,8 +273,6 @@ def snapshot_source(component: str, source: Path | None, workspace: Path, *, hub
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             target.write_bytes(data)
             target.chmod(0o700 if item["executable"] else 0o600)
-        # Re-check the origin after materialization; another writer cannot silently
-        # change the selected inputs or commit part way through this operation.
         after = inspect_source(component, source, hub_root=hub_root)
         if after["commit"] != origin["commit"] or after["source_lock_sha256"] != origin["source_lock_sha256"]:
             raise IntegrationError("source changed during snapshot")

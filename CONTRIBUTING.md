@@ -19,6 +19,8 @@ The repository gate requires Python 3.11+. Excalidraw render/export work also fo
 
 Maintainer and coding-agent workflows that need parallel local checkouts follow the [Treehouse worktree policy](docs/worktree-policy.md). Ordinary contributors can continue to use a normal fork and focused task branch.
 
+The repository gate bans new comments in Python files under `scripts/`. Record design rationale in an ADR and use the project’s `delete-comment` workflow to remove legacy comments. See the [comment ratchet decision](docs/decisions/python-comment-ratchet.md).
+
 ### Component tests
 
 The Python repository gate includes root unit tests, package validation and registered benchmark checks. Run the applicable component suite as well; these suites have separate jobs in [CI](.github/workflows/ci.yml).

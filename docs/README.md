@@ -18,6 +18,7 @@
 | Try the Arch Doc reference demo | [Arch Doc demo](demos/super-arch-doc.md) |
 | Write a minimal behavior eval case for a package without a behavior benchmark | [Eval-case contract](eval-case-contract.md) |
 | Understand repository boundaries | [Architecture](architecture.md) |
+| Review maintenance decisions | [Python comment ratchet](decisions/python-comment-ratchet.md), [Foundation invariants](decisions/foundation-maintenance-invariants.md), and [pstack adapter constraints](decisions/pstack-adapter-receipt-constraints.md) |
 | Build or evolve a skill | [Azhou Skill Standard](skill-standard.md) |
 | Release a version | [Releasing](releasing.md) |
 | See planned work | [Roadmap](roadmap.md) |

@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
+import tokenize
 import tomllib
 from urllib.parse import unquote, urlsplit
 
@@ -109,6 +111,7 @@ PROJECT_LOCAL_SKILL_PATHS = {
     ".agents/skills/agent-experience/SKILL.md",
     ".agents/skills/architecture-governance/SKILL.md",
     ".agents/skills/cordis-styling-nitpicking/SKILL.md",
+    ".agents/skills/delete-comment/SKILL.md",
     ".agents/skills/dep-refs/SKILL.md",
     ".agents/skills/dsh-archive-agent-notes/SKILL.md",
     ".agents/skills/dsh-ci-test-reliability/SKILL.md",
@@ -309,7 +312,6 @@ def _parse_simple_yaml_mapping(source: str) -> dict[str, object]:
             if collected and not value.endswith("\n"):
                 value += "\n"
         else:
-            # YAML clip: one trailing newline when the block has content.
             value = value.rstrip("\n")
             if collected:
                 value += "\n"
@@ -384,7 +386,6 @@ def _parse_simple_yaml_mapping(source: str) -> dict[str, object]:
                     break
                 if child_indent > next_indent:
                     raise SkillFrontmatterError(f"{key}: nested mappings deeper than one level are not supported")
-                # skip blanks already handled by peek
                 while index < len(lines) and (not lines[index].strip() or lines[index].lstrip().startswith("#")):
                     index += 1
                 child_line = lines[index].strip()
@@ -440,7 +441,6 @@ def check_internal_skill_metadata(root: Path) -> list[str]:
         try:
             parsed = parse_skill_frontmatter(skill_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, SkillFrontmatterError):
-            # Missing files and invalid YAML are reported by other checks.
             continue
         if not _is_internal_skill_metadata(parsed.get("metadata")):
             errors.append(f"project-local skill must set metadata.internal: {relative}")
@@ -461,7 +461,6 @@ def check_book_skill_packages(root: Path) -> list[str]:
         try:
             parsed = parse_skill_frontmatter(skill_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, SkillFrontmatterError):
-            # The public frontmatter check reports the invalid file.
             continue
         if _is_internal_skill_metadata(parsed.get("metadata")):
             errors.append(f"book skill must be publicly discoverable: {relative}")
@@ -613,6 +612,42 @@ def public_files(root: Path = ROOT) -> list[Path]:
     return [path for path in paths if path.exists() or path.is_symlink()]
 
 
+PYTHON_COMMENT_BASELINE = {
+    "scripts/azhou_hub.py": ("# type: ignore[assignment]",),
+}
+
+
+def check_python_comment_ratchet(files: list[Path], root: Path) -> list[str]:
+    remaining = {path: Counter(comments) for path, comments in PYTHON_COMMENT_BASELINE.items()}
+    errors: list[str] = []
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        if not relative.startswith("scripts/") or path.suffix != ".py":
+            continue
+        if path.is_symlink():
+            errors.append(f"cannot lint symlinked Python source: {relative}")
+            continue
+        allowed = remaining.get(relative, Counter())
+        try:
+            with path.open("rb") as source:
+                for token in tokenize.tokenize(source.readline):
+                    if token.type != tokenize.COMMENT:
+                        continue
+                    if token.start == (1, 0) and token.string == "#!/usr/bin/env python3":
+                        continue
+                    if allowed[token.string]:
+                        allowed[token.string] -= 1
+                    else:
+                        line, column = token.start
+                        errors.append(f"{relative}:{line}:{column + 1}: Python comment outside the ratchet")
+        except (OSError, SyntaxError, UnicodeError, tokenize.TokenError) as exc:
+            errors.append(f"cannot tokenize Python source {relative}: {exc}")
+    for relative, comments in remaining.items():
+        for comment in comments.elements():
+            errors.append(f"remove unused Python comment baseline entry: {relative}: {comment}")
+    return errors
+
+
 def check_required(root: Path) -> list[str]:
     required = (*REQUIRED_PATHS, *sorted(PROJECT_LOCAL_SKILL_PATHS | BOOK_SKILL_PATHS))
     return [f"required public file missing: {name}" for name in required if not (root / name).is_file()]
@@ -669,31 +704,16 @@ def check_integration_provenance_versions(root: Path) -> list[str]:
     return errors
 
 
-# Third-party trees the Hub vendors. Their prose and links belong to their
-# upstream, so repository policy checks do not grade them.
 VENDORED_ROOTS = (
     "packages/pstack-agent-harness/pstack/",
     "packages/pstack-agent-harness/components/",
     "packages/pstack-agent-harness/harness/",
 )
 
-# Faithful vendored skill packages adopted wholesale from an upstream
-# repository. Their prose, command spellings and script citations belong to
-# their upstream (same principle as VENDORED_ROOTS), so the Hub
-# command-surface and reference-citation rules do not grade them; the
-# package's own integrity pins live in tests/test_super_diagram_design.py.
 VENDORED_SKILL_PACKAGES = (
     "skills/super-diagram-design/",
 )
 
-# Wholesale upstream sub-distributions that v3.3.0 added inside the hybrid
-# super-archify package, plus the two shared upstream-verbatim files the same
-# release touched. Their prose, command spellings, placeholder protocols
-# ({{archify:...}}) and doc citations belong to upstream (same doctrine as
-# VENDORED_SKILL_PACKAGES); the vendor manifest and tests/test_archify.py
-# bind their bytes, so the Hub canonical-rename, link and command-surface
-# rules do not grade them. The hub-authored identity surfaces (SKILL.md,
-# references/, bin/ usage strings) stay graded.
 VENDORED_SKILL_SUBTREES = (
     "skills/super-archify/modules/",
     "skills/super-archify/pr/",
@@ -702,16 +722,11 @@ VENDORED_SKILL_SUBTREES = (
     "skills/super-archify/scripts/render-examples.mjs",
 )
 
-# Skill trees that ship inside an optional package, Hub-authored overlay
-# included. They are that package's distribution, not entries of the Hub's
-# installable skill catalogue.
 SKILL_BUNDLE_ROOTS = VENDORED_ROOTS + (
     "packages/azhou-agent-inspector/plugins/zcode/skills/",
     "packages/pstack-agent-harness/hub-skills/",
 )
 
-# Overlay content is written against the layout it ships in, so its relative
-# links only resolve once it is assembled beside the rest of the skills tree.
 OVERLAY_ROOT = "packages/pstack-agent-harness/hub-skills/"
 OVERLAY_HOME = "packages/pstack-agent-harness/pstack/skills/"
 
@@ -820,7 +835,6 @@ PLATFORM_VIEW_SHARED_OS_ROWS = (
     "Repository gate scripts/verify.py",
     "Host lifecycle hooks, MCP transports and memory APIs",
 )
-# OS-gate rows whose title names a skill govern only that skill's row.
 PLATFORM_VIEW_SKILL_SCOPED_OS_ROWS: dict[str, frozenset[str]] = {}
 TABLE_SEPARATOR_CELL = re.compile(r":?-{3,}:?")
 
@@ -1013,7 +1027,6 @@ def check_invocation_axis(root: Path) -> list[str]:
         try:
             parsed = parse_skill_frontmatter(text)
         except SkillFrontmatterError:
-            # Invalid YAML is reported by check_skill_frontmatter_yaml.
             continue
         declared = parsed.get("invocation")
         if declared is None:
@@ -1048,13 +1061,6 @@ RENAMED_AWAY_SKILLS = {
     "grilling": "super-grill-me",
 }
 
-# Surfaces where a renamed-away canonical name is legal, by category:
-# - compatibility triggers (entry descriptions, explicit command entries)
-# - migration sources and dual-accepted legacy spellings (the compatibility
-#   machinery and its coverage)
-# - provenance and upstream records
-# - changelog, ride bookkeeping and dated history
-# A hit anywhere else is residue from an incomplete rename.
 RESIDUE_COMPATIBILITY_TRIGGER_PATHS = {
     relative for relative in INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS
 }
@@ -1067,12 +1073,7 @@ RESIDUE_MIGRATION_SOURCE_PATHS = {
 }
 RESIDUE_PROVENANCE_PATH_PATTERNS = (
     re.compile(r"^skills/[^/]+/references/(provenance|upstream-compatibility|neat-freak-compatibility)\.md$"),
-    # Vendored skill packages keep their upstream license records at the
-    # package root; those records name the upstream as source identity.
     re.compile(r"^skills/[^/]+/THIRD_PARTY_LICENSES\.md$"),
-    # The brainstorming adaptation keeps the upstream visual-companion guide
-    # at the package root (its scripts/ examples are package-root relative),
-    # so the upstream-verbatim prose may name the upstream as source identity.
     re.compile(r"^skills/super-brainstorming/visual-companion\.md$"),
     re.compile(r"^THIRD_PARTY_NOTICES\.md$"),
     re.compile(r"^tests/archify-vendor-manifest\.json$"),
@@ -1165,7 +1166,6 @@ def check_azhou_description_brand(root: Path) -> list[str]:
         try:
             parsed = parse_skill_frontmatter(text)
         except SkillFrontmatterError:
-            # Invalid YAML is reported by check_skill_frontmatter_yaml.
             continue
         description = parsed.get("description")
         if not isinstance(description, str):
@@ -1176,15 +1176,12 @@ def check_azhou_description_brand(root: Path) -> list[str]:
     return errors
 
 
-# Exact literals that would read as renamed skills but are not: vendored upstream
-# identifiers and a host workflow's label enumeration.
 RESIDUE_EXEMPT_LITERALS = {
     "skills/super-archify/bin/preview.mjs": ("const cliPath = path.join(here, 'archify.mjs');",),
     "skills/super-archify/scripts/update-contract.mjs": ("export const SKILL_ID = 'archify';",),
     "skills/super-archify/skill-release.json": ('"skillId": "archify"',),
     "skills/super-archify/bin/archify.mjs": (
         "Use: archify patch explainer ",
-        # v3.3.0 sub-command identity line: the Code Analysis module's own CLI name.
         "archify code-analysis commands: prepare, serve, check, task, verify-change, drift, verify-drift, import-review.",
     ),
     "docs/agents/issue-tracker.md": ("`wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`)",),
@@ -1311,7 +1308,6 @@ LEGACY_BROADCAST_SCOPES = (
     "benchmarks/super-repo-pedant/protocol/",
 )
 LEGACY_BROADCAST_EXEMPT_PATHS = (
-    # Holds the legacy broadcast pattern definitions.
     "scripts/check_repository.py",
 )
 
@@ -1428,7 +1424,6 @@ def check_json(files: list[Path], root: Path) -> list[str]:
 
 
 def relative_markdown_targets(text: str) -> list[str]:
-    # Upstream changelogs include literal Markdown syntax as code examples.
     text = re.sub(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$", "", text)
     text = re.sub(r"`[^`\n]*`", "", text)
     targets: list[str] = []
@@ -1456,10 +1451,6 @@ def assembled_exists(root: Path, resolved: Path) -> bool:
     return (root / OVERLAY_ROOT / rest).exists()
 
 
-# Package roots removed by a physical retirement decision. Frozen evidence
-# documents are historical text and may still link into the removed trees;
-# Git history is the link target, so the broken-link check allows exactly
-# these roots for evidence/ files instead of rewriting frozen records.
 RETIRED_PACKAGE_ROOTS = (
     "packages/agent-orchestration-kit/",
     "packages/codex-startup-animation/",
@@ -1489,8 +1480,6 @@ def check_markdown_links(files: list[Path], root: Path) -> list[str]:
             if hashlib.sha256(path.read_bytes()).hexdigest() != ZCODE_NOTICE_SHA256:
                 errors.append(f"upstream notice changed: {relative}")
             continue
-        # An overlay file reads as if it sat at its shipped location, so a link
-        # written against that layout is checked there and not in the source tree.
         if relative.startswith(OVERLAY_ROOT):
             base = root / OVERLAY_HOME / relative[len(OVERLAY_ROOT):]
             link_parent = base.parent
@@ -1522,15 +1511,12 @@ def check_markdown_links(files: list[Path], root: Path) -> list[str]:
 
 REFERENCE_DOC_DIRECTORIES = ("docs/",)
 REFERENCE_DOC_EXCLUDED_DIRECTORIES = (
-    # Dated research, spec and demo records are historical evidence, not live
-    # instructions; their citations are allowed to describe superseded trees.
     "docs/research/",
     "docs/specs/",
     "docs/demos/",
 )
 SKILL_REFERENCES_SEGMENT = "/references/"
 REFERENCE_SCRIPT_EXCLUDED_SEGMENTS = (
-    # Vendored third-party trees are not this repository's reference surface.
     "/.venv/",
     "/node_modules/",
     "/references/upstream/",
@@ -1670,8 +1656,6 @@ def check_public_boundaries(files: list[Path], root: Path) -> list[str]:
     return errors
 
 
-# The published Azhou library (CC BY-NC-ND 4.0) is the only tracked Azhou
-# artwork; everything else under assets/azhou/ stays private.
 PUBLISHED_AZHOU_ASSETS = frozenset(
     "assets/azhou/" + name
     for name in ("LICENSE", "NOTICE.md", "working.png", "wallpaper-scene-q-v3.png",
@@ -1767,6 +1751,7 @@ def run_checks(root: Path = ROOT) -> list[str]:
     files = public_files(root)
     errors: list[str] = []
     errors.extend(check_required(root))
+    errors.extend(check_python_comment_ratchet(files, root))
     errors.extend(check_treehouse_config(root))
     errors.extend(check_integration_provenance_versions(root))
     errors.extend(check_skill_discovery(files, root))
