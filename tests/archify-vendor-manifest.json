@@ -71,7 +71,7 @@
     "explainer/parse.mjs": "a1ed1447e8f76603f544952a3483614039357755620945d5cfed51b1a1c42261",
     "explainer/patch.mjs": "a571191e2b65403d49343237c2e915b81c6d0f80c13b9cfedc17de3f60dd0804",
     "explainer/prepare.mjs": "476808c5a1cd0412d7fb2a91b8de0720bfa8aec01e3bd2f54712ce1c4881fa69",
-    "explainer/reader.css": "d581a41c221d0574201fabd8d338adbdcc0503d1e13fd417dc0891a46fb0160a",
+    "explainer/reader.css": "49ed5aa03fb51b15820f6693a2b13b164ac99205a93ea2af9b3fcb2a081eba19",
     "explainer/reader.js": "08fa489e975fb83f9fcff7e4f91fef5d5bbaf3ac06f4b9247534c49bb9ef56bf",
     "explainer/render.mjs": "adefa5776bd0b3824d07c4d7808a3b040b7e8223c785882346f1be42cac58fdf",
     "explainer/revision.mjs": "29032cab30c03b2e4c48730f40175e0e59aa4794893c02e5ae38668776c18288",
@@ -1170,10 +1170,10 @@
       "base_sha256": "20ae425a84157c2d478241250975e74fca8938b47b85c5414149710ff4a3538f",
       "disposition": "adopt_upstream_with_documented_local_fix",
       "local_sha256": "9c9014ce5a310b8fa2f1c1510fcb3e59f580467f26fc53372ba6a20bf4afa735",
-      "packaged_sha256": "d581a41c221d0574201fabd8d338adbdcc0503d1e13fd417dc0891a46fb0160a",
+      "packaged_sha256": "49ed5aa03fb51b15820f6693a2b13b164ac99205a93ea2af9b3fcb2a081eba19",
       "path": "explainer/reader.css",
       "target_sha256": "938509ac8694c411065c5a902c7b80b57f09a44e7c75f4ca979de99f4b07b518",
-      "resolution": "Reapplied the prior Hub styles and added symmetric dialog and toast feedback with the shared 120/160 ms timing."
+      "resolution": "Reapplied the prior Hub styles and used the shared 120/160 ms timing and feedback curve for reader controls, dialogs, toasts, and tooltips."
     },
     {
       "base_sha256": "202d3ad200accd89a1484fe64610d9bc8bb4544c14c3f51522ba74f965b332c6",
