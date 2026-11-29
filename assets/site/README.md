@@ -1,8 +1,8 @@
 # Site artwork
 
-## Hero
+## Hero and social preview
 
-Historical WebP derivatives of [the README hero](../github/readme-hero.png) (`hero.webp`, `hero-640.webp`) and active landing-page WebP derivatives (`workspace-1672.webp`, `workspace-836.webp`) of [the workspace illustration](../azhou/wallpaper-scene-q-v3.png). Their terms follow the [Azhou artwork notice](../azhou/NOTICE.md). Social previews (`og:image` / `twitter:image`) continue to use the PNG workspace illustration.
+Active landing-page derivatives of [the workspace illustration](../azhou/wallpaper-scene-q-v3.png): `workspace-1672.webp` and `workspace-836.webp` serve responsive `<picture>` sources, `workspace-1672.jpg` (1672×941) serves the JPEG fallback, and `og-workspace.jpg` (1200×630) serves `og:image` and `twitter:image`. Their terms follow the [Azhou artwork notice](../azhou/NOTICE.md).
 
 Regenerate workspace WebPs from the repository root with Python 3 and Pillow:
 
@@ -15,6 +15,15 @@ src.resize((836, round(src.height * 836 / src.width)), Image.Resampling.LANCZOS)
     "assets/site/workspace-836.webp", format="WEBP", quality=82, method=6
 )
 EOF
+```
+
+Regenerate the fallback and social preview JPEGs on macOS with `sips`:
+
+```sh
+sips -s format jpeg -s formatOptions 80 assets/azhou/wallpaper-scene-q-v3.png --out assets/site/workspace-1672.jpg
+sips --resampleWidth 1200 -s format jpeg -s formatOptions 85 assets/azhou/wallpaper-scene-q-v3.png --out /tmp/og_tmp.jpg
+sips --cropToHeightWidth 630 1200 /tmp/og_tmp.jpg --out assets/site/og-workspace.jpg
+rm -f /tmp/og_tmp.jpg
 ```
 
 ## Avatar and icons

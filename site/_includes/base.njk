@@ -8,7 +8,8 @@
   {%- if description %}
   <meta name="description" content="{{ description }}">
   {%- endif %}
-  {%- set ogImage = site.siteUrl ~ "/assets/azhou-workspace.png" %}
+  {%- set ogImage = site.siteUrl ~ "/assets/og-workspace.jpg" %}
+  {%- set ogImageAlt = "夕阳照进木质书房，长着狐耳和蓬松尾巴的阿舟坐在桌前用笔记本电脑工作" if lang == "zh" else "Azhou, a fox-eared character with a fluffy orange tail, typing on a laptop at a sunlit wooden desk" %}
   <link rel="canonical" href="{{ site.siteUrl }}{{ page.url }}">
   {%- if route %}
   <link rel="alternate" hreflang="en" href="{{ site.siteUrl }}{{ alternatePaths.en or site.routes.en[route] }}">
@@ -28,12 +29,17 @@
   {%- endif %}
   <meta property="og:url" content="{{ site.siteUrl }}{{ page.url }}">
   <meta property="og:image" content="{{ ogImage }}">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{ ogImageAlt }}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ title | escape }}">
   {%- if description %}
   <meta name="twitter:description" content="{{ description }}">
   {%- endif %}
   <meta name="twitter:image" content="{{ ogImage }}">
+  <meta name="twitter:image:alt" content="{{ ogImageAlt }}">
   <script>
     (() => {
       const motion = matchMedia("(prefers-reduced-motion: reduce)");
