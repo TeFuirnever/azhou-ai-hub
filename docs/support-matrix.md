@@ -6,7 +6,7 @@ The maintained agent-harness set is **Codex, Claude Code, MiMo Code (`mimo`), De
 - [Find the installation steps for your host](installation.md#choose-your-agent-host).
 - [Troubleshoot a missing skill](installation.md#check-that-your-host-finds-the-skill).
 
-The optional Foundation doctor Treehouse probe reads recorded pool state and Git registration without healing the pool. A 2026-11-29 Codex CLI check exercised the new snapshot probe and an invalid boundary; see the [receipt](../evidence/doctor-treehouse-codex-2026-11-29.md) for its exact scope and limits. Earlier Foundation host receipts predate this implementation. See [Treehouse diagnostics](foundations.md#treehouse-diagnostics).
+The optional Foundation doctor Treehouse probe reads recorded pool state and Git registration without healing the pool. Codex CLI checks exercised the snapshot probe and an invalid boundary on [2026-11-29](../evidence/doctor-treehouse-codex-2026-11-29.md), and replayed the lease scenario after synchronization with main on [2026-11-30](../evidence/doctor-treehouse-codex-2026-11-30.md). Earlier Foundation host receipts predate this implementation. See [Treehouse diagnostics](foundations.md#treehouse-diagnostics).
 
 <details>
 <summary>MiMo Code and DeepSeek Harness discovery evidence</summary>
