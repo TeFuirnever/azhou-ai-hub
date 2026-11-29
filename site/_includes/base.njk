@@ -777,6 +777,7 @@
         window.addEventListener(type, dismissMark, { capture: true, passive: true });
       }
       motion.addEventListener("change", () => {
+        if (motion.matches) for (const settle of settleDisclosures) settle();
         if (glide) { glide.resolve(false); stopGlide(); }
         else highlightTarget();
       }, true);

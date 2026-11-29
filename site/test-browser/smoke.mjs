@@ -94,9 +94,37 @@ try {
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await until(async () => (await highlight()).display === "none", "Reduced motion removes the moving highlight");
   });
+  for (const width of [650, 1440]) {
+    await check(`RSS stays under the pointer when rapidly toggled at ${width}px`, { width }, site.routes.en.library, async page => {
+      await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+      const trigger = () => page.evaluate(`(() => {
+        const { left, top, width, height } = document.querySelector('#rss-all > summary').getBoundingClientRect();
+        return { x: left + width / 2, y: top + height / 2 };
+      })()`);
+      const original = await trigger();
+      const click = async () => {
+        await page.command("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...original });
+        await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...original });
+      };
+      await click();
+      await until(() => isOpen(page), "Opening begins");
+      await click();
+      await until(async () => !await isOpen(page), "Closing starts at the original pointer position");
+      const closing = await trigger();
+      assert.ok(Math.abs(closing.x - original.x) < 1 && Math.abs(closing.y - original.y) < 1,
+        "The trigger remains in place while closing");
+      await click();
+      await until(() => isOpen(page), "The same pointer position reopens the panel");
+      await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await until(() => page.evaluate(`!document.querySelector('#rss-all').classList.contains('hub-motion')`),
+        "Enabling reduced motion settles the disclosure");
+      await assertFeedVisible(page, "rss-all", feed, width);
+    });
+  }
   const query = await searchFixture();
   for (const lang of ["en", "zh"]) {
     const path = site.routes[lang].library;
+    // Both sizes are desktop viewports. Narrow-window coverage is useful for split views.
     const width = lang === "zh" ? 390 : 1200;
     await check(`${lang}: docs leads to recovery and private reporting at ${width}px`, { width }, site.routes[lang].docs, async page => {
       const support = site.pathPrefix + site.routes[lang].support.slice(1);
@@ -107,6 +135,9 @@ try {
       await until(() => page.evaluate(`document.readyState === "complete" &&
         location.pathname === ${JSON.stringify(support)} && location.hash === "#get-help"`),
         "Help opens at the right section");
+      const websiteSupport = await page.evaluate(`document.querySelector("#website-support")?.textContent`);
+      assert.ok(websiteSupport.includes(lang === "zh" ? "支持桌面浏览器" : "supports desktop browsers"));
+      assert.ok(websiteSupport.includes("iPhone") && websiteSupport.includes("Android"));
       const visibleLinks = await page.evaluate(`[...document.querySelectorAll("main a")]
         .filter(link => link.getClientRects().length).map(link => link.href)`);
       const expectedLinks = [discovery, ...["/discussions", "/issues/new?template=bug.yml", "/security/advisories/new"]
@@ -210,14 +241,16 @@ try {
       await until(() => isOpen(page, `${row} > details`), "The relevant result opens");
       await page.evaluate(`document.querySelector("${guide}").focus()`);
       await page.key("Enter");
-      await until(() => page.evaluate('Boolean(document.querySelector("#skill-return"))'), "The full guide opens on the site");
+      const returnReady = 'new URLSearchParams(document.querySelector("#skill-return")?.search).get("q") === "super-archify"';
+      await until(() => page.evaluate(returnReady), "The guide restores its return link");
       assert.ok(await page.evaluate(`Boolean(document.querySelector('.skill-guide-text a[href*="references/repository-authoring.md"]'))`));
       assert.ok(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"));
       await page.evaluate('document.querySelector("#switch-language").focus()');
       await page.key("Enter");
       const other = lang === "en" ? "zh" : "en";
       const translated = site.pathPrefix + site.routes[other].skills.slice(1);
-      await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated + "super-archify/")} && Boolean(document.querySelector("#skill-return"))`), "The same guide opens in the other language");
+      await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated + "super-archify/")} && (${returnReady})`),
+        "The translated guide restores its return link");
       await page.evaluate('document.querySelector("#skill-return").focus()');
       await page.key("Enter");
       await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated)} &&
