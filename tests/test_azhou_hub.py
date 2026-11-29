@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -819,9 +820,13 @@ class AzhouHubCliTest(unittest.TestCase):
         (root / ".git").write_text(f"gitdir: {admin}\n", encoding="utf-8")
         (admin / "gitdir").write_text(f"{root / '.git'}\n", encoding="utf-8")
         (admin / "commondir").write_text("../..\n", encoding="utf-8")
+        key = bytes(range(32))
+        (pool / "treehouse-state.key").write_bytes(key)
+        signed = {"name": "1", "path": str(root), "seeded_paths": [], "seed_backend": "", "seed_auth_identity": ""}
+        digest = hmac.new(key, json.dumps(signed, separators=(",", ":"), ensure_ascii=False).encode(), hashlib.sha256).hexdigest()
         state = pool / "treehouse-state.json"
         state.write_text(json.dumps({"version": 4, "worktrees": [
-            {"path": str(root), "leased": True, "lease_id": "lease-1", "lease_holder": "tester"},
+            {"name": "1", "path": str(root), "leased": True, "lease_id": "lease-1", "lease_holder": "tester", "seed_inventory_known": True, "seed_inventory_digest": digest},
             {"path": str(pool / "missing"), "leased": False},
         ]}), encoding="utf-8")
         return root, pool, state
@@ -869,7 +874,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertFalse(any(call.args[0][0] == "treehouse" for call in runner.call_args_list))
 
     def test_treehouse_snapshot_fails_closed_on_invalid_state(self) -> None:
-        for case in ("missing", "malformed", "duplicate-key", "future-version", "nonmember", "unleased", "missing-holder", "duplicate-row", "destroying", "recovery", "symlink", "bad-backlink", "bad-common"):
+        for case in ("missing", "malformed", "duplicate-key", "future-version", "old-version", "nonmember", "unleased", "missing-holder", "duplicate-row", "destroying", "recovery", "recovered-holder", "invalid-digest", "nonascii-digest", "missing-key", "invalid-key", "symlink-key", "seeded-type", "symlink", "bad-backlink", "bad-common"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
                 root, pool, state = self._treehouse_fixture(directory)
                 data = json.loads(state.read_text())
@@ -883,21 +888,45 @@ class AzhouHubCliTest(unittest.TestCase):
                 elif case == "symlink":
                     state.unlink()
                     state.symlink_to(root / "README.md")
+                elif case == "missing-key":
+                    (pool / "treehouse-state.key").unlink()
+                elif case == "invalid-key":
+                    (pool / "treehouse-state.key").write_bytes(b"short")
+                elif case == "symlink-key":
+                    key = pool / "treehouse-state.key"
+                    key.unlink()
+                    key.symlink_to(root / "README.md")
                 elif case == "bad-backlink":
                     (Path(directory) / "source/.git/worktrees/slot/gitdir").write_text("/wrong\n")
                 elif case == "bad-common":
                     (Path(directory) / "source/.git/worktrees/slot/commondir").write_text(".\n")
                 else:
                     if case == "future-version": data["version"] = 5
+                    if case == "old-version": data["version"] = 3
                     if case == "nonmember": row["path"] = str(pool / "other")
                     if case == "unleased": row["leased"] = False
                     if case == "missing-holder": row["lease_holder"] = ""
                     if case == "duplicate-row": data["worktrees"].append(row.copy())
                     if case == "destroying": row["destroying"] = True
                     if case == "recovery": row["recovery_reason"] = "quarantined"
+                    if case == "recovered-holder": row["lease_holder"] = "recovered: state file was corrupt or truncated; verify before reuse"
+                    if case == "invalid-digest": row["seed_inventory_digest"] = "0" * 64
+                    if case == "nonascii-digest": row["seed_inventory_digest"] = "中" * 64
+                    if case == "seeded-type": row["seeded_paths"] = ""
                     state.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaises((OSError, ValueError, RuntimeError)):
                     azhou_hub._treehouse_lease_snapshot(root, pool)
+
+    def test_treehouse_snapshot_accepts_unversioned_legacy_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, pool, state = self._treehouse_fixture(directory)
+            data = json.loads(state.read_text())
+            data.pop("version")
+            data["worktrees"][0].pop("seed_inventory_known")
+            data["worktrees"][0].pop("seed_inventory_digest")
+            state.write_text(json.dumps(data))
+            (pool / "treehouse-state.key").unlink()
+            self.assertEqual("pass", azhou_hub._treehouse_lease_snapshot(root, pool)[0])
 
     def test_treehouse_snapshot_rejects_state_changed_during_inspection(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

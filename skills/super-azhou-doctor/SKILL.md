@@ -10,7 +10,7 @@ invocation: user-invoked orchestrator
 
 > 🩺 先诊断，不越权修复。
 
-Run the repository Foundation CLI for diagnosis. Never turn a doctor request into setup, repair, cleanup, cache removal, or configuration edits. The optional Treehouse probe reads recorded pool state and Git registration. A recorded lease is a snapshot, not proof of a live writer lock.
+Run the repository Foundation CLI for diagnosis. Never turn a doctor request into setup, repair, cleanup, cache removal, or configuration edits. The optional Treehouse probe reads recorded pool state and Git registration, and checks the seed-inventory digest where applicable. The digest does not authenticate the lease identity; a recorded lease is a snapshot, not proof of a live writer lock.
 
 ## Brand protocol
 

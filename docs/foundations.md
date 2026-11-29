@@ -65,7 +65,7 @@ python scripts/azhou_hub.py doctor \
   --json
 ~~~
 
-This check requires Treehouse 2.3.0 or newer and calls only `treehouse --version`. It checks the boundary first, then reads one existing `treehouse-state.json` on the checkout's ancestor path and verifies the recorded lease id, holder, and reciprocal Git worktree registration. It accepts state format versions 0 through 4, rejects malformed, ambiguous, symlinked or changing evidence, and does not repair state. A pass describes a recorded snapshot; it does not prove an active writer lock or exclude changes immediately after inspection. Custom layouts whose state file is not on the checkout's ancestor path cannot be verified by this probe. Doctor never calls `status`, `get`, `return`, `prune` or `destroy`.
+This check requires Treehouse 2.3.0 or newer and calls only `treehouse --version`. It checks the boundary first, then reads one existing `treehouse-state.json` on the checkout's ancestor path and verifies the recorded lease id, holder, and reciprocal Git worktree registration. For state version 4, it also verifies Treehouse's keyed seed-inventory digest; an invalid key or digest fails the check. Unversioned legacy state without seed metadata is accepted; versions 1–3 require recovery and unknown versions fail. Malformed, ambiguous, symlinked or changing evidence also fails. A pass describes a recorded snapshot; the seed digest does not authenticate the lease identity, prove an active writer lock or exclude changes immediately after inspection. Custom layouts whose state file is not on the checkout's ancestor path cannot be verified by this probe. Doctor never calls `status`, `get`, `return`, `prune` or `destroy`.
 
 Use `--help` on the root command or any subcommand for current options.
 

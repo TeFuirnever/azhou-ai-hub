@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shlex
 import shutil
@@ -1720,10 +1722,59 @@ def _treehouse_lease_snapshot(root: Path, boundary: Path) -> tuple[str, str]:
         row.get("leased") is not True
         or not isinstance(row.get("lease_id"), str) or not row["lease_id"].strip()
         or not isinstance(row.get("lease_holder"), str) or not row["lease_holder"].strip()
+        or row["lease_holder"] in (
+            "recovered: state file was corrupt or truncated; verify before reuse",
+            "quarantined: acquisition state incomplete",
+        )
         or row.get("destroying", False) is not False
         or row.get("recovery_error") or row.get("recovery_reason")
     ):
         raise RuntimeError("current repository has no usable recorded lease identity")
+
+    # Treehouse 3.1.8 quarantines entries whose seed inventory cannot be
+    # authenticated. Its digest covers the seed metadata, not the lease holder.
+    key_path = state_path.parent / "treehouse-state.key"
+    key_evidence: tuple[bytes, tuple[int, ...]] | None = None
+    try:
+        key_evidence = _stable_read_regular_file(key_path, limit=32)
+    except FileNotFoundError:
+        if version != 0:
+            raise RuntimeError("Treehouse state key is missing") from None
+    if key_evidence is not None and len(key_evidence[0]) != 32:
+        raise RuntimeError("Treehouse state key is invalid")
+    raw_seeded = row.get("seeded_paths")
+    if raw_seeded is not None and not isinstance(raw_seeded, list):
+        raise RuntimeError("Treehouse seed inventory is invalid")
+    seeded = raw_seeded or []
+    backend = row.get("seed_backend", "")
+    auth_id = row.get("seed_auth_identity", "")
+    if version == 0:
+        if row.get("seed_inventory_known") or seeded or row.get("seed_inventory_digest") or backend or auth_id:
+            raise RuntimeError("legacy Treehouse state has unexpected seed metadata")
+    elif version != 4:
+        raise RuntimeError("Treehouse state version requires recovery before lease diagnostics")
+    else:
+        if (
+            not isinstance(row.get("name"), str)
+            or row.get("seed_inventory_known") is not True
+            or not isinstance(seeded, list)
+            or any(not isinstance(p, str) or not p or posixpath.isabs(p) or posixpath.normpath(p) != p
+                   or "\\" in p or "\x00" in p or p.split("/", 1)[0].lower() in {".git", ".jj"} for p in seeded)
+            or (not seeded and (backend != "" or auth_id != ""))
+            or (seeded and (backend != "git" or auth_id != ""))
+            or not isinstance(row.get("seed_inventory_digest"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", row["seed_inventory_digest"]) is None
+        ):
+            raise RuntimeError("Treehouse seed inventory is invalid")
+        canonical = json.dumps({
+            "name": row["name"], "path": os.path.normpath(row["path"]), "seeded_paths": seeded,
+            "seed_backend": backend, "seed_auth_identity": auth_id,
+        }, ensure_ascii=False, separators=(",", ":"))
+        for char, escape in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
+            canonical = canonical.replace(char, escape)
+        digest = hmac.new(key_evidence[0], canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(digest, row["seed_inventory_digest"]):
+            raise RuntimeError("Treehouse seed inventory authentication failed")
 
     marker = current / ".git"
     marker_data, marker_identity = _stable_read_regular_file(marker, limit=8192)
@@ -1745,12 +1796,17 @@ def _treehouse_lease_snapshot(root: Path, boundary: Path) -> tuple[str, str]:
     if (common if common.is_absolute() else gitdir / common).resolve(strict=True) != gitdir.parent.parent:
         raise RuntimeError("Git worktree common directory is invalid")
 
-    for path, data, identity in (
+    evidence = [
         (state_path, state_data, state_identity),
         (marker, marker_data, marker_identity),
         (backlink_path, backlink_data, backlink_identity),
         (common_path, common_data, common_identity),
-    ):
+    ]
+    if key_evidence is not None:
+        evidence.append((key_path, *key_evidence))
+    elif key_path.exists() or key_path.is_symlink():
+        raise RuntimeError("Treehouse state key appeared during inspection")
+    for path, data, identity in evidence:
         actual, actual_identity = _stable_read_regular_file(path, limit=TREEHOUSE_STATE_MAX_BYTES if path == state_path else 8192)
         if actual != data or actual_identity != identity:
             raise RuntimeError(f"Treehouse lease evidence changed during inspection: {path}")
