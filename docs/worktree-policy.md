@@ -8,6 +8,8 @@ Treehouse manages a reusable pool of Git worktrees. It prevents the same leased 
 
 The repository-level `treehouse.toml` keeps a small Git-backed pool and deliberately omits `root` and lifecycle hooks. The default user pool stays outside the checkout. Treehouse ignores repo-level hooks for safety; any user-level hook remains a separately reviewed machine configuration.
 
+Treehouse `v3.1.8` runs state healing before `status` and the default `prune` and `destroy` previews. Healing rewrites the pool state and omits entries whose paths cannot be inspected, including missing paths, even when no worktree is deleted. These commands are therefore not strictly read-only. For a strictly read-only inventory, inspect the existing pool state and Git registrations directly; treat unreadable or missing state as unknown. Recheck the installed version before relying on this behavior. See the pinned upstream implementations of [status](https://github.com/kunchenguid/treehouse/blob/f168807c583ec3afaec7635806b3688d5530e945/internal/pool/pool.go), [prune](https://github.com/kunchenguid/treehouse/blob/f168807c583ec3afaec7635806b3688d5530e945/internal/pool/prune.go), and [destroy](https://github.com/kunchenguid/treehouse/blob/f168807c583ec3afaec7635806b3688d5530e945/internal/pool/destroy.go).
+
 ## Acquire a durable task workspace
 
 Run from any checkout of this repository:
@@ -68,7 +70,7 @@ Do not use path-only automated return. Do not use `treehouse return --force`; it
 
 ## Prune and destroy
 
-`treehouse prune` and `treehouse destroy` are preview-only by default. Review the exact target and current Git, process and lease state before adding `--yes`.
+By default, `treehouse prune` and `treehouse destroy` preview without removing worktrees, but may update pool state as described above. Review the exact target and current Git, process and lease state before adding `--yes`.
 
 Never use `--include-unlanded`, `--include-in-use` or `--include-leased` without explicit user authorization for the named path. Never delete a worktree directory directly. Use Treehouse for managed pool entries and `git worktree remove` for approved manual worktrees. Use `git worktree repair` if a linked worktree was moved or its administrative link became stale.
 

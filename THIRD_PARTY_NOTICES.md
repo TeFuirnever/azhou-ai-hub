@@ -2,6 +2,12 @@
 
 Azhou AI Hub code is licensed under the root [MIT License](LICENSE). Some runtime packages preserve or build on separately copyrighted open-source material. Their upstream notices remain effective.
 
+## Treehouse state diagnostics
+
+Foundation Doctor's read-only Git worktree lease probe implements the state and seed-inventory validation contract of [Treehouse `internal/pool/state.go`](https://github.com/kunchenguid/treehouse/blob/f168807c583ec3afaec7635806b3688d5530e945/internal/pool/state.go), pinned to Treehouse `v3.1.8` by kunchenguid. The upstream [MIT license and copyright notice](LICENSES/Treehouse-MIT.txt) are retained. Treehouse itself is an external executable and is not bundled with Doctor.
+
+To update the contract, select an immutable Treehouse revision, compare its state version, key and seed-inventory validation with the local reader, retain the applicable license, and test valid and damaged entries against that version in an isolated pool. Rerun Doctor's regression tests, the host experience check and the repository verification gate. Unsupported or ambiguous state must fail closed.
+
 ## AIHOT source listing retry
 
 The Source Library includes the original [AIHOT listing retry module](https://github.com/KKKKhazix/AIHOT/blob/97e1f93260bbb98d317dbea9d817eb9b28bbd9e9/packages/backend/src/sources/listing-fetch.ts) by 数字生命卡兹克 and its [MIT license](packages/source-library/vendor/aihot/LICENSE). The TypeScript snapshot is stored at [listing-fetch.ts](packages/source-library/vendor/aihot/listing-fetch.ts). The Python [collector](packages/source-library/collect.py) adapts the single retry and shared timeout budget for transient listing failures to the existing HTTPS client. It respects an upstream `Retry-After` and uses the current official sources' host rules.

@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shlex
 import shutil
@@ -35,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIN_PYTHON = (3, 11)
 DOCTOR_VERIFY_TIMEOUT_SECONDS = 600
 DOCTOR_VERIFY_TAIL_BYTES = 8192
+TREEHOUSE_STATE_MAX_BYTES = 16 * 1024 * 1024
 COMMANDS = ["doctor", "info", "setup", "verify", "version"]
 INSTALL_COMPONENTS = ("hub-skills", "pstack", "agent-rules-books")
 BOOK_SKILL_LIST = "skills/super-ask-azhou/references/book-skills.txt"
@@ -1624,6 +1627,184 @@ def _doctor_codex_skills(project: Path, selected: list[str]) -> tuple[list[dict[
     return checks, {"project": str(project), "catalog_read": True, "catalog_complete": complete, "entries": entries}
 
 
+def _stable_read_regular_file(path: Path, *, limit: int) -> tuple[bytes, tuple[int, ...]]:
+    """Read an existing regular file without following a final symlink."""
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+        raise RuntimeError(f"not a bounded regular file: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode):
+            raise RuntimeError(f"not a regular file: {path}")
+        with os.fdopen(fd, "rb") as stream:
+            fd = -1
+            data = stream.read(limit + 1)
+            after = os.fstat(stream.fileno())
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    current = path.lstat()
+
+    def identity(info: os.stat_result) -> tuple[int, ...]:
+        return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    if len(data) > limit or not (identity(before) == identity(opened) == identity(after) == identity(current)):
+        raise RuntimeError(f"file changed while reading: {path}")
+    return data, identity(current)
+
+
+def _treehouse_lease_snapshot(root: Path, boundary: Path) -> tuple[str, str]:
+    """Check a recorded lease without asking Treehouse to heal shared state."""
+    current = root.resolve(strict=True)
+    pool_boundary = boundary.expanduser().resolve(strict=True)
+    if not current.is_dir() or not pool_boundary.is_dir():
+        raise RuntimeError("checkout and Treehouse boundary must be directories")
+    try:
+        current.relative_to(pool_boundary)
+    except ValueError as exc:
+        raise RuntimeError("current repository is outside the explicit Treehouse pool root") from exc
+
+    candidates: list[Path] = []
+    for parent in (current, *current.parents):
+        state = parent / "treehouse-state.json"
+        try:
+            state.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            candidates.append(state)
+        if parent == pool_boundary:
+            break
+    if len(candidates) != 1:
+        raise RuntimeError("expected exactly one Treehouse state file within the explicit boundary")
+    state_path = candidates[0]
+    state_data, state_identity = _stable_read_regular_file(state_path, limit=TREEHOUSE_STATE_MAX_BYTES)
+
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON key in Treehouse state")
+            result[key] = value
+        return result
+
+    def invalid_number(value: str) -> None:
+        raise ValueError(f"invalid JSON number: {value}")
+
+    payload = json.loads(state_data, object_pairs_hook=unique_object, parse_constant=invalid_number)
+    if not isinstance(payload, dict) or not isinstance(payload.get("worktrees"), list):
+        raise RuntimeError("Treehouse state has invalid top-level shape")
+    version = payload.get("version", 0)
+    if type(version) is not int or not 0 <= version <= 4:
+        raise RuntimeError("unsupported Treehouse state version")
+    rows = payload["worktrees"]
+    if any(not isinstance(row, dict) or not isinstance(row.get("path"), str) or not Path(row["path"]).is_absolute() for row in rows):
+        raise RuntimeError("Treehouse state contains an invalid worktree path")
+    matches = [row for row in rows if Path(row["path"]).resolve() == current]
+    if len(matches) != 1:
+        raise RuntimeError("current repository does not have exactly one recorded Treehouse entry")
+    row = matches[0]
+    if (
+        row.get("leased") is not True
+        or not isinstance(row.get("lease_id"), str) or not row["lease_id"].strip()
+        or not isinstance(row.get("lease_holder"), str) or not row["lease_holder"].strip()
+        or row["lease_holder"] in (
+            "recovered: state file was corrupt or truncated; verify before reuse",
+            "quarantined: acquisition state incomplete",
+        )
+        or row.get("destroying", False) is not False
+        or not isinstance(row.get("recovery_error", ""), str)
+        or not isinstance(row.get("recovery_reason", ""), str)
+        or row.get("recovery_error") or row.get("recovery_reason")
+    ):
+        raise RuntimeError("current repository has no usable recorded lease identity")
+
+    key_path = state_path.parent / "treehouse-state.key"
+    key_evidence: tuple[bytes, tuple[int, ...]] | None = None
+    try:
+        key_evidence = _stable_read_regular_file(key_path, limit=32)
+    except FileNotFoundError:
+        if version != 0:
+            raise RuntimeError("Treehouse state key is missing") from None
+    if key_evidence is not None and len(key_evidence[0]) != 32:
+        raise RuntimeError("Treehouse state key is invalid")
+    raw_seeded = row.get("seeded_paths")
+    if raw_seeded is not None and not isinstance(raw_seeded, list):
+        raise RuntimeError("Treehouse seed inventory is invalid")
+    seeded = raw_seeded or []
+    backend = row.get("seed_backend", "")
+    auth_id = row.get("seed_auth_identity", "")
+    if (type(row.get("seed_inventory_known", False)) is not bool
+        or not isinstance(row.get("seed_inventory_digest", ""), str)
+        or not isinstance(backend, str) or not isinstance(auth_id, str)):
+        raise RuntimeError("Treehouse seed inventory metadata is invalid")
+    if version == 0:
+        if row.get("seed_inventory_known") or seeded or row.get("seed_inventory_digest") or backend or auth_id:
+            raise RuntimeError("legacy Treehouse state has unexpected seed metadata")
+    elif version != 4:
+        raise RuntimeError("Treehouse state version requires recovery before lease diagnostics")
+    else:
+        if (
+            not isinstance(row.get("name"), str)
+            or row.get("seed_inventory_known") is not True
+            or not isinstance(seeded, list)
+            or any(not isinstance(p, str) or not p or posixpath.isabs(p) or posixpath.normpath(p) != p
+                   or "\\" in p or "\x00" in p or p.split("/", 1)[0].lower() in {".git", ".jj"} for p in seeded)
+            or (not seeded and (backend != "" or auth_id != ""))
+            or (seeded and (backend != "git" or auth_id != ""))
+            or not isinstance(row.get("seed_inventory_digest"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", row["seed_inventory_digest"]) is None
+        ):
+            raise RuntimeError("Treehouse seed inventory is invalid")
+        canonical = json.dumps({
+            "name": row["name"], "path": os.path.normpath(row["path"]), "seeded_paths": seeded,
+            "seed_backend": backend, "seed_auth_identity": auth_id,
+        }, ensure_ascii=False, separators=(",", ":"))
+        for char, escape in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
+            canonical = canonical.replace(char, escape)
+        digest = hmac.new(key_evidence[0], canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(digest, row["seed_inventory_digest"]):
+            raise RuntimeError("Treehouse seed inventory authentication failed")
+
+    marker = current / ".git"
+    marker_data, marker_identity = _stable_read_regular_file(marker, limit=8192)
+    marker_text = marker_data.decode("utf-8").strip()
+    if not marker_text.startswith("gitdir: ") or "\n" in marker_text:
+        raise RuntimeError("current repository is not a registered Git worktree")
+    raw_gitdir = Path(marker_text[len("gitdir: "):])
+    gitdir = (raw_gitdir if raw_gitdir.is_absolute() else current / raw_gitdir).resolve(strict=True)
+    if gitdir.parent.name != "worktrees":
+        raise RuntimeError("Git worktree administrative path is invalid")
+    backlink_path = gitdir / "gitdir"
+    backlink_data, backlink_identity = _stable_read_regular_file(backlink_path, limit=8192)
+    backlink = Path(backlink_data.decode("utf-8").strip())
+    if not backlink.is_absolute() or backlink.resolve() != marker:
+        raise RuntimeError("Git worktree registration points to a different checkout")
+    common_path = gitdir / "commondir"
+    common_data, common_identity = _stable_read_regular_file(common_path, limit=8192)
+    common = Path(common_data.decode("utf-8").strip())
+    if (common if common.is_absolute() else gitdir / common).resolve(strict=True) != gitdir.parent.parent:
+        raise RuntimeError("Git worktree common directory is invalid")
+
+    evidence = [
+        (state_path, state_data, state_identity),
+        (marker, marker_data, marker_identity),
+        (backlink_path, backlink_data, backlink_identity),
+        (common_path, common_data, common_identity),
+    ]
+    if key_evidence is not None:
+        evidence.append((key_path, *key_evidence))
+    elif key_path.exists() or key_path.is_symlink():
+        raise RuntimeError("Treehouse state key appeared during inspection")
+    for path, data, identity in evidence:
+        actual, actual_identity = _stable_read_regular_file(path, limit=TREEHOUSE_STATE_MAX_BYTES if path == state_path else 8192)
+        if actual != data or actual_identity != identity:
+            raise RuntimeError(f"Treehouse lease evidence changed during inspection: {path}")
+    return "pass", f"recorded lease {row['lease_id']}; holder {row['lease_holder']}; state snapshot only, not a writer lock"
+
+
 def run_doctor(
     *,
     root: Path,
@@ -1737,8 +1918,13 @@ def run_doctor(
         checks.append(_check("repository_verification", "skip", "use --verify to run the complete gate"))
 
     if treehouse_root is not None:
-        treehouse_root = treehouse_root.expanduser()
         try:
+            current = root.resolve(strict=True)
+            pool_root = treehouse_root.expanduser().resolve(strict=True)
+            try:
+                current.relative_to(pool_root)
+            except ValueError as exc:
+                raise RuntimeError("current repository is outside the explicit Treehouse pool root") from exc
             version = subprocess.run(
                 ["treehouse", "--version"],
                 cwd=root,
@@ -1751,52 +1937,8 @@ def run_doctor(
             match = re.search(r"(\d+)\.(\d+)\.(\d+)", status)
             if version.returncode or not match or tuple(map(int, match.groups())) < (2, 3, 0):
                 raise RuntimeError("treehouse executable missing or version below 2.3.0")
-            result = subprocess.run(
-                ["treehouse", "status", "--json"],
-                cwd=root,
-                capture_output=True,
-                text=True, encoding="utf-8",
-                timeout=5,
-                check=False,
-            )
-            if result.returncode:
-                raise RuntimeError(f"status exit {result.returncode}")
-            payload = json.loads(result.stdout)
-            if isinstance(payload, list):
-                rows = payload
-            elif isinstance(payload, dict) and isinstance(payload.get("worktrees"), list):
-                rows = payload["worktrees"]
-            elif isinstance(payload, dict) and isinstance(payload.get("trees"), list):
-                rows = payload["trees"]
-            else:
-                raise RuntimeError("Treehouse status JSON has invalid top-level shape")
-            current = root.resolve()
-            pool_root = treehouse_root.resolve()
-            try:
-                current.relative_to(pool_root)
-            except ValueError as exc:
-                raise RuntimeError("current repository is outside the explicit Treehouse pool root") from exc
-            row = next(
-                (
-                    entry
-                    for entry in rows
-                    if isinstance(entry, dict)
-                    and isinstance(entry.get("path"), str)
-                    and entry["path"]
-                    and Path(entry["path"]).expanduser().resolve() == current
-                ),
-                None,
-            )
-            valid_row = bool(
-                row
-                and row.get("status") == "leased"
-                and isinstance(row.get("lease_id"), str)
-                and row["lease_id"]
-                and isinstance(row.get("lease_holder"), str)
-                and row["lease_holder"]
-            )
-            details = f"version {match.group(0)}; status {row.get('status')}; holder {row.get('lease_holder')}" if valid_row else "current repository is not leased with a proven lease identity"
-            checks.append(_check("treehouse", "pass" if valid_row else "fail", details))
+            status, details = _treehouse_lease_snapshot(current, pool_root)
+            checks.append(_check("treehouse", status, f"version {match.group(0)}; {details}"))
         except (OSError, subprocess.TimeoutExpired, TimeoutError, ValueError, RuntimeError, AttributeError) as exc:
             checks.append(_check("treehouse", "fail", str(exc)))
 
