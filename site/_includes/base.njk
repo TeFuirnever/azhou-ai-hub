@@ -37,21 +37,6 @@
   <script>
     (() => {
       const motion = matchMedia("(prefers-reduced-motion: reduce)");
-      let sameOriginRef = false;
-      try {
-        sameOriginRef = Boolean(document.referrer && new URL(document.referrer).origin === location.origin);
-      } catch {}
-      const hasActivationFrom = Boolean(window.navigation?.activation?.from);
-      let seen = false;
-      try {
-        seen = sessionStorage.getItem("az-hero-entered") === "1";
-      } catch {}
-      if (!motion.matches && !location.hash && scrollY === 0 && !sameOriginRef && !hasActivationFrom && !seen) {
-        document.documentElement.classList.add("az-hero-enter");
-        try {
-          sessionStorage.setItem("az-hero-entered", "1");
-        } catch {}
-      }
       window.addEventListener("pagereveal", ({ viewTransition }) => {
         if (!viewTransition) return;
         const traversal = window.navigation?.activation?.navigationType === "traverse";
@@ -75,10 +60,9 @@
     :root {
       color-scheme: light dark;
       --motion-feedback: 120ms;
+      --motion-press: 100ms;
       --motion-change: 160ms;
       --motion-expand: 240ms;
-      --motion-enter: 480ms;
-      --motion-stagger: 40ms;
       --motion-ease: cubic-bezier(.23, 1, .32, 1);
       /* State and opacity lean forward; anything that travels a distance
          (a disclosure's box, an anchor glide, a tilt settle) starts and settles gently. */
@@ -267,6 +251,7 @@
       border-radius: 4px;
       background: var(--az-bg-3);
       opacity: 0;
+      transform-origin: top left;
       transform: translate3d(var(--x, 0px), var(--y, 0px), 0);
       inline-size: var(--w, 0px);
       block-size: var(--h, 0px);
@@ -311,6 +296,7 @@
     .copy-status[data-state="pending"],
     .copy-status[data-state="success"],
     .copy-status[data-state="error"] { opacity: 1; }
+    .copy-status[data-retiring] { opacity: 0; }
     .copy-check, .copy-err { display: none; flex: none; }
     .copy-status[data-state="success"] .copy-check { display: inline-block; }
     .copy-status[data-state="success"] { color: var(--az-accent); }
@@ -393,6 +379,7 @@
         from { opacity: .55; }
       }
       .copy-status { transition: opacity var(--motion-feedback) var(--motion-ease); }
+      .copy-status[data-retiring] { transition-duration: var(--motion-change); }
       .btn {
         transition:
           color var(--motion-feedback) var(--motion-ease),
@@ -400,7 +387,7 @@
           border-color var(--motion-feedback) var(--motion-ease),
           transform var(--motion-feedback) var(--motion-ease);
       }
-      .btn:not(:disabled):active { transform: scale(.97); }
+      .btn:not(:disabled):active { transform: scale(.97); transition-duration: var(--motion-press); }
       a {
         transition:
           color var(--motion-feedback) var(--motion-ease),
@@ -408,7 +395,7 @@
       }
       a:active { transition: none; }
       .brand .brand-mark { transition: transform var(--motion-feedback) var(--motion-ease); }
-      .brand:active .brand-mark { transform: scale(.97); }
+      .brand:active .brand-mark { transform: scale(.97); transition-duration: var(--motion-press); }
       .site-head {
         transition:
           box-shadow var(--motion-feedback) var(--motion-ease),
@@ -417,13 +404,6 @@
       @media (hover: hover) and (pointer: fine) and (min-width: 46rem) {
         .nav-indicator {
           display: block;
-          transition:
-            opacity var(--motion-change) var(--motion-ease),
-            transform var(--motion-expand) var(--motion-ease),
-            inline-size var(--motion-expand) var(--motion-ease),
-            block-size var(--motion-expand) var(--motion-ease);
-        }
-        .nav-indicator[data-jump] {
           transition: opacity var(--motion-change) var(--motion-ease);
         }
         .nav-indicator[data-hovering] { opacity: 1; }
@@ -492,7 +472,6 @@
       .site-head, .site-foot, .brand-rule { display: none; }
       body, body.doc { color: #000; background: #fff; }
       .doc-card { box-shadow: none; }
-      [data-reveal] { opacity: 1 !important; transform: none !important; }
     }
   </style>
   <link rel="stylesheet" href="{{ '/assets/azhou-site.css' | url }}">
@@ -537,87 +516,6 @@
   <main id="main" tabindex="-1"{% if bodyClass == "doc" %} class="doc-shell"{% endif %}>
     {{ content | safe }}
   </main>
-  <script>
-    (() => {
-      const motion = matchMedia("(prefers-reduced-motion: reduce)");
-      const items = Array.from(document.querySelectorAll("[data-reveal]"));
-      const finishItem = (el) => {
-        el.dataset.reveal = "in";
-        el.removeAttribute("data-reveal-instant");
-      };
-      window.hubFlushReveal = () => {
-        for (const el of items) {
-          if (el.dataset.reveal === "pending") {
-            el.dataset.revealInstant = "";
-            el.dataset.reveal = "in";
-          }
-        }
-      };
-      if (!items.length || motion.matches || !("IntersectionObserver" in window) || location.hash || scrollY > 0) {
-        for (const el of items) finishItem(el);
-        return;
-      }
-      const cutoff = innerHeight * 0.92;
-      const pending = [];
-      for (const el of items) {
-        if (el.getBoundingClientRect().top > cutoff) {
-          el.dataset.reveal = "pending";
-          pending.push(el);
-        } else {
-          finishItem(el);
-        }
-      }
-      let observer = null;
-      const revealPassed = () => {
-        let remaining = 0;
-        for (const el of pending) {
-          if (el.dataset.reveal !== "pending") continue;
-          if (el.getBoundingClientRect().top <= innerHeight * 0.96) {
-            el.dataset.reveal = "in";
-            observer?.unobserve(el);
-          } else {
-            remaining += 1;
-          }
-        }
-        if (!remaining) window.removeEventListener("scroll", revealPassed);
-      };
-      if (pending.length) {
-        observer = new IntersectionObserver((entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting && entry.boundingClientRect.top >= 0) continue;
-            entry.target.dataset.reveal = "in";
-            observer.unobserve(entry.target);
-          }
-        }, { threshold: 0.05, rootMargin: "0px 0px -24px 0px" });
-        for (const el of pending) observer.observe(el);
-        window.addEventListener("scroll", revealPassed, { passive: true });
-        document.addEventListener("beforematch", (event) => {
-          const host = event.target?.closest?.("[data-reveal='pending']");
-          if (host) {
-            host.dataset.revealInstant = "";
-            host.dataset.reveal = "in";
-            observer.unobserve(host);
-          }
-        });
-      }
-      motion.addEventListener("change", () => {
-        if (motion.matches) {
-          observer?.disconnect();
-          window.removeEventListener("scroll", revealPassed);
-          document.documentElement.classList.remove("az-hero-enter");
-          window.hubFlushReveal();
-        }
-      });
-      window.addEventListener("pageshow", (event) => {
-        if (event.persisted) {
-          observer?.disconnect();
-          window.removeEventListener("scroll", revealPassed);
-          document.documentElement.classList.remove("az-hero-enter");
-          window.hubFlushReveal();
-        }
-      });
-    })();
-  </script>
   <div class="brand-rule foot-rule" aria-hidden="true"></div>
   <footer class="site-foot">
     <div class="wrap">
@@ -697,31 +595,40 @@
         nav.prepend(indicator);
         let activeLink = null;
         let lastRect = null;
+        let movement;
         const enabled = () => finePointer.matches && wideNav.matches && !motion.matches;
         const syncNavClass = () => {
           nav.classList.toggle("has-nav-indicator", enabled());
           if (!enabled()) {
             activeLink = null;
             lastRect = null;
+            movement?.cancel();
             delete indicator.dataset.hovering;
           }
         };
         const positionIndicator = (link, forceJump = false) => {
-          if (!enabled() || !link) return;
+          if (!enabled() || !link || (activeLink === link && !forceJump)) return;
           const navRect = nav.getBoundingClientRect();
           const linkRect = link.getBoundingClientRect();
           const wasHovering = indicator.hasAttribute("data-hovering");
           const gap = lastRect ? Math.max(linkRect.left - lastRect.right, lastRect.left - linkRect.right) : 0;
           const rowChanged = lastRect ? Math.abs(linkRect.top - lastRect.top) > 10 : false;
           const shouldJump = forceJump || !wasHovering || gap > 80 || rowChanged;
-          if (shouldJump) indicator.setAttribute("data-jump", "");
-          indicator.style.setProperty("--x", (linkRect.left - navRect.left) + "px");
-          indicator.style.setProperty("--y", (linkRect.top - navRect.top) + "px");
+          const previous = shouldJump ? null : indicator.getBoundingClientRect();
+          movement?.cancel();
+          const x = linkRect.left - navRect.left;
+          const y = linkRect.top - navRect.top;
+          indicator.style.setProperty("--x", x + "px");
+          indicator.style.setProperty("--y", y + "px");
           indicator.style.setProperty("--w", linkRect.width + "px");
           indicator.style.setProperty("--h", linkRect.height + "px");
-          if (shouldJump) {
-            void indicator.offsetWidth;
-            indicator.removeAttribute("data-jump");
+          if (previous && linkRect.width && linkRect.height && typeof indicator.animate === "function") {
+            const from = `translate3d(${previous.left - navRect.left}px, ${previous.top - navRect.top}px, 0)`;
+            const fit = `scale(${previous.width / linkRect.width}, ${previous.height / linkRect.height})`;
+            movement = indicator.animate([
+              { transform: from + " " + fit },
+              { transform: `translate3d(${x}px, ${y}px, 0)` },
+            ], { duration: duration("--motion-expand"), easing });
           }
           indicator.setAttribute("data-hovering", "");
           activeLink = link;
@@ -870,7 +777,6 @@
       window.addEventListener("hashchange", () => {
         if (announcing) return;
         if (glide) { glide.resolve(false); stopGlide(); }
-        window.hubFlushReveal?.();
         highlightTarget();
       });
       for (const type of ["pointerdown", "keydown", "wheel", "touchstart", "input", "click"]) {
@@ -948,7 +854,6 @@
           }
         }
         event.preventDefault();
-        window.hubFlushReveal?.();
         announcing = true;
         window.dispatchEvent(new HashChangeEvent("hashchange"));
         announcing = false;

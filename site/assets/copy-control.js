@@ -24,12 +24,11 @@ for (const button of document.querySelectorAll(".copy-actions [data-copy]")) {
   let attempt = 0;
   let reset;
   let pending;
-  let fade;
+  let retireTimer;
   let acknowledgment;
-  let retiring = false;
   function showStatus(text, state) {
-    retiring = false;
-    fade?.cancel();
+    clearTimeout(retireTimer);
+    status.removeAttribute("data-retiring");
     acknowledgment?.cancel();
     status.dataset.state = state;
     if (message.textContent !== text) message.textContent = text;
@@ -39,24 +38,22 @@ for (const button of document.querySelectorAll(".copy-actions [data-copy]")) {
     acknowledgment = check.animate([{ opacity: .7 }, { opacity: 1 }], { duration: feedback, easing });
   }
   function retire() {
-    if (!animatable()) {
+    if (motion.matches) {
       showStatus("", "");
       return;
     }
-    retiring = true;
-    fade = status.animate([{ opacity: 1 }, { opacity: 0 }], { duration: change, easing, fill: "forwards" });
-    fade.finished.then(() => { if (retiring) showStatus("", ""); }, () => {});
+    status.setAttribute("data-retiring", "");
+    retireTimer = setTimeout(() => showStatus("", ""), change);
   }
   motion.addEventListener("change", () => {
     if (!motion.matches) return;
     acknowledgment?.cancel();
-    if (retiring) showStatus("", "");
+    if (status.hasAttribute("data-retiring")) showStatus("", "");
   });
   button.addEventListener("click", async () => {
     const current = ++attempt;
     clearTimeout(reset);
     clearTimeout(pending);
-    fade?.cancel();
     if (status.dataset.state !== "pending") {
       pending = setTimeout(() => showStatus(pendingText, "pending"), 120);
     }

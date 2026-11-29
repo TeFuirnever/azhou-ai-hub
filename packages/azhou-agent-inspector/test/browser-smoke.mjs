@@ -186,7 +186,7 @@ const zcodeHost = `<script>
   let focusedSessionId = "B";
   let slowSessionRead;
   let failMetrics = true;
-  window.smoke = { reads: 0, metrics: 0, hold: false,
+  window.smoke = { reads: 0, metrics: 0, hold: false, failSessions: false,
     release() { slowSessionRead?.(); },
     failMetrics() { failMetrics = true; },
     recoverMetrics() { failMetrics = false; },
@@ -222,6 +222,7 @@ const zcodeHost = `<script>
         } } };
       }
       window.smoke.reads += 1;
+      if (window.smoke.failSessions) throw new Error("sessions unavailable");
       const recent = lane("A", 100, 125);
       const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
         : focusedSessionId === "A" ? recent : null;
@@ -272,15 +273,23 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     selection.selectAllChildren(detailList);
     const selectedText = selection.toString();
     const initialReads = frame.contentWindow.smoke.reads;
-    const rateNode = doc().getElementById("dRate").firstChild;
+    const stableIds = ["dName", "dModel", "dRate", "dDuration", "cCum", "sGen"];
+    const nodes = stableIds.map(id => doc().getElementById(id).firstChild);
     await until(() => frame.contentWindow.smoke.reads >= initialReads + 2, "ZCode did not refresh the same session");
-    if (doc().getElementById("dRate").firstChild !== rateNode) throw new Error("Unchanged TPS was rewritten on poll");
+    if (stableIds.some((id, index) => doc().getElementById(id).firstChild !== nodes[index])) {
+      throw new Error("An unchanged dashboard value was rewritten on poll");
+    }
     if (!selectedText || selection.toString() !== selectedText || doc().activeElement !== summary || !details.open) {
       throw new Error("A ZCode refresh disturbed the current disclosure, focus, or selected text");
     }
     selection.removeAllRanges();
     summary.click();
     if (details.open) throw new Error("ZCode performance details did not close");
+    frame.contentWindow.smoke.failSessions = true;
+    await until(() => value("liveTxt") === "Disconnected · Showing last data", "Dashboard did not identify the stale snapshot");
+    if (Number(value("dRate")) !== 200) throw new Error("Dashboard discarded the last reading on disconnect");
+    frame.contentWindow.smoke.failSessions = false;
+    await until(() => doc().getElementById("live").dataset.state === "live", "Dashboard did not resume after reconnecting");
     const portrait = doc().querySelector(".brand img");
     await until(() => portrait.naturalWidth > 0, "ZCode portrait did not load");
     if (!portrait.naturalWidth || portrait.naturalWidth !== portrait.naturalHeight) {
@@ -360,7 +369,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     doc().dispatchEvent(new frame.contentWindow.Event("visibilitychange"));
     await until(() => !value("resourceStatus").includes("last reading"),
       "ZCode did not refresh resources as soon as it became visible");
-    await until(() => value("liveTxt") === "Disconnected", "ZCode did not report its timed-out session read", 320);
+    await until(() => value("liveTxt") === "Disconnected · Showing last data", "ZCode did not mark the retained data after a timeout", 320);
     await until(() => value("dName") === "Smoke B", "ZCode did not recover after a session read timed out");
     host.release();
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -407,7 +416,8 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
     }
     host.fail = true;
     refresh.click();
-    await until(() => state.textContent.includes("刷新失败"), "Overlay did not announce manual refresh failure");
+    await until(() => state.textContent.includes("刷新失败") && state.textContent.includes("上次数据"),
+      "Overlay did not identify the stale snapshot after manual refresh failed");
     if (byId("num").textContent !== "152") throw new Error("Overlay replaced its last reading on failure");
     host.fail = false;
     Object.defineProperty(frame.contentDocument, "hidden", { value: true });

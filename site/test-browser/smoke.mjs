@@ -431,6 +431,29 @@ try {
       assert.equal(await page.evaluate("navigator.clipboard.readText()"), feed);
       assert.ok((await page.html(`${statusSelector} [data-copy-message]`)).includes(lang === "zh" ? "已复制" : "Copied"));
 
+      if (lang === "en") {
+        await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+        const sample = await page.evaluate(`new Promise((resolve, reject) => {
+          const status = document.querySelector('${statusSelector}');
+          const button = document.querySelector('#rss-all [data-copy="rss-all-url"]');
+          const deadline = performance.now() + 4500;
+          function observe(time) {
+            const before = Number(getComputedStyle(status).opacity);
+            if (before <= .8 && before >= .15) {
+              button.click();
+              resolve({ before, after: Number(getComputedStyle(status).opacity) });
+            } else if (time > deadline) reject(new Error('Did not observe the confirmation fading out'));
+            else requestAnimationFrame(observe);
+          }
+          requestAnimationFrame(observe);
+        })`);
+        assert.ok(Math.abs(sample.before - sample.after) < .08, "A second copy starts from the visible opacity");
+        await until(() => page.evaluate(`(() => {
+          const status = document.querySelector('${statusSelector}');
+          return status.dataset.state === 'success' && Number(getComputedStyle(status).opacity) > .95;
+        })()`), "The second confirmation returns to full visibility");
+      }
+
       await page.permission("clipboard-read", "denied");
       await page.permission("clipboard-write", "denied");
       await page.click('#rss-all [data-copy="rss-all-url"]');
