@@ -641,13 +641,7 @@
         nav.addEventListener("pointerover", (event) => {
           if (event.pointerType === "touch" || !enabled()) return;
           const link = event.target.closest("a");
-          if (link && nav.contains(link)) {
-            positionIndicator(link);
-          } else {
-            const focused = nav.querySelector("a:focus-visible");
-            if (focused) positionIndicator(focused);
-            else hideIndicator();
-          }
+          if (link && nav.contains(link)) positionIndicator(link);
         });
         nav.addEventListener("pointerleave", () => {
           const focused = enabled() ? nav.querySelector("a:focus-visible") : null;

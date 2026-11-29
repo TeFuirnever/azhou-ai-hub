@@ -181,10 +181,11 @@
   function renderStatus() {
     var st = lastData && lastData.status;
     var on = !paused && !connectionFailed && st === "generating";
+    var retainedReading = lastData && st !== "no-data";
     $("statusGroup").dataset.state = manualRefresh ? "pending" : connectionFailed ? "error" : on ? "active" : "idle";
     var state = $("state");
     var label = manualRefresh ? (paused ? "暂停中 · 刷新中…" : "正在刷新…")
-      : connectionFailed ? (paused ? "暂停中 · 刷新失败" : "连接中断") + (lastData ? " · 上次数据" : "")
+      : connectionFailed ? (paused ? "暂停中 · 刷新失败" : "连接中断") + (retainedReading ? " · 上次数据" : "")
       : paused ? "已暂停"
       : on ? "生成中"
       : st === "idle" ? "空闲"

@@ -54,6 +54,8 @@ for (const button of document.querySelectorAll(".copy-actions [data-copy]")) {
     const current = ++attempt;
     clearTimeout(reset);
     clearTimeout(pending);
+    clearTimeout(retireTimer);
+    status.removeAttribute("data-retiring");
     if (status.dataset.state !== "pending") {
       pending = setTimeout(() => showStatus(pendingText, "pending"), 120);
     }

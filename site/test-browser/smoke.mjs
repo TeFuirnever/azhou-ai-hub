@@ -67,6 +67,33 @@ async function searchFixture() {
 try {
   browser = await launchChrome();
   console.log(`Browser: ${browser.version.product}`);
+  await check("desktop navigation glides through the gap between links", { width: 1200 }, site.routes.en.home, async page => {
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+    const [first, second] = await page.evaluate(`Array.from(document.querySelectorAll('.site-head nav a')).slice(1, 3).map(a => {
+      const { left, right, top, height } = a.getBoundingClientRect();
+      return { left, right, y: top + height / 2 };
+    })`);
+    const move = (x, y) => page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    const highlight = () => page.evaluate(`(() => {
+      const el = document.querySelector('.nav-indicator');
+      const style = getComputedStyle(el);
+      return { left: el.getBoundingClientRect().left, opacity: Number(style.opacity), display: style.display };
+    })()`);
+    await move(first.right - 2, first.y);
+    await until(async () => (await highlight()).opacity > .98, "The first link is highlighted");
+    assert.ok(second.left > first.right, "There must be a gap between the links");
+    await move((first.right + second.left) / 2, first.y);
+    const gap = await highlight();
+    assert.ok(Math.abs(gap.left - first.left) < 1 && gap.opacity > .98, "The highlight stays visible inside the gap");
+    await move(second.left + 2, second.y);
+    await until(async () => {
+      const { left } = await highlight();
+      return left > first.left + 3 && left < second.left - 3;
+    }, "The highlight visibly travels toward the next link");
+    await until(async () => Math.abs((await highlight()).left - second.left) < 1, "The highlight settles under the next link");
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await until(async () => (await highlight()).display === "none", "Reduced motion removes the moving highlight");
+  });
   const query = await searchFixture();
   for (const lang of ["en", "zh"]) {
     const path = site.routes[lang].library;
@@ -436,18 +463,24 @@ try {
         const sample = await page.evaluate(`new Promise((resolve, reject) => {
           const status = document.querySelector('${statusSelector}');
           const button = document.querySelector('#rss-all [data-copy="rss-all-url"]');
+          const clipboard = navigator.clipboard;
+          const write = clipboard.writeText.bind(clipboard);
           const deadline = performance.now() + 4500;
           function observe(time) {
             const before = Number(getComputedStyle(status).opacity);
             if (before <= .8 && before >= .15) {
+              clipboard.writeText = text => new Promise(resolve => setTimeout(resolve, 100)).then(() => write(text));
               button.click();
-              resolve({ before, after: Number(getComputedStyle(status).opacity) });
+              clipboard.writeText = write;
+              const after = Number(getComputedStyle(status).opacity);
+              setTimeout(() => resolve({ before, after, whilePending: Number(getComputedStyle(status).opacity) }), 60);
             } else if (time > deadline) reject(new Error('Did not observe the confirmation fading out'));
             else requestAnimationFrame(observe);
           }
           requestAnimationFrame(observe);
         })`);
         assert.ok(Math.abs(sample.before - sample.after) < .08, "A second copy starts from the visible opacity");
+        assert.ok(sample.whilePending >= sample.before - .08, "The confirmation does not disappear while the next copy is settling");
         await until(() => page.evaluate(`(() => {
           const status = document.querySelector('${statusSelector}');
           return status.dataset.state === 'success' && Number(getComputedStyle(status).opacity) > .95;

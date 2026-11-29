@@ -426,6 +426,11 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
     frame.src = "/overlay-panel?style=line";
     await until(() => byId("info")?.textContent === "暂无会话数据", "Overlay line mode did not render the empty state");
     if (byId("btnSpark").getClientRects().length) throw new Error("Line mode exposed a control with no effect");
+    await until(() => !byId("btnRefresh").hasAttribute("aria-disabled"), "Overlay did not finish the empty response");
+    frame.contentWindow.smoke.fail = true;
+    byId("btnRefresh").click();
+    await until(() => byId("state").textContent.includes("连接中断"), "Empty overlay did not report the connection failure");
+    if (byId("state").textContent.includes("上次数据")) throw new Error("The overlay claimed a reading after an empty response");
   });
 </script>`;
 
