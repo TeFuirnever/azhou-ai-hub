@@ -81,7 +81,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install comment lexer
-        run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
+        run: "python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt"
       - name: Unit tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
@@ -252,7 +252,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install comment lexer
-        run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
+        run: "python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt"
       - name: Public repository contract
         run: python scripts/check_repository.py
       - name: Source comment ratchet
@@ -295,7 +295,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install comment lexer
-        run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
+        run: "python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt"
       - name: Managed lifecycle state-change regression
         env:
           PYTHONDONTWRITEBYTECODE: "1"

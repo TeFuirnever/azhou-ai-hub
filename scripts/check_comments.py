@@ -207,7 +207,7 @@ def disallow_expansion(current: dict[str, Counter[str]], previous: dict[str, Cou
 
 def ancestor_baseline(root: Path, ref: str) -> dict[str, Counter[str]] | None:
     commit = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
-                                     cwd=root, text=True).strip()
+                                     cwd=root, text=True, encoding="utf-8").strip()
     files = subprocess.check_output(["git", "ls-tree", "--name-only", commit, "--", BASELINE], cwd=root)
     if not files:
         return None
