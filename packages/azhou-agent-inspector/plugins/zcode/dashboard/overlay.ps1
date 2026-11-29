@@ -1,9 +1,4 @@
-﻿# azhou-agent-inspector Token 速率监控条:完全透明、纯文字、无彩色、字号统一。
-# 跟随 ZCode 深浅主题(像素采样);统计范围为当前会话。
-# DPI:进程强制 DPI 感知,所有坐标按缩放比换算,确保落在 ZCode 布局内部。
-# 启动:powershell -NoProfile -ExecutionPolicy Bypass -File overlay.ps1
-# 关闭:右键菜单 → 关闭监控条。
-
+﻿
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -18,18 +13,16 @@ public class Win32 {
 }
 "@
 
-# 必须在创建任何窗口前调用:让 GetWindowRect/CopyFromScreen 返回物理像素
 [void][Win32]::SetProcessDPIAware()
 
-# 物理像素规格
 $STRIP_W = 560; $STRIP_H = 36
-$FSZ = 13                    # 统一字号(物理像素)
+$FSZ = 13
 $URL = "http://127.0.0.1:7423/api/token-rate"
-$script:offX = -($STRIP_W + 20)   # 相对 ZCode 窗口右下角的物理偏移(输入框上方偏右)
+$script:offX = -($STRIP_W + 20)
 $script:offY = -168
 $script:lastRect = $null
 $script:isLight = $null
-$script:S = 1.0             # DPI 缩放比(物理px / WPF DIP),SourceInitialized 时实测
+$script:S = 1.0
 
 $INK = @{
   dark  = @{ main = "#FFE8ECF7"; dim = "#FF8B94AD" }
@@ -77,11 +70,10 @@ function Apply-Theme([bool]$light) {
   $stat.Foreground = BrushFrom $t.dim
 }
 
-# 按 DPI 缩放比换算物理尺寸 → WPF DIP
 function Apply-Scale {
   $win.Width = [Math]::Round($STRIP_W / $script:S, 1)
   $win.Height = [Math]::Round($STRIP_H / $script:S, 1)
-  $fsDip = [Math]::Round($FSZ / $script:S, 1)   # 统一字号
+  $fsDip = [Math]::Round($FSZ / $script:S, 1)
   $big.FontSize = $fsDip
   $unit.FontSize = $fsDip
   $stat.FontSize = $fsDip
@@ -89,7 +81,6 @@ function Apply-Scale {
   $stat.Margin = [Windows.Thickness]::new(12 / $script:S, 0, 0, 0)
 }
 
-# 物理 → DIP 定位
 function Place-At([int]$physX, [int]$physY) {
   $win.Left = $physX / $script:S
   $win.Top = $physY / $script:S
@@ -114,7 +105,6 @@ $reader = New-Object System.Xml.XmlNodeReader ([xml]$xamlText)
 $win = [Windows.Markup.XamlReader]::Load($reader)
 $big = $win.FindName("Big"); $unit = $win.FindName("Unit"); $stat = $win.FindName("Stat")
 
-# 左键拖动(物理坐标换算,记住相对偏移);右键菜单唯一关闭入口
 $win.Add_MouseLeftButtonDown({
   try {
     $win.DragMove()
@@ -148,7 +138,6 @@ $timer.Add_Tick({
   try {
     $script:tickCount++
     $r = Get-ZCodeRect
-    # 每 5 秒采样 ZCode 窗口,跟随其深浅主题
     if ($r -and ($script:tickCount % 5) -eq 1) {
       $lum = Get-ZCodeLuminance $r
       if ($null -ne $lum) {
@@ -156,7 +145,6 @@ $timer.Add_Tick({
         if ($l -ne $script:isLight) { $script:isLight = $l; Apply-Theme $l }
       }
     }
-    # 每秒按偏移计算期望位置,并钳制在 ZCode 窗口内部(窗口缩小也不会跑出界)
     if ($r) {
       $minX = $r.Left + 8
       $maxX = [Math]::Max($minX, $r.Right - $STRIP_W - 8)
@@ -184,25 +172,20 @@ $timer.Add_Tick({
 $timer.Start()
 
 $win.Add_SourceInitialized({
-  # 不抢焦点、不进 Alt+Tab
   $hwnd = ([System.Windows.Interop.WindowInteropHelper]::new($win)).Handle
   if ($hwnd -ne [IntPtr]::Zero) {
     $cur = [Win32]::GetWindowLongPtr($hwnd, -20)
     [void][Win32]::SetWindowLongPtr($hwnd, -20, [IntPtr]([int64]$cur -bor 0x8000000 -bor 0x80))
   }
-  # 层级跟随:把监控条设为 ZCode 主窗口的"所属窗口"(GWL_HWNDPARENT)
-  # 效果:永远在 ZCode 之上,但被其他应用正常遮挡;ZCode 最小化/恢复时同步
   $z = Get-Process ZCode -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
   if ($z -and $hwnd -ne [IntPtr]::Zero) {
     [void][Win32]::SetWindowLongPtr($hwnd, -8, $z.MainWindowHandle)
   }
-  # 实测 DPI 缩放比,应用尺寸/字号换算
   $src = [System.Windows.PresentationSource]::FromVisual($win)
   if ($src -and $src.CompositionTarget) {
     $script:S = [Math]::Max(1.0, $src.CompositionTarget.TransformToDevice.M11)
   }
   Apply-Scale
-  # 缩放比就绪后才能正确定位(物理坐标 → DIP)
   $rInit = Get-ZCodeRect
   if ($rInit) {
     Place-At ($rInit.Right + $script:offX) ($rInit.Bottom + $script:offY)
@@ -212,7 +195,6 @@ $win.Add_SourceInitialized({
 })
 $win.Add_Closed({ $win.Dispatcher.InvokeShutdown() })
 
-# 首次主题采样(ZCode 窗口)
 $r0 = Get-ZCodeRect
 if ($r0) {
   $lum0 = Get-ZCodeLuminance $r0

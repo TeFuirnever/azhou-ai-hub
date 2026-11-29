@@ -187,8 +187,6 @@ class Eli5TriggerSurfaceTest(unittest.TestCase):
         self.description = description.group(1).strip()
 
     def test_positive_and_negative_trigger_phrases_are_paired(self) -> None:
-        # The repo-pedant C1 precedent: positive triggers always ship with an
-        # anti-over-trigger negative example.
         for phrase in (
             "MUST trigger",
             "/eli5 <topic>",

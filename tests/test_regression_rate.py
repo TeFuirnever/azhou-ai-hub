@@ -28,7 +28,6 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual((False, False), module.classify(["docs/installation.md"]))
 
     def test_skill_markdown_is_behavior(self) -> None:
-        # SKILL.md files are the skill surface: they count as behavior.
         self.assertEqual((True, False), module.classify(["skills/super-eli5/SKILL.md"]))
         self.assertTrue(module.classify(["skills/super-eli5/SKILL.md"])[0])
 

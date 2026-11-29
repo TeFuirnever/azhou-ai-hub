@@ -110,8 +110,6 @@ class AudienceAssertionBehaviorTest(unittest.TestCase):
         self.assertEqual(first.returncode, second.returncode)
         first_verdict = json.loads(first.stdout)
         second_verdict = json.loads(second.stdout)
-        # The artifact field carries each run's temp path; the verdict itself
-        # (checks, schema, violations) must be identical across runs.
         first_verdict.pop("artifact")
         second_verdict.pop("artifact")
         self.assertEqual(first_verdict, second_verdict)
@@ -158,7 +156,7 @@ class AudienceAssertionBehaviorTest(unittest.TestCase):
         self.assertNotIn("block_word_budget", checks)
 
     def test_total_word_budget_alone_is_named(self) -> None:
-        block = " ".join(["w"] * 20)  # 20 words
+        block = " ".join(["w"] * 20)
         blocks = "".join(f"<p>{block}. {block}.</p>\n" for _ in range(10))
         body = f"<html><head>{_marker_line()}</head><body>\n{blocks}</body></html>"
         result = run_assertion(body)

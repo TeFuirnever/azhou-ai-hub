@@ -21,7 +21,6 @@ ROOT = Path(__file__).parents[1]
 SKILL_DIR = ROOT / "skills" / "super-lavish"
 SKILL = SKILL_DIR / "SKILL.md"
 
-# Upstream baseline: kunchenguid/lavish-axi, tag lavish-axi-v0.1.98.
 UPSTREAM_COMMIT = "2b32b92ec8e8fcfb7069af3e1a89c0cabc3bf9aa"
 UPSTREAM_TAG = "lavish-axi-v0.1.98"
 UPSTREAM_CLI_VERSION = "0.1.98"

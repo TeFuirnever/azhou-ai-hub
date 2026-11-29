@@ -172,9 +172,6 @@ class SuperGhAxiPackageTest(unittest.TestCase):
         self.assertIn("narrowed", self.compatibility)
 
     def test_showcase_effect_image_is_metadata_sanitized(self) -> None:
-        # The generation pipeline embeds the scene prompt, local paths and
-        # runtime identity in eXIf/iTXt/tEXt chunks; the published showcase
-        # must carry none of them (sanitized before publishing, 2026-11-17).
         image = ROOT / "assets" / "skills" / "super-gh-axi-effect.png"
         self.assertEqual(SHOWCASE_SHIPPED_SHA256, _sha256(image))
         data = image.read_bytes()

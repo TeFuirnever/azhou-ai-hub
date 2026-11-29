@@ -90,7 +90,6 @@ function measuredContextPercent(composition, sessionId) {
 }
 
 export async function activate(ctx) {
-  // The extension API version is also 1.4.0 on ZCode 3.18.0 and 3.18.1.
   let version;
   try {
     const manifest = join(process.resourcesPath, "app.asar", "package.json");
@@ -111,8 +110,6 @@ export async function activate(ctx) {
   const finalRefreshes = new Map();
   const contextReadings = new Map();
 
-  // The dashboard already polls for display updates. Query the host only on
-  // first use or invalidation, without blocking the other performance readings.
   function contextFor(sessionId) {
     if (!ctx.context?.get || !ctx.context?.onDidChange) return undefined;
     const reading = contextReadings.get(sessionId);
@@ -154,7 +151,6 @@ export async function activate(ctx) {
     }
   }
 
-  // The final model event can precede the usage database write.
   const retryDelays = [200, 600, 1500];
   async function reconcileFinalStats(sessionId, refresh, attempt = 0) {
     const summary = await refreshStats(sessionId, true, refresh);
@@ -225,7 +221,6 @@ export async function activate(ctx) {
       metrics: { run: () => snapshot({}) },
       artwork: {
         run() {
-          // The native view does not serve sibling files from the packaged HTML entry.
           const image = (file) => "data:image/webp;base64," +
             readFileSync(new URL("./dashboard/" + file, import.meta.url), "base64");
           return panelArtwork ??= { portrait: image("azhou.webp"), wallpaper: image("wallpaper.webp") };
