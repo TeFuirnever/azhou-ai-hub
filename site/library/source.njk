@@ -28,9 +28,10 @@ eleventyComputed:
   </div>
 </section>
 <script type="module" src="{{ '/assets/copy-control.js' | url }}"></script>
+<script type="module" src="{{ '/assets/catalog-return.js' | url }}"></script>
 <section class="wrap library-source-content">
   <h2>{{ '选文' if zh else 'Selections' }}</h2>
-  <ul class="edition-list">
+  <ul class="edition-list" data-catalog-list="library" data-query="library-query">
     {% for item in channel.entries %}{% include "library-item.njk" %}{% endfor %}
   </ul>
   {% if not channel.entries.length %}<p>{{ '此来源的首批选文即将发布。现在可以先浏览其他官方来源，或订阅更新。' if zh else 'The first selections from this source are coming soon. Browse other official sources or subscribe for updates.' }}</p>{% endif %}

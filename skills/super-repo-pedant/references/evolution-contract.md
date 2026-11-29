@@ -13,6 +13,10 @@ Each observation is an atomic, project-scoped record. Required fields:
 - explicit user feedback when present: `accepted`, `corrected`, `rejected`, or `none`;
 - privacy and authorization classifications.
 
+Current `super-repo-pedant.evolution-signal.v1` records require `privacy=digests-only` and `authorization=observation-only`. The supported legacy `repo-pedant.evolution-signal.v1` may omit those two fields; if present, their values must match. Both versions reject fields outside the signal schema. The runtime and schema accept 16–64 lowercase hexadecimal characters for `project_id`, `session_digest`, and `evidence_digest` to retain the runtime's historical input range; the current writer emits 24, 24, and 64 characters respectively.
+
+Upgrade compatibility: current-version rows that were previously accepted despite missing or mismatched privacy/authorization classifications, or despite unknown fields, now count as parse errors and are excluded from health/proposal evidence. The runtime does not rewrite or discard those rows. During archive, malformed rows remain byte-preserved in the live batch while valid selected rows are archived. Legacy rows without classifications remain valid. This validation change can therefore alter counts and candidate eligibility for existing current-version batches; do not claim zero compatibility impact. Field validation cannot detect raw text placed inside an otherwise allowed string, so producers must still redact evidence before recording it.
+
 Silence is not positive evidence. Missing feedback remains `none`. A fallback store, parser truncation, redaction, or coverage gap must be visible in the receipt.
 
 ## Candidate lifecycle
@@ -26,6 +30,8 @@ observed -> corroborated -> proposed -> regression_ready
 - Ordinary change: at least two independent failures with the same mechanism.
 - Severe safety, authorization, or privacy failure: one occurrence may form a candidate.
 - Project scope is the default. Before counting sessions or severe triggers, accept only signals whose recorded `project_id` matches the requested project's existing identity; this also applies to included signal files and copied local batches. Same-origin linked worktrees retain that shared identity. Cross-project or global scope needs comparable evidence from at least two projects plus explicit human approval.
+- Identity-dependent commands stop if Git fails or inherited Git configuration changes the resolved project identity. A global proposal also stops if a signal in the project's own evolution state claims a different project identity; inspect the preserved records before retrying. Included files outside that state remain caller-supplied evidence, and their identifiers do not authenticate their origin.
+- A proposal stops without writing a candidate if an explicitly included signal file is unavailable or unreadable. An absent default live batch is allowed when the caller supplies other evidence.
 - Candidate generation writes only to an isolated proposal bundle. Hooks and observers never edit the live `SKILL.md`, references, project rules, global rules, or memory.
 - One candidate carries one falsifiable behavioral change. Mixed changes split into separate rounds.
 - Attribute the failure before selecting an edit: skill content, trigger/routing, tool environment, permission, model capability or the task itself. Record raw source references, applicability, expected change and possible regression, including successful controls. Do not convert every environment failure into another skill instruction. Honor caller exclusions for both mutation and efficacy sampling; a reference or protected object is not automatically an evaluation subject.

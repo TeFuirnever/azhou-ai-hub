@@ -21,8 +21,8 @@
     --surface: #302628; --core: #382c2e; --core2: #463539;
     --scrim-start: rgb(27 21 23 / 92%); --scrim-end: rgb(27 21 23 / 69%);
     --motion-press: 100ms;
-    --motion-feedback: 140ms;
-    --motion-change: 180ms;
+    --motion-feedback: 120ms;
+    --motion-change: 160ms;
     --motion-ease: cubic-bezier(.23, 1, .32, 1);
     --mono: ui-monospace, "SF Mono", Menlo, monospace;
     --chart-grid: #564342;
@@ -166,18 +166,20 @@
   .dsub dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 0.25rem 0.75rem; margin: 8px 0; }
   .dsub :is(dt, dd) { overflow-wrap: anywhere; }
   .dsub dd { color: var(--ink); font-variant-numeric: tabular-nums; text-align: end; }
+  .theme-toggle {
+    transition: border-color var(--motion-feedback) var(--motion-ease),
+                background-color var(--motion-feedback) var(--motion-ease),
+                color var(--motion-feedback) var(--motion-ease),
+                transform var(--motion-feedback) var(--motion-ease);
+  }
+  .live .dot { transition: background-color var(--motion-feedback) var(--motion-ease); }
   @media (prefers-reduced-motion: no-preference) {
-    .theme-toggle {
-      transition: border-color var(--motion-feedback) ease, background-color var(--motion-feedback) ease,
-                  color var(--motion-feedback) ease, transform var(--motion-feedback) var(--motion-ease);
-    }
     .theme-toggle:active { transform: scale(.98); transition-duration: var(--motion-press); }
-    .live .dot { transition: background-color var(--motion-feedback) ease; }
     .sys .meter i { transition: transform var(--motion-change) var(--motion-ease); }
-    :is(.hero, .session-history) { transition: opacity var(--motion-change) var(--motion-ease); }
-    @starting-style { :is(.hero, .session-history):not([hidden]) { opacity: 0; } }
-    #performanceDetails::details-content { opacity: 0; transition: opacity var(--motion-change) var(--motion-ease); }
-    #performanceDetails[open]::details-content { opacity: 1; }
+    :is(body, .hero, .session-history, .sys) {
+      transition: background-color var(--motion-change) var(--motion-ease),
+                  border-color var(--motion-change) var(--motion-ease), color var(--motion-change) var(--motion-ease);
+    }
   }
   [hidden] { display: none !important; }
 </style>
@@ -274,6 +276,7 @@ const translations = {
     connecting: "连接中",
     live: "实时",
     disconnected: "连接断开",
+    disconnectedWithData: "连接断开 · 显示上次数据",
     sessions24h: "24h 内会话",
     generating: "生成中",
     active10m: "活跃(10 分钟内)",
@@ -323,6 +326,7 @@ const translations = {
     connecting: "Connecting",
     live: "Live",
     disconnected: "Disconnected",
+    disconnectedWithData: "Disconnected · Showing last data",
     sessions24h: "Sessions (24h)",
     generating: "Generating",
     active10m: "Active (10 min)",
@@ -463,8 +467,8 @@ function drawChart() {
 function renderDetail(s) {
   const hasSession = Boolean(s);
   s ??= { label: copy.noSessions, sessionId: "", status: "idle" };
-  $("dName").textContent = s.label;
-  $("dModel").textContent = s.model ? "· " + s.model : "";
+  setText("dName", s.label);
+  setText("dModel", s.model ? "· " + s.model : "");
   const directory = $("dDir");
   const location = s.cwd || s.sessionId;
   if (directory.textContent !== location) directory.textContent = location;
@@ -472,16 +476,16 @@ function renderDetail(s) {
   const st = $("dState");
   st.hidden = !hasSession;
   st.className = "state " + (s.status === "generating" ? "gen" : s.status === "active" ? "act" : "idl");
-  st.textContent = hasSession ? (copy[s.status] || s.status) : "";
+  setText("dState", hasSession ? (copy[s.status] || s.status) : "");
   const r = sessionRate(s);
   const big = $("dRate");
   setText("dRate", r == null ? "—" : rate1(r));
   $("dRateUnit").hidden = r == null;
   const sec = ms => Number.isFinite(ms) ? (ms / 1000).toFixed(1) + " s" : "—";
   document.querySelector(".hero").hidden = !Number.isFinite(r) && !Number.isFinite(s.turn?.totalMs);
-  $("dDuration").textContent = sec(s.turn?.totalMs);
+  setText("dDuration", sec(s.turn?.totalMs));
   big.className = "big" + (s.status === "idle" ? " idl" : "");
-  $("dCap").textContent = s.requestRateEstimated ? (language === "zh-CN" ? "流式估算" : "Live estimate") : (s.requestRate != null || !s.turn ? copy.segmentRate : copy.turnRate);
+  setText("dCap", s.requestRateEstimated ? (language === "zh-CN" ? "流式估算" : "Live estimate") : (s.requestRate != null || !s.turn ? copy.segmentRate : copy.turnRate));
 
   const rows = [];
   const addMetric = (label, value, format) => {
@@ -524,20 +528,20 @@ function renderDetail(s) {
     $("dSub").replaceChildren(list);
   }
   const ses = s.session;
-  $("cAvg").textContent = ses && ses.avg != null ? rate1(ses.avg) : "--";
-  $("cMax").textContent = ses && ses.max != null ? rate1(ses.max) : "--";
-  $("cCum").innerHTML = ses ? fmtCompact(ses.totalOutput + ses.totalReasoning) + "<i>tok</i>" : "--";
-  $("cReq").innerHTML = ses ? withUnit(fmtNum(ses.requests), copy.requestUnit) : "--";
+  setText("cAvg", ses && ses.avg != null ? rate1(ses.avg) : "--");
+  setText("cMax", ses && ses.max != null ? rate1(ses.max) : "--");
+  setMarkup("cCum", ses ? fmtCompact(ses.totalOutput + ses.totalReasoning) + "<i>tok</i>" : "--");
+  setMarkup("cReq", ses ? withUnit(fmtNum(ses.requests), copy.requestUnit) : "--");
   chartHist = s.history || [];
   const showHistory = Boolean(ses) || chartHist.some(Number.isFinite);
   document.querySelector(".session-history").hidden = !showHistory;
   const sig = JSON.stringify([s.sessionId, showHistory, chartHist]);
-  if (sig !== chartSig) { chartSig = sig; drawChart(); $("chartCap").textContent = copy.recentSegments(chartHist.filter((v) => v != null).length); }
+  if (sig !== chartSig) { chartSig = sig; drawChart(); setText("chartCap", copy.recentSegments(chartHist.filter((v) => v != null).length)); }
 }
 
 function renderConnection() {
   $("live").dataset.state = connection;
-  setText("liveTxt", copy[connection]);
+  setText("liveTxt", connection === "disconnected" && lastSessions ? copy.disconnectedWithData : copy[connection]);
 }
 
 function syncHostLanguage() {
@@ -599,25 +603,30 @@ function renderSessions(r) {
   document.querySelector(".stats").hidden = false;
   const gen = list.filter((x) => x.status === "generating").length;
   const act = list.filter((x) => x.status !== "idle").length;
-  $("sTotal").innerHTML = withUnit(r.total ?? list.length, copy.sessionUnit);
-  $("sGen").innerHTML = withUnit(gen, copy.sessionUnit);
-  $("sAct").innerHTML = withUnit(act, copy.sessionUnit);
+  setMarkup("sTotal", withUnit(r.total ?? list.length, copy.sessionUnit));
+  setMarkup("sGen", withUnit(gen, copy.sessionUnit));
+  setMarkup("sAct", withUnit(act, copy.sessionUnit));
   let cum = 0; for (const s of list) if (s.session) cum += s.session.totalOutput + s.session.totalReasoning;
-  $("sCum").innerHTML = fmtCompact(cum) + "<i>tok</i>";
+  setMarkup("sCum", fmtCompact(cum) + "<i>tok</i>");
 }
 
 function renderSystem(system) {
-  $("cpu").textContent = Number.isFinite(system.cpuPercent) ? system.cpuPercent.toFixed(1) + "%" : "—";
+  setText("cpu", Number.isFinite(system.cpuPercent) ? system.cpuPercent.toFixed(1) + "%" : "—");
   setBar($("cpuBar"), system.cpuPercent);
-  $("mem").textContent = (system.memUsedMB / 1024).toFixed(1) + " / " + (system.memTotalMB / 1024).toFixed(0) + " GB";
+  setText("mem", (system.memUsedMB / 1024).toFixed(1) + " / " + (system.memTotalMB / 1024).toFixed(0) + " GB");
   setBar($("memBar"), system.memPercent);
-  $("up").textContent = Number.isFinite(system.hostUptimeHours) ? copy.hours(system.hostUptimeHours) : "—";
-  $("plat").textContent = system.platform + " · " + copy.cores(system.cpuCores);
+  setText("up", Number.isFinite(system.hostUptimeHours) ? copy.hours(system.hostUptimeHours) : "—");
+  setText("plat", system.platform + " · " + copy.cores(system.cpuCores));
 }
 
 function setText(id, text) {
   const label = $(id);
-  if (label.textContent !== text) label.textContent = text;
+  const value = String(text ?? "");
+  if (label.textContent !== value) label.textContent = value;
+}
+function setMarkup(id, markup) {
+  const node = $(id);
+  if (node.innerHTML !== markup) node.innerHTML = markup;
 }
 
 let resourcesStale = false;

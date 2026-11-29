@@ -10,8 +10,8 @@
   :root {
     color-scheme: dark light;
     --motion-press: 100ms;
-    --motion-feedback: 140ms;
-    --motion-change: 180ms;
+    --motion-feedback: 120ms;
+    --motion-change: 160ms;
     --motion-ease: cubic-bezier(.23, 1, .32, 1);
     --bg: #0b1020; --ink: #e8ecf7; --muted: #aab3cf; --secondary: #8b94ad;
     --surface: #141b33; --hover: #1d2747; --pressed: #26325a;
@@ -88,18 +88,18 @@
   body.line .info { margin: 0 0 0 4px; }
   body.line .ctrls { top: 50%; right: 8px; transform: translateY(-50%); }
   body.line :is(#btnSpark, .spark) { display: none; }
+  .dot { transition: background-color var(--motion-feedback) var(--motion-ease); }
+  .state { transition: color var(--motion-feedback) var(--motion-ease); }
+  .cbtn {
+    transition: border-color var(--motion-feedback) var(--motion-ease),
+                background-color var(--motion-feedback) var(--motion-ease),
+                color var(--motion-feedback) var(--motion-ease), opacity var(--motion-feedback) var(--motion-ease),
+                transform var(--motion-feedback) var(--motion-ease);
+  }
+  #btnPause span { transition: opacity var(--motion-feedback) var(--motion-ease); }
+  .spark { transition: opacity var(--motion-change) var(--motion-ease); }
   @media (prefers-reduced-motion: no-preference) {
-    .dot { transition: background-color var(--motion-feedback) ease; }
-    .cbtn {
-      transition: border-color var(--motion-feedback) ease, background-color var(--motion-feedback) ease,
-                  color var(--motion-feedback) ease, opacity var(--motion-feedback) ease,
-                  transform var(--motion-feedback) var(--motion-ease);
-    }
     .cbtn:not([aria-disabled="true"]):active { transform: scale(.98); transition-duration: var(--motion-press); }
-    #btnPause span { transition: opacity var(--motion-feedback) var(--motion-ease); }
-    .spark { transform: translateY(3px); transition: opacity var(--motion-change) var(--motion-ease),
-                                                       transform var(--motion-change) var(--motion-ease); }
-    .spark.on { transform: none; }
   }
 </style>
 </head>
@@ -152,11 +152,19 @@
   }
   function fmtNum(n) { return Number(n).toLocaleString("en-US"); }
   function fmtSec(ms) { return ms != null && isFinite(ms) ? (ms / 1000).toFixed(1) + "s" : "-"; }
+  function setText(id, text) {
+    var el = $(id);
+    var value = String(text);
+    if (el.textContent !== value) el.textContent = value;
+  }
 
   // 速率曲线:history 为旧→新的 tok/s 数组,映射到 300×26 的 viewBox
   function drawSpark(hist) {
     var poly = $("sparkline");
-    if (!sparkOn || !hist || hist.length < 2) { poly.setAttribute("points", ""); return; }
+    if (!sparkOn || !hist || hist.length < 2) {
+      if (poly.getAttribute("points") !== "") poly.setAttribute("points", "");
+      return;
+    }
     var min = Math.min.apply(null, hist);
     var max = Math.max.apply(null, hist);
     var span = max - min || 1;
@@ -166,16 +174,18 @@
       var y = 22 - ((hist[i] - min) / span) * 18;
       pts.push(x.toFixed(1) + "," + y.toFixed(1));
     }
-    poly.setAttribute("points", pts.join(" "));
+    var points = pts.join(" ");
+    if (poly.getAttribute("points") !== points) poly.setAttribute("points", points);
   }
 
   function renderStatus() {
     var st = lastData && lastData.status;
     var on = !paused && !connectionFailed && st === "generating";
+    var retainedReading = lastData && st !== "no-data";
     $("statusGroup").dataset.state = manualRefresh ? "pending" : connectionFailed ? "error" : on ? "active" : "idle";
     var state = $("state");
     var label = manualRefresh ? (paused ? "暂停中 · 刷新中…" : "正在刷新…")
-      : connectionFailed ? (paused ? "暂停中 · 刷新失败" : "连接中断")
+      : connectionFailed ? (paused ? "暂停中 · 刷新失败" : "连接中断") + (retainedReading ? " · 上次数据" : "")
       : paused ? "已暂停"
       : on ? "生成中"
       : st === "idle" ? "空闲"
@@ -194,13 +204,13 @@
     if (t && (t.tokPerSec != null || t.totalOutput != null)) src = t;
     else if (l) src = l;
     if (src) {
-      $("num").textContent = src.tokPerSec != null ? src.tokPerSec : "--";
+      setText("num", src.tokPerSec != null ? src.tokPerSec : "--");
       $("num").className = src.tokPerSec != null ? "num" : "num off";
-      $("scope").textContent = src === t ? "本轮" : "上轮";
+      setText("scope", src === t ? "本轮" : "上轮");
     } else {
-      $("num").textContent = "--";
+      setText("num", "--");
       $("num").className = "num off";
-      $("scope").textContent = "";
+      setText("scope", "");
     }
 
     // 统计小字:单行模式空间有限,只留输出与累计;卡片模式给全量
@@ -208,24 +218,24 @@
     if (lineMode) {
       if (src) {
         var out = src === t ? (t.totalOutput || 0) + (t.totalReasoning || 0) : (l.outputTokens || 0) + (l.reasoningTokens || 0);
-        $("info").textContent = "输出 " + fmtNum(out) + " · 累计 " + cum;
+        setText("info", "输出 " + fmtNum(out) + " · 累计 " + cum);
       } else {
-        $("info").textContent = "暂无会话数据";
+        setText("info", "暂无会话数据");
       }
     } else if (t) {
-      $("info").textContent =
+      setText("info",
         "首字 " + fmtSec(t.ttftMs) +
         " · 输出 " + fmtNum((t.totalOutput || 0) + (t.totalReasoning || 0)) + " tok" +
         " · 累计 " + cum +
-        " · " + t.requests + " 段";
+        " · " + t.requests + " 段");
     } else if (l) {
-      $("info").textContent =
+      setText("info",
         "首字 " + fmtSec(l.ttftMs) +
         " · 输出 " + fmtNum((l.outputTokens || 0) + (l.reasoningTokens || 0)) + " tok" +
         " · 累计 " + cum +
-        " · - 段";
+        " · - 段");
     } else {
-      $("info").textContent = st === "no-data" ? "暂无会话数据" : "等待数据…";
+      setText("info", st === "no-data" ? "暂无会话数据" : "等待数据…");
     }
 
     drawSpark(d ? d.history : null);

@@ -4,6 +4,10 @@
 
 [English](README.md) · [找技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/) · [安装 Ask Azhou](#安装-ask-azhou) · [打开来源库](https://tefuirnever.github.io/azhou-ai-hub/zh/library/)
 
+官网支持桌面浏览器。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
+
+https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
+
 ## 安装 Ask Azhou
 
 不确定该用哪个技能时，先装 Ask Azhou。它会根据任务推荐技能，你可以再安装需要的那一个。
@@ -42,6 +46,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 ## Skills
 
 [按任务搜索技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/)。已知道要做什么时，可以直接打开对应的[例子](#上手试试)。
+在站内打开技能说明后，即使切换了语言，也能回到原来的搜索结果。
 
 <details>
 <summary>全部 21 个可安装包</summary>
@@ -72,6 +77,8 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 
 </details>
 
+Repo Pedant 的[演进保护](skills/super-repo-pedant/references/evolution-contract.md)在 Git 配置改变项目身份时暂停依赖身份的操作；创建全局候选时拒绝本地状态中属于其他项目的记录，并在显式指定的信号文件不可用时停止创建候选。当前信号必须带隐私和授权分类，且只能包含已定义字段；旧版信号可以省略分类。无效行计入解析错误，归档时仍保留在活动批次中。项目、会话和证据 digest 继续接受运行时既有的 16–64 位十六进制长度。
+
 ### 上手试试
 
 - [画一张登录时序图](docs/demos/super-excalidraw-diagram.md)，交付可编辑源文件和 PNG。
@@ -95,7 +102,8 @@ npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
 
 - [阿舟 Agent 工作台](packages/azhou-agent-inspector/README.md)在 Codex 和 ZCode 显示对话耗时和速度。
 - [pstack](packages/pstack-agent-harness/README.md)提供实现和审查工作流。当前状态见[支持矩阵](docs/support-matrix.md#optional-integrations)。
-- [阿舟鼠标指针](assets/cursors/azhou-double-hug/README.md)是独立的 macOS Mousecape 主题。
+- [阿舟鼠标指针](assets/cursors/azhou-double-hug/README.md)是独立的 macOS Mousecape 主题，悬停在链接上时显示手形指针。
+- [阿舟跟随挂件](packages/azhou-cursor-pendant/README.md)在 macOS 上跨应用跟随鼠标。鼠标停稳后偶尔眨眼，松开拖拽时抱一下尾巴。可从仓库本地构建体验。
 
 <details>
 <summary>集成支持详情</summary>

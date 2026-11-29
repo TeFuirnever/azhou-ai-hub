@@ -17,7 +17,7 @@ layout: base.njk
   </div>
 </section>
 <div class="wrap library-grid">
-  <section class="library-main" aria-labelledby="results-title" data-reveal style="--reveal-i: 0">
+  <section class="library-main" aria-labelledby="results-title">
     {% if sourceLibrary.entries.length %}
     <form id="library-search" class="library-search" role="search" action="{{ site.routes[lang].library | url }}" hidden
       method="get" data-index="{{ '/pagefind/pagefind.js' | url }}"
@@ -55,12 +55,12 @@ layout: base.njk
       <h2 id="results-title">{{ '选文' if zh else 'Selections' }}</h2>
       {% if sourceLibrary.entries.length %}<p id="library-status" role="status"></p>{% endif %}
     </div>
-    <ul id="library-results" class="edition-list">
+    <ul id="library-results" class="edition-list" data-catalog-list="library" data-query="library-query">
       {% for item in sourceLibrary.entries %}{% include "library-item.njk" %}{% endfor %}
     </ul>
     {% if not sourceLibrary.entries.length %}<p>{{ '首批选文即将发布。现在可以先浏览官方来源，或订阅更新。' if zh else 'The first selections are coming soon. Browse the official sources or subscribe for updates.' }}</p>{% endif %}
   </section>
-  <aside class="library-sidebar" aria-labelledby="sources-title" data-reveal style="--reveal-i: 1">
+  <aside class="library-sidebar" aria-labelledby="sources-title">
     <h2 id="sources-title">{{ '按来源浏览' if zh else 'Browse sources' }}</h2>
     <ul class="channel-list">
       {% for source in sourceLibrary.channels %}
@@ -70,3 +70,4 @@ layout: base.njk
   </aside>
 </div>
 <script type="module" src="{{ '/assets/copy-control.js' | url }}"></script>
+<script type="module" src="{{ '/assets/catalog-return.js' | url }}"></script>

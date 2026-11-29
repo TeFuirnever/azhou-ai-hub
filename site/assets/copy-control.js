@@ -1,10 +1,14 @@
 const zh = document.documentElement.lang === "zh-CN";
 
 for (const button of document.querySelectorAll(".copy-actions [data-copy]")) {
-  if (button.closest(".term-bar")) continue;
-  if (!navigator.clipboard?.writeText) continue;
+  const source = document.getElementById(button.dataset.copy);
+  const fallback = source?.closest("[data-copy-fallback]");
+  if (!navigator.clipboard?.writeText) {
+    fallback?.setAttribute("open", "");
+    continue;
+  }
   const actions = button.parentElement;
-  const status = actions.querySelector('[role="status"]');
+  const status = (button.closest(".term-bar") ?? actions).querySelector('[role="status"]');
   const message = status.querySelector("[data-copy-message]");
   const check = status.querySelector(".copy-check");
   actions.hidden = false;
@@ -20,55 +24,52 @@ for (const button of document.querySelectorAll(".copy-actions [data-copy]")) {
   let attempt = 0;
   let reset;
   let pending;
-  let fade;
-  let retiring = false;
+  let retireTimer;
+  let acknowledgment;
   function showStatus(text, state) {
-    retiring = false;
-    fade?.cancel();
+    clearTimeout(retireTimer);
+    status.removeAttribute("data-retiring");
+    acknowledgment?.cancel();
     status.dataset.state = state;
     if (message.textContent !== text) message.textContent = text;
   }
-  // Each confirmed attempt answers, including a repeat tap while "Copied" is showing.
-  function acknowledge(confirmed) {
-    if (!animatable()) return;
-    retiring = false;
-    fade?.cancel();
-    message.animate([{ opacity: .65 }, { opacity: 1 }], { duration: feedback, easing });
-    if (confirmed) {
-      check.animate([{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, transform: "none" }], { duration: feedback, easing });
-    }
+  function acknowledge(firstConfirmation) {
+    if (!animatable() || !firstConfirmation) return;
+    acknowledgment = check.animate([{ opacity: .7 }, { opacity: 1 }], { duration: feedback, easing });
   }
   function retire() {
-    if (!animatable()) {
+    if (motion.matches) {
       showStatus("", "");
       return;
     }
-    retiring = true;
-    fade = status.animate([{ opacity: 1 }, { opacity: 0 }], { duration: change, easing, fill: "forwards" });
-    fade.finished.then(() => { if (retiring) showStatus("", ""); }, () => {});
+    status.setAttribute("data-retiring", "");
+    retireTimer = setTimeout(() => showStatus("", ""), change);
   }
   motion.addEventListener("change", () => {
-    if (motion.matches && retiring) showStatus("", "");
+    if (!motion.matches) return;
+    acknowledgment?.cancel();
+    if (status.hasAttribute("data-retiring")) showStatus("", "");
   });
   button.addEventListener("click", async () => {
     const current = ++attempt;
     clearTimeout(reset);
     clearTimeout(pending);
-    fade?.cancel();
+    clearTimeout(retireTimer);
+    status.removeAttribute("data-retiring");
     if (status.dataset.state !== "pending") {
       pending = setTimeout(() => showStatus(pendingText, "pending"), 120);
     }
-    const source = document.getElementById(button.dataset.copy);
     try {
       await navigator.clipboard.writeText(source.textContent);
       if (current !== attempt) return;
+      const firstConfirmation = status.dataset.state !== "success";
       showStatus(copiedText, "success");
-      acknowledge(true);
+      acknowledge(firstConfirmation);
       reset = setTimeout(retire, 3500);
     } catch {
       if (current !== attempt) return;
+      fallback?.setAttribute("open", "");
       showStatus(failedText, "error");
-      acknowledge(false);
     } finally {
       if (current === attempt) clearTimeout(pending);
     }

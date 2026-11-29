@@ -6,7 +6,7 @@
   {% if sourceLibrary.preview %}<meta name="robots" content="noindex, nofollow">{% endif %}
   <title>{{ title | escape }}{% if title != "Azhou AI Hub" %} · Azhou AI Hub{% endif %}</title>
   {%- if description %}
-  <meta name="description" content="{{ description }}">
+  <meta name="description" content="{{ description | escape }}">
   {%- endif %}
   {%- set ogImage = site.siteUrl ~ "/assets/og-workspace.jpg" %}
   {%- set ogImageAlt = "夕阳照进木质书房，长着狐耳和蓬松尾巴的阿舟坐在桌前用笔记本电脑工作" if lang == "zh" else "Azhou, a fox-eared character with a fluffy orange tail, typing on a laptop at a sunlit wooden desk" %}
@@ -25,7 +25,7 @@
   <meta property="og:site_name" content="Azhou AI Hub">
   <meta property="og:title" content="{{ title | escape }}">
   {%- if description %}
-  <meta property="og:description" content="{{ description }}">
+  <meta property="og:description" content="{{ description | escape }}">
   {%- endif %}
   <meta property="og:url" content="{{ site.siteUrl }}{{ page.url }}">
   <meta property="og:image" content="{{ ogImage }}">
@@ -36,28 +36,13 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ title | escape }}">
   {%- if description %}
-  <meta name="twitter:description" content="{{ description }}">
+  <meta name="twitter:description" content="{{ description | escape }}">
   {%- endif %}
   <meta name="twitter:image" content="{{ ogImage }}">
   <meta name="twitter:image:alt" content="{{ ogImageAlt }}">
   <script>
     (() => {
       const motion = matchMedia("(prefers-reduced-motion: reduce)");
-      let sameOriginRef = false;
-      try {
-        sameOriginRef = Boolean(document.referrer && new URL(document.referrer).origin === location.origin);
-      } catch {}
-      const hasActivationFrom = Boolean(window.navigation?.activation?.from);
-      let seen = false;
-      try {
-        seen = sessionStorage.getItem("az-hero-entered") === "1";
-      } catch {}
-      if (!motion.matches && !location.hash && scrollY === 0 && !sameOriginRef && !hasActivationFrom && !seen) {
-        document.documentElement.classList.add("az-hero-enter");
-        try {
-          sessionStorage.setItem("az-hero-entered", "1");
-        } catch {}
-      }
       window.addEventListener("pagereveal", ({ viewTransition }) => {
         if (!viewTransition) return;
         const traversal = window.navigation?.activation?.navigationType === "traverse";
@@ -81,10 +66,9 @@
     :root {
       color-scheme: light dark;
       --motion-feedback: 120ms;
+      --motion-press: 100ms;
       --motion-change: 160ms;
       --motion-expand: 240ms;
-      --motion-enter: 480ms;
-      --motion-stagger: 40ms;
       --motion-ease: cubic-bezier(.23, 1, .32, 1);
       /* State and opacity lean forward; anything that travels a distance
          (a disclosure's box, an anchor glide, a tilt settle) starts and settles gently. */
@@ -273,6 +257,7 @@
       border-radius: 4px;
       background: var(--az-bg-3);
       opacity: 0;
+      transform-origin: top left;
       transform: translate3d(var(--x, 0px), var(--y, 0px), 0);
       inline-size: var(--w, 0px);
       block-size: var(--h, 0px);
@@ -317,6 +302,7 @@
     .copy-status[data-state="pending"],
     .copy-status[data-state="success"],
     .copy-status[data-state="error"] { opacity: 1; }
+    .copy-status[data-retiring] { opacity: 0; }
     .copy-check, .copy-err { display: none; flex: none; }
     .copy-status[data-state="success"] .copy-check { display: inline-block; }
     .copy-status[data-state="success"] { color: var(--az-accent); }
@@ -325,10 +311,6 @@
     .term-bar .copy-status { color: var(--az-term-muted); }
     .term-bar .copy-status[data-state="success"] { color: #ff8a57; }
     .term-bar .copy-status[data-state="error"] { color: #ff7b72; }
-    .copy-check path {
-      stroke-dasharray: 24;
-      stroke-dashoffset: 0;
-    }
     @media (max-width: 599px) {
       .copy-actions:not(.term-bar .copy-actions) { grid-template-columns: minmax(0, 1fr); }
       .copy-status:not(.term-bar .copy-status) { min-block-size: 3rem; }
@@ -348,7 +330,8 @@
     .hub-arrived { border-radius: 2px; }
     #skill-filter { margin-top: 24px; }
     #skill-filter label { display: block; margin-block-end: .25rem; }
-    .skill-search-controls { display: flex; align-items: center; gap: .5rem; }
+    .skill-search-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .skill-search-controls > button { flex: none; }
     #skill-search {
       width: min(100%, 24rem); min-width: 0; min-height: 44px; padding: .5rem .75rem; border-radius: 4px;
       border: 1px solid var(--az-border); background: var(--az-card); color: var(--az-text); font: inherit;
@@ -402,6 +385,7 @@
         from { opacity: .55; }
       }
       .copy-status { transition: opacity var(--motion-feedback) var(--motion-ease); }
+      .copy-status[data-retiring] { transition-duration: var(--motion-change); }
       .btn {
         transition:
           color var(--motion-feedback) var(--motion-ease),
@@ -409,7 +393,7 @@
           border-color var(--motion-feedback) var(--motion-ease),
           transform var(--motion-feedback) var(--motion-ease);
       }
-      .btn:not(:disabled):active { transform: scale(.97); }
+      .btn:not(:disabled):active { transform: scale(.97); transition-duration: var(--motion-press); }
       a {
         transition:
           color var(--motion-feedback) var(--motion-ease),
@@ -417,7 +401,7 @@
       }
       a:active { transition: none; }
       .brand .brand-mark { transition: transform var(--motion-feedback) var(--motion-ease); }
-      .brand:active .brand-mark { transform: scale(.97); }
+      .brand:active .brand-mark { transform: scale(.97); transition-duration: var(--motion-press); }
       .site-head {
         transition:
           box-shadow var(--motion-feedback) var(--motion-ease),
@@ -426,25 +410,12 @@
       @media (hover: hover) and (pointer: fine) and (min-width: 46rem) {
         .nav-indicator {
           display: block;
-          transition:
-            opacity var(--motion-change) var(--motion-ease),
-            transform var(--motion-expand) var(--motion-ease),
-            inline-size var(--motion-expand) var(--motion-ease),
-            block-size var(--motion-expand) var(--motion-ease);
-        }
-        .nav-indicator[data-jump] {
           transition: opacity var(--motion-change) var(--motion-ease);
         }
         .nav-indicator[data-hovering] { opacity: 1; }
       }
       details.hub-motion > summary::before { transition: transform var(--motion-change) var(--motion-move); }
       details.hub-motion[open] > summary::before { transition-duration: var(--motion-expand); }
-      @supports selector(details::details-content) {
-        :where(details.hub-motion[open])::details-content { animation: state-arrive var(--motion-change) var(--motion-ease); }
-      }
-      @supports not selector(details::details-content) {
-        details.hub-motion[open] > :not(summary) { animation: state-arrive var(--motion-change) var(--motion-ease); }
-      }
       @supports (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) and selector(details::details-content) {
         :root { interpolate-size: allow-keywords; }
         details::details-content {
@@ -507,7 +478,6 @@
       .site-head, .site-foot, .brand-rule { display: none; }
       body, body.doc { color: #000; background: #fff; }
       .doc-card { box-shadow: none; }
-      [data-reveal] { opacity: 1 !important; transform: none !important; }
     }
   </style>
   <link rel="stylesheet" href="{{ '/assets/azhou-site.css' | url }}">
@@ -552,87 +522,6 @@
   <main id="main" tabindex="-1"{% if bodyClass == "doc" %} class="doc-shell"{% endif %}>
     {{ content | safe }}
   </main>
-  <script>
-    (() => {
-      const motion = matchMedia("(prefers-reduced-motion: reduce)");
-      const items = Array.from(document.querySelectorAll("[data-reveal]"));
-      const finishItem = (el) => {
-        el.dataset.reveal = "in";
-        el.removeAttribute("data-reveal-instant");
-      };
-      window.hubFlushReveal = () => {
-        for (const el of items) {
-          if (el.dataset.reveal === "pending") {
-            el.dataset.revealInstant = "";
-            el.dataset.reveal = "in";
-          }
-        }
-      };
-      if (!items.length || motion.matches || !("IntersectionObserver" in window) || location.hash || scrollY > 0) {
-        for (const el of items) finishItem(el);
-        return;
-      }
-      const cutoff = innerHeight * 0.92;
-      const pending = [];
-      for (const el of items) {
-        if (el.getBoundingClientRect().top > cutoff) {
-          el.dataset.reveal = "pending";
-          pending.push(el);
-        } else {
-          finishItem(el);
-        }
-      }
-      let observer = null;
-      const revealPassed = () => {
-        let remaining = 0;
-        for (const el of pending) {
-          if (el.dataset.reveal !== "pending") continue;
-          if (el.getBoundingClientRect().top <= innerHeight * 0.96) {
-            el.dataset.reveal = "in";
-            observer?.unobserve(el);
-          } else {
-            remaining += 1;
-          }
-        }
-        if (!remaining) window.removeEventListener("scroll", revealPassed);
-      };
-      if (pending.length) {
-        observer = new IntersectionObserver((entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting && entry.boundingClientRect.top >= 0) continue;
-            entry.target.dataset.reveal = "in";
-            observer.unobserve(entry.target);
-          }
-        }, { threshold: 0.05, rootMargin: "0px 0px -24px 0px" });
-        for (const el of pending) observer.observe(el);
-        window.addEventListener("scroll", revealPassed, { passive: true });
-        document.addEventListener("beforematch", (event) => {
-          const host = event.target?.closest?.("[data-reveal='pending']");
-          if (host) {
-            host.dataset.revealInstant = "";
-            host.dataset.reveal = "in";
-            observer.unobserve(host);
-          }
-        });
-      }
-      motion.addEventListener("change", () => {
-        if (motion.matches) {
-          observer?.disconnect();
-          window.removeEventListener("scroll", revealPassed);
-          document.documentElement.classList.remove("az-hero-enter");
-          window.hubFlushReveal();
-        }
-      });
-      window.addEventListener("pageshow", (event) => {
-        if (event.persisted) {
-          observer?.disconnect();
-          window.removeEventListener("scroll", revealPassed);
-          document.documentElement.classList.remove("az-hero-enter");
-          window.hubFlushReveal();
-        }
-      });
-    })();
-  </script>
   <div class="brand-rule foot-rule" aria-hidden="true"></div>
   <footer class="site-foot">
     <div class="wrap">
@@ -712,31 +601,40 @@
         nav.prepend(indicator);
         let activeLink = null;
         let lastRect = null;
+        let movement;
         const enabled = () => finePointer.matches && wideNav.matches && !motion.matches;
         const syncNavClass = () => {
           nav.classList.toggle("has-nav-indicator", enabled());
           if (!enabled()) {
             activeLink = null;
             lastRect = null;
+            movement?.cancel();
             delete indicator.dataset.hovering;
           }
         };
         const positionIndicator = (link, forceJump = false) => {
-          if (!enabled() || !link) return;
+          if (!enabled() || !link || (activeLink === link && !forceJump)) return;
           const navRect = nav.getBoundingClientRect();
           const linkRect = link.getBoundingClientRect();
           const wasHovering = indicator.hasAttribute("data-hovering");
           const gap = lastRect ? Math.max(linkRect.left - lastRect.right, lastRect.left - linkRect.right) : 0;
           const rowChanged = lastRect ? Math.abs(linkRect.top - lastRect.top) > 10 : false;
           const shouldJump = forceJump || !wasHovering || gap > 80 || rowChanged;
-          if (shouldJump) indicator.setAttribute("data-jump", "");
-          indicator.style.setProperty("--x", (linkRect.left - navRect.left) + "px");
-          indicator.style.setProperty("--y", (linkRect.top - navRect.top) + "px");
+          const previous = shouldJump ? null : indicator.getBoundingClientRect();
+          movement?.cancel();
+          const x = linkRect.left - navRect.left;
+          const y = linkRect.top - navRect.top;
+          indicator.style.setProperty("--x", x + "px");
+          indicator.style.setProperty("--y", y + "px");
           indicator.style.setProperty("--w", linkRect.width + "px");
           indicator.style.setProperty("--h", linkRect.height + "px");
-          if (shouldJump) {
-            void indicator.offsetWidth;
-            indicator.removeAttribute("data-jump");
+          if (previous && linkRect.width && linkRect.height && typeof indicator.animate === "function") {
+            const from = `translate3d(${previous.left - navRect.left}px, ${previous.top - navRect.top}px, 0)`;
+            const fit = `scale(${previous.width / linkRect.width}, ${previous.height / linkRect.height})`;
+            movement = indicator.animate([
+              { transform: from + " " + fit },
+              { transform: `translate3d(${x}px, ${y}px, 0)` },
+            ], { duration: duration("--motion-expand"), easing });
           }
           indicator.setAttribute("data-hovering", "");
           activeLink = link;
@@ -749,13 +647,7 @@
         nav.addEventListener("pointerover", (event) => {
           if (event.pointerType === "touch" || !enabled()) return;
           const link = event.target.closest("a");
-          if (link && nav.contains(link)) {
-            positionIndicator(link);
-          } else {
-            const focused = nav.querySelector("a:focus-visible");
-            if (focused) positionIndicator(focused);
-            else hideIndicator();
-          }
+          if (link && nav.contains(link)) positionIndicator(link);
         });
         nav.addEventListener("pointerleave", () => {
           const focused = enabled() ? nav.querySelector("a:focus-visible") : null;
@@ -885,13 +777,13 @@
       window.addEventListener("hashchange", () => {
         if (announcing) return;
         if (glide) { glide.resolve(false); stopGlide(); }
-        window.hubFlushReveal?.();
         highlightTarget();
       });
       for (const type of ["pointerdown", "keydown", "wheel", "touchstart", "input", "click"]) {
         window.addEventListener(type, dismissMark, { capture: true, passive: true });
       }
       motion.addEventListener("change", () => {
+        if (motion.matches) for (const settle of settleDisclosures) settle();
         if (glide) { glide.resolve(false); stopGlide(); }
         else highlightTarget();
       }, true);
@@ -963,7 +855,6 @@
           }
         }
         event.preventDefault();
-        window.hubFlushReveal?.();
         announcing = true;
         window.dispatchEvent(new HashChangeEvent("hashchange"));
         announcing = false;

@@ -6,7 +6,7 @@ layout: base.njk
 {% set installGuide = site.blobBase ~ '/docs/installation.md' %}
 <article class="doc-card">
   <h1>{{ title }}</h1>
-  <ul class="doclist" data-reveal>
+  <ul class="doclist">
     <li><a href="{{ site.routes[lang].home | url }}#install">{{ '安装 Ask Azhou' if zh else 'Install Ask Azhou' }}</a></li>
     <li><a href="{{ site.routes[lang].skills | url }}">{{ '找技能' if zh else 'Find skills' }}</a></li>
     <li><a href="{{ installGuide }}#check-that-your-host-finds-the-skill" hreflang="en"><span class="doc-link-text">{{ 'Agent 找不到已安装的技能' if zh else 'Your agent cannot find an installed skill' }}</span>{% if zh %}<span class="doc-link-note">（英文）</span>{% endif %}<span class="doc-ext-arrow" aria-hidden="true">↗</span></a></li>

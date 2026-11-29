@@ -4,6 +4,10 @@ Give your agent a skill to draw diagrams, explain complex ideas, or review code.
 
 [简体中文](README.zh-CN.md) · [Find skills](https://tefuirnever.github.io/azhou-ai-hub/skills/) · [Install Ask Azhou](#install-ask-azhou) · [Browse the Source Library](https://tefuirnever.github.io/azhou-ai-hub/library/)
 
+The website supports desktop browsers. See [website compatibility](docs/support-matrix.md#website).
+
+https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
+
 ## Install Ask Azhou
 
 Start with Ask Azhou if you are unsure which skill to use. It recommends a skill for your task, which you can install when you need it.
@@ -42,6 +46,7 @@ Open a new chat in the same project. Ask your agent to use `super-ask-azhou` for
 ## Skills
 
 [Search skills by task](https://tefuirnever.github.io/azhou-ai-hub/skills/) or start with a [worked example](#worked-examples).
+Read a skill guide on the site and return to the same search, even after switching languages.
 
 <details>
 <summary>All 21 installable packages</summary>
@@ -72,6 +77,8 @@ Open a new chat in the same project. Ask your agent to use `super-ask-azhou` for
 
 </details>
 
+Repo Pedant's [evolution safeguards](skills/super-repo-pedant/references/evolution-contract.md) stop identity-dependent actions when Git configuration changes the project identity, reject foreign identities in local state for global proposals, and stop proposals if explicitly included signal files are unavailable. Current signals require privacy and authorization classifications and known fields; legacy rows may omit the classifications. Invalid rows count as parse errors and remain in the live batch during archive. Project, session, and evidence digests retain the runtime's 16–64 hexadecimal character range.
+
 ### Worked examples
 
 - [Draw a login sequence](docs/demos/super-excalidraw-diagram.md) and get an editable file and PNG.
@@ -95,7 +102,8 @@ npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
 
 - [Azhou Agent Workbench](packages/azhou-agent-inspector/README.md) shows turn duration and speed in Codex and ZCode.
 - [pstack](packages/pstack-agent-harness/README.md) provides engineering and review workflows. See its [current support status](docs/support-matrix.md#optional-integrations).
-- [Azhou mouse cursors](assets/cursors/azhou-double-hug/README.md) are a standalone Mousecape theme for macOS.
+- [Azhou mouse cursors](assets/cursors/azhou-double-hug/README.md) are a standalone Mousecape theme for macOS with a hand-shaped link cursor.
+- [Azhou Cursor Pendant](packages/azhou-cursor-pendant/README.md) follows the mouse across macOS apps. It blinks when the mouse rests and hugs its tail when you release a drag. Build the experimental app locally from the repository.
 
 <details>
 <summary>Integration support details</summary>

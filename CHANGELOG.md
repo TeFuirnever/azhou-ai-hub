@@ -4,6 +4,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Added full skill guides on the site. Returning from a skill guide or Source Library article in the same tab restores the applied search, draft, and keyboard focus across language switches. [PR #648](https://github.com/TeFuirnever/azhou-ai-hub/pull/648), [PR #649](https://github.com/TeFuirnever/azhou-ai-hub/pull/649), [PR #650](https://github.com/TeFuirnever/azhou-ai-hub/pull/650)
+- Added an opt-in cursor pendant on the site and an experimental macOS menu bar app that follows the mouse across apps. [PR #643](https://github.com/TeFuirnever/azhou-ai-hub/pull/643), [PR #644](https://github.com/TeFuirnever/azhou-ai-hub/pull/644)
+- Foundation setup previews print the complete apply command for the current shell. [PR #648](https://github.com/TeFuirnever/azhou-ai-hub/pull/648)
+- The Workbench usage panel shows Refresh when its host can handle it and keeps the latest result if refreshes overlap. [PR #648](https://github.com/TeFuirnever/azhou-ai-hub/pull/648)
 - Publish a standalone Ask Azhou archive with each website build. The default Codex command downloads only this skill.
 - The README example links directly to Archify installation. The docs and support pages link to installation troubleshooting, public bug reports, and private security reports. The skill catalog preserves search and undo when you open a card or switch languages, and returns keyboard focus when you close a filtered card. [PR #634](https://github.com/TeFuirnever/azhou-ai-hub/pull/634) · [Pages deployment](https://github.com/TeFuirnever/azhou-ai-hub/actions/runs/46102475829)
 - Put the Agent installation prompt first in both READMEs, on the Hub homepage, and on skill cards with a public install route. Manual steps open on demand. Skill links open the intended card, and search can be cleared and restored across language switches. [PR #627](https://github.com/TeFuirnever/azhou-ai-hub/pull/627)

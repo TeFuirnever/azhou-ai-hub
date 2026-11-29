@@ -54,6 +54,8 @@ const codexPage = `<!doctype html><body>${harness}<script>
     ttftMs: 200, cacheHitPercent: 75, contextUsagePercent: 40.5, responses: 2,
   });
   let refreshMode = "interrupted";
+  let previousRefresh;
+  let nextRefresh;
   window.addEventListener("message", event => {
     if (event.source !== frame.contentWindow || event.data?.jsonrpc !== "2.0") return;
     const { method, id, params } = event.data;
@@ -65,8 +67,10 @@ const codexPage = `<!doctype html><body>${harness}<script>
       if (refreshMode === "failed") {
         send({ id, error: { code: -32603, message: "Fixture failure" } });
       } else if (refreshMode === "switch") {
+        previousRefresh = id;
         push({ state: "empty" });
-        send({ id, result: { structuredContent: usage(999) } });
+      } else if (refreshMode === "hold") {
+        nextRefresh = id;
       } else {
         send({ id, result: { structuredContent: { state: "interrupted", lastCompleted: usage(182) } } });
       }
@@ -79,6 +83,21 @@ const codexPage = `<!doctype html><body>${harness}<script>
   const text = (selector) => panel(selector)?.textContent;
   checkUi(async () => {
     await until(() => text(".rate") === "42.5 tok/s", "Codex did not render the initial tool result");
+    const legacy = document.createElement("iframe");
+    legacy.src = "/codex-panel";
+    document.body.append(legacy);
+    const legacyRefresh = () => legacy.contentDocument?.getElementById("refresh");
+    await until(() => legacyRefresh()?.hidden, "A panel awaiting a host should hide Refresh");
+    const legacyWindow = legacy.contentWindow;
+    legacyWindow.openai = { callTool: async () => ({ structuredContent: usage(18) }) };
+    legacyWindow.dispatchEvent(new legacyWindow.CustomEvent("openai:set_globals", {
+      detail: { globals: { toolOutput: usage(17) } },
+    }));
+    if (legacyRefresh().hidden) throw new Error("A late legacy host did not enable Refresh");
+    legacyRefresh().click();
+    await until(() => legacy.contentDocument.querySelector(".rate")?.textContent === "18 tok/s",
+      "The late legacy host did not refresh the snapshot");
+    legacy.remove();
     await until(() => text("[data-metric=cacheHitPercent]") === "75%", "Codex did not render cache hit rate");
     const performance = panel("#performance");
     for (const expected of ["首个 token 等待 0.2 秒", "缓存命中 75%", "Context 占用 40.5%"]) {
@@ -127,8 +146,19 @@ const codexPage = `<!doctype html><body>${harness}<script>
     panel("#refresh").click();
     await until(() => !panel("#refresh").hasAttribute("aria-disabled"), "Codex refresh did not finish after a new host result");
     if (!panel("#snapshot").hidden || !text("#state").includes("尚无可用")) {
-      throw new Error("Late refresh response restored the previous session's metrics");
+      throw new Error("The latest host result did not supersede the first refresh");
     }
+    refreshMode = "hold";
+    panel("#refresh").click();
+    await until(() => nextRefresh, "Codex did not allow a refresh of the new session");
+    send({ id: previousRefresh, result: { structuredContent: usage(999) } });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    if (!panel("#snapshot").hidden || panel("#refresh").getAttribute("aria-disabled") !== "true") {
+      throw new Error("An old response changed the visible session or ended its new refresh");
+    }
+    send({ id: nextRefresh, result: { structuredContent: usage(287) } });
+    await until(() => text(".rate") === "287 tok/s" && !panel("#refresh").hasAttribute("aria-disabled"),
+      "The latest refresh did not complete");
 
     push({ state: "running", lastCompleted: { ...usage(12345.6), durationMs: 9725112,
       outputTokens: 123456789012, ttftMs: null, cacheHitPercent: 0 } });
@@ -156,7 +186,7 @@ const zcodeHost = `<script>
   let focusedSessionId = "B";
   let slowSessionRead;
   let failMetrics = true;
-  window.smoke = { reads: 0, metrics: 0, hold: false,
+  window.smoke = { reads: 0, metrics: 0, hold: false, failSessions: false,
     release() { slowSessionRead?.(); },
     failMetrics() { failMetrics = true; },
     recoverMetrics() { failMetrics = false; },
@@ -192,6 +222,7 @@ const zcodeHost = `<script>
         } } };
       }
       window.smoke.reads += 1;
+      if (window.smoke.failSessions) throw new Error("sessions unavailable");
       const recent = lane("A", 100, 125);
       const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
         : focusedSessionId === "A" ? recent : null;
@@ -242,15 +273,23 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     selection.selectAllChildren(detailList);
     const selectedText = selection.toString();
     const initialReads = frame.contentWindow.smoke.reads;
-    const rateNode = doc().getElementById("dRate").firstChild;
+    const stableIds = ["dName", "dModel", "dRate", "dDuration", "cCum", "sGen"];
+    const nodes = stableIds.map(id => doc().getElementById(id).firstChild);
     await until(() => frame.contentWindow.smoke.reads >= initialReads + 2, "ZCode did not refresh the same session");
-    if (doc().getElementById("dRate").firstChild !== rateNode) throw new Error("Unchanged TPS was rewritten on poll");
+    if (stableIds.some((id, index) => doc().getElementById(id).firstChild !== nodes[index])) {
+      throw new Error("An unchanged dashboard value was rewritten on poll");
+    }
     if (!selectedText || selection.toString() !== selectedText || doc().activeElement !== summary || !details.open) {
       throw new Error("A ZCode refresh disturbed the current disclosure, focus, or selected text");
     }
     selection.removeAllRanges();
     summary.click();
     if (details.open) throw new Error("ZCode performance details did not close");
+    frame.contentWindow.smoke.failSessions = true;
+    await until(() => value("liveTxt") === "Disconnected · Showing last data", "Dashboard did not identify the stale snapshot");
+    if (Number(value("dRate")) !== 200) throw new Error("Dashboard discarded the last reading on disconnect");
+    frame.contentWindow.smoke.failSessions = false;
+    await until(() => doc().getElementById("live").dataset.state === "live", "Dashboard did not resume after reconnecting");
     const portrait = doc().querySelector(".brand img");
     await until(() => portrait.naturalWidth > 0, "ZCode portrait did not load");
     if (!portrait.naturalWidth || portrait.naturalWidth !== portrait.naturalHeight) {
@@ -330,7 +369,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     doc().dispatchEvent(new frame.contentWindow.Event("visibilitychange"));
     await until(() => !value("resourceStatus").includes("last reading"),
       "ZCode did not refresh resources as soon as it became visible");
-    await until(() => value("liveTxt") === "Disconnected", "ZCode did not report its timed-out session read", 320);
+    await until(() => value("liveTxt") === "Disconnected · Showing last data", "ZCode did not mark the retained data after a timeout", 320);
     await until(() => value("dName") === "Smoke B", "ZCode did not recover after a session read timed out");
     host.release();
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -377,7 +416,8 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
     }
     host.fail = true;
     refresh.click();
-    await until(() => state.textContent.includes("刷新失败"), "Overlay did not announce manual refresh failure");
+    await until(() => state.textContent.includes("刷新失败") && state.textContent.includes("上次数据"),
+      "Overlay did not identify the stale snapshot after manual refresh failed");
     if (byId("num").textContent !== "152") throw new Error("Overlay replaced its last reading on failure");
     host.fail = false;
     Object.defineProperty(frame.contentDocument, "hidden", { value: true });
@@ -386,6 +426,11 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
     frame.src = "/overlay-panel?style=line";
     await until(() => byId("info")?.textContent === "暂无会话数据", "Overlay line mode did not render the empty state");
     if (byId("btnSpark").getClientRects().length) throw new Error("Line mode exposed a control with no effect");
+    await until(() => !byId("btnRefresh").hasAttribute("aria-disabled"), "Overlay did not finish the empty response");
+    frame.contentWindow.smoke.fail = true;
+    byId("btnRefresh").click();
+    await until(() => byId("state").textContent.includes("连接中断"), "Empty overlay did not report the connection failure");
+    if (byId("state").textContent.includes("上次数据")) throw new Error("The overlay claimed a reading after an empty response");
   });
 </script>`;
 

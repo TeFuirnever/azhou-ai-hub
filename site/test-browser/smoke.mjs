@@ -67,9 +67,64 @@ async function searchFixture() {
 try {
   browser = await launchChrome();
   console.log(`Browser: ${browser.version.product}`);
+  await check("desktop navigation glides through the gap between links", { width: 1200 }, site.routes.en.home, async page => {
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+    const [first, second] = await page.evaluate(`Array.from(document.querySelectorAll('.site-head nav a')).slice(1, 3).map(a => {
+      const { left, right, top, height } = a.getBoundingClientRect();
+      return { left, right, y: top + height / 2 };
+    })`);
+    const move = (x, y) => page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    const highlight = () => page.evaluate(`(() => {
+      const el = document.querySelector('.nav-indicator');
+      const style = getComputedStyle(el);
+      return { left: el.getBoundingClientRect().left, opacity: Number(style.opacity), display: style.display };
+    })()`);
+    await move(first.right - 2, first.y);
+    await until(async () => (await highlight()).opacity > .98, "The first link is highlighted");
+    assert.ok(second.left > first.right, "There must be a gap between the links");
+    await move((first.right + second.left) / 2, first.y);
+    const gap = await highlight();
+    assert.ok(Math.abs(gap.left - first.left) < 1 && gap.opacity > .98, "The highlight stays visible inside the gap");
+    await move(second.left + 2, second.y);
+    await until(async () => {
+      const { left } = await highlight();
+      return left > first.left + 3 && left < second.left - 3;
+    }, "The highlight visibly travels toward the next link");
+    await until(async () => Math.abs((await highlight()).left - second.left) < 1, "The highlight settles under the next link");
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await until(async () => (await highlight()).display === "none", "Reduced motion removes the moving highlight");
+  });
+  for (const width of [650, 1440]) {
+    await check(`RSS stays under the pointer when rapidly toggled at ${width}px`, { width }, site.routes.en.library, async page => {
+      await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+      const trigger = () => page.evaluate(`(() => {
+        const { left, top, width, height } = document.querySelector('#rss-all > summary').getBoundingClientRect();
+        return { x: left + width / 2, y: top + height / 2 };
+      })()`);
+      const original = await trigger();
+      const click = async () => {
+        await page.command("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...original });
+        await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...original });
+      };
+      await click();
+      await until(() => isOpen(page), "Opening begins");
+      await click();
+      await until(async () => !await isOpen(page), "Closing starts at the original pointer position");
+      const closing = await trigger();
+      assert.ok(Math.abs(closing.x - original.x) < 1 && Math.abs(closing.y - original.y) < 1,
+        "The trigger remains in place while closing");
+      await click();
+      await until(() => isOpen(page), "The same pointer position reopens the panel");
+      await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await until(() => page.evaluate(`!document.querySelector('#rss-all').classList.contains('hub-motion')`),
+        "Enabling reduced motion settles the disclosure");
+      await assertFeedVisible(page, "rss-all", feed, width);
+    });
+  }
   const query = await searchFixture();
   for (const lang of ["en", "zh"]) {
     const path = site.routes[lang].library;
+    // Both sizes are desktop viewports. Narrow-window coverage is useful for split views.
     const width = lang === "zh" ? 390 : 1200;
     await check(`${lang}: docs leads to recovery and private reporting at ${width}px`, { width }, site.routes[lang].docs, async page => {
       const support = site.pathPrefix + site.routes[lang].support.slice(1);
@@ -80,6 +135,9 @@ try {
       await until(() => page.evaluate(`document.readyState === "complete" &&
         location.pathname === ${JSON.stringify(support)} && location.hash === "#get-help"`),
         "Help opens at the right section");
+      const websiteSupport = await page.evaluate(`document.querySelector("#website-support")?.textContent`);
+      assert.ok(websiteSupport.includes(lang === "zh" ? "支持桌面浏览器" : "supports desktop browsers"));
+      assert.ok(websiteSupport.includes("iPhone") && websiteSupport.includes("Android"));
       const visibleLinks = await page.evaluate(`[...document.querySelectorAll("main a")]
         .filter(link => link.getClientRects().length).map(link => link.href)`);
       const expectedLinks = [discovery, ...["/discussions", "/issues/new?template=bug.yml", "/security/advisories/new"]
@@ -111,6 +169,18 @@ try {
           document.querySelector("${source}").parentElement.clientWidth + 1`), "The command fits without horizontal scrolling");
       });
     }
+    await check(`${lang}: install prompt opens on clipboard denial`, { width }, `${site.routes[lang].home}#install`, async page => {
+      const prompt = "#agent-install-super-ask-azhou";
+      const fallback = ".home-setup-copy [data-copy-fallback]";
+      const copy = 'button[data-copy="agent-install-super-ask-azhou"]';
+      await until(() => page.evaluate(`document.querySelector('${copy}').getClientRects().length > 0`), "Install copy button is ready");
+      assert.equal(await isOpen(page, fallback), false, "The raw prompt stays closed normally");
+      await page.permission("clipboard-write", "denied");
+      await page.click(copy);
+      await until(() => isOpen(page, fallback), "Denied copy opens the manual prompt");
+      assert.ok(await page.evaluate(`document.querySelector('${prompt}').getClientRects().length > 0`));
+      assert.equal(await page.evaluate(`document.activeElement.matches('${copy}')`), true, "Recovery keeps focus at the action");
+    });
     await check(`${lang}: open Ask Azhou without clearing the skill search`, { width }, `${skillsPath}?q=super-archify`, async page => {
       const row = "#super-ask-azhou";
       assert.ok(Object.hasOwn(await page.attributes(row), "hidden"));
@@ -152,6 +222,50 @@ try {
       assert.equal(await page.evaluate('document.querySelector("#skill-search").value'), "super-archify");
     });
 
+    await check(`${lang}: translated skill guide restores applied search, draft and focus at ${width}px`, { width }, skillsPath, async page => {
+      const row = "#super-archify";
+      const search = "#skill-search";
+      const guide = `${row} [data-catalog-link]`;
+      await page.click(search);
+      await page.command("Input.insertText", { text: "super-archify" });
+      assert.equal(await page.evaluate('new URLSearchParams(location.search).has("q")'), false);
+      await page.key("Enter");
+      await until(() => page.evaluate('new URLSearchParams(location.search).get("q") === "super-archify"'), "The catalog applies the submitted term");
+      const otherRow = "#super-rederive";
+      assert.equal(await page.evaluate(`document.querySelector("${otherRow}").hidden`), true);
+      await page.command("Input.insertText", { text: " draft " });
+      assert.equal(await page.evaluate('new URLSearchParams(location.search).get("q")'), "super-archify");
+      assert.equal(await page.evaluate(`document.querySelector("${row}").hidden`), false);
+      await page.evaluate(`document.querySelector("${row} summary").focus()`);
+      await page.key("Enter");
+      await until(() => isOpen(page, `${row} > details`), "The relevant result opens");
+      await page.evaluate(`document.querySelector("${guide}").focus()`);
+      await page.key("Enter");
+      const returnReady = 'new URLSearchParams(document.querySelector("#skill-return")?.search).get("q") === "super-archify"';
+      await until(() => page.evaluate(returnReady), "The guide restores its return link");
+      assert.ok(await page.evaluate(`Boolean(document.querySelector('.skill-guide-text a[href*="references/repository-authoring.md"]'))`));
+      assert.ok(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"));
+      await page.evaluate('document.querySelector("#switch-language").focus()');
+      await page.key("Enter");
+      const other = lang === "en" ? "zh" : "en";
+      const translated = site.pathPrefix + site.routes[other].skills.slice(1);
+      await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated + "super-archify/")} && (${returnReady})`),
+        "The translated guide restores its return link");
+      await page.evaluate('document.querySelector("#skill-return").focus()');
+      await page.key("Enter");
+      await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated)} &&
+        document.readyState === "complete" && document.activeElement?.matches("${guide}")`),
+        "Return restores focus to the guide link");
+      assert.equal(await page.evaluate('new URLSearchParams(location.search).get("q")'), "super-archify");
+      assert.equal(await page.evaluate('document.querySelector("#skill-search").value'), "super-archify draft ");
+      assert.equal(await page.evaluate(`document.querySelector("${otherRow}").hidden`), true);
+      assert.equal(await page.evaluate("location.hash"), row);
+      await page.click("#clear-skill-search");
+      await page.click("#clear-skill-search");
+      assert.equal(await page.evaluate('new URLSearchParams(location.search).get("q")'), "super-archify");
+      assert.equal(await page.evaluate('document.querySelector("#skill-search").value'), "super-archify draft ");
+    });
+
     const foundation = "#super-azhou-doctor";
     await check(`${lang}: Foundation install shows the local checkout path`, { width }, `${skillsPath}?q=super-archify${foundation}`, async page => {
       const guide = `${site.blobBase}/docs/installation.md#checkout-assisted-setup`;
@@ -174,6 +288,178 @@ try {
       await until(() => isOpen(page, `#${id}`), "Homepage RSS opens");
       await assertFeedVisible(page, id, feed, width);
     });
+    await check(`${lang}: cursor pendant stays local and respects input preferences`, { width: 1100 }, site.routes[lang].home, async page => {
+      const toggle = "[data-cursor-pendant-toggle]";
+      const pendant = "[data-cursor-pendant]";
+      const grid = ".cursor-demo-grid";
+      assert.ok(await page.evaluate('matchMedia("(hover: hover) and (pointer: fine)").matches'),
+        "The desktop Chrome fixture must report a fine pointer");
+      const hidden = async selector => Object.hasOwn(await page.attributes(selector), "hidden");
+      const pressed = async () => (await page.attributes(toggle))["aria-pressed"];
+      const setMotion = (value, extra = []) => page.command("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value }, ...extra],
+      });
+      assert.ok(await hidden(toggle), "Reduced motion uses the static preview");
+      assert.equal(await page.evaluate(`document.querySelectorAll("${grid} .cursor-demo-tile").length`), 4);
+      const download = 'section[aria-labelledby="cursor-theme"] a[download]';
+      assert.ok((await page.attributes(download)).href.endsWith("/Azhou-Double-Hug-3.6.2.cape"));
+      await setMotion("no-preference");
+      await until(async () => !(await hidden(toggle)), "Fine pointer reveals the pendant toggle");
+      assert.equal(await pressed(), "false");
+      const centerDemo = () => page.evaluate(`(async () => {
+        const demo = document.querySelector("${grid}");
+        demo.scrollIntoView({ block: "center", behavior: "instant" });
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const { left, top, width, height } = demo.getBoundingClientRect();
+        const x = left + width / 2;
+        const y = top + height / 2;
+        return { left, top, right: left + width, bottom: top + height, x, y,
+          reachable: demo.contains(document.elementFromPoint(x, y)) };
+      })()`);
+      const move = (x, y) => page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      const clickToggleAndReturnToDemo = async expected => {
+        await page.click(toggle);
+        assert.equal(await pressed(), expected, "The button accepts an actual mouse click");
+        const current = await centerDemo();
+        assert.ok(current.reachable, "The demo center is a valid mouse target after scrolling");
+        await move(current.x, current.y);
+      };
+      let point = await centerDemo();
+      assert.ok(point.reachable, "The demo center is a valid mouse target");
+      await move(point.x, point.y);
+      assert.ok(await hidden(pendant), "Moving the pointer cannot enable the pendant");
+      await page.evaluate(`document.querySelector("${toggle}").focus({ preventScroll: true })`);
+      await page.key("Enter");
+      assert.equal(await pressed(), "true");
+      assert.ok(await hidden(pendant), "Enabling still waits for movement inside the demo");
+      await move(point.x + 8, point.y);
+      await until(async () => !(await hidden(pendant)), "The pendant appears with the mouse in the demo");
+      await page.evaluate(`(() => {
+        const grid = document.querySelector("${grid}");
+        grid.style.height = "76px";
+        for (const tile of grid.querySelectorAll('.cursor-demo-tile')) {
+          tile.style.minHeight = "0";
+          tile.style.paddingBlock = "0";
+        }
+      })()`);
+      const targetY = () => page.evaluate(`Number(document.querySelector("${pendant}").style.transform.match(/, ([-.\\d]+)px/)[1])`);
+      const shortGridTop = await page.evaluate(`document.querySelector("${grid}").getBoundingClientRect().top`);
+      await move(point.x, shortGridTop + 3);
+      const firstY = await targetY();
+      await move(point.x, shortGridTop + 9);
+      assert.ok(await targetY() > firstY, "The pendant follows vertically in a short single-row demo");
+      await page.evaluate(`(() => {
+        const grid = document.querySelector("${grid}");
+        grid.style.removeProperty("height");
+        for (const tile of grid.querySelectorAll('.cursor-demo-tile')) {
+          tile.style.removeProperty("min-height");
+          tile.style.removeProperty("padding-block");
+        }
+      })()`);
+      point = await centerDemo();
+      const maxLeft = await page.evaluate(`(() => {
+        const grid = document.querySelector("${grid}");
+        return grid.getBoundingClientRect().left + grid.clientLeft + grid.clientWidth - 32 - 18;
+      })()`);
+      const targetX = () => page.evaluate(`Number(document.querySelector("${pendant}").style.transform.match(/translate\\(([-.\\d]+)px/)[1])`);
+      const gridLeft = await page.evaluate(`document.querySelector("${grid}").getBoundingClientRect().left + document.querySelector("${grid}").clientLeft`);
+      await move(maxLeft - 20, point.y);
+      const slidingStart = await targetX();
+      await move(maxLeft - 6, point.y);
+      const slidingEnd = await targetX();
+      assert.ok(slidingEnd >= slidingStart && slidingEnd > maxLeft - gridLeft - 1, "The pendant slides to the safe edge before switching");
+      await move(maxLeft - 3, point.y);
+      const switched = await targetX();
+      assert.ok(switched < slidingEnd - 32, "The pendant switches sides when clearance falls below 4px");
+      await move(maxLeft - 8, point.y);
+      assert.ok(await targetX() < slidingEnd - 32, "The pendant keeps its side within the hysteresis band");
+      await move(maxLeft - 13, point.y);
+      assert.ok(await targetX() > switched + 32, "The pendant returns after the preferred side has enough room");
+      await move(point.right - 3, point.bottom - 3);
+      await until(() => page.evaluate(`(() => {
+        const grid = document.querySelector("${grid}").getBoundingClientRect();
+        const pendant = document.querySelector("${pendant}");
+        const pos = pendant.getBoundingClientRect();
+        return pos.width > 0 && pos.left >= grid.left && pos.right <= grid.right
+          && pos.top >= grid.top && pos.bottom <= grid.bottom
+          && getComputedStyle(pendant).pointerEvents === "none";
+      })()`), "The decorative pendant remains inside the demo at the lower-right edge");
+
+      const grab = "#cursor-demo-grab";
+      const target = await page.evaluate(`(() => {
+        const rect = document.querySelector("${grab}").getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      })()`);
+      const mouse = { ...target, button: "left", clickCount: 1 };
+      await move(target.x, target.y);
+      await page.command("Input.dispatchMouseEvent", { ...mouse, type: "mousePressed" });
+      assert.equal((await page.attributes(grab))["data-grabbing"], "true");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, type: "mouseReleased" });
+      assert.ok(!Object.hasOwn(await page.attributes(grab), "data-grabbing"));
+      const sprite = () => page.evaluate(`document.querySelector("${pendant} img").getAttribute("src")`);
+      assert.ok((await sprite()).endsWith("grab@2x.png"), "A click alone does not trigger a hug");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, type: "mousePressed" });
+      await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x + 10, y: target.y, button: "left", buttons: 1 });
+      await page.command("Input.dispatchMouseEvent", { ...mouse, x: target.x + 10, type: "mousePressed", button: "right", buttons: 3 });
+      await page.command("Input.dispatchMouseEvent", { ...mouse, x: target.x + 10, type: "mouseReleased", buttons: 2 });
+      assert.ok((await sprite()).endsWith("grabbing@2x.png"), "Releasing the primary drag triggers a hug while the secondary button is still held");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, x: target.x + 10, type: "mouseReleased", button: "right" });
+      await move(target.x + 11, target.y);
+      assert.ok((await sprite()).endsWith("grabbing@2x.png"), "Moving preserves an active hug");
+      await until(async () => (await sprite()).endsWith("grab@2x.png"), "The hug returns to idle");
+      await until(() => page.evaluate(`(() => {
+        const image = document.querySelector("${pendant} img");
+        return image.currentSrc.endsWith("pendant-blink@2x.png") && image.complete && image.naturalWidth === 64;
+      })()`), "The settled pendant displays the decoded blink frame", 8000);
+      await move(target.x + 12, target.y);
+      assert.ok((await sprite()).endsWith("grab@2x.png"), "Moving cancels a blink");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, type: "mousePressed" });
+      await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x + 10, y: target.y, button: "left", buttons: 1 });
+      await page.evaluate(`document.querySelector("${grid}").dispatchEvent(new PointerEvent("pointercancel", { pointerType: "mouse", bubbles: true }))`);
+      assert.ok(await hidden(pendant), "Pointer cancellation hides the pendant and cancels the drag");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, x: target.x + 10, type: "mouseReleased" });
+      await move(target.x, target.y);
+      assert.ok((await sprite()).endsWith("grab@2x.png"), "A cancelled drag does not trigger a hug");
+      await move(point.x, point.bottom + 20);
+      await until(() => hidden(pendant), "Leaving the demo hides the pendant");
+      assert.equal(await pressed(), "true");
+      const text = await page.evaluate(`(() => {
+        const content = document.querySelector('section[aria-labelledby="cursor-theme"] .home-setup-copy p').firstChild;
+        const sample = new Range();
+        sample.setStart(content, 0);
+        sample.setEnd(content, 8);
+        const rect = sample.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, y: rect.top + rect.height / 2, expected: sample.toString().trim() };
+      })()`);
+      const start = { x: text.left + 1, y: text.y };
+      const end = { x: text.right - 1, y: text.y };
+      await page.command("Input.dispatchMouseEvent", { ...start, type: "mousePressed", button: "left", clickCount: 1 });
+      await page.command("Input.dispatchMouseEvent", { ...end, type: "mouseMoved", button: "left", buttons: 1 });
+      await page.command("Input.dispatchMouseEvent", { ...end, type: "mouseReleased", button: "left", clickCount: 1 });
+      assert.equal(await page.evaluate("getSelection().toString().trim()"), text.expected);
+
+      await move(point.x, point.y);
+      await until(async () => !(await hidden(pendant)), "Returning to the demo restores the pendant");
+      await setMotion("reduce");
+      await until(() => hidden(pendant), "Changing the motion preference hides the active pendant");
+      assert.ok(await hidden(toggle));
+      await setMotion("no-preference");
+      await until(async () => !(await hidden(toggle)), "The toggle returns when preferences allow it");
+      assert.equal(await pressed(), "false", "Restoring preferences must not reactivate the pendant");
+      await clickToggleAndReturnToDemo("true");
+      await until(async () => !(await hidden(pendant)), "Click can enable the pendant again");
+      await setMotion("no-preference", [{ name: "forced-colors", value: "active" }]);
+      await until(() => hidden(pendant), "Forced colors hides the active pendant");
+      assert.ok(await hidden(toggle));
+      await setMotion("no-preference");
+      await until(async () => !(await hidden(toggle)), "Leaving forced colors restores the toggle");
+      assert.equal(await pressed(), "false");
+      await clickToggleAndReturnToDemo("true");
+      await until(async () => !(await hidden(pendant)), "The pendant can be enabled again after forced colors");
+      await clickToggleAndReturnToDemo("false");
+      assert.ok(await hidden(pendant), "Closing remains effective on later mouse movement");
+    });
+
     await check(`${lang}: RSS mouse and keyboard activation at ${width}px`, { width }, path, async page => {
       assert.equal(await isOpen(page), false);
       // Tab traverses the rendered document's actual focus order. No click()
@@ -204,6 +490,35 @@ try {
       await until(async () => (await page.attributes(statusSelector))["data-state"] === "success", "Native clipboard write succeeds");
       assert.equal(await page.evaluate("navigator.clipboard.readText()"), feed);
       assert.ok((await page.html(`${statusSelector} [data-copy-message]`)).includes(lang === "zh" ? "已复制" : "Copied"));
+
+      if (lang === "en") {
+        await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+        const sample = await page.evaluate(`new Promise((resolve, reject) => {
+          const status = document.querySelector('${statusSelector}');
+          const button = document.querySelector('#rss-all [data-copy="rss-all-url"]');
+          const clipboard = navigator.clipboard;
+          const write = clipboard.writeText.bind(clipboard);
+          const deadline = performance.now() + 4500;
+          function observe(time) {
+            const before = Number(getComputedStyle(status).opacity);
+            if (before <= .8 && before >= .15) {
+              clipboard.writeText = text => new Promise(resolve => setTimeout(resolve, 100)).then(() => write(text));
+              button.click();
+              clipboard.writeText = write;
+              const after = Number(getComputedStyle(status).opacity);
+              setTimeout(() => resolve({ before, after, whilePending: Number(getComputedStyle(status).opacity) }), 60);
+            } else if (time > deadline) reject(new Error('Did not observe the confirmation fading out'));
+            else requestAnimationFrame(observe);
+          }
+          requestAnimationFrame(observe);
+        })`);
+        assert.ok(Math.abs(sample.before - sample.after) < .08, "A second copy starts from the visible opacity");
+        assert.ok(sample.whilePending >= sample.before - .08, "The confirmation does not disappear while the next copy is settling");
+        await until(() => page.evaluate(`(() => {
+          const status = document.querySelector('${statusSelector}');
+          return status.dataset.state === 'success' && Number(getComputedStyle(status).opacity) > .95;
+        })()`), "The second confirmation returns to full visibility");
+      }
 
       await page.permission("clipboard-read", "denied");
       await page.permission("clipboard-write", "denied");
@@ -243,8 +558,56 @@ try {
       });
     }
 
+    const selectedSource = library.entries[0]?.sources[0];
+    if (selectedSource) {
+      const sourcePath = `${path}sources/${selectedSource}/`;
+      await check(`${lang}: return from an article to its source selections`, { width }, sourcePath, async page => {
+        const article = ".library-source-content .edition-item:first-child h3 a";
+        await page.evaluate(`document.querySelector("${article}").focus()`);
+        await page.key("Enter");
+        await until(() => page.evaluate(`document.querySelector("#library-return")?.pathname === ${JSON.stringify(site.pathPrefix + sourcePath.slice(1))}`), "Article return points at the originating source");
+        await page.evaluate('document.querySelector("#library-return").focus()');
+        await page.key("Enter");
+        await until(() => page.evaluate(`location.pathname === ${JSON.stringify(site.pathPrefix + sourcePath.slice(1))}`), "Returns to the originating source");
+      });
+    }
+
+    const archived = library.entries.find(entry => entry.scope === "full");
+    if (archived) {
+      const search = `?q=${encodeURIComponent(archived.title)}#results-title`;
+      await check(`${lang}: reloading a translated reading chapter keeps the return context`, { width }, path + search, async page => {
+        await until(async () => (await page.attributes("#library-status"))["data-state"] === "done", "Archived text appears in the list");
+        await page.evaluate(`document.querySelector('#library-results [data-entry-id="${archived.id}"] h3 a').focus()`);
+        await page.key("Enter");
+        await until(() => page.evaluate('Boolean(document.querySelector(".article-toc"))'), "Archive opens");
+        const other = lang === "en" ? "zh" : "en";
+        const translated = site.pathPrefix + site.routes[other].library.slice(1);
+        await page.evaluate('document.querySelector("#switch-language").focus()');
+        await page.key("Enter");
+        await until(() => page.evaluate(`location.pathname.startsWith(${JSON.stringify(translated + "articles/")}) &&
+          document.querySelector("#library-return")?.hash === "#results-title"`), "The translated archive remembers the list");
+        if (!await isOpen(page, ".article-toc")) {
+          await page.evaluate('document.querySelector(".article-toc summary").focus()');
+          await page.key("Enter");
+        }
+        const chapter = await page.evaluate('document.querySelector(".article-toc ol a").hash');
+        await page.evaluate('document.querySelector(".article-toc ol a").focus()');
+        await page.key("Enter");
+        await until(() => page.evaluate(`location.hash === ${JSON.stringify(chapter)} && Boolean(history.state?.libraryReturn)`),
+          "Following the chapter preserves the return information");
+        const loaded = await page.evaluate("performance.timeOrigin");
+        await page.command("Page.reload");
+        await until(() => page.evaluate(`performance.timeOrigin > ${loaded} &&
+          document.querySelector("#library-return")?.hash === "#results-title"`), "Reloaded chapter restores the return information");
+        await page.evaluate('document.querySelector("#library-return").focus()');
+        await page.key("Enter");
+        await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated)} && location.hash === "#results-title"`),
+          "Returns to the translated search list and anchor");
+      });
+    }
+
     if (query) {
-      await check(`${lang}: built Pagefind index answers a real query`, { width }, path, async page => {
+      await check(`${lang}: built Pagefind index answers a real query`, { width }, `${path}#results-title`, async page => {
         await until(async () => !Object.hasOwn(await page.attributes("#library-search"), "hidden"), "Search script is ready");
         await page.click("#library-query");
         await page.command("Input.insertText", { text: query.query });
@@ -256,6 +619,28 @@ try {
         assert.ok(loaded.some(path => path === `${site.pathPrefix}pagefind/pagefind.js`), "The real Pagefind entry module must load");
         assert.ok(loaded.some(path => path.startsWith(`${site.pathPrefix}pagefind/wasm.`) && path.endsWith(".pagefind")), `The Pagefind WASM index must load: ${loaded.join(", ")}`);
         assert.ok(loaded.some(path => path.startsWith(`${site.pathPrefix}pagefind/fragment/`)), "Pagefind must retrieve a real article fragment");
+        const other = lang === "en" ? "zh" : "en";
+        const translated = site.pathPrefix + site.routes[other].library.slice(1);
+        const draft = " unfinished draft";
+        await page.evaluate('document.querySelector("#library-query").focus()');
+        await page.command("Input.insertText", { text: draft });
+        assert.equal(await page.evaluate('document.querySelector("#library-query").value'), query.query + draft);
+        await page.evaluate(`document.querySelector('#library-results [data-entry-id="${query.id}"] h3 a').focus()`);
+        await page.key("Enter");
+        await until(() => page.evaluate(`document.querySelector("#library-return")?.search.includes("q=")`), "Article remembers its query");
+        await page.evaluate('document.querySelector("#switch-language").focus()');
+        await page.key("Enter");
+        await until(() => page.evaluate(`document.querySelector("#library-return")?.pathname === ${JSON.stringify(translated)} && document.querySelector("#library-return").search.includes("q=")`),
+          "The translated article keeps its return query");
+        await page.evaluate('document.querySelector("#library-return").focus()');
+        await page.key("Enter");
+        await until(() => page.evaluate(`location.pathname === ${JSON.stringify(translated)} && document.querySelector("#library-status")?.dataset.state === "done"`),
+          "The translated list restores the search results");
+        assert.equal(await page.evaluate('document.querySelector("#library-query").value'), query.query + draft);
+        assert.equal(await page.evaluate("location.hash"), "#results-title");
+        await until(() => page.evaluate(`document.activeElement.matches('#library-results [data-entry-id="${query.id}"] h3 a')`),
+          "Returning to the translated list restores focus to the opened result");
+        assert.equal(await page.evaluate(`Boolean(document.querySelector('#library-results [data-entry-id="${query.id}"]'))`), true);
       });
     } else {
       console.log(`SKIP: ${lang} Pagefind query (the published library is empty)`);

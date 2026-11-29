@@ -10,10 +10,11 @@ layout: base.njk
   <p>{{ '选择一个技能，查看安装方式和使用说明。也可以让 Ask Azhou 为你推荐。' if zh else 'Select a skill for installation and usage instructions, or ask Ask Azhou for a recommendation.' }}
     <a id="ask-azhou-install-link" href="#super-ask-azhou">{{ '安装 Ask Azhou' if zh else 'Install Ask Azhou' }}</a>
   </p>
-  <div id="skill-filter" role="search" hidden>
+  <form id="skill-filter" role="search" action="{{ site.routes[lang].skills | url }}" method="get" hidden>
     <label for="skill-search">{{ '搜索任务或包名' if zh else 'Search tasks or package names' }}</label>
     <div class="skill-search-controls">
-      <input id="skill-search" type="search" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <input id="skill-search" type="search" name="q" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <button class="btn btn-primary" type="submit">{{ '搜索' if zh else 'Search' }}</button>
       <button id="clear-skill-search" class="btn btn-outline" type="button" hidden
         data-clear="{{ '清除搜索条件' if zh else 'Clear search criteria' }}"
         data-undo="{{ '撤销清除' if zh else 'Undo clear' }}">{{ '清除搜索条件' if zh else 'Clear search criteria' }}</button>
@@ -23,11 +24,11 @@ layout: base.njk
        data-results="{{ '{total} 个技能中的 {count} 个' if zh else '{count} of {total} skills' }}"
        data-linked="{{ '同时显示链接指定的技能。' if zh else 'Showing the linked skill as well.' }}"
        data-empty="{{ '没有匹配的技能。试试更短的关键词，或清空搜索。' if zh else 'No matching skills. Try fewer words or clear the search.' }}"></p>
-  </div>
-  <ul class="cardgrid" id="skill-list" data-reveal>
+  </form>
+  <ul class="cardgrid" id="skill-list" data-catalog-list="skill" data-query="skill-search" data-undo="hubSkillUndo">
     {%- set other = 'en' if zh else 'zh' %}
     {%- for skill in skills %}
-    <li id="{{ skill.name }}" data-other-language="{{ (skill.summary[other].title ~ ' ' ~ skill.summary[other].task) | escape }}">
+    <li id="{{ skill.name }}" data-entry-id="{{ skill.name }}" data-other-language="{{ (skill.summary[other].title ~ ' ' ~ skill.summary[other].task) | escape }}">
       <details class="skill-catalog-row" name="hub-skill">
         <summary>
           <span class="gcard">
@@ -45,9 +46,8 @@ layout: base.njk
             <p>{{ '运行此技能需要本地 Hub 仓库。' if zh else 'This skill needs a local Hub checkout.' }}</p>
             {% endif %}
             {{ installActions(skill.name, zh, installGuide, site, needsCheckout) }}
-            <p><a href="{{ installGuide }}#check-that-your-host-finds-the-skill" hreflang="en">{{ 'Agent 找不到已安装的技能（英文）' if zh else 'Your agent cannot find an installed skill' }}</a></p>
           {% endif %}
-          <p><a href="{{ skill.url }}">{{ '查看技能说明' if zh else 'Read the skill guide' }}</a></p>
+          <p><a data-catalog-link href="{{ skill.paths[lang] | url }}">{{ '查看技能说明' if zh else 'Read the skill guide' }}</a></p>
         </div>
       </details>
     </li>
@@ -55,6 +55,7 @@ layout: base.njk
   </ul>
 </article>
 <script>
+  const form = document.getElementById("skill-filter");
   const input = document.getElementById("skill-search");
   const clear = document.getElementById("clear-skill-search");
   const list = document.getElementById("skill-list");
@@ -65,7 +66,8 @@ layout: base.njk
     element,
     keywords: (element.querySelector(".gcard").textContent + " " + element.dataset.otherLanguage).toLowerCase(),
   }));
-  const languageUndoKey = "hub-skill-language-undo";
+  const languageDraftKey = "hub-skill-language-draft";
+  let appliedQuery = "";
   let cleared = null;
   let linkedSkill;
   let restoredHash;
@@ -74,16 +76,19 @@ layout: base.njk
     saveOpenSkill();
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     try {
-      sessionStorage.setItem(languageUndoKey, JSON.stringify({ target: catalogLanguageLink.href, cleared }));
+      sessionStorage.setItem(languageDraftKey, JSON.stringify({ target: catalogLanguageLink.href, draft: input.value, undo: cleared }));
     } catch {}
   });
-  function takeLanguageUndo() {
+  list.addEventListener("click", (event) => {
+    if (event.target.closest("[data-catalog-link]")) saveOpenSkill();
+  });
+  function takeLanguageDraft() {
     try {
-      const state = JSON.parse(sessionStorage.getItem(languageUndoKey));
-      sessionStorage.removeItem(languageUndoKey);
-      if (state?.target === location.href && typeof state.cleared === "string") return state.cleared;
+      const state = JSON.parse(sessionStorage.getItem(languageDraftKey));
+      if (state?.target !== location.href) return;
+      sessionStorage.removeItem(languageDraftKey);
+      return state;
     } catch {}
-    return null;
   }
 
   function setQuery(url, query) {
@@ -91,7 +96,7 @@ layout: base.njk
     else url.searchParams.delete("q");
   }
   function updateSkills() {
-    const query = input.value.trim();
+    const query = appliedQuery;
     const terms = query ? query.toLowerCase().split(/\s+/) : [];
     let found = 0;
     let showingLinked = false;
@@ -111,7 +116,7 @@ layout: base.njk
     if (count.textContent !== result) count.textContent = result;
     const label = cleared === null ? clear.dataset.clear : clear.dataset.undo;
     if (clear.textContent !== label) clear.textContent = label;
-    clear.hidden = cleared === null && !input.value;
+    clear.hidden = cleared === null && !input.value && !appliedQuery;
     if (clear.hidden && document.activeElement === clear) input.focus({ preventScroll: true });
 
     const translated = new URL(catalogLanguageLink.href);
@@ -182,17 +187,16 @@ layout: base.njk
       return;
     }
     const key = searchDraftKey();
-    let draft = null;
-    let savedUndo = null;
+    let backup;
     if (key) {
-      try {
-        draft = sessionStorage.getItem(key);
-        savedUndo = sessionStorage.getItem(key + ":undo");
-      } catch {}
+      try { backup = JSON.parse(sessionStorage.getItem(key)); } catch {}
     }
-    const incomingUndo = takeLanguageUndo();
-    cleared = draft === null ? (history.state?.hubSkillUndo ?? incomingUndo) : savedUndo;
-    input.value = draft ?? new URLSearchParams(window.location.search).get("q") ?? "";
+    const incoming = takeLanguageDraft();
+    const saved = backup ?? incoming ?? history.state;
+    appliedQuery = backup?.query ?? new URL(location.href).searchParams.get("q") ?? "";
+    input.value = saved?.draft ?? history.state?.hubSkillDraft ?? appliedQuery;
+    const undo = saved?.undo ?? history.state?.hubSkillUndo;
+    cleared = typeof undo === "string" ? { draft: undo, query: undo.trim() } : undo ?? null;
     saveSearch();
   }
   function saveSearch() {
@@ -202,34 +206,24 @@ layout: base.njk
       hiddenSkill.open = false;
       saveOpenSkill();
     }
-    const current = new URL(window.location.href);
+    const current = new URL(location.href);
     const key = searchDraftKey();
-    const query = input.value.trim();
-    setQuery(current, query);
+    const draft = input.value;
+    setQuery(current, appliedQuery);
     try {
-      if (current.href !== window.location.href || (history.state?.hubSkillUndo ?? null) !== cleared) {
-        history.replaceState({ ...history.state, hubSkillUndo: cleared }, "", current);
+      if (current.href !== location.href || history.state?.hubSkillDraft !== draft ||
+          (history.state?.hubSkillUndo ?? null) !== cleared) {
+        history.replaceState({ ...history.state, hubSkillDraft: draft, hubSkillUndo: cleared }, "", current);
       }
+      if (key) sessionStorage.removeItem(key);
     } catch (error) {
       if (error.name !== "SecurityError") throw error;
       if (key) {
-        try {
-          sessionStorage.setItem(key, query);
-          if (cleared === null) sessionStorage.removeItem(key + ":undo");
-          else sessionStorage.setItem(key + ":undo", cleared);
-        } catch {}
+        try { sessionStorage.setItem(key, JSON.stringify({ query: appliedQuery, draft, undo: cleared })); } catch {}
       }
-      return;
-    }
-    if (key) {
-      try {
-        sessionStorage.removeItem(key);
-        sessionStorage.removeItem(key + ":undo");
-      } catch {}
     }
   }
   function editedSearch() {
-    linkedSkill = undefined;
     cleared = null;
     saveSearch();
   }
@@ -237,12 +231,20 @@ layout: base.njk
     if (!event.isComposing) editedSearch();
   });
   input.addEventListener("compositionend", editedSearch);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    linkedSkill = undefined;
+    cleared = null;
+    appliedQuery = input.value.trim();
+    saveSearch();
+  });
   clear.addEventListener("click", () => {
     if (cleared === null) {
-      cleared = input.value;
-      input.value = "";
+      cleared = { draft: input.value, query: appliedQuery };
+      input.value = appliedQuery = "";
     } else {
-      input.value = cleared;
+      input.value = cleared.draft;
+      appliedQuery = cleared.query;
       cleared = null;
     }
     saveSearch();
@@ -269,6 +271,7 @@ layout: base.njk
     updateSkills();
   });
   restoreCatalog();
-  document.getElementById("skill-filter").hidden = false;
+  form.hidden = false;
 </script>
 <script type="module" src="{{ '/assets/copy-control.js' | url }}"></script>
+<script type="module" src="{{ '/assets/catalog-return.js' | url }}"></script>
