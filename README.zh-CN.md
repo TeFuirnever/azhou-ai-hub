@@ -4,6 +4,8 @@
 
 [English](README.md) · [找技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/) · [安装 Ask Azhou](#安装-ask-azhou) · [打开来源库](https://tefuirnever.github.io/azhou-ai-hub/zh/library/)
 
+https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
+
 ## 安装 Ask Azhou
 
 不确定该用哪个技能时，先装 Ask Azhou。它会根据任务推荐技能，你可以再安装需要的那一个。

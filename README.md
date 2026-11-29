@@ -4,6 +4,8 @@ Give your agent a skill to draw diagrams, explain complex ideas, or review code.
 
 [简体中文](README.zh-CN.md) · [Find skills](https://tefuirnever.github.io/azhou-ai-hub/skills/) · [Install Ask Azhou](#install-ask-azhou) · [Browse the Source Library](https://tefuirnever.github.io/azhou-ai-hub/library/)
 
+https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
+
 ## Install Ask Azhou
 
 Start with Ask Azhou if you are unsure which skill to use. It recommends a skill for your task, which you can install when you need it.
