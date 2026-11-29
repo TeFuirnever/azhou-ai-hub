@@ -242,7 +242,7 @@ try {
       assert.ok(await hidden(toggle), "Reduced motion uses the static preview");
       assert.equal(await page.evaluate(`document.querySelectorAll("${grid} .cursor-demo-tile").length`), 4);
       const download = 'section[aria-labelledby="cursor-theme"] a[download]';
-      assert.ok((await page.attributes(download)).href.endsWith("/Azhou-Double-Hug-3.6.1.cape"));
+      assert.ok((await page.attributes(download)).href.endsWith("/Azhou-Double-Hug-3.6.2.cape"));
       await setMotion("no-preference");
       await until(async () => !(await hidden(toggle)), "Fine pointer reveals the pendant toggle");
       assert.equal(await pressed(), "false");
@@ -264,7 +264,7 @@ try {
         assert.ok(current.reachable, "The demo center is a valid mouse target after scrolling");
         await move(current.x, current.y);
       };
-      const point = await centerDemo();
+      let point = await centerDemo();
       assert.ok(point.reachable, "The demo center is a valid mouse target");
       await move(point.x, point.y);
       assert.ok(await hidden(pendant), "Moving the pointer cannot enable the pendant");
@@ -274,6 +274,47 @@ try {
       assert.ok(await hidden(pendant), "Enabling still waits for movement inside the demo");
       await move(point.x + 8, point.y);
       await until(async () => !(await hidden(pendant)), "The pendant appears with the mouse in the demo");
+      await page.evaluate(`(() => {
+        const grid = document.querySelector("${grid}");
+        grid.style.height = "76px";
+        for (const tile of grid.querySelectorAll('.cursor-demo-tile')) {
+          tile.style.minHeight = "0";
+          tile.style.paddingBlock = "0";
+        }
+      })()`);
+      const targetY = () => page.evaluate(`Number(document.querySelector("${pendant}").style.transform.match(/, ([-.\\d]+)px/)[1])`);
+      const shortGridTop = await page.evaluate(`document.querySelector("${grid}").getBoundingClientRect().top`);
+      await move(point.x, shortGridTop + 3);
+      const firstY = await targetY();
+      await move(point.x, shortGridTop + 9);
+      assert.ok(await targetY() > firstY, "The pendant follows vertically in a short single-row demo");
+      await page.evaluate(`(() => {
+        const grid = document.querySelector("${grid}");
+        grid.style.removeProperty("height");
+        for (const tile of grid.querySelectorAll('.cursor-demo-tile')) {
+          tile.style.removeProperty("min-height");
+          tile.style.removeProperty("padding-block");
+        }
+      })()`);
+      point = await centerDemo();
+      const maxLeft = await page.evaluate(`(() => {
+        const grid = document.querySelector("${grid}");
+        return grid.getBoundingClientRect().left + grid.clientLeft + grid.clientWidth - 32 - 18;
+      })()`);
+      const targetX = () => page.evaluate(`Number(document.querySelector("${pendant}").style.transform.match(/translate\\(([-.\\d]+)px/)[1])`);
+      const gridLeft = await page.evaluate(`document.querySelector("${grid}").getBoundingClientRect().left + document.querySelector("${grid}").clientLeft`);
+      await move(maxLeft - 20, point.y);
+      const slidingStart = await targetX();
+      await move(maxLeft - 6, point.y);
+      const slidingEnd = await targetX();
+      assert.ok(slidingEnd >= slidingStart && slidingEnd > maxLeft - gridLeft - 1, "The pendant slides to the safe edge before switching");
+      await move(maxLeft - 3, point.y);
+      const switched = await targetX();
+      assert.ok(switched < slidingEnd - 32, "The pendant switches sides when clearance falls below 4px");
+      await move(maxLeft - 8, point.y);
+      assert.ok(await targetX() < slidingEnd - 32, "The pendant keeps its side within the hysteresis band");
+      await move(maxLeft - 13, point.y);
+      assert.ok(await targetX() > switched + 32, "The pendant returns after the preferred side has enough room");
       await move(point.right - 3, point.bottom - 3);
       await until(() => page.evaluate(`(() => {
         const grid = document.querySelector("${grid}").getBoundingClientRect();
@@ -295,6 +336,30 @@ try {
       assert.equal((await page.attributes(grab))["data-grabbing"], "true");
       await page.command("Input.dispatchMouseEvent", { ...mouse, type: "mouseReleased" });
       assert.ok(!Object.hasOwn(await page.attributes(grab), "data-grabbing"));
+      const sprite = () => page.evaluate(`document.querySelector("${pendant} img").getAttribute("src")`);
+      assert.ok((await sprite()).endsWith("grab@2x.png"), "A click alone does not trigger a hug");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, type: "mousePressed" });
+      await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x + 10, y: target.y, button: "left", buttons: 1 });
+      await page.command("Input.dispatchMouseEvent", { ...mouse, x: target.x + 10, type: "mousePressed", button: "right", buttons: 3 });
+      await page.command("Input.dispatchMouseEvent", { ...mouse, x: target.x + 10, type: "mouseReleased", buttons: 2 });
+      assert.ok((await sprite()).endsWith("grabbing@2x.png"), "Releasing the primary drag triggers a hug while the secondary button is still held");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, x: target.x + 10, type: "mouseReleased", button: "right" });
+      await move(target.x + 11, target.y);
+      assert.ok((await sprite()).endsWith("grabbing@2x.png"), "Moving preserves an active hug");
+      await until(async () => (await sprite()).endsWith("grab@2x.png"), "The hug returns to idle");
+      await until(() => page.evaluate(`(() => {
+        const image = document.querySelector("${pendant} img");
+        return image.currentSrc.endsWith("pendant-blink@2x.png") && image.complete && image.naturalWidth === 64;
+      })()`), "The settled pendant displays the decoded blink frame", 8000);
+      await move(target.x + 12, target.y);
+      assert.ok((await sprite()).endsWith("grab@2x.png"), "Moving cancels a blink");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, type: "mousePressed" });
+      await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x + 10, y: target.y, button: "left", buttons: 1 });
+      await page.evaluate(`document.querySelector("${grid}").dispatchEvent(new PointerEvent("pointercancel", { pointerType: "mouse", bubbles: true }))`);
+      assert.ok(await hidden(pendant), "Pointer cancellation hides the pendant and cancels the drag");
+      await page.command("Input.dispatchMouseEvent", { ...mouse, x: target.x + 10, type: "mouseReleased" });
+      await move(target.x, target.y);
+      assert.ok((await sprite()).endsWith("grab@2x.png"), "A cancelled drag does not trigger a hug");
       await move(point.x, point.bottom + 20);
       await until(() => hidden(pendant), "Leaving the demo hides the pendant");
       assert.equal(await pressed(), "true");

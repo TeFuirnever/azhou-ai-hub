@@ -168,7 +168,7 @@ layout: base.njk
       <div class="grid-cell grid-pad">
         <div class="home-setup-copy" data-reveal style="--reveal-i: 1">
           <p>{{ '包含 41 个手绘指针状态：常规指针保持安静，指向链接或按住抓取时会动起来。在 Mousecape 导入「百变阿舟 · 抱一下」后，选中主题并点击 Apply 生效。' if zh else '41 hand-drawn cursor states for macOS: the default arrow stays calm, while links and grabs come alive. Import Azhou Double Hug in Mousecape, then select the theme and click Apply.' }}</p>
-          <p><a href="{{ '/assets/Azhou-Double-Hug-3.6.1.cape' | url }}" download>{{ '下载鼠标指针主题' if zh else 'Download the cursor theme' }}</a>
+          <p><a href="{{ '/assets/Azhou-Double-Hug-3.6.2.cape' | url }}" download>{{ '下载鼠标指针主题' if zh else 'Download the cursor theme' }}</a>
           · <a href="{{ cursorGuide }}">{{ '查看预览和安装步骤' if zh else 'Preview and install' }}</a>
           · <a href="{{ cursorGuide }}#restore">{{ '恢复系统指针' if zh else 'Restore system cursors' }}</a></p>
           <div class="cursor-demo-grid">
@@ -192,7 +192,7 @@ layout: base.njk
               <span class="cursor-demo-label">{{ '抓取（按住）' if zh else 'Grab (hold)' }}</span>
             </div>
             <span class="cursor-pendant" data-cursor-pendant hidden aria-hidden="true">
-              <span class="cursor-pendant-swing"><span class="cursor-pendant-string"></span><img src="{{ '/assets/cursors/grabbing@2x.png' | url }}" width="32" height="32" alt="" draggable="false"></span>
+              <span class="cursor-pendant-swing"><span class="cursor-pendant-string"></span><img src="{{ '/assets/cursors/grab@2x.png' | url }}" data-idle="{{ '/assets/cursors/grab@2x.png' | url }}" data-blink="{{ '/assets/cursors/pendant-blink@2x.png' | url }}" data-hug="{{ '/assets/cursors/grabbing@2x.png' | url }}" width="32" height="32" alt="" draggable="false"></span>
             </span>
           </div>
           <button class="btn btn-outline cursor-pendant-toggle" type="button" data-cursor-pendant-toggle aria-pressed="false" hidden>{{ '试玩跟随挂件' if zh else 'Try the cursor pendant' }}</button>

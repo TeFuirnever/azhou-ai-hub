@@ -92,7 +92,7 @@ Source paths for this limited inventory are the pinned pstack `package.json`, ma
 
 ## Azhou Cursor Pendant
 
-The [Azhou Cursor Pendant](../packages/azhou-cursor-pendant/README.md) is an experimental AppKit menu bar app that builds on macOS with Swift 6. Version 0.2.0 was verified on the maintainer's Apple Silicon Mac running macOS 27.2.1. The package supplies a local build script and a user-level install procedure. Broader macOS version, display, and Space coverage is unverified.
+The [Azhou Cursor Pendant](../packages/azhou-cursor-pendant/README.md) is an experimental AppKit menu bar app that builds on macOS with Swift 6. On the maintainer's Apple Silicon Mac running macOS 27.2.1, version 0.2.0 was tested across apps and the signed 0.3.0 build was launched. Swift tests cover the new edge placement and reactions. The package supplies a local build script and a user-level install procedure. Broader macOS version, display, and Space coverage is unverified.
 
 ## Operating system support (deterministic gate)
 

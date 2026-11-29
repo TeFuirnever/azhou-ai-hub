@@ -7,9 +7,9 @@ final class PendantPanel: NSPanel {
     private var lastOrigin: CGPoint?
     private static let panelSize = CGSize(width: 84, height: 68)
 
-    init(image: NSImage) {
+    init(images: [PendantReaction.Expression: NSImage]) {
         let rect = CGRect(origin: .zero, size: Self.panelSize)
-        sprite = PendantView(frame: rect, image: image)
+        sprite = PendantView(frame: rect, images: images)
         super.init(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         title = "Azhou Cursor Pendant"
         contentView = sprite
@@ -29,7 +29,7 @@ final class PendantPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func show(_ pose: PendantMotion.Pose) {
+    func show(_ pose: PendantMotion.Pose, expression: PendantReaction.Expression) {
         let origin = CGPoint(
             x: pose.pivot.x - Self.panelSize.width / 2,
             y: pose.pivot.y - Self.panelSize.height + PendantView.topInset
@@ -39,6 +39,7 @@ final class PendantPanel: NSPanel {
             lastOrigin = origin
         }
         sprite.setAngle(pose.angle)
+        sprite.setExpression(expression)
         if !isVisible {
             orderFrontRegardless()
         }
@@ -48,11 +49,12 @@ final class PendantPanel: NSPanel {
 @MainActor
 private final class PendantView: NSView {
     static let topInset: CGFloat = 8
-    private let image: NSImage
+    private let images: [PendantReaction.Expression: NSImage]
+    private var expression: PendantReaction.Expression = .idle
     private var angle = 0.0
 
-    init(frame: CGRect, image: NSImage) {
-        self.image = image
+    init(frame: CGRect, images: [PendantReaction.Expression: NSImage]) {
+        self.images = images
         super.init(frame: frame)
     }
 
@@ -65,6 +67,12 @@ private final class PendantView: NSView {
     func setAngle(_ value: Double) {
         guard value != angle else { return }
         angle = value
+        needsDisplay = true
+    }
+
+    func setExpression(_ value: PendantReaction.Expression) {
+        guard value != expression else { return }
+        expression = value
         needsDisplay = true
     }
 
@@ -82,6 +90,6 @@ private final class PendantView: NSView {
 
         let size = PendantMotion.spriteSize
         let rect = CGRect(x: -size / 2, y: PendantMotion.cordLength, width: size, height: size)
-        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        images[expression]?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }
