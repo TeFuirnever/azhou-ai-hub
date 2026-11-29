@@ -209,7 +209,6 @@ layout: base.njk
   (() => {
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
 
-    // Hero image smooth load fade only when not already cached/complete.
     const heroImg = document.querySelector(".home-art");
     if (heroImg && !heroImg.complete && !motion.matches) {
       heroImg.classList.add("is-loading");
@@ -218,7 +217,6 @@ layout: base.njk
       heroImg.addEventListener("error", done, { once: true });
     }
 
-    // Grab demo tile: press-and-hold swaps Azhou open hands -> hugging tail on touch & mouse.
     const grabTile = document.getElementById("cursor-demo-grab");
     if (grabTile) {
       const release = () => grabTile.removeAttribute("data-grabbing");

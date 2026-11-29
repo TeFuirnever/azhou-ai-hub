@@ -12,8 +12,6 @@ const contentTypes = {
   ".webp": "image/webp", ".ico": "image/x-icon", ".woff2": "font/woff2",
 };
 
-// Serve the real build at its GitHub Pages project prefix. Missing resources
-// remain 404s; an HTML fallback would hide broken RSS or Pagefind paths.
 export async function startBuiltSite({
   root = fileURLToPath(new URL("../_site/", import.meta.url)),
   pathPrefix = site.pathPrefix,

@@ -80,6 +80,8 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install comment lexer
+        run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
       - name: Unit tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
@@ -249,8 +251,19 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - name: Install comment lexer
+        run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
       - name: Public repository contract
         run: python scripts/check_repository.py
+      - name: Source comment ratchet
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            python scripts/check_comments.py --base "$(git merge-base "$BASE_SHA" HEAD)"
+          else
+            python scripts/check_comments.py
+          fi
       - name: Git whitespace
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -281,6 +294,8 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - name: Install comment lexer
+        run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
       - name: Managed lifecycle state-change regression
         env:
           PYTHONDONTWRITEBYTECODE: "1"

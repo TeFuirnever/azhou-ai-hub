@@ -6,6 +6,13 @@
 - Python 3.11 or newer.
 - Git for working/staged whitespace gates.
 - Skill-specific benchmark dependencies only when the registered benchmark requires them.
+- The checkout’s pinned comment lexer.
+
+Install the lexer with the selected Python interpreter from the checkout root.
+
+~~~bash
+python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
+~~~
 
 This Skill is harness-neutral and does not bundle or replace the repository verifier. Install the same Skill directory into any Agent Skills-compatible root, then invoke it while working in the checkout or provide the checkout path explicitly.
 

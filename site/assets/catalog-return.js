@@ -63,7 +63,6 @@ function trackGuideLinks() {
     });
     observer.observe(list, { attributes: true, attributeFilter: ["aria-busy"] });
   }
-  // Native fragment and history restoration can run through pageshow.
   const restoreAfterNavigation = () => requestAnimationFrame(restoreFocus);
   if (document.readyState === "complete") restoreAfterNavigation();
   window.addEventListener("pageshow", restoreAfterNavigation);
@@ -118,7 +117,6 @@ function guideReturn() {
     let previous = entries.find(entry =>
       entry.key === context.entryKey && entry.url === target.href && entry.index < index);
     if (!context.entryKey && referrerListing?.url.pathname === target.pathname) {
-      // Storage can be denied. Only the immediately preceding verified listing is safe to reuse.
       previous = entries.find(entry => entry.index === index - 1 && entry.url &&
         withoutHash(entry.url) === withoutHash(target.href));
     }

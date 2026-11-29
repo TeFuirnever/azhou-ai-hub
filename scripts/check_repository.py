@@ -3,14 +3,12 @@
 
 from __future__ import annotations
 
-from collections import Counter
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
-import tokenize
 import tomllib
 from urllib.parse import unquote, urlsplit
 
@@ -610,46 +608,6 @@ def public_files(root: Path = ROOT) -> list[Path]:
     names = [item for item in result.stdout.decode().split("\0") if item]
     paths = [root / name for name in sorted(set(names))]
     return [path for path in paths if path.exists() or path.is_symlink()]
-
-
-PYTHON_COMMENT_BASELINE = {
-    "scripts/azhou_hub.py": ("# type: ignore[assignment]",),
-    "scripts/azhou_runtime_state.py": (
-        "# A source that was itself a migration target carries its own receipt; the",
-        "# receipt is metadata of that earlier migration, not content to move.",
-    ),
-}
-
-
-def check_python_comment_ratchet(files: list[Path], root: Path) -> list[str]:
-    remaining = {path: Counter(comments) for path, comments in PYTHON_COMMENT_BASELINE.items()}
-    errors: list[str] = []
-    for path in files:
-        relative = path.relative_to(root).as_posix()
-        if not relative.startswith("scripts/") or path.suffix != ".py":
-            continue
-        if path.is_symlink():
-            errors.append(f"cannot lint symlinked Python source: {relative}")
-            continue
-        allowed = remaining.get(relative, Counter())
-        try:
-            with path.open("rb") as source:
-                for token in tokenize.tokenize(source.readline):
-                    if token.type != tokenize.COMMENT:
-                        continue
-                    if token.start == (1, 0) and token.string == "#!/usr/bin/env python3":
-                        continue
-                    if allowed[token.string]:
-                        allowed[token.string] -= 1
-                    else:
-                        line, column = token.start
-                        errors.append(f"{relative}:{line}:{column + 1}: Python comment outside the ratchet")
-        except (OSError, SyntaxError, UnicodeError, tokenize.TokenError) as exc:
-            errors.append(f"cannot tokenize Python source {relative}: {exc}")
-    for relative, comments in remaining.items():
-        for comment in comments.elements():
-            errors.append(f"remove unused Python comment baseline entry: {relative}: {comment}")
-    return errors
 
 
 def check_required(root: Path) -> list[str]:
@@ -1755,7 +1713,6 @@ def run_checks(root: Path = ROOT) -> list[str]:
     files = public_files(root)
     errors: list[str] = []
     errors.extend(check_required(root))
-    errors.extend(check_python_comment_ratchet(files, root))
     errors.extend(check_treehouse_config(root))
     errors.extend(check_integration_provenance_versions(root))
     errors.extend(check_skill_discovery(files, root))

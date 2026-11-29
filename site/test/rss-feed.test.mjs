@@ -31,8 +31,6 @@ test("RSS escapes channel fields, article text, and attribute URLs without chang
     assert.equal(elements.length, 1, selector);
     assert.equal(elements[0].textContent, address);
   }
-  // LinkeDOM does not fully decode XML attribute entities. Check their required
-  // serialized spelling directly rather than adding a second XML decoder.
   assert.ok(xml.includes('href="https://example.org/notes?q=&lt;one&gt;&amp;name=&quot;two&quot;&amp;author=O&apos;Reilly"'));
   assert.ok(xml.includes("&lt;one&gt; &amp; &quot;two&quot; / O&apos;Reilly"));
   assert.equal(document.getElementsByTagName("one").length, 0);

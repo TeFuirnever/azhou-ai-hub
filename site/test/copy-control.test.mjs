@@ -52,8 +52,6 @@ for (const lang of ["zh", "en"]) {
     });
   }
 
-  // Both production handlers share these contracts but have different DOM
-  // owners. Run them together on the homepage to catch cross-binding regressions.
   for (const target of ["rss-all-url", "try-prompt"]) {
     function setup(t) {
       t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -92,7 +90,7 @@ for (const lang of ["zh", "en"]) {
       t.mock.timers.tick(3400);
       control.button.click();
       t.mock.timers.tick(120);
-      expectStatus(control, "pending", lang); // Crosses the previous success's reset deadline.
+      expectStatus(control, "pending", lang);
       t.mock.timers.tick(5000);
       expectStatus(control, "pending", lang);
       await settle(writes[1]);
@@ -103,7 +101,7 @@ for (const lang of ["zh", "en"]) {
       control.button.click();
       await settle(writes[2]);
       t.mock.timers.tick(120);
-      expectStatus(control, "success", lang); // Fast success must not flash a later pending state.
+      expectStatus(control, "success", lang);
     });
 
     test(`${lang} ${target}: an older completion cannot cancel the next attempt's pending feedback`, async t => {

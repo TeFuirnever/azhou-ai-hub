@@ -17,7 +17,6 @@ PACKAGE = REPO_ROOT / "assets" / "cursors" / "azhou-double-hug"
 CAPE_PATH = PACKAGE / "Azhou-Double-Hug-3.6.2.cape"
 OUT_DIR = REPO_ROOT / "site" / "assets" / "cursors"
 
-# (output stem, cape cursor key, frame index)
 SPECS: list[tuple[str, str, int]] = [
     ("arrow", "com.apple.coregraphics.Arrow", 0),
     ("pointer", "com.apple.cursor.13", 0),

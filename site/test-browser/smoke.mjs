@@ -41,9 +41,6 @@ async function assertFeedVisible(page, id, expected, width) {
   }
 }
 
-// Choose a real indexed word from the built article body, preferring a word
-// absent from catalog titles/notes. The check stays independent of editorial
-// IDs, titles, article count and the exact Pagefind output filenames.
 async function searchFixture() {
   if (!library.entries.length) return null;
   const catalog = library.entries.map(entry => `${entry.title} ${entry.note} ${entry.noteEn}`).join(" ").toLowerCase();
@@ -124,7 +121,6 @@ try {
   const query = await searchFixture();
   for (const lang of ["en", "zh"]) {
     const path = site.routes[lang].library;
-    // Both sizes are desktop viewports. Narrow-window coverage is useful for split views.
     const width = lang === "zh" ? 390 : 1200;
     await check(`${lang}: docs leads to recovery and private reporting at ${width}px`, { width }, site.routes[lang].docs, async page => {
       const support = site.pathPrefix + site.routes[lang].support.slice(1);
@@ -463,8 +459,6 @@ try {
 
     await check(`${lang}: RSS mouse and keyboard activation at ${width}px`, { width }, path, async page => {
       assert.equal(await isOpen(page), false);
-      // Tab traverses the rendered document's actual focus order. No click()
-      // or keyboard handler is called from page JavaScript.
       for (let count = 0; count < 40; count++) {
         await page.key("Tab");
         if (await page.evaluate('document.activeElement === document.querySelector("#rss-all > summary")')) break;
@@ -544,8 +538,6 @@ try {
       await until(() => isOpen(page), "Native no-JS details opens");
       await assertFeedVisible(page, "rss-all", feed, width);
       assert.ok(Object.hasOwn(await page.attributes("#rss-all .copy-actions"), "hidden"), "No-JS page must keep inactive copy buttons hidden");
-      // This case only uses CDP DOM queries; it never reenables JavaScript or
-      // executes page expressions to inspect the no-JS result.
     });
 
     if (library.channels.length) {
