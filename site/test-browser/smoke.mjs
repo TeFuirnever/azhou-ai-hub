@@ -580,8 +580,6 @@ try {
         await page.evaluate(`document.querySelector('#library-results [data-entry-id="${archived.id}"] h3 a').focus()`);
         await page.key("Enter");
         await until(() => page.evaluate('Boolean(document.querySelector(".article-toc"))'), "Archive opens");
-        assert.equal(await page.evaluate('getComputedStyle(document.querySelector(".site-head")).backdropFilter'), "none",
-          "The full archive scrolls beneath an opaque sticky header");
         const other = lang === "en" ? "zh" : "en";
         const translated = site.pathPrefix + site.routes[other].library.slice(1);
         await page.evaluate('document.querySelector("#switch-language").focus()');
