@@ -10,6 +10,7 @@ permalink: "{{ entry.path }}index.html"
 eleventyComputed:
   title: "{{ entry.title }}"
   lang: "{{ entry.locale }}"
+  bodyClass: "{{ 'library-full-article' if entry.scope == 'full' else '' }}"
   alternatePaths:
     en: "{{ entry.alternate.en }}"
     zh: "{{ entry.alternate.zh }}"
