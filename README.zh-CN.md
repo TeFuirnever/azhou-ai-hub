@@ -4,7 +4,7 @@
 
 [English](README.md) · [找技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/) · [安装 Ask Azhou](#安装-ask-azhou) · [打开来源库](https://tefuirnever.github.io/azhou-ai-hub/zh/library/)
 
-官网支持桌面浏览器。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
+官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
 
 https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
