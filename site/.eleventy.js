@@ -4,6 +4,7 @@ const { RenderPlugin } = require("@11ty/eleventy");
 const { execFileSync } = require("node:child_process");
 const { mkdir, writeFile } = require("node:fs/promises");
 const { dirname, join, resolve } = require("node:path");
+const { parseHTML } = require("linkedom");
 const { askAzhouDownloadPath, pathPrefix, siteUrl } = require("./_data/site");
 const library = require("./_data/sourceLibrary");
 
@@ -19,6 +20,20 @@ module.exports = function (eleventyConfig) {
     "./assets": "./assets",
   });
   eleventyConfig.addNunjucksFilter("scriptJson", (data) => JSON.stringify(data).replaceAll("<", "\\u003c"));
+  eleventyConfig.addNunjucksFilter("skillGuideLinks", (html, source) => {
+    const { document } = parseHTML(`<main>${html}</main>`);
+    const content = document.querySelector("main");
+    for (const element of content.querySelectorAll("a[href], img[src]")) {
+      const attribute = element.localName === "a" ? "href" : "src";
+      const value = element.getAttribute(attribute);
+      if (!value || value.startsWith("#")) continue;
+      let url;
+      try { url = new URL(value, source); } catch {}
+      if (url && ["http:", "https:", "mailto:"].includes(url.protocol)) element.setAttribute(attribute, url.href);
+      else element.removeAttribute(attribute);
+    }
+    return content.innerHTML;
+  });
   eleventyConfig.on("eleventy.after", async ({ dir }) => {
     const archive = resolve(join(dir.output, askAzhouDownloadPath));
     await mkdir(dirname(archive), { recursive: true });
