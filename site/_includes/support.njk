@@ -15,7 +15,7 @@ layout: base.njk
   </ul>
 
   <h2 id="compatibility">{{ '查看兼容性' if zh else 'Check compatibility' }}</h2>
-  <p id="website-support">{{ '官网支持桌面浏览器。iPhone、Android 等手机浏览器不在支持范围内。' if zh else 'The website supports desktop browsers. Phone browsers, including iPhone and Android browsers, are outside the support scope.' }}</p>
+  <p id="website-support">{{ '官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。' if zh else 'Official website support is limited to Google Chrome and Safari on desktop.' }}</p>
   {% if zh %}<p>以下兼容性文档为英文。</p>{% endif %}
   <ul class="doclist">
     <li><a href="{{ site.blobBase }}/docs/skill-platform-view.md" hreflang="en"><span class="doc-link-text">{{ '查某个技能支持哪些工具' if zh else 'Check a skill by agent host' }}</span><span class="doc-ext-arrow" aria-hidden="true">↗</span></a></li>

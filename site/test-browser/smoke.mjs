@@ -136,8 +136,9 @@ try {
         location.pathname === ${JSON.stringify(support)} && location.hash === "#get-help"`),
         "Help opens at the right section");
       const websiteSupport = await page.evaluate(`document.querySelector("#website-support")?.textContent`);
-      assert.ok(websiteSupport.includes(lang === "zh" ? "支持桌面浏览器" : "supports desktop browsers"));
-      assert.ok(websiteSupport.includes("iPhone") && websiteSupport.includes("Android"));
+      assert.equal(websiteSupport, lang === "zh"
+        ? "官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。"
+        : "Official website support is limited to Google Chrome and Safari on desktop.");
       const visibleLinks = await page.evaluate(`[...document.querySelectorAll("main a")]
         .filter(link => link.getClientRects().length).map(link => link.href)`);
       const expectedLinks = [discovery, ...["/discussions", "/issues/new?template=bug.yml", "/security/advisories/new"]

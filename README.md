@@ -4,7 +4,7 @@ Give your agent a skill to draw diagrams, explain complex ideas, or review code.
 
 [简体中文](README.zh-CN.md) · [Find skills](https://tefuirnever.github.io/azhou-ai-hub/skills/) · [Install Ask Azhou](#install-ask-azhou) · [Browse the Source Library](https://tefuirnever.github.io/azhou-ai-hub/library/)
 
-The website supports desktop browsers. See [website compatibility](docs/support-matrix.md#website).
+Official website support is limited to Google Chrome and Safari on desktop. See [website compatibility](docs/support-matrix.md#website).
 
 https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 

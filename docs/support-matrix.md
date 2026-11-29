@@ -96,7 +96,7 @@ The [Azhou Cursor Pendant](../packages/azhou-cursor-pendant/README.md) is an exp
 
 ## Website
 
-The Hub website supports desktop browsers. Desktop checks include narrow and wide windows, light and dark themes, and reduced motion. iPhone, Android, and other phone browsers are outside the website support scope.
+Official website support is limited to Google Chrome and Safari on desktop. Browser checks cover narrow and wide windows, light and dark themes, and reduced motion.
 
 ## Operating system support (deterministic gate)
 
