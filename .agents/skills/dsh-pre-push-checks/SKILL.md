@@ -17,7 +17,7 @@ metadata:
 
 ## 选择检查
 
-本项目交付前必须运行 `python3 scripts/verify.py`，不能照搬 DSH“无统一本地基线”的规则。按 AGENTS.md 加上受影响包的专门门禁；额外检查只覆盖实际风险：
+交付前运行 [AGENTS.md 规定的仓库验证门禁](../../../AGENTS.md#verification)和受影响包的专门门禁。按实际风险选择额外检查。
 
 | 变化 | 需要的证据 |
 | --- | --- |
