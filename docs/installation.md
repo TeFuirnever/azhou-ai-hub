@@ -209,28 +209,27 @@ The apply step revalidates each receipt's target, canonical source, digest and i
 
 ## Manual copy
 
-Copy the complete runtime directory into a skill root supported by the active harness:
+For a fresh manual install, set these paths to your checkout and the skill root your host scans. Use Git Bash for this example on Windows.
 
 ~~~bash
 REPO_ROOT=/absolute/path/to/azhou-ai-hub
 SKILLS_HOME=/absolute/path/to/harness/skills
+SOURCE="$REPO_ROOT/skills/super-repo-pedant"
+DEST="$SKILLS_HOME/super-repo-pedant"
 
-cp -R "$REPO_ROOT/skills/super-repo-pedant" "$SKILLS_HOME/super-repo-pedant"
+test -f "$SOURCE/SKILL.md" &&
+  mkdir -p "$SKILLS_HOME" &&
+  mkdir "$DEST" &&
+  cp -R "$SOURCE/." "$DEST"
 ~~~
+
+If the destination already exists, the command stops before copying. Follow the [update or uninstall instructions](#upgrade-or-uninstall) for the method that owns that copy. If copying fails after creating the destination, inspect that new directory before retrying.
 
 Keep every runtime subdirectory: <code>references/</code>, <code>scripts/</code>, <code>assets/</code>, <code>templates/</code> and vendored runtime data. Do not copy repository-level <code>benchmarks/</code>.
 
 ## Development symlink
 
-A symlink makes edits visible immediately:
-
-~~~bash
-REPO_ROOT=/absolute/path/to/azhou-ai-hub
-SKILLS_HOME=/absolute/path/to/harness/skills
-
-ln -s "$REPO_ROOT/skills/super-repo-pedant" "$SKILLS_HOME/super-repo-pedant"
-ln -s "$REPO_ROOT/skills/super-excalidraw-diagram" "$SKILLS_HOME/super-excalidraw-diagram"
-~~~
+A symlink makes edits in your checkout visible immediately. Follow [checkout-assisted setup](#checkout-assisted-setup) with `--mode link` and your chosen skill name. Preview the plan before applying it. Setup reports a matching link as current and stops if the destination is occupied by a different file, directory, or link.
 
 If a harness cached its skill catalog before the symlink existed, reload the harness or start a new task. Do not create duplicate copies to force refresh.
 
