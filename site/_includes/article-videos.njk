@@ -19,10 +19,12 @@
       </span><span class="doc-ext-arrow" aria-hidden="true">↗</span></a>
     </div>
     {% if video.playerUrl %}
-    <p class="video-status" role="status" lang="{{ 'zh-CN' if zh else 'en' }}" data-video-status
-      data-loading="{{ '正在连接 YouTube…' if zh else 'Connecting to YouTube…' }}"
-      data-waiting="{{ '还没加载？可去 YouTube 观看。' if zh else 'Still waiting? You can watch on YouTube.' }}"></p>
-    <div id="{{ video.id }}" data-video-player hidden></div>
+    <div class="video-stage">
+      <div id="{{ video.id }}" data-video-player hidden></div>
+      <p class="video-status" role="status" lang="{{ 'zh-CN' if zh else 'en' }}" data-video-status
+        data-loading="{{ '正在连接 YouTube…' if zh else 'Connecting to YouTube…' }}"
+        data-waiting="{{ '加载较慢，可去 YouTube 观看。' if zh else 'Still loading? Watch on YouTube.' }}"></p>
+    </div>
     {% endif %}
   </figure>
   {% endfor %}

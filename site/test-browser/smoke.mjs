@@ -105,6 +105,15 @@ try {
       };
       await click();
       await until(() => isOpen(page), "Opening begins");
+      const [opened, afterTwoFrames] = await page.evaluate(`(() => {
+        const details = document.querySelector('#rss-all');
+        const height = () => details.getBoundingClientRect().height;
+        const initial = height();
+        return new Promise(resolve => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve([initial, height()])));
+        });
+      })()`);
+      assert.ok(Math.abs(opened - afterTwoFrames) < 1, "The open disclosure has its final height while it fades in");
       await click();
       await until(async () => !await isOpen(page), "Closing starts at the original pointer position");
       const closing = await trigger();
@@ -113,7 +122,7 @@ try {
       await click();
       await until(() => isOpen(page), "The same pointer position reopens the panel");
       await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-      await until(() => page.evaluate(`!document.querySelector('#rss-all').classList.contains('hub-motion')`),
+      await until(() => page.evaluate(`document.querySelector('#rss-all').getAnimations({ subtree: true }).length === 0`),
         "Enabling reduced motion settles the disclosure");
       await assertFeedVisible(page, "rss-all", feed, width);
     });
@@ -313,7 +322,10 @@ try {
         return { left, top, right: left + width, bottom: top + height, x, y,
           reachable: demo.contains(document.elementFromPoint(x, y)) };
       })()`);
-      const move = (x, y) => page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      const move = async (x, y) => {
+        await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      };
       const clickToggleAndReturnToDemo = async expected => {
         await page.click(toggle);
         assert.equal(await pressed(), expected, "The button accepts an actual mouse click");
@@ -340,11 +352,12 @@ try {
         }
       })()`);
       const targetY = () => page.evaluate(`Number(document.querySelector("${pendant}").style.transform.match(/, ([-.\\d]+)px/)[1])`);
-      const shortGridTop = await page.evaluate(`document.querySelector("${grid}").getBoundingClientRect().top`);
-      await move(point.x, shortGridTop + 3);
+      point = await centerDemo();
+      await move(point.x, point.top + 3);
       const firstY = await targetY();
-      await move(point.x, shortGridTop + 9);
-      assert.ok(await targetY() > firstY, "The pendant follows vertically in a short single-row demo");
+      await move(point.x, point.top + 9);
+      const secondY = await targetY();
+      assert.ok(secondY > firstY, `The pendant follows vertically in a short single-row demo (${firstY} to ${secondY})`);
       await page.evaluate(`(() => {
         const grid = document.querySelector("${grid}");
         grid.style.removeProperty("height");
@@ -368,6 +381,8 @@ try {
       await move(maxLeft - 3, point.y);
       const switched = await targetX();
       assert.ok(switched < slidingEnd - 32, "The pendant switches sides when clearance falls below 4px");
+      assert.equal(await page.evaluate(`getComputedStyle(document.querySelector("${pendant}")).transitionDuration`),
+        "0.04s", "The pendant keeps its brief motion when switching sides");
       await move(maxLeft - 8, point.y);
       assert.ok(await targetX() < slidingEnd - 32, "The pendant keeps its side within the hysteresis band");
       await move(maxLeft - 13, point.y);
@@ -420,6 +435,18 @@ try {
       await move(point.x, point.bottom + 20);
       await until(() => hidden(pendant), "Leaving the demo hides the pendant");
       assert.equal(await pressed(), "true");
+      assert.ok(await page.evaluate(`(() => {
+        const demo = document.querySelector("${grid}");
+        const { left, top } = demo.getBoundingClientRect();
+        const options = { bubbles: true, pointerType: "mouse", button: 0, clientX: left + 50, clientY: top + 50 };
+        demo.dispatchEvent(new PointerEvent("pointerenter", options));
+        demo.dispatchEvent(new PointerEvent("pointerdown", options));
+        const dragged = { ...options, clientX: options.clientX + 8 };
+        demo.dispatchEvent(new PointerEvent("pointermove", dragged));
+        demo.dispatchEvent(new MouseEvent("mouseup", dragged));
+        return document.querySelector("${pendant} img").getAttribute("src").endsWith("grabbing@2x.png");
+      })()`), "A primary drag completed before the first rendered frame still triggers a hug");
+      await page.evaluate(`document.querySelector("${grid}").dispatchEvent(new PointerEvent("pointerleave"))`);
       const text = await page.evaluate(`(() => {
         const content = document.querySelector('section[aria-labelledby="cursor-theme"] .home-setup-copy p').firstChild;
         const sample = new Range();

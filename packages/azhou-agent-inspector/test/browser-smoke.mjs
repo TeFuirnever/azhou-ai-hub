@@ -379,8 +379,12 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
 
 const overlayHost = `<script>
   window.smoke = { reads: 0, fail: false };
-  window.fetch = async () => {
+  window.fetch = async (_url, { signal }) => {
     const rate = 150 + ++window.smoke.reads;
+    if (rate === 151 && !location.search) await new Promise(resolve => { window.smoke.release = resolve; });
+    if (window.smoke.hang) await new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
     const data = location.search ? { status: "no-data" } : {
       status: "idle", turn: { tokPerSec: rate, totalOutput: 200, requests: 1 },
       history: [100, rate],
@@ -392,9 +396,17 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
   const frame = document.querySelector("iframe");
   const byId = id => frame.contentDocument?.getElementById(id);
   checkUi(async () => {
-    await until(() => byId("num")?.textContent === "151", "Overlay did not load its first reading");
-    const state = byId("state"), pause = byId("btnPause"), refresh = byId("btnRefresh"), spark = byId("btnSpark");
+    await until(() => frame.contentWindow?.smoke?.release, "Overlay did not start its first automatic reading");
     const host = frame.contentWindow.smoke;
+    const state = byId("state"), pause = byId("btnPause"), refresh = byId("btnRefresh"), spark = byId("btnSpark");
+    if (refresh.hasAttribute("aria-disabled")) throw new Error("Automatic polling disabled the refresh action");
+    refresh.click();
+    if (!state.textContent.includes("正在刷新") || !refresh.hasAttribute("aria-disabled")) {
+      throw new Error("Manual refresh did not acknowledge the in-flight reading");
+    }
+    host.release();
+    await until(() => byId("num")?.textContent === "151", "Overlay did not load its first reading");
+    if (host.reads !== 1) throw new Error("Manual refresh duplicated the in-flight automatic request");
     pause.click();
     refresh.click();
     await until(() => byId("num").textContent === "152", "Overlay did not refresh while paused");
@@ -420,9 +432,16 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
       "Overlay did not identify the stale snapshot after manual refresh failed");
     if (byId("num").textContent !== "152") throw new Error("Overlay replaced its last reading on failure");
     host.fail = false;
+    host.hang = true;
+    refresh.click();
+    await until(() => state.textContent.includes("刷新失败") && !refresh.hasAttribute("aria-disabled"),
+      "A stalled reading did not expire and re-enable refresh", 600);
+    if (byId("num").textContent !== "152") throw new Error("A stalled request erased the last reading");
+    host.hang = false;
+    const readsBeforeResume = host.reads;
     Object.defineProperty(frame.contentDocument, "hidden", { value: true });
     pause.click();
-    await until(() => host.reads >= 5 && state.textContent === "空闲", "Overlay did not resume polling in the background");
+    await until(() => host.reads > readsBeforeResume && state.textContent === "空闲", "Overlay did not resume polling in the background");
     frame.src = "/overlay-panel?style=line";
     await until(() => byId("info")?.textContent === "暂无会话数据", "Overlay line mode did not render the empty state");
     if (byId("btnSpark").getClientRects().length) throw new Error("Line mode exposed a control with no effect");
