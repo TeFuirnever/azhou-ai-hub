@@ -322,7 +322,10 @@ try {
         return { left, top, right: left + width, bottom: top + height, x, y,
           reachable: demo.contains(document.elementFromPoint(x, y)) };
       })()`);
-      const move = (x, y) => page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      const move = async (x, y) => {
+        await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      };
       const clickToggleAndReturnToDemo = async expected => {
         await page.click(toggle);
         assert.equal(await pressed(), expected, "The button accepts an actual mouse click");
@@ -349,11 +352,12 @@ try {
         }
       })()`);
       const targetY = () => page.evaluate(`Number(document.querySelector("${pendant}").style.transform.match(/, ([-.\\d]+)px/)[1])`);
-      const shortGridTop = await page.evaluate(`document.querySelector("${grid}").getBoundingClientRect().top`);
-      await move(point.x, shortGridTop + 3);
+      point = await centerDemo();
+      await move(point.x, point.top + 3);
       const firstY = await targetY();
-      await move(point.x, shortGridTop + 9);
-      assert.ok(await targetY() > firstY, "The pendant follows vertically in a short single-row demo");
+      await move(point.x, point.top + 9);
+      const secondY = await targetY();
+      assert.ok(secondY > firstY, `The pendant follows vertically in a short single-row demo (${firstY} to ${secondY})`);
       await page.evaluate(`(() => {
         const grid = document.querySelector("${grid}");
         grid.style.removeProperty("height");
