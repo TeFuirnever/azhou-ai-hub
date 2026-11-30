@@ -6,17 +6,17 @@ directory. It never scans this directory, the working directory, or anywhere
 else for language files.
 
 `en.json` is the canonical message set and the final fallback. Every other
-catalog is validated against it per key: a missing, unknown, or
-placeholder-mismatched entry falls back to English and is reported when that
-locale is rendered. A new UI key may therefore ship in English first.
+catalog is validated against it per key: a missing or invalid canonical entry
+falls back to English when that locale is rendered. Unknown keys in bundled
+catalogs are ignored. A new UI key may therefore ship in English first.
 
 Each message resolves as: valid `meta.translations` value → selected bundled
 catalog → English. See [the authoring contract](../references/authoring-contract.md).
 
 To enroll a language, add its complete catalog here and one manifest entry.
-No renderer or schema change is needed. Locale tags match case-insensitively;
-region and script variants (for example `zh-Hant`) are distinct tags and are
-never collapsed onto another catalog.
+Use a lowercase leading language subtag in `meta.locale`. Valid tags match
+catalog names case-insensitively, so `zh-cn` selects `zh-CN`. Region and
+script variants such as `zh-Hant` select only their exact catalog.
 
 | Locale | Origin | Review status |
 | --- | --- | --- |
@@ -25,8 +25,8 @@ never collapsed onto another catalog.
 | `zh-TW` | kevinlincg | Complete; OpenCC `s2twp` conversion hand-reviewed for Taiwan terminology; not independently native-reviewed |
 | `es` | Juan Pablo Tamayo (#457, moved to data in #586) | Complete; not independently native-reviewed |
 | `ko` | uygnoey (#457) | Complete; not independently native-reviewed |
-| `ar` | jahfaliabdulrahman-dev | Complete: 486/486 keys with placeholder parity checked mechanically; not independently native-reviewed |
-| `ru` | uygnoey (#457 example catalog) | Complete: 516/516 keys with placeholder parity checked mechanically; count-neutral `.other` wording; UI fit reviewed in the bundled Viewer; not independently native-reviewed |
+| `ar` | jahfaliabdulrahman-dev | Complete; placeholders checked mechanically; not independently native-reviewed |
+| `ru` | uygnoey (#457 example catalog) | Complete; placeholders checked mechanically; count-neutral `.other` wording; UI fit reviewed in the bundled Viewer; not independently native-reviewed |
 
 Completeness checks prove key and placeholder coverage, not native wording,
 plural grammar, right-to-left layout, or glyph coverage.

@@ -8,7 +8,7 @@
     "THIRD_PARTY_NOTICES.md": "6595f9485861d8e1f46bdae09bde7288be4f82f3f286e2a41d3f8356d6fdc3b9",
     "assets/JetBrainsMono-OFL.txt": "c1ab7c666206842a02b35b30770dac0d7a10156ed401c9defc3f02a754d89e90",
     "assets/template.html": "c3de88ed4d8d78c95a6cc9283c609a27e1f408683d050cf6c45e4401cd7efad7",
-    "bin/archify.mjs": "17fb2e4795413570696d5d9d3586cb7e610ee0008acf0c3051f07faf861e54fe",
+    "bin/archify.mjs": "9958d742547298d7fc8e08d844deb85f2bcba4b884f99b8a288d456cd07e86c8",
     "bin/delivery-update.mjs": "24d92f908d91ece10ddcefe979f7950f9250023813c41777022ae5d948aa8e2c",
     "bin/export-svg.mjs": "002c8f6cf361646cc2e1d781ee00e6d5e50e2f27f668a0d0227ade717975da71",
     "bin/finalize.mjs": "6dd1d9a56f2a771583d8f5b7bb96f58efe9bdee651c48441178664b68539d381",
@@ -101,7 +101,7 @@
     "explainer/vendor/pele/diagrams/venn.js": "e4bc9943916a8ce8b07d0848eda99d38f7e8334708998a5d951acf27a5f4a059",
     "explainer/vendor/pele/diagrams/xychart.js": "817de14381d9ba413dc70947824ff2538ba532c232592035a5b836094434e4bb",
     "explainer/writing.mjs": "f4e676a28db4207d8bf93af7c58aa36a51da4dac9619b145a39e33709cf667ff",
-    "locales/README.md": "68f0a5dd29719f9a92dfc0b967beaf10455f14754d94784ec98ac056643f7982",
+    "locales/README.md": "88165bcacbb9627ecda62a2d493fffe1b4146ebcc735a7d474704f0e7e6f40b2",
     "locales/ar.json": "26f6877b1659ba29590c490507712495028f8555eca261e1c38b6cb1aca1dc8e",
     "locales/en.json": "5ce43a4850a7ae70f4eefec7d154fc79dcbefa7f363eeb83797bf1044bbd5797",
     "locales/es.json": "f979549d0b69f81cf374aba9461590b83fb66cba51153ba39352b6d6767146b7",
@@ -316,18 +316,18 @@
     "pr/story-svg.mjs": "29471db35da17d048b2a93480affe84575b411984823033bb8c59be69d2bd301",
     "recipes/scenarios.mjs": "a63fc08ddca0b6d89c95be9ed6f472fb123830de80a35453a169cb5bb7ce01bd",
     "references/architecture-layout-repair.md": "dc1811a145d5749ce17628b19a805ac922f4f2e047b7e562718f58f9c7bcf0de",
-    "references/authoring-contract.md": "e78b524d7dbaf3afe27a8be7df0a6175d43567a9784dffd977eab6ae6bd8fbdc",
+    "references/authoring-contract.md": "622fe7c89d8276bab32037316332a4c72ac5204a517b505b87d70a5989b15773",
     "references/authoring-defaults.md": "efcce558e0b4143667dc82784b8abcfed912b3b82946eaa53dbbb223cb95e156",
     "references/brand-marks.md": "c8028168428fbf77e8cd02d0cf3b2b7357c2f2b95dbe7d3169e93e8518697955",
     "references/delivery-contract.md": "418250feeb9a4d3e172e954822c16f7d02c9b1733fd06cfdaf41ac8f6ad1369c",
     "references/explainer-authoring.md": "cdc159e11582a516fa023bb2e57aabc4c280f3d9ea76183761e52dcd58e0e79e",
     "references/pr-review.md": "19b7a96effddaec87b0badf0f4f190d05ce5973f8951f520a80cce9f6c085487",
-    "references/provenance.md": "acfc995d76cd2f6fcd047462a4dbdd99008443557076027e8ceb91214d751f41",
+    "references/provenance.md": "1d9818eb444dd7226e665d676c96e24e92f6e0f98e3419ed938115309640ebee",
     "references/repository-authoring.md": "5b8d1fb14f941928f555828efda86d0a2ff78b4247d08b08216afa805070c8e9",
     "references/setup.md": "b169bd32e51ff17f970d78b03de4f0b1c9b64952746a1163fab2cd8af394cdd3",
     "references/story-authoring.md": "5c64104efb79c146d5668b9cc3c8333fc1b7fc965549b521eb983d6397483eed",
     "references/update-awareness.md": "16b437a47790fda48f0e74f6aa053715fb06b6e8cd1ba994d1c01ffefa12a76b",
-    "references/upstream-compatibility.md": "631198a49e30e8bcb5fc5812e11ae1df46f7f71085f9390fecff29276042cce6",
+    "references/upstream-compatibility.md": "4e2d4e9b190bb3f82e58b751612c80ec9c4021de5b29a8888add17355977a2ae",
     "references/viewer-runtime.md": "229e729444321e1ee2ecee54833b3ede90c1ad66315123fbbfdb08ab47742bba",
     "renderers/architecture/automatic-placement-candidates.mjs": "60d46fda8c075cf2ee68dd34f1d10398e30989beaff54d4a9b318da90fdcdff2",
     "renderers/architecture/automatic-placement.mjs": "4b9d9d158a410e2ee6818ecfccd96d2d053dcfe3372b842820706af887dd2713",
@@ -513,10 +513,10 @@
       "base_sha256": "3cebcee3fa339e3b98deacae8cb9a5570525e003d8823368d304d904ba9ceecd",
       "disposition": "replay_local_packaging_delta",
       "local_sha256": "611f87b37bf8ce3b61c24c212321795061261f52ba303a32306eb87abf575dc9",
-      "packaged_sha256": "17fb2e4795413570696d5d9d3586cb7e610ee0008acf0c3051f07faf861e54fe",
+      "packaged_sha256": "9958d742547298d7fc8e08d844deb85f2bcba4b884f99b8a288d456cd07e86c8",
       "path": "bin/archify.mjs",
       "target_sha256": "759a026a6bc61cdf1086963f7d5547439851f1bb6b5be1c60c8ab916efe54040",
-      "resolution": "Upstream v3.3.0 CLI with the retained user-facing usage/warning display-name substitutions; replay validated byte-exactly against the v3.2.0 delta"
+      "resolution": "Upstream v3.3.0 CLI with the retained user-facing usage/warning display-name substitutions; replay validated byte-exactly against the v3.2.0 delta List actual Code Analysis language and PR flags in root CLI usage and reuse the Start help entry."
     },
     {
       "base_sha256": "24d92f908d91ece10ddcefe979f7950f9250023813c41777022ae5d948aa8e2c",
@@ -1412,11 +1412,12 @@
     },
     {
       "base_sha256": "f1f59d12d490927bfdb804b1a71e76ea057f2ef8dc1d98f9aa053343e0f80056",
-      "disposition": "adopt_upstream",
+      "disposition": "adopt_upstream_with_documented_local_fix",
       "local_sha256": "f1f59d12d490927bfdb804b1a71e76ea057f2ef8dc1d98f9aa053343e0f80056",
-      "packaged_sha256": "68f0a5dd29719f9a92dfc0b967beaf10455f14754d94784ec98ac056643f7982",
+      "packaged_sha256": "88165bcacbb9627ecda62a2d493fffe1b4146ebcc735a7d474704f0e7e6f40b2",
       "path": "locales/README.md",
-      "target_sha256": "68f0a5dd29719f9a92dfc0b967beaf10455f14754d94784ec98ac056643f7982"
+      "target_sha256": "68f0a5dd29719f9a92dfc0b967beaf10455f14754d94784ec98ac056643f7982",
+      "resolution": "Remove stale fixed key counts and describe the installed locale catalog and casing behavior."
     },
     {
       "base_sha256": "4a8d5c821a16fa94c97b68784481841c323e288d841acd84ac8415c063483a9f",
@@ -4361,11 +4362,12 @@
     },
     {
       "base_sha256": "c7c9918ee28e213defd4cb504f0440ae366a8db4665938d2a0db0b62da565901",
-      "disposition": "adopt_upstream",
+      "disposition": "adopt_upstream_with_documented_local_fix",
       "local_sha256": "c7c9918ee28e213defd4cb504f0440ae366a8db4665938d2a0db0b62da565901",
-      "packaged_sha256": "e78b524d7dbaf3afe27a8be7df0a6175d43567a9784dffd977eab6ae6bd8fbdc",
+      "packaged_sha256": "622fe7c89d8276bab32037316332a4c72ac5204a517b505b87d70a5989b15773",
       "path": "references/authoring-contract.md",
-      "target_sha256": "e78b524d7dbaf3afe27a8be7df0a6175d43567a9784dffd977eab6ae6bd8fbdc"
+      "target_sha256": "e78b524d7dbaf3afe27a8be7df0a6175d43567a9784dffd977eab6ae6bd8fbdc",
+      "resolution": "Document locale casing and distinguish partial coverage, bad overrides and full English fallback."
     },
     {
       "base_sha256": "11a2c60b31cb8a4bc19e83ff2e8351c1b5af93cfa091512e6d053a13288eaf6c",
@@ -4412,10 +4414,10 @@
       "base_sha256": null,
       "disposition": "update_local_source_and_setup_record",
       "local_sha256": "98f33d07143a6a7e8ed3ac4c5cd8d6f7081fdd23b8e914775adcc4425187cb2c",
-      "packaged_sha256": "acfc995d76cd2f6fcd047462a4dbdd99008443557076027e8ceb91214d751f41",
+      "packaged_sha256": "1d9818eb444dd7226e665d676c96e24e92f6e0f98e3419ed938115309640ebee",
       "path": "references/provenance.md",
       "target_sha256": null,
-      "resolution": "Record the documentation corrections against the unchanged upstream source pin."
+      "resolution": "Record the documentation corrections against the unchanged upstream source pin. Record the local CLI help and locale documentation corrections."
     },
     {
       "base_sha256": "c1648fc0c1b85a3a9bfbf3a8919dfa741ff0b5a55ea310d1fcacbf6ee837e139",
@@ -4453,10 +4455,10 @@
       "base_sha256": null,
       "disposition": "update_local_source_and_setup_record",
       "local_sha256": "197882b8cfafd7d2b1dea89cd379f573851ef4553c85c8d3b56c79dd77c282d0",
-      "packaged_sha256": "631198a49e30e8bcb5fc5812e11ae1df46f7f71085f9390fecff29276042cce6",
+      "packaged_sha256": "4e2d4e9b190bb3f82e58b751612c80ec9c4021de5b29a8888add17355977a2ae",
       "path": "references/upstream-compatibility.md",
       "target_sha256": null,
-      "resolution": "Record local disposition of the reproduced Code Analysis documentation gaps."
+      "resolution": "Record local disposition of the reproduced Code Analysis documentation gaps. Record the local CLI help and Viewer locale guidance fixes."
     },
     {
       "base_sha256": "7d35ef52a8f47e77e8ec827cea7c71219bf1aafa53b5ef72ad4f1e1437f882a4",

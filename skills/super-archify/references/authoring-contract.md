@@ -64,11 +64,11 @@ them, or widen the viewBox using the emitted diagnostic.
 Choose one primary authored language. An explicit user choice wins; otherwise
 use the language of the request, or the conversation's dominant language when
 the request itself is language-neutral. Separately choose the Viewer locale.
-Always write the matching `meta.locale` as a well-formed language tag: `"en"`
-for English, `"zh-CN"` for Simplified Chinese, `"es"` for Spanish, or any
-other tag for another language. The renderer consumes the authored locale without inferring language
-from diagram strings. Documents that omit it remain valid and default to
-English.
+Always write the matching `meta.locale` as a well-formed language tag whose
+leading language subtag is lowercase: `"en"` for English, `"zh-CN"` for
+Simplified Chinese, `"es"` for Spanish, or any other tag for another language.
+The renderer consumes the authored locale without inferring language from
+diagram strings. Documents that omit it remain valid and default to English.
 
 `meta.locale` controls only renderer-owned reader surfaces: `<html lang>`, the
 document-title suffix, default SVG description and focus labels, default legend
@@ -80,10 +80,11 @@ chooses one primary locale for the Viewer; follow an explicit primary-language
 request, then prompt order or conversation dominance.
 
 Bundled Viewer catalogs are enrolled in `locales/manifest.json`: currently
-`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, and `ru`. For these, `meta.locale` alone selects the full
-catalog. Tags match case-insensitively (`zh-cn` selects `zh-CN`), but region
-and script variants are distinct: `zh-Hant`, `es-MX`, or `ko-KR` select no
-bundled catalog.
+`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, and `ru`. For these, `meta.locale`
+alone selects the full catalog. Matching is case-insensitive (`zh-cn` selects
+`zh-CN`), but the leading language subtag must be lowercase (`AR` fails schema
+validation with `schema/pattern`). Region and script variants are distinct:
+`zh-Hant`, `es-MX`, or `ko-KR` select no bundled catalog.
 
 `meta.translations` is an optional per-key override: an object mapping the
 renderer's canonical message keys (`locales/en.json`, or `catalogKeys()` in
@@ -97,13 +98,16 @@ Reuse suitable translations from `examples/locales/` or a previously reviewed
 catalog, translate missing keys, and use the English source to check keys and
 placeholders.
 
-An unknown key or a value with mismatched placeholders is rejected and keeps
-the lower-priority message; it is reported as `i18n/invalid-translation` on
-stderr and as a warning in the `validate --json`, `deliver`, and `finalize`
-receipt `diagnostics[]`. Keys that still resolve to English in a
-non-English locale are reported as `i18n/translation-coverage`, with the missing
-keys and their English source text; add exactly those keys to repair the gap.
-Coverage describes the final resolved catalog, not the size of the override.
+The renderer ignores unknown keys in `meta.translations`. An override with
+mismatched placeholders leaves the bundled or English message in place.
+Both cases produce an `i18n/invalid-translation` warning in the
+`validate --json`, `deliver`, and `finalize` receipt `diagnostics[]`.
+
+When the Viewer resolves a non-English locale, any keys that fall back to
+English produce an `i18n/translation-coverage` warning. Use the listed keys
+and English source text to fill the gaps. If the requested locale has neither
+a bundled catalog nor a usable override, the Viewer uses English and reports
+`i18n/locale-fallback`.
 
 For a requested language you cannot supply `meta.translations` for, do not
 write a `meta.locale` with no bundled catalog and no translations. Keep every

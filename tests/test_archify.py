@@ -152,6 +152,22 @@ class ArchifyCliSmokeTest(unittest.TestCase):
         payload = json.loads(result.stdout.decode("utf-8"))
         self.assertTrue(payload["ok"])
 
+    def test_code_analysis_help_lists_supported_options(self) -> None:
+        result = run_cli("--help")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        lines = result.stdout.decode("utf-8").splitlines()
+        commands = ("start", "code-analysis prepare", "code-analysis serve", "code-analysis check")
+        for command in commands:
+            with self.subTest(command=command):
+                line = next(line.strip() for line in lines if line.startswith(f"  super-archify {command} "))
+                self.assertIn("[--language ts|py|java|go|rust|c|cpp]", line)
+                if command != "code-analysis check":
+                    self.assertIn("[--pr <URL-or-number> [--repository OWNER/REPO] [--scope path]]", line)
+        start = run_cli("start", "-h")
+        self.assertEqual(0, start.returncode, start.stdout + start.stderr)
+        start_line = next(line.strip() for line in lines if line.startswith("  super-archify start "))
+        self.assertEqual(f"Usage: {start_line}", start.stdout.decode("utf-8").strip())
+
     def test_validate_passes_on_a_shipped_example(self) -> None:
         result = run_cli(
             "validate", "workflow", "examples/agent-tool-call.workflow.json",
