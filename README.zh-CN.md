@@ -1,6 +1,6 @@
 # 🦊 Azhou AI Hub · 阿舟 AI 能力站
 
-给 Agent 装上需要的技能，让它帮你画图、讲清复杂问题或审查代码。阿舟来源库收录 AI 官方文章和更新。
+给 Agent 装上需要的技能，让它帮你画图、讲清复杂问题或审查代码。阿舟来源库收录 AI 官方文章，保留官方原文入口，有已审核的中文译文或阿舟随笔时也可在详情页阅读。
 
 [English](README.md) · [找技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/) · [安装 Ask Azhou](#安装-ask-azhou) · [打开来源库](https://tefuirnever.github.io/azhou-ai-hub/zh/library/)
 

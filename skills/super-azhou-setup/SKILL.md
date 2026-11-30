@@ -38,7 +38,7 @@ For checkout-managed installations, follow the workflow below. To update a manag
 2. Require an explicit absolute `--target`. For setup, require the intended canonical skill and choose `link` or `copy`; do not choose a harness root for the user.
 3. Run the selected command without `--apply` and present its JSON plan:
    - `python scripts/azhou_hub.py setup --skill <name> --target </absolute/root> --mode <link|copy> --json` emits a deterministic `planId`.
-   - Managed setup additionally requires `--managed --receipt <path>` and exactly one skill.
+   - Managed setup requires `--managed` and exactly one skill. Use `planned_receipt` from the preview when present. If an older checkout requires an explicit `--receipt`, derive its path below the explicit target as `.azhou/hub/receipts/<name>.json`.
    - `repair`, `migrate`, and `uninstall` require the exact managed receipt plus the same target.
    - If setup or repair shows every selected skill is current, report that no action is needed and skip apply.
    - A dry-run whose rows show `conflict-same-source` means the destination already links identical canonical package content from another checkout: the CLI reports `dry_run_same_source` and exits `3` while still emitting the `planId`. Present it as blocked pending a user decision, not as a failed plan; `--apply` still refuses until the duplicate checkout is resolved.

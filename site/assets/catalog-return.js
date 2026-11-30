@@ -35,6 +35,7 @@ function trackGuideLinks() {
       listing: location.href,
       entryKey: window.navigation?.currentEntry?.key,
       entryId: link.closest("[data-entry-id]").dataset.entryId,
+      returnToListingLocale: link.hasAttribute("data-return-to-listing-locale"),
       draft: document.getElementById(list.dataset.query)?.value,
       undo: list.dataset.undo ? history.state?.[list.dataset.undo] : undefined,
     });
@@ -79,7 +80,7 @@ function guideReturn() {
     for (const base of [root, otherRoot]) {
       if (!url.pathname.startsWith(base.pathname)) continue;
       const relative = url.pathname.slice(base.pathname.length);
-      if (!relative || (back.dataset.sourceLabel && /^sources\/[a-z0-9-]+\/$/.test(relative))) return { url, relative };
+      if (!relative || (back.dataset.sourceLabel && /^sources\/[a-z0-9-]+\/$/.test(relative))) return { url, relative, base };
     }
   }
 
@@ -89,8 +90,8 @@ function guideReturn() {
   const source = origin ?? referrerListing;
   if (!source) return;
 
-  const context = origin ? saved : { listing: source.url.href };
-  const target = new URL(source.relative, root);
+  const context = origin ? saved : { listing: source.url.href, returnToListingLocale: source.base.href !== root.href };
+  const target = new URL(source.relative, context.returnToListingLocale ? source.base : root);
   target.search = source.url.search;
   target.hash = source.url.hash;
   back.href = target.href;
@@ -138,9 +139,11 @@ function guideReturn() {
       location.assign(target.href);
     });
   });
-  language.addEventListener("click", event => {
-    if (sameTab(event)) sendContext(language, context);
-  });
+  for (const link of [language, ...document.querySelectorAll("[data-reading-view]")]) {
+    link.addEventListener("click", event => {
+      if (sameTab(event)) sendContext(link, link === language ? { ...context, returnToListingLocale: false } : context);
+    });
+  }
 }
 
 if (back) guideReturn();

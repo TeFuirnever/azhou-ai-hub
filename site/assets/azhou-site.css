@@ -773,8 +773,39 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
   padding-block-end: 1.5rem;
   border-block-end: 1px solid var(--az-border-2);
 }
+.article-heading:has(+ .reading-views) {
+  margin-block-end: .4rem;
+  padding-block-end: .8rem;
+  border: 0;
+}
 .article-heading .entry-meta { margin-block: .9rem .55rem; }
 .article-heading h1 { max-inline-size: 25ch; }
+.reading-views {
+  position: sticky;
+  inset-block-start: var(--site-header-height, 74px);
+  z-index: 2;
+  display: flex;
+  gap: 1.25rem;
+  margin-block-end: 1.3rem;
+  background: var(--az-bg);
+  border-block-end: 1px solid var(--az-border-2);
+}
+@media (max-width: 45.999rem) {
+  .reading-views { inset-block-start: 0; }
+}
+.reading-views :is(a, span) {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  text-decoration: none;
+  border-block-end: 2px solid transparent;
+}
+.reading-views [aria-current="page"] {
+  border-color: var(--az-accent);
+  color: var(--az-text);
+  font-weight: 650;
+}
+.reading-views + .article-layout .reading-body [id] { scroll-margin-block-start: 2.8rem; }
 .article-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -801,6 +832,17 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
 .reading-note { background: var(--az-accent-surface); border-inline-start: .25rem solid var(--az-accent); padding: .75rem 1rem; }
 .reading-note h2 { font-size: 1.05rem; margin: 0; }
 .reading-note p { margin: .3rem 0 0; }
+.article-essay {
+  margin-block-start: 1rem;
+  border-block: 1px solid var(--az-border-2);
+}
+.article-essay summary {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  font-weight: 600;
+}
+.article-essay p { margin-block: 0 1rem; }
 .reading-body { font-size: 1.06rem; line-height: 1.75; overflow-wrap: anywhere; }
 .reading-body h2 { font: 700 clamp(1.5rem, 1.25rem + 1vw, 2rem)/1.3 var(--az-display); margin-block-start: 2.2rem; letter-spacing: -.025em; }
 .reading-body img { max-inline-size: 100%; block-size: auto; }
@@ -837,6 +879,10 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
 }
 @media (min-width: 62rem) {
   .article-layout:has(.article-toc) { grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); }
+  .reading-views + .article-layout .article-toc {
+    inset-block-start: calc(var(--site-header-height, 74px) + 3.8rem);
+    max-block-size: calc(100dvh - var(--site-header-height, 74px) - 4.8rem);
+  }
   .article-toc {
     position: sticky;
     inset-block-start: calc(var(--site-header-height, 74px) + 1rem);

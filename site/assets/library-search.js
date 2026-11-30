@@ -5,7 +5,13 @@ const title = document.querySelector("#results-title");
 const entries = JSON.parse(document.querySelector("#library-data").textContent);
 const byId = new Map(entries.map((entry) => [entry.id, entry]));
 const rows = new Map(Array.from(results.children, (row) => [row.dataset.entryId, row]));
+const resultLinks = new Map(Array.from(rows, ([id, row]) => {
+  const link = row.querySelector("[data-catalog-link]");
+  return [id, { link, path: link.getAttribute("href") }];
+}));
 const zh = form.dataset.locale === "zh";
+const listRoot = zh ? "/zh/library/" : "/library/";
+const sitePrefix = new URL(form.getAttribute("action"), location.href).pathname.slice(0, -listRoot.length);
 const query = form.elements.namedItem("q");
 const endDate = form.elements.namedItem("to");
 const filterDetails = document.getElementById("library-filter-details");
@@ -28,8 +34,12 @@ function renderResults(matches) {
     if (!matches.has(row.dataset.entryId)) row.remove();
   }
   let position = results.firstElementChild;
-  for (const [id, text] of matches) {
+  for (const [id, match] of matches) {
     const row = rows.get(id);
+    const { link, path } = resultLinks.get(id);
+    const text = match.excerpt;
+    link.setAttribute("href", match.path ? sitePrefix + match.path : path);
+    link.toggleAttribute("data-return-to-listing-locale", Boolean(match.path) && match.locale !== form.dataset.locale);
     const existing = row.querySelector("[data-excerpt]");
     if (text && !existing) {
       const excerpt = document.createElement("p");
@@ -90,10 +100,10 @@ function syncReset() {
 
 function rememberDraft() {
   const draft = query.value;
-  const current = history.state?.librarySearchDraft;
-  if (draft === (current ?? appliedQuery)) return;
+  const state = history.state;
+  if (draft === (state?.librarySearchDraft ?? appliedQuery) && state?.librarySearchUndo === cleared) return;
   try {
-    history.replaceState({ ...history.state, librarySearchDraft: draft }, "");
+    history.replaceState({ ...state, librarySearchDraft: draft, librarySearchUndo: cleared }, "");
   } catch (error) {
     if (error.name !== "SecurityError") throw error;
   }
@@ -102,7 +112,7 @@ function rememberDraft() {
 languageLink.addEventListener("click", (event) => {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   try {
-    sessionStorage.setItem(languageDraftKey, JSON.stringify({ target: languageLink.href, draft: query.value }));
+    sessionStorage.setItem(languageDraftKey, JSON.stringify({ target: languageLink.href, draft: query.value, undo: cleared }));
   } catch {}
 });
 
@@ -110,7 +120,7 @@ function readLanguageDraft() {
   try {
     const transfer = JSON.parse(sessionStorage.getItem(languageDraftKey));
     sessionStorage.removeItem(languageDraftKey);
-    if (transfer?.target === location.href) return transfer.draft;
+    if (transfer?.target === location.href) return transfer;
   } catch {}
 }
 
@@ -122,6 +132,7 @@ async function search(updateUrl = true) {
   const [source, kind, from, to] = filters;
   syncReset();
   if (from && to && from > to) {
+    rememberDraft();
     endDate.setAttribute("aria-invalid", "true");
     endDate.setAttribute("aria-describedby", status.id);
     results.removeAttribute("aria-busy");
@@ -146,9 +157,9 @@ async function search(updateUrl = true) {
   if (updateUrl) {
     const next = location.pathname + (params.size ? "?" + params : "") + location.hash;
     if (next !== location.pathname + location.search + location.hash ||
-        history.state?.librarySearchDraft !== query.value) {
+        history.state?.librarySearchDraft !== query.value || history.state?.librarySearchUndo !== cleared) {
       try {
-        history.replaceState({ ...history.state, librarySearchDraft: query.value }, "", next);
+        history.replaceState({ ...history.state, librarySearchDraft: query.value, librarySearchUndo: cleared }, "", next);
       } catch (error) {
         if (error.name !== "SecurityError") throw error;
       }
@@ -170,10 +181,15 @@ async function search(updateUrl = true) {
       const hits = await Promise.all(response.results.map((hit) => hit.data()));
       if (current !== sequence) return;
       for (const result of hits) {
-        const id = result.url.match(/\/library\/articles\/([a-f0-9]{24})(?:\/|$)/)?.[1];
-        if (eligible(byId.get(id))) {
+        const path = new URL(result.url, location.origin).pathname;
+        const article = path.match(/((\/zh)?\/library\/articles\/([a-f0-9]{24})\/(?:(original|translation)\/)?)$/);
+        if (!article) continue;
+        const [, articlePath, chinesePath, id, variant] = article;
+        const locale = chinesePath ? "zh" : "en";
+        const preference = (locale === form.dataset.locale ? 2 : 0) + (variant ? 0 : 1);
+        if (eligible(byId.get(id)) && preference > (matches.get(id)?.preference ?? -1)) {
           const excerpt = new DOMParser().parseFromString(result.excerpt, "text/html");
-          matches.set(id, excerpt.body.textContent);
+          matches.set(id, { excerpt: excerpt.body.textContent, locale, path: articlePath, preference });
         }
       }
     } catch {
@@ -183,9 +199,14 @@ async function search(updateUrl = true) {
   if (current !== sequence) return;
   clearTimeout(pending);
   for (const entry of entries) {
-    const text = normalize(`${entry.title} ${entry.note} ${entry.noteEn}`);
-    if (eligible(entry) && !matches.has(entry.id) && (!term || text.includes(term))) {
-      matches.set(entry.id, term ? (zh ? entry.note : entry.noteEn) : "");
+    if (!eligible(entry) || matches.has(entry.id)) continue;
+    const localNote = zh ? entry.note : entry.noteEn;
+    const otherNote = zh ? entry.noteEn : entry.note;
+    if (!term || normalize(`${entry.title} ${localNote}`).includes(term)) {
+      matches.set(entry.id, { excerpt: term ? localNote : "" });
+    } else if (normalize(otherNote).includes(term)) {
+      matches.set(entry.id, { excerpt: otherNote, locale: zh ? "en" : "zh",
+        path: `${zh ? "" : "/zh"}/library/articles/${entry.id}/` });
     }
   }
   const heading = filtered ? (zh ? "搜索结果" : "Search results") : (zh ? "选文" : "Selections");
@@ -239,9 +260,10 @@ reset.addEventListener("click", () => {
 });
 function restoreSearch() {
   const params = new URLSearchParams(location.search);
-  cleared = undefined;
+  const transfer = readLanguageDraft();
+  cleared = history.state?.librarySearchUndo ?? transfer?.undo;
   appliedQuery = params.get("q") ?? "";
-  query.value = history.state?.librarySearchDraft ?? readLanguageDraft() ?? appliedQuery;
+  query.value = history.state?.librarySearchDraft ?? transfer?.draft ?? appliedQuery;
   rememberDraft();
   restoreFilters(filterNames.map(name => params.get(name)));
   if (filterValues().some(Boolean)) filterDetails.open = true;

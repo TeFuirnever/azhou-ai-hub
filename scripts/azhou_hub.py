@@ -811,6 +811,7 @@ def setup_skills(
                 or Path(receipt["target"]).resolve() != target
                 or Path(receipt["source_root"]).resolve() != (root / "skills").resolve()
                 or receipt["mode"] != mode
+                or receipt["skills"][0]["name"] != current_rows[0]["name"]
             ):
                 for row in current_rows:
                     row["status"] = "conflict"
@@ -881,6 +882,7 @@ def setup_skills(
             "applied": False,
             "skills": rows,
             "planId": computed_plan_id,
+            **({"planned_receipt": plan["receipt"]} if receipt_path is not None and not receipt_current else {}),
         }
 
     if receipt_current:
@@ -2000,6 +2002,8 @@ def _print_setup(payload: dict[str, Any], apply_command: str | None = None) -> N
     print(f"Azhou AI Hub setup: {payload['status']} ({payload['mode']} -> {payload['target']})")
     if payload.get("planId"):
         print(f"Plan ID: {payload['planId']}")
+    if payload.get("planned_receipt"):
+        print(f"Receipt to write on apply: {payload['planned_receipt']}")
     if payload.get("error"):
         print(f"[FAIL] target: {payload['error']}")
     for row in payload["skills"]:
@@ -2365,11 +2369,11 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     setup.add_argument("--mode", choices=["link", "copy"], default="link", help="Installation mode")
     setup.add_argument("--apply", action="store_true", help="Apply the plan; default is read-only dry-run")
     setup.add_argument("--plan-id", help="Reviewed planId emitted by setup dry-run (required with --apply)")
-    setup.add_argument("--receipt", type=Path, help="Use a managed installation receipt; writes it only with --apply")
+    setup.add_argument("--receipt", type=Path, help="Override the managed receipt path (default: TARGET/.azhou/hub/receipts/SKILL.json)")
     setup.add_argument("--managed", action="store_true", help="Opt into receipt-owned lifecycle management")
     setup.add_argument("--json", action="store_true", help="Emit stable JSON receipt")
 
-    install = subcommands.add_parser("install", help="Install selected Hub components into a Codex project")
+    install = subcommands.add_parser("install", help="Preview and confirm installing components into a Codex project")
     selection = install.add_mutually_exclusive_group(required=True)
     selection.add_argument("--all", action="store_true", help="Select Hub Skills, pstack, and Agent Rules Books")
     selection.add_argument("--component", nargs="+", choices=INSTALL_COMPONENTS, help="Select one or more components")
@@ -2382,15 +2386,15 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
         lifecycle = subcommands.add_parser(command, help=help_text)
         lifecycle.add_argument("--receipt", type=Path, required=True)
         lifecycle.add_argument("--target", type=Path, required=True)
-        lifecycle.add_argument("--apply", action="store_true")
-        lifecycle.add_argument("--json", action="store_true")
+        lifecycle.add_argument("--apply", action="store_true", help="Apply to the reviewed target; default shows a read-only preview")
+        lifecycle.add_argument("--json", action="store_true", help="Emit the plan or result as JSON")
 
     migrate = subcommands.add_parser("migrate", help="Switch one managed skill between link and copy")
     migrate.add_argument("--receipt", type=Path, required=True)
     migrate.add_argument("--target", type=Path, required=True)
     migrate.add_argument("--mode", choices=["link", "copy"], required=True)
-    migrate.add_argument("--apply", action="store_true")
-    migrate.add_argument("--json", action="store_true")
+    migrate.add_argument("--apply", action="store_true", help="Apply to the reviewed target; default shows a read-only preview")
+    migrate.add_argument("--json", action="store_true", help="Emit the plan or result as JSON")
 
     receipt_migration = subcommands.add_parser(
         "migrate-receipts",
@@ -2491,13 +2495,6 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
             else:
                 _print_setup(payload)
             return 1
-        if args.managed and not args.receipt:
-            payload = _setup_failure(args.target.expanduser().resolve(), args.mode, "--managed requires --receipt")
-            if args.json:
-                print(json.dumps(payload, ensure_ascii=False, indent=2))
-            else:
-                _print_setup(payload)
-            return 1
         if args.managed and len(skills) != 1:
             payload = _setup_failure(args.target.expanduser().resolve(), args.mode, "--managed supports exactly one skill")
             if args.json:
@@ -2506,6 +2503,8 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
                 _print_setup(payload)
             return 1
         if args.managed:
+            if args.receipt is None:
+                args.receipt = args.target / ".azhou" / "hub" / "receipts" / f"{skills[0]}.json"
             receipt_error = _receipt_path_error(args.receipt, args.target)
             if receipt_error:
                 payload = _setup_failure(args.target.expanduser().resolve(), args.mode, receipt_error)
@@ -2532,7 +2531,7 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
         try:
             context = _mutation_lock(args.target) if args.apply else nullcontext()
             with context:
-                payload = setup_skills(root=root, target=args.target, skills=skills, mode=args.mode, dry_run=not args.apply, receipt_path=args.receipt if args.managed and args.apply else args.receipt, plan_id=args.plan_id)
+                payload = setup_skills(root=root, target=args.target, skills=skills, mode=args.mode, dry_run=not args.apply, receipt_path=args.receipt, plan_id=args.plan_id)
         except PackageError as exc:
             payload = _setup_failure(args.target.expanduser().resolve(), args.mode, str(exc))
         if args.json:

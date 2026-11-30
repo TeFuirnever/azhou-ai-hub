@@ -162,6 +162,48 @@ test("typing a draft does not submit it and language transfer preserves both app
   assert.equal(storage.has("hub-library-language-draft"), false, "Consume the one-navigation draft transfer");
 });
 
+test("undo clear survives reload and a language switch", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = await libraryPage();
+  page.fields.source.value = "alpha";
+  page.submit("Alpha");
+  await flush();
+  page.input("unfinished draft");
+  page.reset.click();
+  const reloaded = await libraryPage({ url: page.location.href, state: structuredClone(page.history.state) });
+  assert.equal(reloaded.reset.textContent, "Undo clear");
+  reloaded.clickLanguage();
+  const translated = await libraryPage({ lang: "zh", url: reloaded.language.href, storage: reloaded.storage });
+  assert.equal(translated.reset.textContent, "撤销清除");
+  translated.reset.click();
+  await flush();
+  assert.equal(translated.fields.source.value, "alpha");
+  assert.equal(translated.fields.q.value, "unfinished draft");
+  assert.equal(translated.location.searchParams.get("q"), "Alpha");
+  assert.deepEqual(translated.ids(), [a]);
+});
+
+test("a bilingual result opens the matched reading version and restores its usual link after clearing", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const zhHit = { data: async () => ({ url: `/zh/library/articles/${a}/`, excerpt: "中文试读" }) };
+  const enHit = { data: async () => ({ url: `/library/articles/${a}/translation/`, excerpt: "中文试读" }) };
+  const page = await libraryPage({ index: { search: async term => ({
+    results: term === "中文导读" ? [zhHit] : [zhHit, enHit],
+  }) } });
+  page.submit("中文试读");
+  await flush();
+  assert.deepEqual(page.ids(), [a]);
+  const link = () => page.results.querySelector(`[data-entry-id="${a}"] h3 a`).getAttribute("href");
+  assert.match(link(), /\/translation\/$/);
+  page.submit("中文导读");
+  await flush();
+  assert.match(link(), /\/zh\/library\/articles\//);
+  assert.ok(page.results.querySelector(`[data-entry-id="${a}"] h3 a`).hasAttribute("data-return-to-listing-locale"));
+  page.reset.click();
+  await flush();
+  assert.match(link(), new RegExp(`/${a}/$`));
+});
+
 test("history restoration applies the saved query and filters while keeping its separate draft", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const page = await libraryPage();

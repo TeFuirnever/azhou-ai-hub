@@ -105,14 +105,11 @@ The normal JSON setup result names the source, destination, mode, applied state 
 
 ## Managed checkout lifecycle: explicit opt-in
 
-Use managed mode only when this CLI should later repair, switch or remove the exact artifact it installed. Managed mode accepts one skill, requires an explicit receipt path, and still defaults to a dry-run:
+Use managed mode only when this CLI should later repair, switch or remove the exact artifact it installed. Managed mode accepts one skill. The preview shows the receipt path under the chosen target. The default is `TARGET/.azhou/hub/receipts/SKILL.json`. Use `--receipt` to choose a different name in that directory.
 
 ~~~bash
-RECEIPT="$SKILLS_HOME/.azhou/hub/receipts/super-repo-pedant.json"
-
 python scripts/azhou_hub.py setup \
   --managed \
-  --receipt "$RECEIPT" \
   --skill super-repo-pedant \
   --target "$SKILLS_HOME" \
   --mode link \
@@ -120,7 +117,6 @@ python scripts/azhou_hub.py setup \
 
 python scripts/azhou_hub.py setup \
   --managed \
-  --receipt "$RECEIPT" \
   --skill super-repo-pedant \
   --target "$SKILLS_HOME" \
   --mode link \
@@ -142,6 +138,8 @@ python scripts/azhou_hub.py migrate-receipts \
 Migration preserves the source directory and rejects receipt drift, target mismatch, source mismatch, forged identity, symlinks and changed plans. Lifecycle commands never fall back to the prior root.
 
 Legacy `azhou-ai-hub.install-receipt.v1` files remain readable but cannot authorize migration or deletion because they did not record an object identity. Run `repair` without `--apply` to inspect the upgrade, then explicitly run `repair --apply`. The upgrade validates source and installed content with the original v1 byte digest, records the current object identity, and recomputes both executable-aware v2 digests before writing the receipt. Byte drift remains a conflict; v1 could not prove historical executable intent beyond the current canonical source.
+
+Set `RECEIPT` to the exact path shown in the setup preview or apply result before running a lifecycle command.
 
 ~~~bash
 # Restore only a missing, receipt-owned artifact.
