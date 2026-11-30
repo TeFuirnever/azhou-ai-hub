@@ -580,7 +580,7 @@ try {
           "The subsection is visible");
         const other = lang === "en" ? "zh" : "en";
         await page.click("#switch-language");
-        await until(() => page.evaluate(`document.documentElement.lang === ${JSON.stringify(other === "zh" ? "zh-CN" : "en")}
+        await until(() => page.evaluate(`document.documentElement?.lang === ${JSON.stringify(other === "zh" ? "zh-CN" : "en")}
           && location.hash === ${JSON.stringify(fragment)}`), "Language switch keeps the exact subsection");
       });
 
