@@ -7,7 +7,6 @@
   if (!grid || !toggle || !pendant || !swing || !sprite) return;
 
   const blinkAsset = new Image();
-  const followTransition = 'transform 40ms ease-out';
   const maxSwing = 20;
   const settleSpeed = 1.2;
   const springLimit = 25;
@@ -25,6 +24,8 @@
   let angle = 0;
   let velocity = 0;
   let frame = 0;
+  let followFrame = 0;
+  let pointer;
   let lastTime = 0;
   let horizontalSide = 1;
   let verticalSide = 1;
@@ -97,7 +98,10 @@
     horizontalSide = 1;
     verticalSide = 1;
     if (frame) cancelAnimationFrame(frame);
+    if (followFrame) cancelAnimationFrame(followFrame);
     frame = 0;
+    followFrame = 0;
+    pointer = null;
     previousX = null;
     angle = 0;
     velocity = 0;
@@ -134,14 +138,15 @@
     drawAngle();
   }
 
-  function follow(event) {
-    if (!enabled || event.pointerType !== 'mouse') return;
+  function paintPointer() {
+    followFrame = 0;
+    const event = pointer;
+    pointer = null;
     const bounds = grid.getBoundingClientRect();
     const x = event.clientX - bounds.left - grid.clientLeft;
     const y = event.clientY - bounds.top - grid.clientTop;
     const gridWidth = grid.clientWidth;
     const gridHeight = grid.clientHeight;
-    const arriving = pendant.hidden;
     pendant.hidden = false;
     const width = pendant.offsetWidth;
     const height = pendant.offsetHeight;
@@ -149,9 +154,7 @@
     const vertical = fitAxis(y, height, gridHeight, 18, verticalSide, 1, 4);
     horizontalSide = horizontal.side;
     verticalSide = vertical.side;
-    pendant.style.transition = arriving ? 'none' : followTransition;
     pendant.style.transform = `translate(${horizontal.position}px, ${vertical.position}px)`;
-    if (dragStart && crossedDragDistance(event)) dragged = true;
     if (reaction === 'blink') clearReactions();
     if (!reactionTimer) {
       setSprite('idle');
@@ -162,6 +165,13 @@
       if (!frame && Math.abs(velocity) > 0.08) frame = requestAnimationFrame(animate);
     }
     previousX = x;
+  }
+
+  function follow(event) {
+    if (!enabled || event.pointerType !== 'mouse') return;
+    if (dragStart && crossedDragDistance(event)) dragged = true;
+    pointer = event;
+    if (!followFrame) followFrame = requestAnimationFrame(paintPointer);
   }
 
   function crossedDragDistance(event) {

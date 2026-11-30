@@ -52,8 +52,13 @@ function updateReadingLinks() {
 
 if (toc) {
   let lastChapter;
+  let scrollFrame = 0;
   window.addEventListener("scroll", () => {
-    lastChapter = chapterAtReadingLine() ?? lastChapter;
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      lastChapter = chapterAtReadingLine() ?? lastChapter;
+    });
   }, { passive: true });
   language.addEventListener("click", () => {
     const subsection = [...document.querySelectorAll(".reading-body [id]:not(h2)")]

@@ -171,10 +171,6 @@
   @media (prefers-reduced-motion: no-preference) {
     .theme-toggle:active { transform: scale(.98); transition-duration: var(--motion-press); }
     .sys .meter i { transition: transform var(--motion-change) var(--motion-ease); }
-    :is(body, .hero, .session-history, .sys) {
-      transition: background-color var(--motion-change) var(--motion-ease),
-                  border-color var(--motion-change) var(--motion-ease), color var(--motion-change) var(--motion-ease);
-    }
   }
   [hidden] { display: none !important; }
 </style>

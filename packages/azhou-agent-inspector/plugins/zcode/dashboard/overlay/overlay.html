@@ -89,9 +89,9 @@
                 color var(--motion-feedback) var(--motion-ease), opacity var(--motion-feedback) var(--motion-ease),
                 transform var(--motion-feedback) var(--motion-ease);
   }
-  #btnPause span { transition: opacity var(--motion-feedback) var(--motion-ease); }
-  .spark { transition: opacity var(--motion-change) var(--motion-ease); }
   @media (prefers-reduced-motion: no-preference) {
+    #btnPause span { transition: opacity var(--motion-feedback) var(--motion-ease); }
+    .spark { transition: opacity var(--motion-change) var(--motion-ease); }
     .cbtn:not([aria-disabled="true"]):active { transform: scale(.98); transition-duration: var(--motion-press); }
   }
 </style>
@@ -230,29 +230,34 @@
   }
 
   function tick(manual) {
-    if (busy) return;
-    busy = true;
-    if (manual) {
+    if (manual && !manualRefresh) {
       manualRefresh = true;
+      $("btnRefresh").setAttribute("aria-disabled", "true");
       renderStatus();
     }
-    $("btnRefresh").setAttribute("aria-disabled", "true");
-    fetch("/api/live", { cache: "no-store" })
+    if (busy) return;
+    busy = true;
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 5000);
+    fetch("/api/live", { cache: "no-store", signal: controller.signal })
       .then(function (r) {
         if (!r.ok) throw new Error("Overlay data unavailable");
         return r.json();
       })
       .then(function (data) {
-        if (paused && !manual) return;
+        if (paused && !manualRefresh) return;
         render(data);
         lastData = data;
         connectionFailed = false;
       })
-      .catch(function () { if (!paused || manual) connectionFailed = true; })
-      .then(function () {
+      .catch(function () { if (!paused || manualRefresh) connectionFailed = true; })
+      .finally(function () {
+        clearTimeout(timeout);
         busy = false;
-        manualRefresh = false;
-        $("btnRefresh").removeAttribute("aria-disabled");
+        if (manualRefresh) {
+          manualRefresh = false;
+          $("btnRefresh").removeAttribute("aria-disabled");
+        }
         renderStatus();
       });
   }
