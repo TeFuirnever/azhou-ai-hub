@@ -9,14 +9,23 @@ Contributions start with a real task or observed failure and end with reproducib
 1. Search [issues](https://github.com/TeFuirnever/azhou-ai-hub/issues) and [discussions](https://github.com/TeFuirnever/azhou-ai-hub/discussions).
 2. Fork the repository and branch from <code>main</code>.
 3. Keep one pull request focused on one falsifiable behavior or repository outcome.
-4. Run the repository gate before opening the PR:
+4. Run the repository gate before opening the PR. From the checkout root, create a virtual environment with Python 3.11 or newer and activate it.
+
+~~~bash
+python3 -m venv .venv
+source .venv/bin/activate
+~~~
+
+On Windows, use `py -3 -m venv .venv` and activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/Scripts/activate` in Git Bash. Reuse the environment if you already created it with a supported Python version.
+
+In the activated environment, use the same Python interpreter to install the pinned comment lexer and run the gate.
 
 ~~~bash
 python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
-python3 scripts/verify.py
+python scripts/verify.py
 ~~~
 
-The repository gate requires Python 3.11+. Excalidraw render/export work also follows its [locked dependency setup](skills/super-excalidraw-diagram/references/setup.md).
+Excalidraw render/export work also follows its [locked dependency setup](skills/super-excalidraw-diagram/references/setup.md).
 
 Maintainer and coding-agent workflows that need parallel local checkouts follow the [Treehouse worktree policy](docs/worktree-policy.md). Ordinary contributors can continue to use a normal fork and focused task branch.
 
