@@ -2,7 +2,7 @@
   {% for video in videos %}
   <figure class="library-video" data-pagefind-ignore>
     <figcaption>{{ video.title | escape }}</figcaption>
-    <div class="library-actions">
+    <div class="library-actions" lang="{{ 'zh-CN' if zh else 'en' }}">
       {% if video.playerUrl %}
       <button type="button" class="btn btn-outline" hidden aria-expanded="false" aria-controls="{{ video.id }}"
         data-video-toggle data-player-url="{{ video.playerUrl | escape }}"
