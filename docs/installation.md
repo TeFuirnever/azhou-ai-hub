@@ -339,11 +339,11 @@ npx skills list --agent codex
 npx skills check --project super-ask-azhou
 ~~~
 
-The list example targets Codex. Run the check for your chosen skill. For a user-wide install, use `--global` for both commands.
+The list example targets Codex. The project check reports upstream updates and local changes for the selected lock-tracked skill. For a user-wide install, add `--global` to `list` and replace `--project` with `--global` in `check`. In Skills CLI 1.9.1, the user-wide check can report that a skill is up to date even when its installed files have local edits.
 
 ### Update or remove a Skills CLI install
 
-If the check shows changes you want to keep, save a copy before updating. Run the update only for the intended scope.
+Before updating, inspect the installed files and save any local edits you want to keep. For a user-wide install, compare the folder with the source revision you installed. Save the installed folder first if you cannot identify that revision. An update can replace the installed files. Run it only for the intended scope.
 
 ~~~bash
 npx skills update --project super-ask-azhou
@@ -361,7 +361,7 @@ The list may group copies that share a name. Check the host's actual skill direc
 npx skills remove super-ask-azhou --agent claude-code
 ~~~
 
-A copy under `.agents/skills/` can be shared by multiple hosts. Skills CLI 1.9.0 can report success for `--agent codex` while leaving that shared copy in place. Keep it if any host still needs it. Only use the command below after confirming that every host in this scope can lose its copy of the named skill. Without an agent filter, this can remove separate host copies of that skill too.
+A copy under `.agents/skills/` can be shared by multiple hosts. Skills CLI 1.9.1 can report success for `--agent codex` while leaving that shared copy in place. Keep it if any host still needs it. Use the command below only after confirming that the Skills CLI owns the copies and every host in this scope can lose its copy of the named skill. Without an agent filter, this can remove separate host copies of that skill too.
 
 ~~~bash
 npx skills remove super-ask-azhou

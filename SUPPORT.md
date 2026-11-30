@@ -2,6 +2,8 @@
 
 If your agent cannot find a skill you installed, [check skill discovery](docs/installation.md#check-that-your-host-finds-the-skill). For compatibility questions, [check what works in your agent host](docs/support-matrix.md).
 
+For help with updates or removal, [check the installation method and scope](docs/installation.md#upgrade-or-uninstall). Include both and the Skills CLI version or Hub checkout revision when reporting a problem.
+
 | Need | Channel |
 |---|---|
 | Reproducible defect | [Report a bug](https://github.com/TeFuirnever/azhou-ai-hub/issues/new?template=bug.yml) |

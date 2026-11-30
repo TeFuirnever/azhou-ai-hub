@@ -41,7 +41,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 
 > `$super-ask-azhou` 我有一段 Mermaid，想把它做成可以交互查看的架构图。该用哪个 Hub 技能？
 
-[安装 Archify](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/#super-archify) · [排查已安装的技能（英文）](docs/installation.md#check-that-your-host-finds-the-skill) · [更新或卸载（英文）](docs/installation.md#upgrade-or-uninstall)
+[安装 Archify](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/#super-archify) · [排查已安装的技能（英文）](docs/installation.md#check-that-your-host-finds-the-skill) · [更新或卸载前的检查（英文）](docs/installation.md#upgrade-or-uninstall)
 
 ## Skills
 
