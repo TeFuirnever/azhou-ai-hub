@@ -2189,12 +2189,15 @@ function invalidProvenance(artifactPath, sidecar, reason, evidence = {}) {
   };
 }
 
+const ANALYSIS_LANGUAGE_USAGE = '[--language ts|py|java|go|rust|c|cpp]';
+const ANALYSIS_PR_USAGE = '[--pr <URL-or-number> [--repository OWNER/REPO] [--scope path]]';
+
 const COMMAND_USAGE = {
-  start: '<repo-root> [--ir <architecture.json>] [--locale en|zh-CN] [--out <dir>] [--pr <URL-or-number>] [--repository OWNER/REPO] [--scope path] [--language ts|py|java|go|rust] [--map file] [--config file] [--baseline file] [--quality standard|showcase]',
+  start: `<repo-root> [--ir <architecture.json>] [--locale en|zh-CN] [--out <dir>] ${ANALYSIS_PR_USAGE} ${ANALYSIS_LANGUAGE_USAGE} [--map file] [--config file] [--baseline file] [--quality standard|showcase]`,
   'code-analysis': [
-    'prepare <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN] [--language ts|py|java|go|rust] [--map file] [--config file] [--baseline file] [--quality standard|showcase]',
-    'serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN] [--language ts|py|java|go|rust] [--map file] [--config file] [--baseline file] [--quality standard|showcase]',
-    'check <repo-root> [--language ts|py|java|go|rust] [--config file] [--ir <architecture.json> [--map file]] [--baseline file] [--compare findings.json] [--out dir] [--fail-on error|warning|info|never] [--new-only] [--update-baseline | --accept id | --revoke id] [--reason text] [--json]',
+    `prepare <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN] ${ANALYSIS_PR_USAGE} ${ANALYSIS_LANGUAGE_USAGE} [--map file] [--config file] [--baseline file] [--quality standard|showcase]`,
+    `serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN] ${ANALYSIS_PR_USAGE} ${ANALYSIS_LANGUAGE_USAGE} [--map file] [--config file] [--baseline file] [--quality standard|showcase]`,
+    `check <repo-root> ${ANALYSIS_LANGUAGE_USAGE} [--config file] [--ir <architecture.json> [--map file]] [--baseline file] [--compare findings.json] [--out dir] [--fail-on error|warning|info|never] [--new-only] [--update-baseline | --accept id | --revoke id] [--reason text] [--json]`,
     'verify-change <analysis-dir> --task <task.json> [--checks <checks.json> | --checks-template]',
     'drift <git-repo> --base <full-sha> --head <full-sha> --ir <architecture.json> --out <new-directory> [--map file] [--config file] [--from-report <original-drift.json>] [--locale en|zh-CN] [--json]',
     'verify-drift <original-drift.json> --task <task.json> --after <follow-up-drift.json> [--checks <checks.json> | --checks-template]',
@@ -7351,7 +7354,7 @@ try {
       break;
     case 'start': {
       if (!args.length || args[0] === '--help' || args[0] === '-h') {
-        console.log('Usage: super-archify start <repo-root> [--ir <architecture.json>] [--locale en|zh-CN] [--out <dir>] [--pr <URL-or-number>] [--repository OWNER/REPO] [--scope path] [--language ts|py|java|go|rust] [--map file] [--config file] [--baseline file] [--quality standard|showcase]');
+        console.log(`Usage: super-archify start ${COMMAND_USAGE.start}`);
         break;
       }
       const { startAnalysisView } = await import('../modules/code-analysis/bin/serve.mjs');
