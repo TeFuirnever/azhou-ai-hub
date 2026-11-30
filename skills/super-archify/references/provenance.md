@@ -36,6 +36,7 @@ The local capability-independent adaptations remain:
 - removal of monorepo-only npm scripts and the development lockfile;
 - display-name substitutions in user-facing usage/warning strings and canonical-folder command examples, replayed with byte-validated rules (`bin/archify.mjs`, `renderers/shared/cli.mjs`, `renderers/shared/brand-marks.mjs`, `recipes/scenarios.mjs`, the mode READMEs, `references/explainer-authoring.md`, `schemas/README.md`, `scripts/generate-validators.mjs`);
 - the retained local documentation corrections where upstream still ships the stale text (`schemas/README.md` schema facts, the `explainer-authoring.md` diagram-count sentence);
+- Code Analysis documentation aligned to the packaged adapters and call model, with development test links scoped to the pinned upstream source;
 - the generator-label and whitespace-only normalization (`assets/template.html` generator meta line, `renderers/workflow/workflow-compiler.mjs` whitespace-only lines);
 - the retained local `examples/archify-repository.tree.json` packaging delta, `renderers/shared/diagnostics.mjs`, `scripts/generate-brand-marks.mjs` and the unchanged mode README deltas;
 - the v3.2.0-era restore of the real sibling `bin/archify.mjs` identity in `bin/preview.mjs` and the upstream `archify` skillId in `skill-release.json`/`scripts/update-contract.mjs`; v3.3.0 keeps both, so `bin/preview.mjs` and `skill-release.json` now carry upstream bytes verbatim;

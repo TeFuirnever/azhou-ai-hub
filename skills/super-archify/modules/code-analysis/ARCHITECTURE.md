@@ -37,7 +37,7 @@ a raw-facts directory, infer renames or choose changed entries automatically.
 
 `lib/analysis.mjs` provides the three data stages and `overlay/page.mjs` runs them and adds the fourth for a delivered page:
 
-1. **Extract facts** (`extract/`): select the Python, JS/TS, Java, Go or Rust adapter, read source files, and record files, imports, available symbol information, and unresolved dependencies. Python uses an AST extractor; JS/TS uses the TypeScript Compiler API; Java uses `java-parser` CSTs reduced to a declaration/reference index one file at a time. Go and Rust use source-only profiles; see the [language reference](docs/LANGUAGE-REFERENCE.md). Each run selects one adapter.
+1. **Extract facts** (`extract/`): select one JS/TS, Python, Java, Go, Rust, C or C++ adapter. It reads source files and records imports, available symbols, and unresolved dependencies. The [language reference](docs/LANGUAGE-REFERENCE.md) describes the source coverage of each adapter.
 2. **Build the module graph** (`graphs/module.mjs`): group files by explicit configuration, package boundaries, or directory depth (Java: build modules, or packages in a single-module build); aggregate dependencies between modules; calculate file ownership and module metrics. Root-level files form individual modules. Test and generated roles are excluded by default and counted in the output.
 3. **Evaluate rules** (`evaluate/`): run the import-cycle, module coupling-cycle, hub and concentration rules; function complexity (Python, JS/TS and Java); and architecture-boundary rules when the config declares them. Java cycles describe structural dependencies, without inferring class initialization risk. Findings include severity, subjects, and supporting evidence. Configured rule suppression is counted in the summary.
 4. **Build the analysis view** (`overlay/inject.mjs`): map authored components to code modules using source references or an explicit mapping, then add findings and source navigation to a copy of the delivered page.
@@ -90,7 +90,9 @@ See [Java bounds](docs/JAVA.md#method-invocation-source-navigation).
 
 ## JS/TS call facts
 
-Current `js-ts-lexical-v5` adds stable explicit ESM forwarding over captured module-acyclic value paths, with each forwarding statement retained in `calls[].via`; implementation bodies are distinguished from overload signatures. See [the technical guide](docs/TECH-GUIDE.md#explicit-esm-call-forwarding) for scope and unknowns. The v1/v2 contracts below describe historical captures and remain readable without rebinding them.
+New JS/TS captures use `js-ts-lexical-v6`. The adapter records each explicit ESM forwarding statement in `calls[].via` and can resolve a bounded static destructured `require` to a captured CommonJS function export. See [bounded ESM and CommonJS call targets](docs/TECH-GUIDE.md#bounded-esm-and-commonjs-call-targets) for the conditions and limits.
+
+### Historical v1/v2 captures
 
 The JS/TS adapter records `CallExpression` sites from parse-valid, non-declaration files. `callModel: "js-ts-lexical-v2"` explicitly identifies this coverage; an empty array without a recognized model does not establish that calls were collected. Adapter revisions identify extraction changes and are not capability flags. Python and Java do not emit this call model.
 
@@ -119,6 +121,9 @@ Source references with line numbers show a nine-line context window and highligh
 - `extract/py/`: Python extraction and adapter integration.
 - `extract/ts/`: JavaScript and TypeScript extraction.
 - `extract/java/`: Java parsing, conservative source dependency resolution, and method/constructor metrics. See [Java support](docs/JAVA.md).
+- `extract/go/`: Go source facts from the Go standard-library parser. See [Go support](docs/GO.md).
+- `extract/rust/`: Rust source facts and local workspace edges. See [Rust support](docs/RUST.md).
+- `extract/cpp/`: C and C++ translation-unit facts through libclang and a compilation database. See [C and C++ support](docs/C_CPP.md).
 - `core/`: dependency-free helpers every stage shares (structured diagnostics, glob matching, exact source ranges and line-range digests), imported through `core/index.mjs`. It imports no stage and no third-party package.
 - `extract/shared/`: file walking, file roles and Git metadata for the adapters. Its `diagnostics`, `glob`, `source-range`, `schema` and `semantics` files only re-export `core/` and `schemas/` so adapters keep one local import path.
 - `graphs/`: module grouping and dependency aggregation.
@@ -153,11 +158,11 @@ The analysis HTML embeds source context for mapped and evidence files and can di
 
 ## Runtime dependencies and boundaries
 
-The module uses `typescript` for JS/TS parsing, `java-parser` for Java parsing, and `ajv` for JSON schema checks. Python analysis also requires a Python interpreter. Java analysis requires no JVM. Archify's installation installs module dependencies; the server can install missing dependencies on first use.
+The package includes the Node.js dependencies for JS/TS, Python and Java parsing and JSON schema validation. Python and Java analysis run in Node.js. Go, Rust, C and C++ use the local toolchains listed in the [language reference](docs/LANGUAGE-REFERENCE.md). The C/C++ adapter needs Python with matching Clang bindings and libclang.
 
-The local server checks the request host and requires the matching origin and per-server token for analysis requests. Embedded source collection is bounded to the analyzed source root. The `serve`, `check`, and `task` entry points all initialize missing module dependencies before loading the analysis libraries, including in a freshly extracted package.
+The local server checks the request host and requires the matching origin and per-server token for analysis requests. Embedded source collection is bounded to the analyzed source root.
 
-The analyzer does not execute the analyzed application or call an LLM. AI tasks are built from the analysis data by fixed templates; applying a change is left to the coding agent the reader hands the task to. It currently does not implement separate call, test, or Git-change graphs, duplication rules, taint analysis, concurrency or resource-safety verification, automatic fixes, or a composite quality score. Results identify a working-tree extraction with captured source text and a snapshot digest. Git HEAD is contextual base metadata, not the revision of the analyzed content; it is not a change-impact analysis.
+The analyzer does not execute the analyzed application or call an LLM. AI tasks are built from the analysis data by fixed templates; applying a change is left to the coding agent the reader hands the task to. It currently does not implement separate call, test, or Git-change graphs, taint analysis, concurrency or resource-safety verification, automatic fixes, or a composite quality score. Results identify a working-tree extraction with captured source text and a snapshot digest. Git HEAD is contextual base metadata, not the revision of the analyzed content; it is not a change-impact analysis.
 
 Python `python-lexical-v2` preserves the v1 inventory and adds one unique unconditional explicit from-import reexport, including aliases, to an ordinary undecorated function in another captured file. The existing binding-event scanner supplies eligible export bindings; the existing captured import resolver supplies both hops. Semantic checks require one or two recorded static import edges and exact target definition ranges. Longer chains, cycles back to the caller, conditional/rebound/wildcard exports, classes and runtime module initialization are outside this model. Saved v1 captures keep direct-only coverage.
 

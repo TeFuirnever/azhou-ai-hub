@@ -4,7 +4,7 @@
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "LICENSE-MIT": "b799ab081703e7821ae5096d2c1abdf14bbdc75e8ea1c4045998c36ed6db9706",
     "NOTICE": "4c88357b600f24214bd6d12ee70e37d66a160c6069bba2aec2d35486f6ff1a3a",
-    "SKILL.md": "7481a4618fc660458ff3da8411af70cd5b6f5478a0e3ff5c353f0179d3eeb5fb",
+    "SKILL.md": "6d4c24088823edad678bba507c9d53b706c86cae95c0dfaaac559998f2021ac3",
     "THIRD_PARTY_NOTICES.md": "6595f9485861d8e1f46bdae09bde7288be4f82f3f286e2a41d3f8356d6fdc3b9",
     "assets/JetBrainsMono-OFL.txt": "c1ab7c666206842a02b35b30770dac0d7a10156ed401c9defc3f02a754d89e90",
     "assets/template.html": "c3de88ed4d8d78c95a6cc9283c609a27e1f408683d050cf6c45e4401cd7efad7",
@@ -113,10 +113,10 @@
     "migrations/workflow-v2.mjs": "0eec02057b8490afca9b093de5ea6e636c7fad2361cd28a04cf2f3e4b6197434",
     "modules/code-analysis/.gitattributes": "eccbebbd50c7e8efa0b1e3288abfe469b477984d63e7ef238a6a59d7ee61b0fe",
     "modules/code-analysis/.gitignore": "1eee606ea33ae17e1aa09b14923fbf1bcac6d1b1c17ae6664c036381d5e50e7c",
-    "modules/code-analysis/ARCHITECTURE.md": "eebd4c4004ad11c9504f5142d55e81c2081f2bc07c2245910c57c2ca69bfecdf",
+    "modules/code-analysis/ARCHITECTURE.md": "2511ec4800f893ad86dfc92e472a959bef8af64d7140c8a5a610f9e2312994ce",
     "modules/code-analysis/LICENSE": "d082b45b4224cdeb6f4fc7200cfed8506c80044dd8ac7da8a301e2b9c27e82b4",
     "modules/code-analysis/NOTICE": "42af7f9c29359a60d3e9e94a21ab66391c0012f2d2f548ff927d9368ea6a48af",
-    "modules/code-analysis/README.md": "633e9914f5facfcb99cf6132a6e23bcbb621761d4d8dfff583ca9e80ca9c69d7",
+    "modules/code-analysis/README.md": "8f142aaa699d5ebff0f3ebea11ed14a5e75273f748162f86d6b4530581684c2e",
     "modules/code-analysis/bin/analyze-run.mjs": "888c51c6c2b1c9a522c10621d5482b6a51d38767f1aa77503484b842cc6b8d8c",
     "modules/code-analysis/bin/check.mjs": "b8d2b45054e208d2280f2b34308fd2b4881aa1553e0ba9f38727e3e78b5752e9",
     "modules/code-analysis/bin/drift.mjs": "9d65551dc08676eb3bc9b350625fb1fa0beb3a65eba8b5a59af9fb457e7d51c6",
@@ -143,11 +143,11 @@
     "modules/code-analysis/docs/PYTHON.md": "2202b95fe1813cfaf29308fe1de0f645fcfa3bed64590098c72bd8374e9eee13",
     "modules/code-analysis/docs/RUST-RA-PARITY.md": "d17072a8d970bbf96cd88f9cc8cefe1f9ebed4b7cc92fafd043fa9c6eb1a4cad",
     "modules/code-analysis/docs/RUST.md": "270be15c5061dacf7e9d9c639c4c636d1602055f0cd8d95a069a4c2ebe30d071",
-    "modules/code-analysis/docs/TECH-GUIDE.md": "872daff816a5bdc4fba7730d112499ceff513aa36c0593a88a4f07b08940cb57",
+    "modules/code-analysis/docs/TECH-GUIDE.md": "bafdaf22638bc6ecc5ed27d7f3075fe7ea5c06ac4a3e7bd4a4396aaeb11562f6",
     "modules/code-analysis/docs/TS-REAL-PROJECT-ACCEPTANCE.json": "d1774f947cd1da5e6b3424b03dbae4a82da2da8ac2e49ca85631aa13ad9310a8",
     "modules/code-analysis/docs/TS-REAL-PROJECT-ACCEPTANCE.md": "bcc5cc8165c9671f867f76c8496a74241f3beb802544c5e57f88faea663aa2bf",
     "modules/code-analysis/docs/TS-SDK-PROBE.md": "e9b7198df45de0671db9d17fc7cc5c05e86f74c7957677157554f12e3386646c",
-    "modules/code-analysis/docs/TS-UPSTREAM-LEDGER.md": "10565f056098566522379ca677b9584e633b1086639509f55bebdd985b881b41",
+    "modules/code-analysis/docs/TS-UPSTREAM-LEDGER.md": "3bafa6d3ac6ef8d785b0699c3f2bdeee7a425a7e62a090049d563da6d6ed91a0",
     "modules/code-analysis/docs/USAGE.md": "07d4b8a180c5dfed5111db056f3a605aa9cba06609096df27e6421e680e58856",
     "modules/code-analysis/evaluate/index.mjs": "9124dd1df6da873660abac1f43813d57d96e5a014eb11e6de99371aeba5365e9",
     "modules/code-analysis/evaluate/rules/architecture/boundary.mjs": "c0ffa97fb1413f4ae27c950f29e8f271baad0dfd9c62531a33de5d17b86cd498",
@@ -322,12 +322,12 @@
     "references/delivery-contract.md": "418250feeb9a4d3e172e954822c16f7d02c9b1733fd06cfdaf41ac8f6ad1369c",
     "references/explainer-authoring.md": "cdc159e11582a516fa023bb2e57aabc4c280f3d9ea76183761e52dcd58e0e79e",
     "references/pr-review.md": "19b7a96effddaec87b0badf0f4f190d05ce5973f8951f520a80cce9f6c085487",
-    "references/provenance.md": "c8ab1d4a57a5f86f680f9b2d522a39a6e3716b897b9ed8a3b39e8c417e253f8f",
+    "references/provenance.md": "acfc995d76cd2f6fcd047462a4dbdd99008443557076027e8ceb91214d751f41",
     "references/repository-authoring.md": "5b8d1fb14f941928f555828efda86d0a2ff78b4247d08b08216afa805070c8e9",
     "references/setup.md": "b169bd32e51ff17f970d78b03de4f0b1c9b64952746a1163fab2cd8af394cdd3",
     "references/story-authoring.md": "5c64104efb79c146d5668b9cc3c8333fc1b7fc965549b521eb983d6397483eed",
     "references/update-awareness.md": "16b437a47790fda48f0e74f6aa053715fb06b6e8cd1ba994d1c01ffefa12a76b",
-    "references/upstream-compatibility.md": "2a1920214b92c1a71c604df143ce807c74bcae8441d60fdc57fd15b7cc251e0f",
+    "references/upstream-compatibility.md": "631198a49e30e8bcb5fc5812e11ae1df46f7f71085f9390fecff29276042cce6",
     "references/viewer-runtime.md": "229e729444321e1ee2ecee54833b3ede90c1ad66315123fbbfdb08ab47742bba",
     "renderers/architecture/automatic-placement-candidates.mjs": "60d46fda8c075cf2ee68dd34f1d10398e30989beaff54d4a9b318da90fdcdff2",
     "renderers/architecture/automatic-placement.mjs": "4b9d9d158a410e2ee6818ecfccd96d2d053dcfe3372b842820706af887dd2713",
@@ -479,10 +479,10 @@
       "base_sha256": "93434ad579983f4cff639c2b7230c311e0785cc48a25b66b1498e1802be7de91",
       "disposition": "upstream_capability_body_with_local_wrapper",
       "local_sha256": "17ddd799125b5bed6197dbdae895ce4bdca96d516d4dce467f58220f70d13795",
-      "packaged_sha256": "7481a4618fc660458ff3da8411af70cd5b6f5478a0e3ff5c353f0179d3eeb5fb",
+      "packaged_sha256": "6d4c24088823edad678bba507c9d53b706c86cae95c0dfaaac559998f2021ac3",
       "path": "SKILL.md",
       "target_sha256": "e5c49b1c3e1b5b46ffb044aa676c46a58715cb34b459cbabd7f48e5887fed808",
-      "resolution": "Upstream v3.3.0 body with the canonical three-key frontmatter (condensed description within the hub 1024-character ceiling), Azhou brand anchor and protocol, file:/// example link and closing receipt; Excalidraw carve and not-run explainer browser state retained"
+      "resolution": "Upstream v3.3.0 body with the canonical three-key frontmatter (condensed description within the hub 1024-character ceiling), Azhou brand anchor and protocol, file:/// example link and closing receipt; Excalidraw carve and not-run explainer browser state retained Document all language choices accepted by the packaged Code Analysis prepare CLI."
     },
     {
       "base_sha256": "ae6f236bd0aef72bad196099aa8687cccff6e01cc3a60e6c32bbad688266f678",
@@ -1517,10 +1517,10 @@
       "base_sha256": null,
       "disposition": "adopt_upstream_with_documented_local_fix",
       "local_sha256": null,
-      "packaged_sha256": "eebd4c4004ad11c9504f5142d55e81c2081f2bc07c2245910c57c2ca69bfecdf",
+      "packaged_sha256": "2511ec4800f893ad86dfc92e472a959bef8af64d7140c8a5a610f9e2312994ce",
       "path": "modules/code-analysis/ARCHITECTURE.md",
       "target_sha256": "5cf4cf87accd7905c6fd4771c131f38ce4ee7fd4c9247ce9f98014d97581b704",
-      "resolution": "Packaged entry-point correction: the npm start quick-start cannot run after the Hub packaging strips the monorepo root scripts; documented the packaged node bin/archify.mjs start entry"
+      "resolution": "Correct the packaged start entry, shipped language adapters, parser dependencies, current v6 model and technical guide link."
     },
     {
       "base_sha256": null,
@@ -1542,10 +1542,10 @@
       "base_sha256": null,
       "disposition": "adopt_upstream_with_documented_local_fix",
       "local_sha256": null,
-      "packaged_sha256": "633e9914f5facfcb99cf6132a6e23bcbb621761d4d8dfff583ca9e80ca9c69d7",
+      "packaged_sha256": "8f142aaa699d5ebff0f3ebea11ed14a5e75273f748162f86d6b4530581684c2e",
       "path": "modules/code-analysis/README.md",
       "target_sha256": "6205d125ad1d5561f5f335ea9c8c96058a45ff667d5bc4379b94923d979a613c",
-      "resolution": "Packaged entry-point correction: the npm start quick-start and npm run test:code-analysis fence cannot run after the Hub packaging strips the monorepo root scripts; documented the packaged node bin/archify.mjs start entry and marked the test entry as upstream development-only; run-command location frames name the Archify package directory"
+      "resolution": "Document the existing C and C++ modes and their prerequisites."
     },
     {
       "base_sha256": null,
@@ -1760,11 +1760,12 @@
     },
     {
       "base_sha256": null,
-      "disposition": "adopt_upstream",
+      "disposition": "adopt_upstream_with_documented_local_fix",
       "local_sha256": null,
-      "packaged_sha256": "872daff816a5bdc4fba7730d112499ceff513aa36c0593a88a4f07b08940cb57",
+      "packaged_sha256": "bafdaf22638bc6ecc5ed27d7f3075fe7ea5c06ac4a3e7bd4a4396aaeb11562f6",
       "path": "modules/code-analysis/docs/TECH-GUIDE.md",
-      "target_sha256": "872daff816a5bdc4fba7730d112499ceff513aa36c0593a88a4f07b08940cb57"
+      "target_sha256": "872daff816a5bdc4fba7730d112499ceff513aa36c0593a88a4f07b08940cb57",
+      "resolution": "Link current and historical JS/TS call facts without describing v2 as the current model."
     },
     {
       "base_sha256": null,
@@ -1792,11 +1793,12 @@
     },
     {
       "base_sha256": null,
-      "disposition": "adopt_upstream",
+      "disposition": "adopt_upstream_with_documented_local_fix",
       "local_sha256": null,
-      "packaged_sha256": "10565f056098566522379ca677b9584e633b1086639509f55bebdd985b881b41",
+      "packaged_sha256": "3bafa6d3ac6ef8d785b0699c3f2bdeee7a425a7e62a090049d563da6d6ed91a0",
       "path": "modules/code-analysis/docs/TS-UPSTREAM-LEDGER.md",
-      "target_sha256": "10565f056098566522379ca677b9584e633b1086639509f55bebdd985b881b41"
+      "target_sha256": "10565f056098566522379ca677b9584e633b1086639509f55bebdd985b881b41",
+      "resolution": "Correct the shipped adapter revision and link excluded test paths to the pinned development source."
     },
     {
       "base_sha256": null,
@@ -4410,9 +4412,10 @@
       "base_sha256": null,
       "disposition": "update_local_source_and_setup_record",
       "local_sha256": "98f33d07143a6a7e8ed3ac4c5cd8d6f7081fdd23b8e914775adcc4425187cb2c",
-      "packaged_sha256": "c8ab1d4a57a5f86f680f9b2d522a39a6e3716b897b9ed8a3b39e8c417e253f8f",
+      "packaged_sha256": "acfc995d76cd2f6fcd047462a4dbdd99008443557076027e8ceb91214d751f41",
       "path": "references/provenance.md",
-      "target_sha256": null
+      "target_sha256": null,
+      "resolution": "Record the documentation corrections against the unchanged upstream source pin."
     },
     {
       "base_sha256": "c1648fc0c1b85a3a9bfbf3a8919dfa741ff0b5a55ea310d1fcacbf6ee837e139",
@@ -4450,9 +4453,10 @@
       "base_sha256": null,
       "disposition": "update_local_source_and_setup_record",
       "local_sha256": "197882b8cfafd7d2b1dea89cd379f573851ef4553c85c8d3b56c79dd77c282d0",
-      "packaged_sha256": "2a1920214b92c1a71c604df143ce807c74bcae8441d60fdc57fd15b7cc251e0f",
+      "packaged_sha256": "631198a49e30e8bcb5fc5812e11ae1df46f7f71085f9390fecff29276042cce6",
       "path": "references/upstream-compatibility.md",
-      "target_sha256": null
+      "target_sha256": null,
+      "resolution": "Record local disposition of the reproduced Code Analysis documentation gaps."
     },
     {
       "base_sha256": "7d35ef52a8f47e77e8ec827cea7c71219bf1aafa53b5ef72ad4f1e1437f882a4",
