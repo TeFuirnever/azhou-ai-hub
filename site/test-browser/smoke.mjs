@@ -381,6 +381,8 @@ try {
       await move(maxLeft - 3, point.y);
       const switched = await targetX();
       assert.ok(switched < slidingEnd - 32, "The pendant switches sides when clearance falls below 4px");
+      assert.equal(await page.evaluate(`getComputedStyle(document.querySelector("${pendant}")).transitionDuration`),
+        "0.04s", "The pendant keeps its brief motion when switching sides");
       await move(maxLeft - 8, point.y);
       assert.ok(await targetX() < slidingEnd - 32, "The pendant keeps its side within the hysteresis band");
       await move(maxLeft - 13, point.y);
@@ -433,6 +435,18 @@ try {
       await move(point.x, point.bottom + 20);
       await until(() => hidden(pendant), "Leaving the demo hides the pendant");
       assert.equal(await pressed(), "true");
+      assert.ok(await page.evaluate(`(() => {
+        const demo = document.querySelector("${grid}");
+        const { left, top } = demo.getBoundingClientRect();
+        const options = { bubbles: true, pointerType: "mouse", button: 0, clientX: left + 50, clientY: top + 50 };
+        demo.dispatchEvent(new PointerEvent("pointerenter", options));
+        demo.dispatchEvent(new PointerEvent("pointerdown", options));
+        const dragged = { ...options, clientX: options.clientX + 8 };
+        demo.dispatchEvent(new PointerEvent("pointermove", dragged));
+        demo.dispatchEvent(new MouseEvent("mouseup", dragged));
+        return document.querySelector("${pendant} img").getAttribute("src").endsWith("grabbing@2x.png");
+      })()`), "A primary drag completed before the first rendered frame still triggers a hug");
+      await page.evaluate(`document.querySelector("${grid}").dispatchEvent(new PointerEvent("pointerleave"))`);
       const text = await page.evaluate(`(() => {
         const content = document.querySelector('section[aria-labelledby="cursor-theme"] .home-setup-copy p').firstChild;
         const sample = new Range();

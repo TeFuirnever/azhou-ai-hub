@@ -7,6 +7,7 @@
   if (!grid || !toggle || !pendant || !swing || !sprite) return;
 
   const blinkAsset = new Image();
+  const followTransition = 'transform 40ms ease-out';
   const maxSwing = 20;
   const settleSpeed = 1.2;
   const springLimit = 25;
@@ -147,6 +148,7 @@
     const y = event.clientY - bounds.top - grid.clientTop;
     const gridWidth = grid.clientWidth;
     const gridHeight = grid.clientHeight;
+    const arriving = pendant.hidden;
     pendant.hidden = false;
     const width = pendant.offsetWidth;
     const height = pendant.offsetHeight;
@@ -154,6 +156,7 @@
     const vertical = fitAxis(y, height, gridHeight, 18, verticalSide, 1, 4);
     horizontalSide = horizontal.side;
     verticalSide = vertical.side;
+    pendant.style.transition = arriving ? 'none' : followTransition;
     pendant.style.transform = `translate(${horizontal.position}px, ${vertical.position}px)`;
     if (reaction === 'blink') clearReactions();
     if (!reactionTimer) {
@@ -194,7 +197,7 @@
   });
   grid.addEventListener('mouseup', event => {
     if (event.button !== 0 || !dragStart) return;
-    const shouldHug = !pendant.hidden && (dragged || crossedDragDistance(event));
+    const shouldHug = (!pendant.hidden || followFrame !== 0) && (dragged || crossedDragDistance(event));
     dragStart = null;
     dragged = false;
     if (!shouldHug) {
