@@ -107,13 +107,7 @@ final class PendantController: NSObject, NSApplicationDelegate {
         }
 
         visibility.setVisible(wantsFollowing, at: ProcessInfo.processInfo.systemUptime)
-        guard wantsFollowing else {
-            motion = nil
-            reaction = nil
-            screenFrame = nil
-            return
-        }
-        guard timer == nil else { return }
+        guard wantsFollowing, timer == nil else { return }
         tick()
         let nextTimer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {

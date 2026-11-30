@@ -377,7 +377,7 @@
     }
     @media (prefers-reduced-motion: no-preference) {
       @keyframes state-arrive {
-        from { opacity: .55; }
+        from { opacity: .86; }
       }
       .copy-status { transition: opacity var(--motion-feedback) var(--motion-ease); }
       .copy-status[data-retiring] { transition-duration: var(--motion-change); }
@@ -397,11 +397,6 @@
       a:active { transition: none; }
       .brand .brand-mark { transition: transform var(--motion-feedback) var(--motion-ease); }
       .brand:active .brand-mark { transform: scale(.97); transition-duration: var(--motion-press); }
-      .site-head {
-        transition:
-          box-shadow var(--motion-feedback) var(--motion-ease),
-          border-bottom-color var(--motion-change) var(--motion-ease);
-      }
       @media (hover: hover) and (pointer: fine) and (min-width: 46rem) {
         .nav-indicator {
           display: block;
@@ -409,27 +404,7 @@
         }
         .nav-indicator[data-hovering] { opacity: 1; }
       }
-      details.hub-motion > summary::before { transition: transform var(--motion-change) var(--motion-move); }
-      details.hub-motion[open] > summary::before { transition-duration: var(--motion-expand); }
-      @supports (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) and selector(details::details-content) {
-        :root { interpolate-size: allow-keywords; }
-        details::details-content {
-          display: flow-root;
-          block-size: 0;
-          padding: 6px 8px;
-          margin: -6px -8px;
-          overflow: clip;
-          opacity: 0;
-        }
-        details[open]::details-content { animation: none; block-size: auto; opacity: 1; }
-        details.hub-motion::details-content {
-          transition:
-            block-size var(--motion-change) var(--motion-move),
-            opacity var(--motion-change) var(--motion-ease);
-        }
-        details.hub-motion[open]::details-content { transition-duration: var(--motion-expand), var(--motion-change); }
-        details.hub-closing::details-content { content-visibility: visible; }
-      }
+      details > summary::before { transition: transform var(--motion-change) var(--motion-move); }
     }
     @media (prefers-reduced-motion: reduce) {
       summary::before { transition: none; }
@@ -561,7 +536,8 @@
       const wideNav = matchMedia("(min-width: 46rem)");
       const tokens = getComputedStyle(document.documentElement);
       const easing = tokens.getPropertyValue("--motion-ease").trim();
-      const curve = /^cubic-bezier\(([^)]+)\)$/.exec(tokens.getPropertyValue("--motion-move").trim());
+      const moveEasing = tokens.getPropertyValue("--motion-move").trim();
+      const curve = /^cubic-bezier\(([^)]+)\)$/.exec(moveEasing);
       const bezier = curve && (([x1, y1, x2, y2]) => {
         const point = (a, b) => (t) => 3 * a * (1 - t) ** 2 * t + 3 * b * (1 - t) * t * t + t ** 3;
         const slope = (a, b) => (t) => 3 * (1 - t) ** 2 * a + 6 * (1 - t) * t * (b - a) + 3 * t * t * (1 - b);
@@ -628,7 +604,7 @@
             movement = indicator.animate([
               { transform: from + " " + fit },
               { transform: `translate3d(${x}px, ${y}px, 0)` },
-            ], { duration: duration("--motion-expand"), easing });
+            ], { duration: duration("--motion-change"), easing: moveEasing });
           }
           indicator.setAttribute("data-hovering", "");
           activeLink = link;
@@ -667,37 +643,6 @@
         syncNavClass();
       }
 
-      const settleDisclosures = [];
-      for (const summary of document.querySelectorAll("main summary")) {
-        const details = summary.parentElement;
-        const content = Array.from(details.children).filter((child) => child !== summary);
-        let timer, expected;
-        const settle = () => {
-          clearTimeout(timer);
-          timer = 0;
-          details.classList.remove("hub-motion", "hub-closing");
-          for (const child of content) child.inert = false;
-        };
-        settleDisclosures.push(settle);
-        details.addEventListener("toggle", () => {
-          if (timer && details.open !== expected) settle();
-        });
-        summary.addEventListener("click", () => {
-          settle();
-          if (motion.matches) return;
-          const closing = details.open;
-          expected = !closing;
-          details.classList.add("hub-motion");
-          if (closing) {
-            details.classList.add("hub-closing");
-            for (const child of content) child.inert = true;
-          }
-          timer = setTimeout(settle, duration(closing ? "--motion-change" : "--motion-expand") + 60);
-        });
-      }
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden) for (const settle of settleDisclosures) settle();
-      });
 
       let arrival = [];
       let marked = [];
@@ -716,13 +661,15 @@
           return;
         }
         retiring = true;
+        const box = marked[0];
+        const style = getComputedStyle(box);
+        const current = { backgroundColor: style.backgroundColor, boxShadow: style.boxShadow };
         for (const animation of arrival) animation.cancel();
         arrival = [];
-        const box = marked[0];
         const isHeading = box.matches(":is(h1, h2, h3, h4, h5, h6)");
         const restShadow = isHeading ? "-3px 0 0 0 transparent, 0 0 0 .35rem transparent" : "0 0 0 0 transparent";
         const fade = box.animate(
-          [{ backgroundColor: getComputedStyle(box).backgroundColor, boxShadow: getComputedStyle(box).boxShadow },
+          [current,
            { backgroundColor: "transparent", boxShadow: restShadow }],
           { duration: duration("--motion-feedback"), easing, fill: "forwards" }
         );
@@ -776,7 +723,6 @@
         window.addEventListener(type, dismissMark, { capture: true, passive: true });
       }
       motion.addEventListener("change", () => {
-        if (motion.matches) for (const settle of settleDisclosures) settle();
         if (glide) { glide.resolve(false); stopGlide(); }
         else highlightTarget();
       }, true);

@@ -105,6 +105,15 @@ try {
       };
       await click();
       await until(() => isOpen(page), "Opening begins");
+      const [opened, afterTwoFrames] = await page.evaluate(`(() => {
+        const details = document.querySelector('#rss-all');
+        const height = () => details.getBoundingClientRect().height;
+        const initial = height();
+        return new Promise(resolve => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve([initial, height()])));
+        });
+      })()`);
+      assert.ok(Math.abs(opened - afterTwoFrames) < 1, "The open disclosure has its final height while it fades in");
       await click();
       await until(async () => !await isOpen(page), "Closing starts at the original pointer position");
       const closing = await trigger();
@@ -113,7 +122,7 @@ try {
       await click();
       await until(() => isOpen(page), "The same pointer position reopens the panel");
       await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-      await until(() => page.evaluate(`!document.querySelector('#rss-all').classList.contains('hub-motion')`),
+      await until(() => page.evaluate(`document.querySelector('#rss-all').getAnimations({ subtree: true }).length === 0`),
         "Enabling reduced motion settles the disclosure");
       await assertFeedVisible(page, "rss-all", feed, width);
     });
