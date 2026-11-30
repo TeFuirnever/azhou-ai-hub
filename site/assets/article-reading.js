@@ -35,11 +35,7 @@ const language = document.getElementById("switch-language");
 
 function chapterAtReadingLine() {
   const header = readingNav ?? document.querySelector(".site-head");
-  const edge = Math.max(0, header.getBoundingClientRect().bottom);
-  const selected = chapters.find(({ link }) => link.hash === location.hash);
-  const selectedTop = selected?.heading?.getBoundingClientRect().top;
-  if (selectedTop >= edge - 2 && selectedTop < innerHeight) return selected;
-  const line = edge + 48;
+  const line = Math.max(0, header.getBoundingClientRect().bottom) + 48;
   return chapters.findLast(({ heading }) => heading && heading.getBoundingClientRect().top <= line);
 }
 
