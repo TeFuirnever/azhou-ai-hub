@@ -14,13 +14,7 @@ Promotion binding requires an explicit ordinary Git checkout, full local base/ca
 
 `super-repo-pedant` has no third-party Python package and no model- or harness-specific dependency. Do not run `pip install` for this skill.
 
-For repository development, install the package under its canonical name with a soft link:
-
-```bash
-REPO_ROOT=/absolute/path/to/azhou-ai-hub
-SKILLS_HOME=/absolute/path/to/harness/skills
-ln -s "$REPO_ROOT/skills/super-repo-pedant" "$SKILLS_HOME/super-repo-pedant"
-```
+For repository development, follow the Hub [development symlink instructions](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#development-symlink) for `super-repo-pedant`. Check the destination in the preview before applying the plan.
 
 Remove an existing `neat-freak` installation only after explicit user confirmation. Do not create a compatibility alias unless the user asks for one.
 

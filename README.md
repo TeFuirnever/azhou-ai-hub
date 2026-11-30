@@ -21,7 +21,7 @@ Open an agent session in your project and paste this install prompt. Your agent 
 <details>
 <summary>Install manually</summary>
 
-[Choose your agent host](docs/installation.md#choose-your-agent-host). To install a different skill with Skills CLI, see [package-manager install](docs/installation.md#package-manager-install).
+[Choose your agent host](docs/installation.md#choose-your-agent-host). See [package-manager install](docs/installation.md#package-manager-install) for Skills CLI, or install from a checkout with a [manual copy](docs/installation.md#manual-copy) or [development symlink](docs/installation.md#development-symlink).
 
 ### First install in Codex
 
