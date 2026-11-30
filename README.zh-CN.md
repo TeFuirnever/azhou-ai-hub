@@ -23,6 +23,8 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 [按 Agent 工具选择安装方式（英文）](docs/installation.md#choose-your-agent-host)。Skills CLI 见[包管理器安装指南（英文）](docs/installation.md#package-manager-install)。也可以从本地仓库[手动复制（英文）](docs/installation.md#manual-copy)或[创建开发软链接（英文）](docs/installation.md#development-symlink)。
 
+渲染或导出 Excalidraw 图前，先核对[本地运行要求（英文）](skills/super-excalidraw-diagram/references/setup.md#runtime-requirements)。
+
 ### 在 Codex 里首次安装
 
 登录 Codex，在项目目录用 Node.js 22.20 或更新版本运行下面的命令，按提示确认安装到当前项目。

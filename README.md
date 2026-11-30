@@ -23,6 +23,8 @@ Open an agent session in your project and paste this install prompt. Your agent 
 
 [Choose your agent host](docs/installation.md#choose-your-agent-host). See [package-manager install](docs/installation.md#package-manager-install) for Skills CLI, or install from a checkout with a [manual copy](docs/installation.md#manual-copy) or [development symlink](docs/installation.md#development-symlink).
 
+Check the [Excalidraw runtime requirements](skills/super-excalidraw-diagram/references/setup.md#runtime-requirements) before rendering or exporting.
+
 ### First install in Codex
 
 Sign in to Codex. Run this from your project with Node.js 22.20 or later, then confirm the project install when prompted.

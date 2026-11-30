@@ -265,7 +265,7 @@ Multiple copies cause stale selection, ambiguous provenance and updates landing 
 ## Skill-specific dependencies
 
 - Repo Pedant uses Python standard library for its deterministic scripts. See [super-repo-pedant setup](../skills/super-repo-pedant/references/setup.md).
-- Excalidraw Diagram needs Python 3.11, uv, Node.js 22.22.2+, Playwright Chromium and npm packages for full render/export paths. Run its read-only browser preflight first and install Chromium only when the checker exits `2`: [excalidraw setup](../skills/super-excalidraw-diagram/references/setup.md).
+- Excalidraw Diagram needs Python 3.11+, uv, Playwright Chromium, npm packages and a Node.js version in its [locked runtime range](../skills/super-excalidraw-diagram/references/setup.md#runtime-requirements) for full render and export. Run the read-only browser preflight first and install Chromium only when the checker exits `2`.
 - Azhou Info, Doctor, Setup and Verify require Python 3.11+ plus an explicit Azhou AI Hub checkout. Their package-local setup references state the narrower Git, Treehouse and write-access requirements.
 - Arch Doc uses the Python 3 standard library for its `new_doc.py` scaffold and `verify_doc.py` closing gates. An optional local PlantUML CLI enables the per-diagram render gate and is skipped honestly when absent: [Arch Doc setup](../skills/super-arch-doc/references/setup.md).
 - Archify runs a self-contained Node.js CLI and needs Node.js 18+ (`package.json` `engines.node`); do not run `npm install`. A local Chrome or Chromium is required for the native-diagram `finalize` browser gate and explicit explainer browser checks: [Archify setup](../skills/super-archify/references/setup.md).
