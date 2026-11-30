@@ -130,20 +130,42 @@ class SkillPlatformViewTest(unittest.TestCase):
             )
 
     def test_unsupported_harness_claim_fails_the_gate(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            rows = self.real_view().splitlines()
-            for index, row in enumerate(rows):
-                if row.startswith("| super-ask-azhou |"):
-                    rows[index] = row.replace(" | unsupported | ", " | supported | ", 1)
-                    break
-            view = "\n".join(rows) + "\n"
-            self.assertNotEqual(self.real_view(), view)
-            self.write_fixture(root, view)
-            self.assertIn(
-                "unsupported harness claim in skill platform view: super-ask-azhou",
-                check_skill_platform_view(root),
-            )
+        for column in (3, 5, 6):
+            with self.subTest(column=column), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                rows = self.real_view().splitlines()
+                for index, row in enumerate(rows):
+                    if row.startswith("| super-ask-azhou |"):
+                        cells = row.split("|")
+                        self.assertEqual(cells[column + 1].strip(), "unsupported")
+                        cells[column + 1] = " supported "
+                        rows[index] = "|".join(cells)
+                        break
+                view = "\n".join(rows) + "\n"
+                self.assertNotEqual(self.real_view(), view)
+                self.write_fixture(root, view)
+                self.assertIn(
+                    "unsupported harness claim in skill platform view: super-ask-azhou",
+                    check_skill_platform_view(root),
+                )
+
+    def test_unsupported_harness_claim_in_matrix_fails_the_gate(self) -> None:
+        for column in (3, 5, 6):
+            with self.subTest(column=column), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.write_fixture(root, self.real_view())
+                matrix = root / "docs" / "support-matrix.md"
+                rows = matrix.read_text(encoding="utf-8").splitlines()
+                for index, row in enumerate(rows):
+                    if row.startswith("| Neutral package availability"):
+                        cells = row.split("|")
+                        self.assertEqual(cells[column + 1].strip(), "unsupported")
+                        cells[column + 1] = " supported "
+                        rows[index] = "|".join(cells)
+                        break
+                matrix.write_text("\n".join(rows) + "\n", encoding="utf-8")
+                self.assertTrue(any("unsupported harness claim in support matrix" in error
+                                    for error in check_skill_platform_view(root)))
 
     def write_fixture(self, root: Path, view_text: str) -> None:
         docs = root / "docs"
