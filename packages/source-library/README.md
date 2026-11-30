@@ -85,6 +85,8 @@ uv run --locked python library.py --data "$azhou_catalog" backup /path/to/new-ba
 
 详情页始终保留官方原文入口。有已批准的中文全文时，中文站默认显示译文，英文站默认显示原文。两种版本都可以在阅读区内切换；有章节锚点时会带到对应章节。清单的可选 `translation_zh` 记录译者 `credit`、译文文件和摘要 `body_file` / `body_sha256`、对应的原文文件摘要 `source_sha256`。它沿用站内全文的许可要求，译文章节沿用原文 ID。原创随笔写在可选的 `essay.zh` 或 `essay.en` 字符串数组中，只填已批准发布的段落。读者可从导读下方展开已有随笔。
 
+已批准的条目可用 `videos` 数组登记视频，每项提供视频标题 `title` 和官方 HTTPS 地址 `url`。确认 YouTube 视频允许嵌入后，为官方观看、分享或嵌入地址添加 `embed: "youtube"`。系统会生成官方播放器地址和观看链接。详情页只在读者点击后加载播放器，持续提供官方观看链接。嵌入记录只保存地址。对有站内全文的条目，可通过 `after` 指定正文顶层元素的 ID。当前版本没有该锚点时，入口显示在导读和随笔之后、正文之前。
+
 官网的双语页面、搜索和 [RSS](https://tefuirnever.github.io/azhou-ai-hub/library/rss.xml) 使用同一份已批准的清单。撤回线上条目时更新清单并部署，再核对条目页、搜索和 RSS。
 
 ## 供 Agent 和程序读取

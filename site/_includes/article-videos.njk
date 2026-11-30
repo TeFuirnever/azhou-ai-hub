@@ -1,0 +1,29 @@
+{% macro articleVideos(videos, zh) -%}
+  {% for video in videos %}
+  <figure class="library-video" data-pagefind-ignore>
+    <figcaption id="{{ video.id }}-title">{{ video.title | escape }}</figcaption>
+    <div class="library-actions" lang="{{ 'zh-CN' if zh else 'en' }}">
+      {% if video.playerUrl %}
+      <button type="button" class="btn btn-outline" hidden aria-expanded="false" aria-controls="{{ video.id }}" aria-describedby="{{ video.id }}-title"
+        data-video-toggle data-player-url="{{ video.playerUrl | escape }}"
+        data-player-title="{{ video.title | escape }}"
+        data-player-open="{{ '加载 YouTube 播放器' if zh else 'Load YouTube player' }}"
+        data-player-close="{{ '收起并停止播放' if zh else 'Close and stop playback' }}">{{ '加载 YouTube 播放器' if zh else 'Load YouTube player' }}</button>
+      {% endif %}
+      <a href="{{ video.url | escape }}" aria-describedby="{{ video.id }}-title"><span class="doc-link-text">
+        {%- if video.playerUrl -%}
+          {{ '去 YouTube 观看' if zh else 'Watch on YouTube' }}
+        {%- else -%}
+          {{ '去官方页面观看' if zh else 'Watch at the original source' }}
+        {%- endif -%}
+      </span><span class="doc-ext-arrow" aria-hidden="true">↗</span></a>
+    </div>
+    {% if video.playerUrl %}
+    <p class="video-status" role="status" lang="{{ 'zh-CN' if zh else 'en' }}" data-video-status
+      data-loading="{{ '正在连接 YouTube…' if zh else 'Connecting to YouTube…' }}"
+      data-waiting="{{ '还没加载？可去 YouTube 观看。' if zh else 'Still waiting? You can watch on YouTube.' }}"></p>
+    <div id="{{ video.id }}" data-video-player hidden></div>
+    {% endif %}
+  </figure>
+  {% endfor %}
+{%- endmacro %}
