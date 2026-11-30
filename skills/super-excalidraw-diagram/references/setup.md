@@ -6,11 +6,14 @@ Read this before first use or when rendering, conversion, export, or font toolin
 
 | Requirement | Minimum | Purpose |
 |---|---:|---|
-| Python | 3.11 | renderer, official export, converters, validation gates |
-| Node.js + npm | Node 22.22.2+ | local rough-SVG renderer |
+| Python | 3.11+ | renderer, official export, converters, validation gates |
+| Node.js + npm | See the locked Node range below | local rough-SVG renderer |
 | uv | maintained release | locked Python environment |
 | Chromium for Playwright | version selected by Playwright | offline render and official export |
 | Disk | about 750 MB | current macOS arm64 Python environment, browser, vendored assets, Node modules; varies by platform |
+
+For the rough-SVG renderer, the lockfile's jsdom dependency requires Node.js
+`^22.22.2 || ^24.15.0 || >=26.0.0`. Use a version in that range for `npm ci`.
 
 Rendering is offline after dependency installation. Interactive MCP preview is optional and harness-specific; file generation and validation do not depend on it.
 
