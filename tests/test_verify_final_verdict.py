@@ -29,7 +29,7 @@ class FakeRunner:
 
     def __call__(self, command: list[str], **kwargs):
         self.calls.append(list(command))
-        joined = " ".join(command)
+        joined = " ".join(command[1:])
         if self.raise_on and self.raise_on in joined:
             raise OSError(f"cannot launch: {joined}")
         code = 0
@@ -164,6 +164,21 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         self.assertEqual(0, passed_entry["exit_code"])
         self.assertEqual("passed", passed_entry["status"])
         self.assertIn("FAILED: super-repo-pedant benchmark (exit 4)", err)
+
+    def test_gate_failure_selection_ignores_interpreter_path(self) -> None:
+        for keyword, expected in (
+            ("super-repo-pedant", "super-repo-pedant benchmark"),
+            ("unittest", "unit tests"),
+            ("excalidraw", "excalidraw benchmark wiring"),
+        ):
+            with self.subTest(keyword=keyword):
+                runner = FakeRunner(codes={keyword: 4})
+                code, out, _ = run_main(
+                    ["--python", f"/tmp/{keyword}/python", "--print-summary"], runner
+                )
+                payload, _ = split_summary(out)
+                self.assertEqual(4, code)
+                self.assertEqual([expected], payload["failed_gates"])
 
     def test_green_summary_lines_match_no_failure_pattern(self) -> None:
         """A green capture carrying the JSON summary stays validator-clean."""
