@@ -10,14 +10,13 @@
         data-player-open="{{ '加载 YouTube 播放器' if zh else 'Load YouTube player' }}"
         data-player-close="{{ '收起并停止播放' if zh else 'Close and stop playback' }}">{{ '加载 YouTube 播放器' if zh else 'Load YouTube player' }}</button>
       {% endif %}
-      <a href="{{ video.url | escape }}" aria-describedby="{{ video.id }}-title">
+      <a href="{{ video.url | escape }}" aria-describedby="{{ video.id }}-title"><span class="doc-link-text">
         {%- if video.playerUrl -%}
           {{ '去 YouTube 观看' if zh else 'Watch on YouTube' }}
         {%- else -%}
           {{ '去官方页面观看' if zh else 'Watch at the original source' }}
         {%- endif -%}
-        <span class="doc-ext-arrow" aria-hidden="true">↗</span>
-      </a>
+      </span><span class="doc-ext-arrow" aria-hidden="true">↗</span></a>
     </div>
     {% if video.playerUrl %}
     <p class="video-status" role="status" lang="{{ 'zh-CN' if zh else 'en' }}" data-video-status
