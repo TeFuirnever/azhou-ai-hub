@@ -41,7 +41,7 @@ Open a new chat in the same project. Ask your agent to use `super-ask-azhou` for
 
 > `$super-ask-azhou` I have a Mermaid diagram and want to turn it into an interactive architecture diagram. Which Hub Skill should I use?
 
-[Install Archify](https://tefuirnever.github.io/azhou-ai-hub/skills/#super-archify) · [Find an installed skill](docs/installation.md#check-that-your-host-finds-the-skill) · [Check before updating or uninstalling](docs/installation.md#upgrade-or-uninstall)
+[Install Archify](https://tefuirnever.github.io/azhou-ai-hub/skills/#super-archify) · [Code Analysis guide](skills/super-archify/modules/code-analysis/README.md) · [Find an installed skill](docs/installation.md#check-that-your-host-finds-the-skill) · [Check before updating or uninstalling](docs/installation.md#upgrade-or-uninstall)
 
 ## Skills
 

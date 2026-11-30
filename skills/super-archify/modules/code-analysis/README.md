@@ -18,7 +18,7 @@ are incomparable and cannot be used for `--new-only` gating.
 
 Code Analysis is Archify's integrated static code analysis module, imported from
 Bauify (commit 4bb811c) and maintained here. It reads source dependencies
-(JavaScript, TypeScript, Python, Java, Go and Rust), folds files into modules, checks import cycles, coupling,
+(JavaScript, TypeScript, Python, Java, Go, Rust, C and C++), folds files into modules, checks import cycles, coupling,
 function complexity and configured architecture boundaries, and presents a standalone workbench with Atlas. An optional authored architecture diagram remains unchanged and can be aligned with the same analysis.
 
 Its review workflows share the same extraction and graph pipeline:
@@ -101,7 +101,7 @@ and Ajv with SARIF draft/format support) ship pre-bundled in
 regenerate them by running `pnpm run build:vendor` from `archify/modules/code-analysis/`
 after changing those pinned versions. Open the URL the command
 prints and keep the process running. Options:
-`--language ts|py|java|go|rust` (choose explicitly for a mixed-language root), `--map overlay-map.json`
+`--language ts|py|java|go|rust|c|cpp` (choose explicitly for a mixed-language root), `--map overlay-map.json`
 (`{"componentId": ["moduleId", …]}` when the IR's `sources` do not say which
 modules a component stands for), `--config file.json` (thresholds, include /
 exclude, roles), `--quality standard|showcase` (passed to `archify deliver`).
@@ -129,6 +129,9 @@ Java analysis runs in Node.js without a JDK. It extracts source dependencies and
 method/constructor complexity; it does not build the project or resolve Maven,
 Gradle, Spring, generated symbols or runtime class loading. See
 [Java support and limitations](docs/JAVA.md) for resolution and syntax coverage.
+
+C and C++ analysis require a compilation database, Python with matching Clang
+bindings, and libclang. See [C and C++ setup](docs/C_CPP.md).
 
 Findings describe working-tree facts with evidence (file, line, import, captured source) and grade
 potential import-time risks without claiming that execution is safe or that a runtime failure is proven. See

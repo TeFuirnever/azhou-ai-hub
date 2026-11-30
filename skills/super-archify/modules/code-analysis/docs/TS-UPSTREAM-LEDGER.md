@@ -2,13 +2,15 @@
 
 真实仓库验收另见 [ts-pattern 实测](TS-REAL-PROJECT-ACCEPTANCE.md)，其机器摘要与原始证据指纹独立于下面的合成及上游投影计数。
 
-当前实现：提取器 revision **28**，调用模型 `js-ts-lexical-v6`，尚未发布。上游案例固定为 [TypeScript v6.0.3 / `050880ce59e30b356b686bd3144efe24f875ebc8`](https://github.com/microsoft/TypeScript/tree/050880ce59e30b356b686bd3144efe24f875ebc8)。VS Code 来源固定为 [`2c33b50b`](https://github.com/microsoft/vscode/tree/2c33b50b16c472efe58357d1d2a8a5414bc23fbf/extensions/typescript-language-features)。案例来源版本与实际比较的 SDK 分别记录。
+Hub 随上游 v3.3.0 引入的提取器为 revision **30**，调用模型为 `js-ts-lexical-v6`。上游案例固定为 [TypeScript v6.0.3 / `050880ce59e30b356b686bd3144efe24f875ebc8`](https://github.com/microsoft/TypeScript/tree/050880ce59e30b356b686bd3144efe24f875ebc8)。VS Code 来源固定为 [`2c33b50b`](https://github.com/microsoft/vscode/tree/2c33b50b16c472efe58357d1d2a8a5414bc23fbf/extensions/typescript-language-features)。案例来源版本与实际比较的 SDK 分别记录。
 
 上游案例使用 [Apache License 2.0](https://github.com/microsoft/TypeScript/blob/v6.0.3/LICENSE.txt)。本仓只保留最小衍生输入和产品断言，没有复制完整运行器或 emit 基线。以下三层证据分别计数，不能相加称为上游完整测试通过数。
 
 ## 官方引擎直接对照：83 个场景
 
-[`ts-official-cases.mjs`](../test/ts-official-cases.mjs) 给出每个场景的唯一 ID、完整输入和投影策略。测试直接启动同版本 `tsserver`，或调用其 Compiler API / Language Service，再与真实 Archify 提取结果比较。
+下面的命令在固定的 [Archify v3.3.0 源码](https://github.com/tt-a1i/archify/tree/af3aaf3c36762f2afb62a4a09533f6c7273b07e5/archify/modules/code-analysis)中运行。进入 `archify/modules/code-analysis`，先安装该源码的开发依赖。Hub 安装包仅包含运行所需的文件。
+
+[`ts-official-cases.mjs`](https://github.com/tt-a1i/archify/blob/af3aaf3c36762f2afb62a4a09533f6c7273b07e5/archify/modules/code-analysis/test/ts-official-cases.mjs) 给出每个场景的唯一 ID、完整输入和投影策略。测试直接启动同版本 `tsserver`，或调用其 Compiler API / Language Service，再与真实 Archify 提取结果比较。
 
 | 层次 | 数量 | 逐项检查 |
 | --- | ---: | --- |
@@ -24,11 +26,11 @@ node --test test/ts-official-*.test.mjs test/ts-upstream-ledger.test.mjs
 ARCHIFY_TEST_TYPESCRIPT_SDK=/path/to/typescript node --test test/ts-official-*.test.mjs
 ```
 
-CI 在 Linux 的完整模块测试和 macOS、Windows 的安装包任务中执行默认 SDK 对照。Linux 安装包任务还临时安装 5.6.3 和 6.0.3，重跑同一组场景。
+Archify 的上游 CI 在 Linux 的完整模块测试和 macOS、Windows 的安装包任务中执行默认 SDK 对照。上游 Linux 安装包任务还临时安装 5.6.3 和 6.0.3，重跑同一组场景。
 
 ## 上游源码批量语法投影：915 个案例
 
-[`ts-upstream-syntax-probe.mjs`](../test/ts-upstream-syntax-probe.mjs) 扫描 compiler/conformance 的 **12,445 个输入文件**，重建含可捕获 JS/CJS/MJS/JSX 的 **915 个案例、1,216 份源码**。自带 SDK 5.9.3 上全部匹配，无失败；每个上游路径和结果写入 JSON。
+[`ts-upstream-syntax-probe.mjs`](https://github.com/tt-a1i/archify/blob/af3aaf3c36762f2afb62a4a09533f6c7273b07e5/archify/modules/code-analysis/test/ts-upstream-syntax-probe.mjs) 扫描 compiler/conformance 的 **12,445 个输入文件**，重建含可捕获 JS/CJS/MJS/JSX 的 **915 个案例、1,216 份源码**。自带 SDK 5.9.3 上全部匹配，无失败；每个上游路径和结果写入 JSON。
 
 ```sh
 node test/ts-upstream-syntax-probe.mjs /path/to/TypeScript-v6.0.3 /tmp/upstream-syntax.json
@@ -43,7 +45,7 @@ node test/ts-upstream-inventory.mjs /path/to/TypeScript-v6.0.3 /tmp/upstream-inv
 
 ## 人工迁移的上游观察点：6 项
 
-独立台账是 [`ts-upstream-cases.json`](../test/ts-upstream-cases.json)，对应 [`ts-upstream-alignment.test.mjs`](../test/ts-upstream-alignment.test.mjs)。
+独立台账是 [`ts-upstream-cases.json`](https://github.com/tt-a1i/archify/blob/af3aaf3c36762f2afb62a4a09533f6c7273b07e5/archify/modules/code-analysis/test/ts-upstream-cases.json)，对应 [`ts-upstream-alignment.test.mjs`](https://github.com/tt-a1i/archify/blob/af3aaf3c36762f2afb62a4a09533f6c7273b07e5/archify/modules/code-analysis/test/ts-upstream-alignment.test.mjs)。
 
 | ID | 固定上游来源 | 当前结果 |
 | --- | --- | --- |
@@ -54,7 +56,7 @@ node test/ts-upstream-inventory.mjs /path/to/TypeScript-v6.0.3 /tmp/upstream-inv
 | syntax/binary-expression-stress | [compiler/binderBinaryExpressionStressJs.ts](https://github.com/microsoft/TypeScript/blob/v6.0.3/tests/cases/compiler/binderBinaryExpressionStressJs.ts)，另加函数和 require | 匹配：长表达式不溢出，指标、导入与目标保留。 |
 | module/declaration-only-package | [compiler/nodeNextModuleResolution2.ts](https://github.com/microsoft/TypeScript/blob/v6.0.3/tests/cases/compiler/nodeNextModuleResolution2.ts) | 有意保留差异：外部 .d.ts 不成为捕获内运行时边。 |
 
-CI 输出：**6 项，匹配 4、有意保留差异 2、待修复 0、未判定 0**。这不是完整 fourslash/tsserver 测试迁移。
+上游 CI 输出 **6 项，匹配 4、有意保留差异 2、待修复 0、未判定 0**。这些结果仅覆盖表中迁移的观察点。
 
 ## 本轮修正与保留边界
 

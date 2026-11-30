@@ -4,11 +4,7 @@ This page is a derived, per-skill summary of the [support matrix](support-matrix
 
 The derivation adds no claims. Every table cell below is either a status token from the matrix vocabulary (supported / host-dependent / not claimed, as defined by the matrix section "Meaning of supported") or a verbatim fragment of the matrix, and `scripts/check_repository.py` enforces this mechanically (`check_skill_platform_view`). Harness cells draw only from the capability rows listed for that skill in the derivation map; operating-system cells draw only from the matrix OS section.
 
-The OS columns carry the deterministic-gate granularity only. Per the matrix OS section, which this view quotes verbatim:
-
-> This table covers the gate and the shipped runtime scripts; the harness rows above are OS-neutral claims about adapters and receipts and are not extended by it.
-
-The Windows CI job is skipped for confirmed docs-only changes; manual CI runs execute it.
+The OS columns summarize the repository gate and shipped runtime scripts. See the [support matrix OS section](support-matrix.md#operating-system-support-deterministic-gate) for prerequisites and when the Windows CI job runs.
 
 ## Per-skill platform summary
 
