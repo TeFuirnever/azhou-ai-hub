@@ -113,7 +113,7 @@ npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
 | Entry | Package | Current support |
 |---|---|---|
 | `azhou-agent-inspector` | [Azhou Agent Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer status with a conversation dashboard. Both panels show turn duration and speed and let you expand available details, including context usage when the host supplies a measured request and its window. Workbench 0.12.13 follows the system reduced-motion preference. Install through each host's plugin manager. [Verification and open checks by version](docs/support-matrix.md#azhou-agent-workbench). |
-| `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.43 **candidate**: native Codex/Claude plugins, a zcode plugin with bundled skills, and shared Skills discovery for MiMo and DeepSeek Harness (the maintainer host's shared-root pstack links were retired on 2026-11-14; serving pstack that way moves to a separately scoped task, and other skills sharing the root are unaffected). Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
+| `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.43 **candidate**: native Codex and Claude Code plugins and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
 
 </details>
 

@@ -249,20 +249,19 @@ class PstackDistributionContractTest(unittest.TestCase):
         self.assertIn("pstack-models.md", hook)
         self.assertTrue((HARNESS / "codex/agents/comment-sicko.md").is_file())
 
-    def test_public_pstack_readmes_cover_five_maintained_harnesses(self) -> None:
+    def test_public_pstack_readmes_cover_maintained_harnesses(self) -> None:
         matrix = (ROOT / "docs/support-matrix.md").read_text(encoding="utf-8")
-        self.assertIn("DeepSeek Harness", matrix)
+        self.assertIn("**Codex, Claude Code, and ZCode**", matrix)
         for name in ("README.md", "README.zh-CN.md"):
             content = (ROOT / name).read_text(encoding="utf-8")
             with self.subTest(readme=name):
                 rows = [line for line in content.splitlines()
                         if line.startswith("| `pstack` |")]
                 self.assertEqual(len(rows), 1)
-                for marker in ("pstack-azhouzhou", "0.15.43", "MiMo", "DeepSeek Harness"):
+                for marker in ("pstack-azhouzhou", "0.15.43", "Codex", "Claude Code", "ZCode"):
                     self.assertIn(marker, rows[0])
-                self.assertTrue(any("DeepSeek Harness" in line and
-                                    "pstack-azhouzhou" in line
-                                    for line in content.splitlines() if "zcode" in line))
+                for unsupported in ("MiMo", "DeepSeek Harness"):
+                    self.assertNotIn(unsupported, rows[0])
 
     def test_zcode_plugin_bundles_commands_and_all_skills(self) -> None:
         tree = HARNESS / "zcode-plugin"

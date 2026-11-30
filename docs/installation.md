@@ -8,17 +8,15 @@ Use the [Ask Azhou install prompt](../README.md#let-your-agent-install) to let y
 
 ## Choose your agent host
 
-These routes install individual Hub Skills. Claude Code, ZCode, and MiMo Code use a local clone of Azhou AI Hub for the routes shown here. Use the skill directory your agent host scans and check discovery after installation.
+These routes install individual Hub Skills. Claude Code and ZCode use a local clone of Azhou AI Hub for the routes shown here. Use the skill directory your agent host scans and check discovery after installation.
 
 | Host | Where to start |
 |---|---|
 | Codex | Follow [the first-install walkthrough](#first-install-in-codex). |
 | Claude Code | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.claude/skills/` root. |
 | ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md) for the tested version and packages. |
-| MiMo Code | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.mimocode/skills/` root. The [MiMo discovery receipt](../evidence/mimocode-skill-discovery-2026-10-26.md) covers Ask Azhou discovery. |
-| DeepSeek Harness | Check the [support matrix](support-matrix.md) for shared user-root evidence. Confirm the host's project installation path before using a project-only install. |
 
-See the [support matrix](support-matrix.md) for the evidence and limits of each route. The [unified component installer](#install-hub-components-in-codex) targets Codex projects.
+See the [support matrix](support-matrix.md) for the evidence and limits of each route. Other harnesses are not currently supported. The [unified component installer](#install-hub-components-in-codex) targets Codex projects.
 
 ## Install with an agent
 

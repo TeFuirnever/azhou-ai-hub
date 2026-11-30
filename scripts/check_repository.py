@@ -859,7 +859,9 @@ def check_skill_platform_view(root: Path) -> list[str]:
     for row in capability_rows[1:]:
         if len(row) != len(SUPPORT_MATRIX_MAIN_HEADER):
             errors.append(f"support matrix row width invalid: {row[0] if row else '<empty>'}")
-        elif row[-1] != "unsupported":
+        elif any(row[SUPPORT_MATRIX_MAIN_HEADER.index(host)] != "unsupported" for host in (
+            "MiMo Code", "DeepSeek Harness", "Other harnesses (unsupported)"
+        )):
             errors.append(f"unsupported harness claim in support matrix: {row[0]}")
     capability_by_title = {
         _normalize_claim(row[0]): _normalize_claim(" | ".join(row))
@@ -916,7 +918,10 @@ def check_skill_platform_view(root: Path) -> list[str]:
     for name in sorted(set(view_rows) - canonical_skills):
         errors.append(f"skill platform view row unexpected: {name}")
     for name, cells in view_rows.items():
-        if len(cells) == len(PLATFORM_VIEW_MAIN_HEADER) and cells[-4] != "unsupported":
+        if len(cells) == len(PLATFORM_VIEW_MAIN_HEADER) and any(
+            cells[PLATFORM_VIEW_MAIN_HEADER.index(host)] != "unsupported"
+            for host in ("MiMo Code", "DeepSeek Harness", "Other harnesses (unsupported)")
+        ):
             errors.append(f"unsupported harness claim in skill platform view: {name}")
 
     map_rows: dict[str, list[str]] = {}
