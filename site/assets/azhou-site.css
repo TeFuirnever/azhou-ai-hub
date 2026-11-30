@@ -870,8 +870,7 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
 #library-status[data-state="error"] { color: var(--az-danger); }
 @media (prefers-reduced-motion: no-preference) {
   .rss-subscribe[open] > .rss-panel,
-  .library-video [data-video-player]:not([hidden]),
-  #skill-count[data-state="empty"] {
+  .library-video [data-video-player]:not([hidden]) {
     animation: state-arrive var(--motion-change) var(--motion-ease);
   }
 }

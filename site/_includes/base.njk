@@ -768,7 +768,7 @@
             if (glide && Math.abs(scrollY - glide.expected) > 2.5) settle(false);
           }, options);
           const started = performance.now();
-          const time = Math.min(320, 180 + distance * .08);
+          const time = Math.min(duration("--motion-expand"), duration("--motion-change") + distance * .08);
           const tick = (now) => {
             const progress = Math.min(1, Math.max(0, (now - started) / time));
             current.expected = from + span * (bezier ? bezier(progress) : progress);
