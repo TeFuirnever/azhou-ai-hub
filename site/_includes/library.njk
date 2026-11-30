@@ -50,6 +50,7 @@ layout: base.njk
     </form>
     <script id="library-data" type="application/json">{{ sourceLibrary.searchRows | scriptJson | safe }}</script>
     <script type="module" src="{{ '/assets/library-search.js' | url }}"></script>
+    <noscript><p>{{ '启用 JavaScript 后可搜索选文。' if zh else 'Enable JavaScript to search the library.' }}</p></noscript>
     {% endif %}
     <div class="library-section-head library-results-head">
       <h2 id="results-title">{{ '选文' if zh else 'Selections' }}</h2>

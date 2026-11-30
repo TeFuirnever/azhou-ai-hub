@@ -851,6 +851,8 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
 .library-video figcaption { font-weight: 600; }
 .library-video .library-actions { margin-block-start: .45rem; }
 .library-video button { white-space: normal; }
+.library-video .video-status { margin: .55rem 0 0; color: var(--az-text-2); font-size: .9rem; }
+.library-video .video-status:empty { margin: 0; }
 .library-video [data-video-player] { margin-block-start: .8rem; background: var(--az-bg-2); }
 .library-video iframe { display: block; inline-size: 100%; aspect-ratio: 16/9; min-block-size: 200px; border: 0; }
 .reading-body { font-size: 1.06rem; line-height: 1.75; overflow-wrap: anywhere; }

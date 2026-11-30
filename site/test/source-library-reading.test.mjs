@@ -96,6 +96,21 @@ test("official video entries use verified player URLs and stay at the reading an
   }
 });
 
+test("YouTube watch, share and official embed addresses resolve to the same player and fallback", t => {
+  const { entry, read } = approvedReading(t);
+  for (const url of [
+    "https://www.youtube.com/watch?v=M7lc1UVf-VE",
+    "https://youtu.be/M7lc1UVf-VE?si=example",
+    "https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?autoplay=1",
+    "https://www.youtube.com/embed/M7lc1UVf-VE",
+  ]) {
+    entry.videos = [{ title: "Official clip", url, embed: "youtube" }];
+    const [video] = read().articlePages[0].leadVideos;
+    assert.equal(video.playerUrl, "https://www.youtube-nocookie.com/embed/M7lc1UVf-VE");
+    assert.equal(video.url, "https://www.youtube.com/watch?v=M7lc1UVf-VE");
+  }
+});
+
 test("link-only entries retain official links and reject unsafe URLs or mismatched embed providers", t => {
   const { entry, read } = approvedReading(t);
   entry.scope = "link";

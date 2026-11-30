@@ -60,6 +60,17 @@ function essayParagraphs(entry, locale) {
   return paragraphs;
 }
 
+function youtubeVideoId(url) {
+  const youtube = ["www.youtube.com", "youtube.com"].includes(url.hostname);
+  if (youtube && url.pathname === "/watch" && url.searchParams.getAll("v").length === 1) {
+    return url.searchParams.get("v");
+  }
+  if (url.hostname === "youtu.be") return url.pathname.match(/^\/([\w-]{11})\/?$/)?.[1];
+  if (youtube || url.hostname === "www.youtube-nocookie.com") {
+    return url.pathname.match(/^\/embed\/([\w-]{11})\/?$/)?.[1];
+  }
+}
+
 function articleVideos(entry) {
   if (entry.videos === undefined) return [];
   if (!Array.isArray(entry.videos)) throw new Error(`Invalid source-library videos: ${entry.id}`);
@@ -73,15 +84,16 @@ function articleVideos(entry) {
     }
     const url = URL.parse(record.url);
     if (url?.protocol !== "https:" || url.username || url.password || url.port) throw invalid();
+    let officialUrl = url.href;
     let playerUrl;
     if (record.embed === "youtube") {
-      const videoId = ["www.youtube.com", "youtube.com"].includes(url.hostname) && url.pathname === "/watch" &&
-          url.searchParams.getAll("v").length === 1 ? url.searchParams.get("v") : null;
+      const videoId = youtubeVideoId(url);
       if (!videoId || !/^[\w-]{11}$/.test(videoId)) throw invalid();
+      officialUrl = `https://www.youtube.com/watch?v=${videoId}`;
       playerUrl = `https://www.youtube-nocookie.com/embed/${videoId}`;
     }
     return { id: `source-video-${entry.id}-${index + 1}`, title: record.title.trim(),
-      url: url.href, after: record.after, playerUrl };
+      url: officialUrl, after: record.after, playerUrl };
   });
 }
 
