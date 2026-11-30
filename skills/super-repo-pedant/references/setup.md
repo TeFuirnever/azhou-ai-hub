@@ -36,7 +36,7 @@ git --version
 rg --version
 ```
 
-If Python, Git, or ripgrep is missing, install it with the operating system's package manager. Keep the install outside the skill directory; do not modify global agent or harness configuration.
+If Python or Git is missing, install it with the operating system's package manager. Ripgrep is optional and helps with text and stale-path searches. Keep installations outside the skill directory.
 
 ## Verify the bundled scripts
 
