@@ -56,6 +56,10 @@ if (toc) {
     lastChapter = chapterAtReadingLine() ?? lastChapter;
   }, { passive: true });
   language.addEventListener("click", () => {
+    const subsection = [...document.querySelectorAll(".reading-body [id]:not(h2)")]
+      .find(element => `#${encodeURIComponent(element.id)}` === location.hash);
+    const top = subsection?.getBoundingClientRect().top;
+    if (top >= 0 && top < innerHeight) return;
     const chapter = chapterAtReadingLine() ?? lastChapter;
     if (chapter) language.hash = chapter.link.hash;
   }, { capture: true });

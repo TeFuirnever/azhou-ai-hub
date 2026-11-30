@@ -98,12 +98,12 @@ function articleViews(entry) {
   return ["en", "zh"].flatMap(locale => {
     const shared = { ...entry, locale, essay: essayParagraphs(entry, locale) };
     const originalView = {
-      ...shared, path: original[locale], alternate: original, searchable: !translation || locale === "en",
+      ...shared, path: original[locale], alternate: original,
       readingLanguage: entry.lang, readingViews: translation ? { original: original[locale], chinese: chinese[locale] } : null,
     };
     if (!translation) return [originalView];
     return [originalView, {
-      ...shared, path: chinese[locale], alternate: chinese, searchable: locale === "zh",
+      ...shared, path: chinese[locale], alternate: chinese,
       readingViews: originalView.readingViews, readingLanguage: "zh-CN", translationCredit: translation.credit,
       readingBody: translation.body, sections: translation.sections,
     }];
@@ -120,6 +120,6 @@ module.exports = {
   channels,
   sourcePages: channels.flatMap((source) => localized(source, `/library/sources/${source.id}/`)),
   articlePages: entries.flatMap(articleViews),
-  searchRows: entries.map(({ id, title, published, kind, sources, note, noteEn, translation_zh }) =>
-    ({ id, title, published, kind, sources, note, noteEn, translated: Boolean(translation_zh) })),
+  searchRows: entries.map(({ id, title, published, kind, sources, note, noteEn }) =>
+    ({ id, title, published, kind, sources, note, noteEn })),
 };

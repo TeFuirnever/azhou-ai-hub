@@ -15,7 +15,7 @@ eleventyComputed:
     zh: "{{ entry.alternate.zh }}"
 ---
 {% set zh = lang == 'zh' %}
-<article class="wrap library-article"{% if entry.searchable %} data-pagefind-body{% endif %}>
+<article class="wrap library-article" data-pagefind-body>
   <header class="article-heading">
     {% set other = 'en' if zh else 'zh' %}
     <a id="library-return" data-pagefind-ignore data-catalog-return="library" href="{{ site.routes[lang].library | url }}"

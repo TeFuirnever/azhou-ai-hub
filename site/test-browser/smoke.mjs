@@ -567,6 +567,23 @@ try {
 
     const archived = library.entries.find(entry => entry.scope === "full");
     if (archived) {
+      const article = `${path}articles/${archived.id}/`;
+      await check(`${lang}: language switch preserves a visible subsection link`, { width: 1200 }, article, async page => {
+        const fragment = await page.evaluate(`(() => {
+          const subsection = document.querySelector(".reading-body :is(h3, h4)[id]");
+          if (!subsection) return "";
+          location.hash = subsection.id;
+          return location.hash;
+        })()`);
+        if (!fragment) return;
+        await until(() => page.evaluate(`document.querySelector(".reading-body :target")?.getBoundingClientRect().top >= 0`),
+          "The subsection is visible");
+        const other = lang === "en" ? "zh" : "en";
+        await page.click("#switch-language");
+        await until(() => page.evaluate(`document.documentElement.lang === ${JSON.stringify(other === "zh" ? "zh-CN" : "en")}
+          && location.hash === ${JSON.stringify(fragment)}`), "Language switch keeps the exact subsection");
+      });
+
       const search = `?q=${encodeURIComponent(archived.title)}#results-title`;
       await check(`${lang}: reloading a translated reading chapter keeps the return context`, { width }, path + search, async page => {
         await until(async () => (await page.attributes("#library-status"))["data-state"] === "done", "Archived text appears in the list");

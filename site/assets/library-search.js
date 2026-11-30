@@ -10,6 +10,8 @@ const resultLinks = new Map(Array.from(rows, ([id, row]) => {
   return [id, { link, path: link.getAttribute("href") }];
 }));
 const zh = form.dataset.locale === "zh";
+const listRoot = zh ? "/zh/library/" : "/library/";
+const sitePrefix = new URL(form.getAttribute("action"), location.href).pathname.slice(0, -listRoot.length);
 const query = form.elements.namedItem("q");
 const endDate = form.elements.namedItem("to");
 const filterDetails = document.getElementById("library-filter-details");
@@ -36,8 +38,8 @@ function renderResults(matches) {
     const row = rows.get(id);
     const { link, path } = resultLinks.get(id);
     const text = match.excerpt;
-    const alternate = match.locale && (match.locale === "zh") !== zh && byId.get(id).translated;
-    link.setAttribute("href", path + (alternate ? (zh ? "original/" : "translation/") : ""));
+    link.setAttribute("href", match.path ? sitePrefix + match.path : path);
+    link.toggleAttribute("data-return-to-listing-locale", Boolean(match.path) && match.locale !== form.dataset.locale);
     const existing = row.querySelector("[data-excerpt]");
     if (text && !existing) {
       const excerpt = document.createElement("p");
@@ -180,13 +182,14 @@ async function search(updateUrl = true) {
       if (current !== sequence) return;
       for (const result of hits) {
         const path = new URL(result.url, location.origin).pathname;
-        const article = path.match(/(\/zh)?\/library\/articles\/([a-f0-9]{24})\/$/);
+        const article = path.match(/((\/zh)?\/library\/articles\/([a-f0-9]{24})\/(?:(original|translation)\/)?)$/);
         if (!article) continue;
-        const [, chinesePath, id] = article;
+        const [, articlePath, chinesePath, id, variant] = article;
         const locale = chinesePath ? "zh" : "en";
-        if (eligible(byId.get(id)) && (!matches.has(id) || locale === form.dataset.locale)) {
+        const preference = (locale === form.dataset.locale ? 2 : 0) + (variant ? 0 : 1);
+        if (eligible(byId.get(id)) && preference > (matches.get(id)?.preference ?? -1)) {
           const excerpt = new DOMParser().parseFromString(result.excerpt, "text/html");
-          matches.set(id, { excerpt: excerpt.body.textContent, locale });
+          matches.set(id, { excerpt: excerpt.body.textContent, locale, path: articlePath, preference });
         }
       }
     } catch {
@@ -196,9 +199,14 @@ async function search(updateUrl = true) {
   if (current !== sequence) return;
   clearTimeout(pending);
   for (const entry of entries) {
-    const text = normalize(`${entry.title} ${entry.note} ${entry.noteEn}`);
-    if (eligible(entry) && !matches.has(entry.id) && (!term || text.includes(term))) {
-      matches.set(entry.id, { excerpt: term ? (zh ? entry.note : entry.noteEn) : "" });
+    if (!eligible(entry) || matches.has(entry.id)) continue;
+    const localNote = zh ? entry.note : entry.noteEn;
+    const otherNote = zh ? entry.noteEn : entry.note;
+    if (!term || normalize(`${entry.title} ${localNote}`).includes(term)) {
+      matches.set(entry.id, { excerpt: term ? localNote : "" });
+    } else if (normalize(otherNote).includes(term)) {
+      matches.set(entry.id, { excerpt: otherNote, locale: zh ? "en" : "zh",
+        path: `${zh ? "" : "/zh"}/library/articles/${entry.id}/` });
     }
   }
   const heading = filtered ? (zh ? "搜索结果" : "Search results") : (zh ? "选文" : "Selections");

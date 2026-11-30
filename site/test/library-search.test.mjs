@@ -186,12 +186,19 @@ test("undo clear survives reload and a language switch", async t => {
 test("a bilingual result opens the matched reading version and restores its usual link after clearing", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const zhHit = { data: async () => ({ url: `/zh/library/articles/${a}/`, excerpt: "中文试读" }) };
-  const page = await libraryPage({ index: { search: async () => ({ results: [zhHit] }) } });
+  const enHit = { data: async () => ({ url: `/library/articles/${a}/translation/`, excerpt: "中文试读" }) };
+  const page = await libraryPage({ index: { search: async term => ({
+    results: term === "中文导读" ? [zhHit] : [zhHit, enHit],
+  }) } });
   page.submit("中文试读");
   await flush();
   assert.deepEqual(page.ids(), [a]);
   const link = () => page.results.querySelector(`[data-entry-id="${a}"] h3 a`).getAttribute("href");
   assert.match(link(), /\/translation\/$/);
+  page.submit("中文导读");
+  await flush();
+  assert.match(link(), /\/zh\/library\/articles\//);
+  assert.ok(page.results.querySelector(`[data-entry-id="${a}"] h3 a`).hasAttribute("data-return-to-listing-locale"));
   page.reset.click();
   await flush();
   assert.match(link(), new RegExp(`/${a}/$`));

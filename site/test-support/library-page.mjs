@@ -6,7 +6,7 @@ import { calls, configure } from "./pagefind-fixture.mjs";
 
 export const entries = [
   { id: "a".repeat(24), title: "Alpha release", note: "Alpha 中文导读", noteEn: "Alpha reading note",
-    published: "2026-11-20", sources: ["alpha"], kind: "article", sourceName: "Alpha", lang: "en", scope: "link", translated: true },
+    published: "2026-11-20", sources: ["alpha"], kind: "article", sourceName: "Alpha", lang: "en", scope: "link" },
   { id: "b".repeat(24), title: "Beta research", note: "Beta 中文导读", noteEn: "Beta reading note",
     published: "2026-11-21", sources: ["beta"], kind: "research", sourceName: "Beta", lang: "en", scope: "link" },
   { id: "c".repeat(24), title: "Gamma update", note: "Gamma 中文导读", noteEn: "Gamma reading note",
