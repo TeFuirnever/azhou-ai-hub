@@ -28,7 +28,7 @@ UPSTREAM_LICENSE_SHA256 = "bb7e12e91fecef43024111123ff784cec6c485585561d8b552557
 
 PINNED_SHA256 = {
     "LICENSE": "bb7e12e91fecef43024111123ff784cec6c485585561d8b552557c0173b3ed29",
-    "SKILL.md": "cb2e0139339802a937c730209686699813760aeffd24acbffc91a649bf1a5dc1",
+    "SKILL.md": "32354a0e617f6c465356325f490ce30e8b3166e9b6b2d1cfcd3d791cb77a4f1c",
     "THIRD_PARTY_LICENSES.md": "ad931154e2f91bf545fc9c442666a2159aa56c0af3cca0b7246e02c6efeab6ba",
     "assets/example-arc-diagram-dark.html": "acd6b0c9d174b7d915d1e4e1a98a6019c30b02b8e5264f53f4ef2657dcbde77e",
     "assets/example-arc-diagram-full.html": "e785227378c5bde8a09d323ba743cf0f53b8dccb5e029325e99cccaed6a8f669",
@@ -289,9 +289,9 @@ PINNED_SHA256 = {
     "references/primitive-terminal.md": "7b52c2fb229c822a60b0061caa64ae6a68aacd4f1c22a1a98d1d0eaaa2333b55",
     "references/primitives-core.md": "601305baed49217870dda15a0ebc879a6a560608cb63fe2108aaebee1abefbc9",
     "references/profiles.md": "8afea09015a456b218287f08a2e9ac44bb50f6a9ebd2a7c1487bd774e89f9016",
-    "references/provenance.md": "6a3ecc1b0851d926118c925faa1975f9a3cba48bd90977683658e9cf0e417950",
+    "references/provenance.md": "f6bb4993aff143d308a9930bbfe7ec19662500017bc8efb5fe45d521beed81cd",
     "references/semantic-patterns.md": "be3e828fbbf0479f2cd651dc08413481ba695eb9f249a5cf9af72b7860e364db",
-    "references/setup.md": "838695a9552f42a9ca8d865d07afa2c76859d7b46b7783f74017d0ff25bddd54",
+    "references/setup.md": "a9fa04c9d739f2e1a6599f5028a18be2df2c2e0775003dc1d7618fba8fbf9d52",
     "references/style-guide.md": "320881ec802004384c09ce4f4f087b9242d926b08071d6b908160e14c707d155",
     "references/type-architecture-delta.md": "e5813f26e1fb924863efe70db36f112e1b9570e47335d7f6fa6e46473136e4e5",
     "references/type-architecture.md": "28260c9c0a72fe17ddf6eed7b1fff01c04f58f62bbb7147c45372574c9e38eea",

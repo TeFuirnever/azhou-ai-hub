@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1]
 SKILL = ROOT / "skills" / "super-arch-doc"
 SCAN_FILES = [SKILL / "SKILL.md", SKILL / "references" / "templates" / "PROVENANCE.md"]
-SCRIPT_REF = re.compile(r"`((?:<skill-dir>/)?scripts/[\w./-]+\.py)")
+SCRIPT_REF = re.compile(r"`(?:python )?((?:<skill-dir>/)?scripts/[\w./-]+\.py)")
 
 
 class ArchDocScriptPathTest(unittest.TestCase):

@@ -21,7 +21,7 @@ The capability baseline at the locked commit is the complete diagram pipeline: 5
 
 ## Azhou-maintained adaptation
 
-- vendors every upstream file byte-identically from the pinned commit — all 70 reference pages, all 242 assets, all 8 scripts, the upstream `LICENSE` and the upstream `THIRD_PARTY_LICENSES.md` are unmodified; `SKILL.md` keeps the upstream body verbatim below the title and carries only the packaging increments listed here (the upstream `SKILL.md` SHA-256 above identifies the unmodified source);
+- vendors the reference pages, assets, scripts and licenses from the pinned commit; `SKILL.md` includes local guidance for file paths and skipped visual reviews (the upstream `SKILL.md` SHA-256 above identifies the unmodified source);
 - narrows frontmatter to the neutral `name`, `description`, and `invocation` contract; the upstream `license: MIT` key and the `metadata.version "2.6"` field move into this record;
 - adds the Azhou identity anchor, the brand protocol, and the stable receipt (`super-diagram-design.receipt.v1`);
 - adds [setup.md](setup.md) recording the Python 3 runtime baseline and the optional Playwright export/preview boundary that the upstream assumes preinstalled;

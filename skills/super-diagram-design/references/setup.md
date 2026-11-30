@@ -17,10 +17,10 @@ Everything else is dependency-free: `self_check.py`, `verify_geometry.py`, `expo
 
 ## Verification
 
-Run the packaged self-check on any generated or imported diagram, from the installed skill directory:
+Run the packaged self-check on any generated or imported diagram, from the installed skill directory. Use an absolute path for a diagram outside that directory; relative paths resolve from the current shell directory.
 
 ```bash
-python scripts/self_check.py my-diagram.html
+python scripts/self_check.py /absolute/path/to/my-diagram.html
 ```
 
 A passing self-check exits 0; a truncated, mojibake, unsafe or out-of-viewBox file exits non-zero with named findings. `scripts/verify_geometry.py <file>` checks the connector/label geometry contract on top of it.
