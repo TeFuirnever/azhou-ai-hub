@@ -60,6 +60,50 @@ function essayParagraphs(entry, locale) {
   return paragraphs;
 }
 
+function articleVideos(entry) {
+  if (entry.videos === undefined) return [];
+  if (!Array.isArray(entry.videos)) throw new Error(`Invalid source-library videos: ${entry.id}`);
+  return entry.videos.map((record, index) => {
+    const invalid = () => new Error(`Invalid source-library video: ${entry.id}/${index + 1}`);
+    if (!record || typeof record.title !== "string" || !record.title.trim() ||
+        typeof record.url !== "string" ||
+        (record.after !== undefined && (typeof record.after !== "string" || !/^[\w.:-]+$/.test(record.after))) ||
+        (record.embed !== undefined && record.embed !== "youtube")) {
+      throw invalid();
+    }
+    const url = URL.parse(record.url);
+    if (url?.protocol !== "https:" || url.username || url.password || url.port) throw invalid();
+    let playerUrl;
+    if (record.embed === "youtube") {
+      const videoId = ["www.youtube.com", "youtube.com"].includes(url.hostname) && url.pathname === "/watch" &&
+          url.searchParams.getAll("v").length === 1 ? url.searchParams.get("v") : null;
+      if (!videoId || !/^[\w-]{11}$/.test(videoId)) throw invalid();
+      playerUrl = `https://www.youtube-nocookie.com/embed/${videoId}`;
+    }
+    return { id: `source-video-${entry.id}-${index + 1}`, title: record.title.trim(),
+      url: url.href, after: record.after, playerUrl };
+  });
+}
+
+function afterReadingAnchors(html, videos) {
+  if (!html || !videos.some(video => video.after)) return { leadVideos: videos, bodyParts: [{ html }] };
+  const { document } = parseHTML(`<article>${html}</article>`);
+  const parts = [];
+  const placed = new Set();
+  let text = "";
+  for (const node of document.firstElementChild.childNodes) {
+    text += node.toString();
+    const attached = node.id ? videos.filter(video => video.after === node.id && !placed.has(video)) : [];
+    if (attached.length) {
+      parts.push({ html: text, videos: attached });
+      attached.forEach(video => placed.add(video));
+      text = "";
+    }
+  }
+  parts.push({ html: text });
+  return { leadVideos: videos.filter(video => !placed.has(video)), bodyParts: parts };
+}
+
 const sources = Object.entries(release.sources).map(([id, record]) => ({ id, ...record }));
 const entries = stamp ? release.articles.map((entry) => {
   if (!/^[a-f0-9]{24}$/.test(entry.id) || !["full", "link"].includes(entry.scope) ||
@@ -93,17 +137,21 @@ function articleViews(entry) {
   const path = `/library/articles/${entry.id}/`;
   const original = { en: path, zh: "/zh" + path };
   const translation = chineseTranslation(entry);
+  const videos = articleVideos(entry);
+  const originalBody = afterReadingAnchors(entry.readingBody, videos);
+  const translatedBody = translation && afterReadingAnchors(translation.body, videos);
+  const hasVideoPlayer = videos.some(video => video.playerUrl);
   if (translation) original.zh += "original/";
   const chinese = { en: path + "translation/", zh: "/zh" + path };
   return ["en", "zh"].flatMap(locale => {
-    const shared = { ...entry, locale, essay: essayParagraphs(entry, locale) };
+    const shared = { ...entry, locale, essay: essayParagraphs(entry, locale), hasVideoPlayer };
     const originalView = {
-      ...shared, path: original[locale], alternate: original,
+      ...shared, ...originalBody, path: original[locale], alternate: original,
       readingLanguage: entry.lang, readingViews: translation ? { original: original[locale], chinese: chinese[locale] } : null,
     };
     if (!translation) return [originalView];
     return [originalView, {
-      ...shared, path: chinese[locale], alternate: chinese,
+      ...shared, ...translatedBody, path: chinese[locale], alternate: chinese,
       readingViews: originalView.readingViews, readingLanguage: "zh-CN", translationCredit: translation.credit,
       readingBody: translation.body, sections: translation.sections,
     }];

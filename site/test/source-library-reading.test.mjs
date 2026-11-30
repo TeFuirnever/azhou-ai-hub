@@ -77,3 +77,39 @@ test("translation rejects stale source bindings, invalid bytes, and mismatched c
   entry.sections = [{ id: "elsewhere", title: "Elsewhere" }];
   assert.throws(read, /chapters must match/);
 });
+
+test("official video entries use verified player URLs and stay at the reading anchor in both languages", t => {
+  const { entry, read } = approvedReading(t);
+  entry.videos = [
+    { title: "A clip", url: "https://www.youtube.com/watch?v=M7lc1UVf-VE&autoplay=1",
+      embed: "youtube", after: "opening" },
+    { title: "Another clip", url: "https://publisher.example/video", after: "absent" },
+  ];
+  for (const view of read().articlePages) {
+    assert.equal(view.hasVideoPlayer, true);
+    assert.equal(view.leadVideos.length, 1);
+    assert.equal(view.leadVideos[0].url, "https://publisher.example/video");
+    assert.equal(view.leadVideos[0].playerUrl, undefined);
+    assert.match(view.bodyParts[0].html, /<h2 id="opening">/);
+    assert.equal(view.bodyParts[0].videos[0].playerUrl, "https://www.youtube-nocookie.com/embed/M7lc1UVf-VE");
+    assert.match(view.bodyParts[1].html, /<p>/);
+  }
+});
+
+test("link-only entries retain official links and reject unsafe URLs or mismatched embed providers", t => {
+  const { entry, read } = approvedReading(t);
+  entry.scope = "link";
+  for (const key of ["body_file", "body_sha256", "translation_zh"]) delete entry[key];
+  entry.videos = [{ title: "Official clip", url: "https://publisher.example/video" }];
+  const view = read().articlePages[0];
+  assert.equal(view.hasVideoPlayer, false);
+  assert.equal(view.leadVideos[0].url, "https://publisher.example/video");
+  for (const record of [
+    { title: "Unsafe", url: "javascript:void(0)" },
+    { title: "Spoof", url: "https://youtube.com.example/watch?v=M7lc1UVf-VE", embed: "youtube" },
+    { title: "Ambiguous", url: "https://youtube.com/watch?v=M7lc1UVf-VE&v=7cjVj1ZyzyE", embed: "youtube" },
+  ]) {
+    entry.videos = [record];
+    assert.throws(read, /Invalid source-library video/);
+  }
+});

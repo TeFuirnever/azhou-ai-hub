@@ -14,6 +14,7 @@ eleventyComputed:
     en: "{{ entry.alternate.en }}"
     zh: "{{ entry.alternate.zh }}"
 ---
+{% from "article-videos.njk" import articleVideos %}
 {% set zh = lang == 'zh' %}
 <article class="wrap library-article" data-pagefind-body>
   <header class="article-heading">
@@ -69,13 +70,20 @@ eleventyComputed:
         {% for paragraph in entry.essay %}<p>{{ paragraph | escape }}</p>{% endfor %}
       </details>
       {% endif %}
+      {{ articleVideos(entry.leadVideos, zh) }}
       {% if entry.readingBody %}
       {% if entry.translationCredit %}
       <p class="entry-meta">{{ '译者' if zh else 'Translated by' }} <span lang="zh-CN">{{ entry.translationCredit | escape }}</span></p>
       {% endif %}
-      <div class="reading-body" lang="{{ entry.readingLanguage | escape }}">{{ entry.readingBody | safe }}</div>
+      <div class="reading-body" lang="{{ entry.readingLanguage | escape }}">
+        {%- for part in entry.bodyParts -%}
+          {{ part.html | safe }}
+          {{ articleVideos(part.videos, zh) }}
+        {%- endfor -%}
+      </div>
       {% endif %}
     </div>
   </div>
   {% if entry.readingBody or entry.essay.length %}<script type="module" src="{{ '/assets/article-reading.js' | url }}"></script>{% endif %}
+  {% if entry.hasVideoPlayer %}<script type="module" src="{{ '/assets/article-video.js' | url }}"></script>{% endif %}
 </article>

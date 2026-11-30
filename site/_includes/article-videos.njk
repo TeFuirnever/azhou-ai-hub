@@ -1,0 +1,18 @@
+{% macro articleVideos(videos, zh) -%}
+  {% for video in videos %}
+  <figure class="library-video" data-pagefind-ignore>
+    <figcaption>{{ video.title | escape }}</figcaption>
+    <div class="library-actions">
+      {% if video.playerUrl %}
+      <button type="button" class="btn btn-outline" hidden aria-expanded="false" aria-controls="{{ video.id }}"
+        data-video-toggle data-player-url="{{ video.playerUrl | escape }}"
+        data-player-title="{{ video.title | escape }}"
+        data-player-open="{{ '加载 YouTube 播放器' if zh else 'Load YouTube player' }}"
+        data-player-close="{{ '收起播放器' if zh else 'Close player' }}">{{ '加载 YouTube 播放器' if zh else 'Load YouTube player' }}</button>
+      {% endif %}
+      <a href="{{ video.url | escape }}">{{ '去官方页面观看' if zh else 'Watch at the original source' }}</a>
+    </div>
+    {% if video.playerUrl %}<div id="{{ video.id }}" data-video-player hidden></div>{% endif %}
+  </figure>
+  {% endfor %}
+{%- endmacro %}
