@@ -136,13 +136,13 @@ git clone --depth 1 --branch "$TAG" https://github.com/TeFuirnever/azhou-ai-hub 
 
 Set `SKILLS_HOME` to the parent directory of the installed skill. Use the destination shown by the package manager. The comparison reports changed and extra files. Release notes list the affected skills, and the tag snapshot supplies the reference files.
 
-**Receipt-backed verification (checkout-assisted path only).** The checkout-assisted `setup --apply` writes a managed receipt whose digests `doctor` re-checks on demand:
+**Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you also specify `--managed --receipt`; ordinary setup does not. To check the installed skill and any managed receipts in the target, run:
 
 ~~~bash
 python scripts/azhou_hub.py doctor --skill <skill-name> --target "$SKILLS_HOME" --json
 ~~~
 
-`doctor` fails closed when the source, target or installed content has drifted from the receipt. The receipt integrity digest detects accidental corruption, not malicious rewriting.
+For a managed receipt, `doctor` fails closed when the source, target or installed content has drifted. If it reports no checkout-managed receipts, a matching installed skill alone does not establish managed ownership. The receipt integrity digest detects accidental corruption, not malicious rewriting. To create a managed receipt during installation, follow [checkout-assisted setup](#checkout-assisted-setup).
 
 The four Foundation Skills are portable UX wrappers around a local checkout. They do not bundle the repository CLI or infer a harness home. Invoke them while working in an Azhou AI Hub checkout or provide that checkout path explicitly; the Skill then runs the checkout's `scripts/azhou_hub.py`.
 
