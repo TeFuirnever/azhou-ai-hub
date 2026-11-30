@@ -33,14 +33,20 @@ const views = [...document.querySelectorAll("[data-reading-view]")];
 const readingNav = document.querySelector(".reading-views");
 const language = document.getElementById("switch-language");
 
-function chapterAtReadingLine() {
+function chapterAtReadingLine(preferVisibleAnchor = false) {
   const header = readingNav ?? document.querySelector(".site-head");
-  const line = Math.max(0, header.getBoundingClientRect().bottom) + 48;
+  const edge = Math.max(0, header.getBoundingClientRect().bottom);
+  if (preferVisibleAnchor) {
+    const selected = chapters.find(({ link }) => link.hash === location.hash);
+    const top = selected?.heading?.getBoundingClientRect().top;
+    if (top >= edge - 2 && top < innerHeight) return selected;
+  }
+  const line = edge + 48;
   return chapters.findLast(({ heading }) => heading && heading.getBoundingClientRect().top <= line);
 }
 
 function updateReadingLinks() {
-  const chapter = chapterAtReadingLine();
+  const chapter = chapterAtReadingLine(true);
   for (const view of views) view.hash = chapter?.link.hash ?? "";
 }
 
