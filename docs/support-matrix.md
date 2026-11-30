@@ -102,7 +102,7 @@ Official website support is limited to Google Chrome and Safari on desktop. Brow
 
 ## Operating system support (deterministic gate)
 
-The deterministic verification gate (`python scripts/verify.py`, Python 3.11+ standard library only) is enforced per operating system. This table covers the gate and the shipped runtime scripts; the harness rows above are OS-neutral claims about adapters and receipts and are not extended by it.
+The deterministic verification gate (`python scripts/verify.py`) requires Python 3.11+ and the pinned Pygments comment lexer from the [contributor setup](../CONTRIBUTING.md#start). This table covers the gate and the shipped runtime scripts. See the harness rows above for adapter and receipt support.
 
 | Surface | Linux | macOS | Windows |
 |---|---|---|---|

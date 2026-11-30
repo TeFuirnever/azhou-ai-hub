@@ -21,7 +21,7 @@
 
 ## Checklist
 
-- [ ] I ran <code>python3 scripts/verify.py</code>.
+- [ ] I ran <code>python scripts/verify.py</code> using the [contributor verification setup](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/CONTRIBUTING.md#start).
 - [ ] Runtime instructions and development-only benchmark material remain separate.
 - [ ] Both READMEs/support docs reflect material product or compatibility changes.
 - [ ] New dependencies or vendored assets include source, immutable version, license, notice, and update path.

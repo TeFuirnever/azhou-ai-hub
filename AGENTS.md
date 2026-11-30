@@ -57,10 +57,10 @@ Before merging or releasing a user-visible website, Skill, or CLI change to func
 
 Freeze writes during version-bound verification: capture HEAD, index, complete changed-file bytes, runtime and evaluator/input identities before and after. A concurrent edit, commit or rebase invalidates that version-bound verdict even if the command exits zero; preserve it and rerun on a stable isolated revision. Do not rerun an evaluator in its frozen evidence directory. See [worktree verification](docs/worktree-policy.md#single-writer-and-verification-freeze) and [evaluation rules](docs/skill-standard.md#41-evaluation-integrity).
 
-Run before handoff:
+Complete the [contributor verification setup](CONTRIBUTING.md#start). Before handoff, run the gate from the checkout root with that same Python environment.
 
 ```bash
-python3 scripts/verify.py
+python scripts/verify.py
 ```
 
 This runs repository policy, the [source comment ratchet](docs/decisions/source-comment-ratchet.md), the retired-surface reverse scan, Hub unit tests, package manifest/lifecycle suites, every registered benchmark-integrity suite, and working/staged Git whitespace checks. For Excalidraw runtime changes, also execute the render/export/visual gates in `skills/super-excalidraw-diagram/references/setup.md`.
