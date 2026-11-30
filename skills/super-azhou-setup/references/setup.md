@@ -31,13 +31,9 @@ Use the project directory as the working directory for a project-scoped install.
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-azhou.tgz --agent codex
-npx skills list --agent codex
-npx skills check --project super-ask-azhou
-npx skills update --project super-ask-azhou
-npx skills remove super-ask-azhou
 ~~~
 
-For a user-wide installation, add `--global` to `list` and `remove`, and replace `--project` with `--global` in `check` and `update`. The shared project Skill directory can be used by multiple agents. Name-based removal affects that shared copy. Check the remaining list and the destination after removal. The documented check syntax was verified with Skills CLI 1.9.0.
+Follow the Hub [upgrade and uninstall guide](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#upgrade-or-uninstall) for the installed skill and scope. Inspect the installed files before updating a user-wide copy. Skills CLI 1.9.1 can report that it is up to date even when those files have local edits. Before removing a shared copy, check which hosts use it. Verify the path after removal.
 
 ## Managed update
 
