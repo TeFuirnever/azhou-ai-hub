@@ -132,7 +132,7 @@ npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
 |---|---|---|
 | `super-azhou-info` | `info`、`version` | 只读报告项目、运行时、Git revision 和 dirty state。 |
 | `super-azhou-doctor` | `doctor` | 诊断仓库、显式安装 target 和宿主陈旧安装，不自动修复。可选的 Treehouse lease 检查只读取租约记录和 Git 登记，不修复池状态，见 [Treehouse 诊断](docs/foundations.md#treehouse-diagnostics)。`--verify` 的验证子进程限时 10 分钟，有输出时会报告最后一行。 |
-| `super-azhou-setup` | `setup`、`repair`、`migrate`、`uninstall` | 先 dry-run。安装时绑定已核对的计划；修复、迁移和卸载在执行时重新检查当前状态。 |
+| `super-azhou-setup` | `setup`、`repair`、`migrate`、`uninstall` | 先 dry-run。安装时绑定已核对的计划；修复、迁移和卸载需要受管理收据，并在执行时重新检查当前状态。 |
 | `super-azhou-verify` | `verify` | 运行可公开复现的仓库完整性 gate：gate 输出中捕获到的 Foundation setup JSON 结果，若格式损坏、被截断，或状态不是 `pass`/`dry_run`，整个判定即为红（不通过）。 |
 
 ~~~bash
