@@ -790,6 +790,9 @@ a:has(.doc-ext-arrow) { text-decoration: none; }
   background: var(--az-bg);
   border-block-end: 1px solid var(--az-border-2);
 }
+@media (max-width: 45.999rem) {
+  .reading-views { inset-block-start: 0; }
+}
 .reading-views :is(a, span) {
   display: flex;
   align-items: center;

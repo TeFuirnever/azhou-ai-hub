@@ -183,6 +183,20 @@ test("undo clear survives reload and a language switch", async t => {
   assert.deepEqual(translated.ids(), [a]);
 });
 
+test("a bilingual result opens the matched reading version and restores its usual link after clearing", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const zhHit = { data: async () => ({ url: `/zh/library/articles/${a}/`, excerpt: "中文试读" }) };
+  const page = await libraryPage({ index: { search: async () => ({ results: [zhHit] }) } });
+  page.submit("中文试读");
+  await flush();
+  assert.deepEqual(page.ids(), [a]);
+  const link = () => page.results.querySelector(`[data-entry-id="${a}"] h3 a`).getAttribute("href");
+  assert.match(link(), /\/translation\/$/);
+  page.reset.click();
+  await flush();
+  assert.match(link(), new RegExp(`/${a}/$`));
+});
+
 test("history restoration applies the saved query and filters while keeping its separate draft", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const page = await libraryPage();

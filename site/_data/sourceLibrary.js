@@ -120,6 +120,6 @@ module.exports = {
   channels,
   sourcePages: channels.flatMap((source) => localized(source, `/library/sources/${source.id}/`)),
   articlePages: entries.flatMap(articleViews),
-  searchRows: entries.map(({ id, title, published, kind, sources, note, noteEn }) =>
-    ({ id, title, published, kind, sources, note, noteEn })),
+  searchRows: entries.map(({ id, title, published, kind, sources, note, noteEn, translation_zh }) =>
+    ({ id, title, published, kind, sources, note, noteEn, translated: Boolean(translation_zh) })),
 };

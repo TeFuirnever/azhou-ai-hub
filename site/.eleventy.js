@@ -68,7 +68,7 @@ module.exports = function (eleventyConfig) {
     }
     if (library.entries.length) {
       execFileSync(join(__dirname, "node_modules", ".bin", "pagefind"),
-        ["--site", dir.output, "--glob", "**/library/articles/**/*.html"],
+        ["--site", dir.output, "--glob", "**/library/articles/**/*.html", "--force-language", "zh"],
         { stdio: "inherit" });
     }
   });

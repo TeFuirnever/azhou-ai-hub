@@ -5,6 +5,10 @@ const title = document.querySelector("#results-title");
 const entries = JSON.parse(document.querySelector("#library-data").textContent);
 const byId = new Map(entries.map((entry) => [entry.id, entry]));
 const rows = new Map(Array.from(results.children, (row) => [row.dataset.entryId, row]));
+const resultLinks = new Map(Array.from(rows, ([id, row]) => {
+  const link = row.querySelector("[data-catalog-link]");
+  return [id, { link, path: link.getAttribute("href") }];
+}));
 const zh = form.dataset.locale === "zh";
 const query = form.elements.namedItem("q");
 const endDate = form.elements.namedItem("to");
@@ -28,8 +32,12 @@ function renderResults(matches) {
     if (!matches.has(row.dataset.entryId)) row.remove();
   }
   let position = results.firstElementChild;
-  for (const [id, text] of matches) {
+  for (const [id, match] of matches) {
     const row = rows.get(id);
+    const { link, path } = resultLinks.get(id);
+    const text = match.excerpt;
+    const alternate = match.locale && (match.locale === "zh") !== zh && byId.get(id).translated;
+    link.setAttribute("href", path + (alternate ? (zh ? "original/" : "translation/") : ""));
     const existing = row.querySelector("[data-excerpt]");
     if (text && !existing) {
       const excerpt = document.createElement("p");
@@ -57,7 +65,7 @@ function renderResults(matches) {
 
 function loadIndex() {
   indexReady ??= import(form.dataset.index).then(async (index) => {
-    await index.options({ language: document.documentElement.lang.toLowerCase() });
+    await index.options({ language: "zh" });
     return index;
   }).catch((error) => {
     indexReady = undefined;
@@ -171,10 +179,14 @@ async function search(updateUrl = true) {
       const hits = await Promise.all(response.results.map((hit) => hit.data()));
       if (current !== sequence) return;
       for (const result of hits) {
-        const id = result.url.match(/\/library\/articles\/([a-f0-9]{24})(?:\/|$)/)?.[1];
-        if (eligible(byId.get(id))) {
+        const path = new URL(result.url, location.origin).pathname;
+        const article = path.match(/(\/zh)?\/library\/articles\/([a-f0-9]{24})\/$/);
+        if (!article) continue;
+        const [, chinesePath, id] = article;
+        const locale = chinesePath ? "zh" : "en";
+        if (eligible(byId.get(id)) && (!matches.has(id) || locale === form.dataset.locale)) {
           const excerpt = new DOMParser().parseFromString(result.excerpt, "text/html");
-          matches.set(id, excerpt.body.textContent);
+          matches.set(id, { excerpt: excerpt.body.textContent, locale });
         }
       }
     } catch {
@@ -186,7 +198,7 @@ async function search(updateUrl = true) {
   for (const entry of entries) {
     const text = normalize(`${entry.title} ${entry.note} ${entry.noteEn}`);
     if (eligible(entry) && !matches.has(entry.id) && (!term || text.includes(term))) {
-      matches.set(entry.id, term ? (zh ? entry.note : entry.noteEn) : "");
+      matches.set(entry.id, { excerpt: term ? (zh ? entry.note : entry.noteEn) : "" });
     }
   }
   const heading = filtered ? (zh ? "搜索结果" : "Search results") : (zh ? "选文" : "Selections");

@@ -1,7 +1,7 @@
 const toc = document.querySelector(".article-toc");
-const summary = toc.querySelector("summary");
+const summary = toc?.querySelector("summary");
 const wide = matchMedia("(min-width: 62rem)");
-const chapterLinks = [...toc.querySelectorAll("a")];
+const chapterLinks = [...(toc?.querySelectorAll("a") ?? [])];
 const chapters = chapterLinks.map(link => ({
   link, heading: document.getElementById(decodeURIComponent(link.hash.slice(1))),
 }));
@@ -13,9 +13,11 @@ function syncToc() {
   toc.open = wide.matches;
 }
 
-syncToc();
-wide.addEventListener("change", syncToc);
-summary.addEventListener("click", () => wide.removeEventListener("change", syncToc));
+if (toc) {
+  syncToc();
+  wide.addEventListener("change", syncToc);
+  summary.addEventListener("click", () => wide.removeEventListener("change", syncToc));
+}
 
 function markChapter() {
   for (const { link } of chapters) {
@@ -33,7 +35,7 @@ const language = document.getElementById("switch-language");
 
 function chapterAtReadingLine() {
   const header = readingNav ?? document.querySelector(".site-head");
-  const edge = header.getBoundingClientRect().bottom;
+  const edge = Math.max(0, header.getBoundingClientRect().bottom);
   const selected = chapters.find(({ link }) => link.hash === location.hash);
   const selectedTop = selected?.heading?.getBoundingClientRect().top;
   if (selectedTop >= edge - 2 && selectedTop < innerHeight) return selected;
@@ -46,13 +48,34 @@ function updateReadingLinks() {
   for (const view of views) view.hash = chapter?.link.hash ?? "";
 }
 
-language.addEventListener("click", () => {
-  if (!location.hash) language.hash = chapterAtReadingLine()?.link.hash ?? "";
-}, { capture: true });
+if (toc) {
+  let lastChapter;
+  window.addEventListener("scroll", () => {
+    lastChapter = chapterAtReadingLine() ?? lastChapter;
+  }, { passive: true });
+  language.addEventListener("click", () => {
+    const chapter = chapterAtReadingLine() ?? lastChapter;
+    if (chapter) language.hash = chapter.link.hash;
+  }, { capture: true });
+}
 
 if (readingNav) {
   updateReadingLinks();
   readingNav.addEventListener("focusin", updateReadingLinks);
   readingNav.addEventListener("pointerdown", updateReadingLinks);
   readingNav.addEventListener("click", updateReadingLinks, { capture: true });
+}
+
+const essay = document.querySelector(".article-essay");
+if (essay) {
+  const key = `hub-library-essay:${essay.dataset.articleId}`;
+  try {
+    essay.open = sessionStorage.getItem(key) === "1";
+  } catch {}
+  essay.addEventListener("toggle", () => {
+    try {
+      if (essay.open) sessionStorage.setItem(key, "1");
+      else sessionStorage.removeItem(key);
+    } catch {}
+  });
 }

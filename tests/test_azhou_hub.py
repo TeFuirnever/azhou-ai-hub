@@ -1385,6 +1385,26 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(str(receipt), applied["receipt"])
             self.assertTrue(receipt.is_file())
 
+    def test_managed_setup_rejects_a_default_receipt_owned_by_another_skill(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, target = self._fixture_repo(directory)
+            other = root / "skills" / "second"
+            other.mkdir()
+            (other / "SKILL.md").write_text("second\n", encoding="utf-8")
+            receipt = azhou_runtime_state.state_path(target, "hub", "receipts", "sample.json")
+            command = ["setup", "--target", str(target), "--mode", "copy", "--json"]
+            result, payload = self._json_main(command + ["--skill", "second", "--managed", "--receipt", str(receipt), "--apply"], root=root)
+            self.assertEqual(0, result, payload)
+            (target / "sample").mkdir()
+            (target / "sample" / "SKILL.md").write_bytes((source / "SKILL.md").read_bytes())
+            saved = receipt.read_bytes()
+
+            result, preview = self._json_main(command + ["--skill", "sample", "--managed"], root=root)
+            self.assertEqual(1, result, preview)
+            self.assertEqual("conflict", preview["skills"][0]["status"])
+            self.assertEqual(saved, receipt.read_bytes())
+            self.assertTrue((target / "second" / "SKILL.md").is_file())
+
     def test_setup_text_only_prompts_to_apply_when_there_is_work(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _, target = self._fixture_repo(directory)

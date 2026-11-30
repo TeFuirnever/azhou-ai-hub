@@ -811,6 +811,7 @@ def setup_skills(
                 or Path(receipt["target"]).resolve() != target
                 or Path(receipt["source_root"]).resolve() != (root / "skills").resolve()
                 or receipt["mode"] != mode
+                or receipt["skills"][0]["name"] != current_rows[0]["name"]
             ):
                 for row in current_rows:
                     row["status"] = "conflict"
