@@ -15,7 +15,7 @@ Benchmark reruns and evidence refreshes do not create a release unless they chan
 Before external distribution, check package-local rights in the [provenance ledger](integration-provenance.md). Azhou artwork is covered by the [asset notice](../assets/azhou/NOTICE.md).
 
 1. Update [CHANGELOG.md](../CHANGELOG.md), both READMEs and affected support/provenance documents.
-2. Run <code>python scripts/verify.py</code> from a clean checkout after installing the pinned comment lexer in the [contributor setup](../CONTRIBUTING.md#start) to reproduce the public integrity gate.
+2. From a clean checkout, activate the verification environment and run the public integrity gate using the [contributor setup](../CONTRIBUTING.md#start).
 3. Confirm required checks pass on a pull request and all review conversations are resolved.
 4. Use the manual “Draft release” workflow with the intended SemVer tag.
 5. Review generated notes, installation commands, breaking changes, skill digests and known limitations before publishing the draft.
