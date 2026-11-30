@@ -57,7 +57,7 @@ function renderResults(matches) {
 
 function loadIndex() {
   indexReady ??= import(form.dataset.index).then(async (index) => {
-    await index.options({ language: "zh" });
+    await index.options({ language: document.documentElement.lang.toLowerCase() });
     return index;
   }).catch((error) => {
     indexReady = undefined;
@@ -90,10 +90,10 @@ function syncReset() {
 
 function rememberDraft() {
   const draft = query.value;
-  const current = history.state?.librarySearchDraft;
-  if (draft === (current ?? appliedQuery)) return;
+  const state = history.state;
+  if (draft === (state?.librarySearchDraft ?? appliedQuery) && state?.librarySearchUndo === cleared) return;
   try {
-    history.replaceState({ ...history.state, librarySearchDraft: draft }, "");
+    history.replaceState({ ...state, librarySearchDraft: draft, librarySearchUndo: cleared }, "");
   } catch (error) {
     if (error.name !== "SecurityError") throw error;
   }
@@ -102,7 +102,7 @@ function rememberDraft() {
 languageLink.addEventListener("click", (event) => {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   try {
-    sessionStorage.setItem(languageDraftKey, JSON.stringify({ target: languageLink.href, draft: query.value }));
+    sessionStorage.setItem(languageDraftKey, JSON.stringify({ target: languageLink.href, draft: query.value, undo: cleared }));
   } catch {}
 });
 
@@ -110,7 +110,7 @@ function readLanguageDraft() {
   try {
     const transfer = JSON.parse(sessionStorage.getItem(languageDraftKey));
     sessionStorage.removeItem(languageDraftKey);
-    if (transfer?.target === location.href) return transfer.draft;
+    if (transfer?.target === location.href) return transfer;
   } catch {}
 }
 
@@ -122,6 +122,7 @@ async function search(updateUrl = true) {
   const [source, kind, from, to] = filters;
   syncReset();
   if (from && to && from > to) {
+    rememberDraft();
     endDate.setAttribute("aria-invalid", "true");
     endDate.setAttribute("aria-describedby", status.id);
     results.removeAttribute("aria-busy");
@@ -146,9 +147,9 @@ async function search(updateUrl = true) {
   if (updateUrl) {
     const next = location.pathname + (params.size ? "?" + params : "") + location.hash;
     if (next !== location.pathname + location.search + location.hash ||
-        history.state?.librarySearchDraft !== query.value) {
+        history.state?.librarySearchDraft !== query.value || history.state?.librarySearchUndo !== cleared) {
       try {
-        history.replaceState({ ...history.state, librarySearchDraft: query.value }, "", next);
+        history.replaceState({ ...history.state, librarySearchDraft: query.value, librarySearchUndo: cleared }, "", next);
       } catch (error) {
         if (error.name !== "SecurityError") throw error;
       }
@@ -239,9 +240,10 @@ reset.addEventListener("click", () => {
 });
 function restoreSearch() {
   const params = new URLSearchParams(location.search);
-  cleared = undefined;
+  const transfer = readLanguageDraft();
+  cleared = history.state?.librarySearchUndo ?? transfer?.undo;
   appliedQuery = params.get("q") ?? "";
-  query.value = history.state?.librarySearchDraft ?? readLanguageDraft() ?? appliedQuery;
+  query.value = history.state?.librarySearchDraft ?? transfer?.draft ?? appliedQuery;
   rememberDraft();
   restoreFilters(filterNames.map(name => params.get(name)));
   if (filterValues().some(Boolean)) filterDetails.open = true;

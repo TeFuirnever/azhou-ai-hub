@@ -15,7 +15,7 @@ eleventyComputed:
     zh: "{{ entry.alternate.zh }}"
 ---
 {% set zh = lang == 'zh' %}
-<article class="wrap library-article"{% if not zh %} data-pagefind-body{% endif %}>
+<article class="wrap library-article"{% if entry.searchable %} data-pagefind-body{% endif %}>
   <header class="article-heading">
     {% set other = 'en' if zh else 'zh' %}
     <a id="library-return" data-catalog-return="library" href="{{ site.routes[lang].library | url }}"
@@ -34,49 +34,48 @@ eleventyComputed:
     <h1 lang="{{ entry.lang | escape }}">{{ entry.title | escape }}</h1>
     {% if entry.author %}<p class="entry-meta">{{ entry.author | escape }}</p>{% endif %}
     <div class="library-actions" data-pagefind-ignore>
-      <a class="btn btn-primary" href="{{ entry.url | escape }}">{{ '前往官方原文' if zh else 'Read at the original source' }}</a>
+      <a class="btn {{ 'btn-outline' if entry.readingBody else 'btn-primary' }}" href="{{ entry.url | escape }}">{{ '查看官方原文' if zh else 'Read at the original source' }}</a>
       {% if entry.license %}<a href="{{ entry.license_url | escape }}">{{ entry.license | escape }}</a>{% endif %}
     </div>
   </header>
+  {% if entry.readingViews %}
+  <nav class="reading-views" aria-label="{{ '阅读版本' if zh else 'Reading version' }}" data-pagefind-ignore>
+    {% if entry.translationCredit %}
+    <a href="{{ entry.readingViews.original | url }}" data-reading-view>{{ '原文' if zh else 'Original text' }}</a>
+    <span aria-current="page">{{ '中文译文' if zh else 'Chinese translation' }}</span>
+    {% else %}
+    <span aria-current="page">{{ '原文' if zh else 'Original text' }}</span>
+    <a href="{{ entry.readingViews.chinese | url }}" data-reading-view>{{ '中文译文' if zh else 'Chinese translation' }}</a>
+    {% endif %}
+  </nav>
+  {% endif %}
   <div class="article-layout">
     {% if entry.scope == 'full' %}
     <details class="article-toc" data-pagefind-ignore>
       <summary>{{ '章节目录' if zh else 'Contents' }}</summary>
-      <ol lang="{{ entry.lang | escape }}">
+      <ol lang="{{ entry.readingLanguage | escape }}">
         {% for section in entry.sections %}<li><a href="#{{ section.id | escape }}">{{ section.title | escape }}</a></li>{% endfor %}
       </ol>
     </details>
-    <script>
-      const toc = document.querySelector(".article-toc");
-      const wide = matchMedia("(min-width: 62rem)");
-      const syncToc = () => {
-        if (toc.open && !wide.matches && toc.contains(document.activeElement)) toc.querySelector("summary").focus({ preventScroll: true });
-        toc.open = wide.matches;
-      };
-      syncToc();
-      toc.querySelector("summary").addEventListener("click", () => {
-        wide.removeEventListener("change", syncToc);
-      });
-      wide.addEventListener("change", syncToc);
-      const tocLinks = Array.from(toc.querySelectorAll('a[href^="#"]'));
-      const setCurrentToc = (hash) => {
-        for (const link of tocLinks) {
-          if (hash && link.getAttribute("href") === hash) link.setAttribute("aria-current", "location");
-          else link.removeAttribute("aria-current");
-        }
-      };
-      setCurrentToc(location.hash);
-      window.addEventListener("hashchange", () => setCurrentToc(location.hash));
-    </script>
     {% endif %}
     <div class="article-copy">
       <div class="reading-note">
-        <h2>{{ '自写导读' if zh else 'Reading note' }}</h2>
+        <h2>{{ '阿舟导读' if zh else 'Azhou’s reading note' }}</h2>
         <p>{{ (entry.note if zh else entry.noteEn) | escape }}</p>
       </div>
-      {% if entry.scope == 'full' %}
-      <div class="reading-body" lang="{{ entry.lang | escape }}">{{ entry.readingBody | safe }}</div>
+      {% if entry.essay.length %}
+      <details class="article-essay">
+        <summary>{{ '阿舟随笔' if zh else 'Azhou’s essay' }}</summary>
+        {% for paragraph in entry.essay %}<p>{{ paragraph | escape }}</p>{% endfor %}
+      </details>
+      {% endif %}
+      {% if entry.readingBody %}
+      {% if entry.translationCredit %}
+      <p class="entry-meta">{{ '译者' if zh else 'Translated by' }} <span lang="zh-CN">{{ entry.translationCredit | escape }}</span></p>
+      {% endif %}
+      <div class="reading-body" lang="{{ entry.readingLanguage | escape }}">{{ entry.readingBody | safe }}</div>
       {% endif %}
     </div>
   </div>
+  {% if entry.readingBody %}<script type="module" src="{{ '/assets/article-reading.js' | url }}"></script>{% endif %}
 </article>

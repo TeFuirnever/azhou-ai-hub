@@ -136,7 +136,7 @@ git clone --depth 1 --branch "$TAG" https://github.com/TeFuirnever/azhou-ai-hub 
 
 Set `SKILLS_HOME` to the parent directory of the installed skill. Use the destination shown by the package manager. The comparison reports changed and extra files. Release notes list the affected skills, and the tag snapshot supplies the reference files.
 
-**Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you also specify `--managed --receipt`; ordinary setup does not. Set `SKILL` to the installed package name, then check the skill and any managed receipts in the target:
+**Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you specify `--managed`; ordinary setup does not. Set `SKILL` to the installed package name, then check the skill and any managed receipts in the target:
 
 ~~~bash
 SKILL=super-ask-azhou
@@ -184,18 +184,16 @@ Use `--mode copy` for a standalone snapshot. Setup is idempotent and fails close
 To let this checkout later repair, switch or remove exactly what it installed, opt into a single-skill managed receipt:
 
 ~~~bash
-RECEIPT="$SKILLS_HOME/.azhou/hub/receipts/$SKILL.json"
-
 python scripts/azhou_hub.py setup \
-  --managed --receipt "$RECEIPT" \
+  --managed \
   --skill "$SKILL" --target "$SKILLS_HOME" --mode link --json
 
 python scripts/azhou_hub.py setup \
-  --managed --receipt "$RECEIPT" \
+  --managed \
   --skill "$SKILL" --target "$SKILLS_HOME" --mode link --apply --plan-id '<reviewed-planId>' --json
 ~~~
 
-The first command is still read-only. Keep the receipt: `repair`, same-target `migrate` between `link` and `copy`, and `uninstall` require it plus the same explicit `--target`. They fail closed if the source, target or installed content has drifted. The receipt integrity digest detects accidental corruption, not malicious rewriting. See the [foundation CLI contract](foundations.md).
+The first command previews the receipt path at `$SKILLS_HOME/.azhou/hub/receipts/$SKILL.json`. You can override the filename with `--receipt`. Keep the receipt: `repair`, same-target `migrate` between `link` and `copy`, and `uninstall` require it plus the same explicit `--target`. They fail closed if the source, target or installed content has drifted. The receipt integrity digest detects accidental corruption, not malicious rewriting. See the [foundation CLI contract](foundations.md).
 
 Existing checkout-managed receipts under the prior metadata root are migration sources only. Diagnose and copy them without deleting the source:
 
@@ -372,6 +370,8 @@ An agent session can run removal without an interactive confirmation. For a user
 For a manual copy, review local changes before replacing the whole skill directory with the intended snapshot. For an unmanaged symlink, update its source checkout and rerun verification.
 
 For a checkout-managed artifact, inspect before applying:
+
+Set `RECEIPT` to the exact path reported by Setup.
 
 ~~~bash
 python scripts/azhou_hub.py repair --receipt "$RECEIPT" --target "$SKILLS_HOME" --json

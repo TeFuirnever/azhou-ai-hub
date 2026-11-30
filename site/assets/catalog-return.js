@@ -138,9 +138,11 @@ function guideReturn() {
       location.assign(target.href);
     });
   });
-  language.addEventListener("click", event => {
-    if (sameTab(event)) sendContext(language, context);
-  });
+  for (const link of [language, ...document.querySelectorAll("[data-reading-view]")]) {
+    link.addEventListener("click", event => {
+      if (sameTab(event)) sendContext(link, context);
+    });
+  }
 }
 
 if (back) guideReturn();

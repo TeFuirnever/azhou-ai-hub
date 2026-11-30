@@ -55,7 +55,7 @@ layout: base.njk
       <h2 id="results-title">{{ '选文' if zh else 'Selections' }}</h2>
       {% if sourceLibrary.entries.length %}<p id="library-status" role="status"></p>{% endif %}
     </div>
-    <ul id="library-results" class="edition-list" data-catalog-list="library" data-query="library-query">
+    <ul id="library-results" class="edition-list" data-catalog-list="library" data-query="library-query" data-undo="librarySearchUndo">
       {% for item in sourceLibrary.entries %}{% include "library-item.njk" %}{% endfor %}
     </ul>
     {% if not sourceLibrary.entries.length %}<p>{{ '首批选文即将发布。现在可以先浏览官方来源，或订阅更新。' if zh else 'The first selections are coming soon. Browse the official sources or subscribe for updates.' }}</p>{% endif %}

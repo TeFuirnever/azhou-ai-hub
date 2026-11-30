@@ -2,6 +2,7 @@
 const { createHash } = require("node:crypto");
 const { existsSync, readFileSync } = require("node:fs");
 const { dirname, join, resolve } = require("node:path");
+const { parseHTML } = require("linkedom");
 const registeredSources = require("../library-content/sources.json");
 
 const preview = process.env.AZHOU_LIBRARY_PREVIEW === "1";
@@ -19,6 +20,46 @@ if ((approved || previewInput) && !Number.isFinite(Date.parse(stamp))) {
   throw new Error("The source-library edition needs a valid publication or preview timestamp");
 }
 
+function readEditionBody(file, hash, id) {
+  if (typeof file !== "string" || !/^[a-z0-9-]+\.html$/.test(file)) {
+    throw new Error(`Invalid source-library body filename: ${id}`);
+  }
+  const bytes = readFileSync(join(dirname(editionPath), file));
+  if (createHash("sha256").update(bytes).digest("hex") !== hash) {
+    throw new Error(`Source-library body hash mismatch: ${id}`);
+  }
+  return bytes.toString("utf8");
+}
+
+function chineseTranslation(entry) {
+  const record = entry.translation_zh;
+  if (!record) return null;
+  if (entry.scope !== "full" || /^zh(?:-|$)/i.test(entry.lang) ||
+      !entry.sections?.length || record.source_sha256 !== entry.body_sha256 ||
+      record.body_file === entry.body_file || typeof record.credit !== "string" || !record.credit.trim()) {
+    throw new Error(`Invalid Chinese translation approval: ${entry.id}`);
+  }
+  const body = readEditionBody(record.body_file, record.body_sha256, entry.id);
+  const { document } = parseHTML(`<article>${body}</article>`);
+  const sections = [...document.querySelectorAll("h2")].map(heading => ({
+    id: heading.id, title: heading.textContent.trim(),
+  }));
+  if (sections.length !== entry.sections.length ||
+      sections.some((section, index) => section.id !== entry.sections[index].id || !section.title)) {
+    throw new Error(`Chinese translation chapters must match the original: ${entry.id}`);
+  }
+  return { body, sections, credit: record.credit.trim() };
+}
+
+function essayParagraphs(entry, locale) {
+  const paragraphs = entry.essay?.[locale];
+  if (paragraphs === undefined) return [];
+  if (!Array.isArray(paragraphs) || paragraphs.some(text => typeof text !== "string" || !text.trim())) {
+    throw new Error(`Invalid source-library essay: ${entry.id}`);
+  }
+  return paragraphs;
+}
+
 const sources = Object.entries(release.sources).map(([id, record]) => ({ id, ...record }));
 const entries = stamp ? release.articles.map((entry) => {
   if (!/^[a-f0-9]{24}$/.test(entry.id) || !["full", "link"].includes(entry.scope) ||
@@ -30,14 +71,10 @@ const entries = stamp ? release.articles.map((entry) => {
   }
   let readingBody = "";
   if (entry.scope === "full") {
-    if (!/^[a-z0-9-]+\.html$/.test(entry.body_file) || entry.license !== "CC0 1.0") {
+    if (entry.license !== "CC0 1.0") {
       throw new Error(`Unexpected full-text content contract: ${entry.id}`);
     }
-    const bytes = readFileSync(join(dirname(editionPath), entry.body_file));
-    if (createHash("sha256").update(bytes).digest("hex") !== entry.body_sha256) {
-      throw new Error(`Source-library body hash mismatch: ${entry.id}`);
-    }
-    readingBody = bytes.toString("utf8");
+    readingBody = readEditionBody(entry.body_file, entry.body_sha256, entry.id);
   }
   return {
     ...entry, readingBody, first_published: stamp, noteEn: entry.note_en,
@@ -52,6 +89,27 @@ function localized(page, path) {
   return ["en", "zh"].map((lang) => ({ ...page, locale: lang, path: alternate[lang], alternate }));
 }
 
+function articleViews(entry) {
+  const path = `/library/articles/${entry.id}/`;
+  const original = { en: path, zh: "/zh" + path };
+  const translation = chineseTranslation(entry);
+  if (translation) original.zh += "original/";
+  const chinese = { en: path + "translation/", zh: "/zh" + path };
+  return ["en", "zh"].flatMap(locale => {
+    const shared = { ...entry, locale, essay: essayParagraphs(entry, locale) };
+    const originalView = {
+      ...shared, path: original[locale], alternate: original, searchable: !translation || locale === "en",
+      readingLanguage: entry.lang, readingViews: translation ? { original: original[locale], chinese: chinese[locale] } : null,
+    };
+    if (!translation) return [originalView];
+    return [originalView, {
+      ...shared, path: chinese[locale], alternate: chinese, searchable: locale === "zh",
+      readingViews: originalView.readingViews, readingLanguage: "zh-CN", translationCredit: translation.credit,
+      readingBody: translation.body, sections: translation.sections,
+    }];
+  });
+}
+
 const channels = sources.map((source) => ({
   ...source, entries: entries.filter((item) => item.sources.includes(source.id)),
 }));
@@ -61,7 +119,7 @@ module.exports = {
   featured: entries.find((entry) => entry.scope === "full"),
   channels,
   sourcePages: channels.flatMap((source) => localized(source, `/library/sources/${source.id}/`)),
-  articlePages: entries.flatMap((entry) => localized(entry, `/library/articles/${entry.id}/`)),
+  articlePages: entries.flatMap(articleViews),
   searchRows: entries.map(({ id, title, published, kind, sources, note, noteEn }) =>
     ({ id, title, published, kind, sources, note, noteEn })),
 };

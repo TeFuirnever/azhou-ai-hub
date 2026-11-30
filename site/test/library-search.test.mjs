@@ -162,6 +162,27 @@ test("typing a draft does not submit it and language transfer preserves both app
   assert.equal(storage.has("hub-library-language-draft"), false, "Consume the one-navigation draft transfer");
 });
 
+test("undo clear survives reload and a language switch", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = await libraryPage();
+  page.fields.source.value = "alpha";
+  page.submit("Alpha");
+  await flush();
+  page.input("unfinished draft");
+  page.reset.click();
+  const reloaded = await libraryPage({ url: page.location.href, state: structuredClone(page.history.state) });
+  assert.equal(reloaded.reset.textContent, "Undo clear");
+  reloaded.clickLanguage();
+  const translated = await libraryPage({ lang: "zh", url: reloaded.language.href, storage: reloaded.storage });
+  assert.equal(translated.reset.textContent, "撤销清除");
+  translated.reset.click();
+  await flush();
+  assert.equal(translated.fields.source.value, "alpha");
+  assert.equal(translated.fields.q.value, "unfinished draft");
+  assert.equal(translated.location.searchParams.get("q"), "Alpha");
+  assert.deepEqual(translated.ids(), [a]);
+});
+
 test("history restoration applies the saved query and filters while keeping its separate draft", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const page = await libraryPage();
