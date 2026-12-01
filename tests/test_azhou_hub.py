@@ -1249,6 +1249,42 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("rolled_back", payload["status"])
             self.assertFalse((target / "sample").exists())
 
+    def test_setup_preserves_directory_created_during_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, target = self._fixture_repo(directory)
+            preview = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=True)
+            original_copy = shutil.copy2
+            external_identity = None
+
+            def copy_and_create_destination(*args, **kwargs):
+                nonlocal external_identity
+                result = original_copy(*args, **kwargs)
+                destination = target / "sample"
+                if external_identity is None:
+                    destination.mkdir()
+                    external_identity = azhou_hub._path_identity(destination)
+                return result
+
+            with mock.patch.object(azhou_hub.shutil, "copy2", side_effect=copy_and_create_destination):
+                payload = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=False, plan_id=preview["planId"])
+
+            self.assertEqual("rolled_back", payload["status"])
+            self.assertEqual(external_identity, azhou_hub._path_identity(target / "sample"))
+            self.assertEqual([], list((target / "sample").iterdir()))
+            self.assertEqual([], list(target.glob(".sample.stage-*")))
+
+    @unittest.skipIf(os.name == "nt", "Windows uses the native no-replace rename")
+    def test_setup_fails_closed_when_exclusive_publication_is_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, target = self._fixture_repo(directory)
+            preview = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=True)
+            with mock.patch.object(azhou_hub.ctypes, "CDLL", return_value=object()):
+                payload = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=False, plan_id=preview["planId"])
+            self.assertEqual("rolled_back", payload["status"])
+            self.assertIn("publication is unavailable", payload["skills"][0]["details"])
+            self.assertFalse((target / "sample").exists())
+            self.assertEqual([], list(target.glob(".sample.stage-*")))
+
     def test_setup_preserves_target_when_copy_proof_seam_is_mutated(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, source, target = self._fixture_repo(directory)

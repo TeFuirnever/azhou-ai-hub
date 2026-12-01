@@ -50,7 +50,7 @@ python scripts/azhou_hub.py install --host antigravity-desktop \
   --component hub-skills agent-rules-books --workspace "/absolute/path/to/your/project" --dry-run
 ~~~
 
-Review the destinations and remove `--dry-run` to apply. The installer asks for confirmation when copies are needed; if all selected copies already match, it exits without prompting. It copies both catalogs into the project's `.agents/skills/`, reuses matching copies, and stops on conflicts. The bulk installer does not create managed receipts; use the single-Skill Setup route above when you need receipt-owned repair, migration, or uninstall. The Antigravity target rejects `--all`, pstack, and Codex-only options. It does not install hooks or the Workbench, and its file-copy result does not establish Desktop invocation for every package.
+Review the destinations and remove `--dry-run` to apply. The installer asks for confirmation when copies are needed; if all selected copies already match, it exits without prompting. It copies both catalogs into the project's `.agents/skills/`, reuses matching copies, and stops on conflicts. Publishing a new copy requires an atomic no-replace rename; if the platform or filesystem cannot provide one, the operation fails instead of replacing an unexpected destination. This requirement also applies to Setup and copy-based repair. The bulk installer does not create managed receipts; use the single-Skill Setup route above when you need receipt-owned repair, migration, or uninstall. The Antigravity target rejects `--all`, pstack, and Codex-only options. It does not install hooks or the Workbench, and its file-copy result does not establish Desktop invocation for every package.
 
 ## Install with an agent
 

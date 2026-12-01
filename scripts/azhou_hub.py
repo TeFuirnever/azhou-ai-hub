@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import errno
 import hashlib
 import hmac
 import json
@@ -714,6 +716,32 @@ def _remove_created_installation(
     return True
 
 
+def _publish_directory_exclusively(source: Path, destination: Path) -> None:
+    if os.name == "nt":
+        os.rename(source, destination)
+        return
+    library = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        function = getattr(library, "renamex_np", None)
+        rename_excl = 0x00000004
+        arguments = (os.fsencode(source), os.fsencode(destination), rename_excl)
+        types = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+    elif sys.platform.startswith("linux"):
+        function = getattr(library, "renameat2", None)
+        at_fdcwd, rename_noreplace = -100, 1
+        arguments = (at_fdcwd, os.fsencode(source), at_fdcwd, os.fsencode(destination), rename_noreplace)
+        types = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    else:
+        function = None
+    if function is None:
+        raise OSError(errno.ENOTSUP, "atomic exclusive directory publication is unavailable", str(destination))
+    function.argtypes = types
+    function.restype = ctypes.c_int
+    if function(*arguments) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(destination))
+
+
 def _copy_package(source: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.stage-", dir=destination.parent))
@@ -723,7 +751,7 @@ def _copy_package(source: Path, destination: Path) -> None:
             target = stage / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target, follow_symlinks=False)
-        os.replace(stage, destination)
+        _publish_directory_exclusively(stage, destination)
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)
         raise
