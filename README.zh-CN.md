@@ -23,6 +23,8 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 [按 Agent 工具选择安装方式（英文）](docs/installation.md#choose-your-agent-host)。Skills CLI 见[包管理器安装指南（英文）](docs/installation.md#package-manager-install)。也可以从本地仓库[手动复制（英文）](docs/installation.md#manual-copy)或[创建开发软链接（英文）](docs/installation.md#development-symlink)。
 
+Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installation.md#try-antigravity-desktop)可安装单个 Skill，或同时安装 Hub Skills 和 Agent Rules Books。已测试部分 Desktop 和 CLI 案例，但宿主尚未进入正式生产支持范围；详见[逐模块记录](evidence/antigravity-recon-2026-12-01.md#module-level-observations)。Session Insights 会明确提示 Antigravity 会话统计尚不支持。此方式不会安装 pstack、Hooks 或 Azhou Agent Workbench；这些能力的 Antigravity 插件与 Hook 候选正在开发，已在部分 CLI 与 Desktop 案例中验证 pstack 子代理调用和工作台计时、刷新，完整工作流和安装验收仍待完成；依赖浏览器的流程可能需要宿主权限。从本地仓库复制安装要求文件系统支持目标不存在时的原子重命名。
+
 渲染或导出 Excalidraw 图前，先核对[本地运行要求（英文）](skills/super-excalidraw-diagram/references/setup.md#runtime-requirements)。
 
 ### 在 Codex 里首次安装
@@ -63,7 +65,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Excalidraw Diagram](skills/super-excalidraw-diagram/SKILL.md) | 画一张可继续编辑的 Excalidraw 图，并导出 SVG 或 PNG。 |
 | [Eli5](skills/super-eli5/SKILL.md) | 用一份可独立打开的 HTML 图解讲清复杂概念。 |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | 描述你要做的事，找到适合的技能。 |
-| [Arch Doc](skills/super-arch-doc/SKILL.md) | 从上游资料起草或审查架构文档。 |
+| [Arch Doc](skills/super-arch-doc/SKILL.md) | 从上游资料起草或审查架构文档；脚手架使用指定标题并拒绝已有输出路径。 |
 | [Session Insights](skills/super-session-insights/SKILL.md) | 从已授权的本地 Agent 会话整理使用情况和工作规律。 |
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | 用 ASD-STE100 规则改写给 Agent 看的英文指令。 |
 | [Archify](skills/super-archify/SKILL.md) | 把系统、方案或代码库变成可交互的 HTML 架构图。 |

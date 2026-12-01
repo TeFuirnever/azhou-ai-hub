@@ -1249,6 +1249,42 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("rolled_back", payload["status"])
             self.assertFalse((target / "sample").exists())
 
+    def test_setup_preserves_directory_created_during_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, target = self._fixture_repo(directory)
+            preview = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=True)
+            original_copy = shutil.copy2
+            external_identity = None
+
+            def copy_and_create_destination(*args, **kwargs):
+                nonlocal external_identity
+                result = original_copy(*args, **kwargs)
+                destination = target / "sample"
+                if external_identity is None:
+                    destination.mkdir()
+                    external_identity = azhou_hub._path_identity(destination)
+                return result
+
+            with mock.patch.object(azhou_hub.shutil, "copy2", side_effect=copy_and_create_destination):
+                payload = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=False, plan_id=preview["planId"])
+
+            self.assertEqual("rolled_back", payload["status"])
+            self.assertEqual(external_identity, azhou_hub._path_identity(target / "sample"))
+            self.assertEqual([], list((target / "sample").iterdir()))
+            self.assertEqual([], list(target.glob(".sample.stage-*")))
+
+    @unittest.skipIf(os.name == "nt", "Windows uses the native no-replace rename")
+    def test_setup_fails_closed_when_exclusive_publication_is_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, target = self._fixture_repo(directory)
+            preview = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=True)
+            with mock.patch.object(azhou_hub.ctypes, "CDLL", return_value=object()):
+                payload = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=False, plan_id=preview["planId"])
+            self.assertEqual("rolled_back", payload["status"])
+            self.assertIn("publication is unavailable", payload["skills"][0]["details"])
+            self.assertFalse((target / "sample").exists())
+            self.assertEqual([], list(target.glob(".sample.stage-*")))
+
     def test_setup_preserves_target_when_copy_proof_seam_is_mutated(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, source, target = self._fixture_repo(directory)
@@ -2422,6 +2458,52 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertIn(payload["status"], {"partial", "rolled_back"})
             self.assertTrue((target / "sample").is_symlink())
             self.assertEqual("link", json.loads(receipt.read_text(encoding="utf-8"))["mode"])
+
+    def test_migrate_preserves_destination_created_after_backup(self) -> None:
+        for identical in (False, True):
+            with self.subTest(identical=identical), tempfile.TemporaryDirectory() as directory:
+                root, target, receipt = self._managed_fixture(directory, mode="link")
+                destination = target / "sample"
+                real_replace = os.replace
+                real_publish = azhou_hub._publish_exclusively
+                external_identity = None
+
+                def create_external(source, backup):
+                    nonlocal external_identity
+                    if Path(source) == destination.parent.resolve() / destination.name and ".backup-" in Path(backup).name:
+                        if identical:
+                            shutil.copytree(root / "skills/sample", destination)
+                        else:
+                            destination.mkdir()
+                        external_identity = azhou_hub._path_identity(destination)
+
+                def replace_and_race(source, backup):
+                    real_replace(source, backup)
+                    create_external(source, backup)
+
+                def publish_and_race(source, backup):
+                    real_publish(source, backup)
+                    create_external(source, backup)
+
+                with mock.patch.object(azhou_hub.os, "replace", side_effect=replace_and_race), mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=publish_and_race):
+                    result, payload = self._json_main(["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "copy", "--apply", "--json"], root=root)
+
+                self.assertEqual(1, result)
+                self.assertEqual("partial", payload["status"])
+                self.assertIsNotNone(external_identity)
+                self.assertEqual(external_identity, azhou_hub._path_identity(destination))
+                self.assertEqual(identical, (destination / "SKILL.md").exists())
+                backups = list(target.glob(".sample.backup-*"))
+                self.assertEqual(1, len(backups))
+                self.assertTrue(backups[0].is_symlink())
+                self.assertEqual(backups[0].name, Path(payload["backups"][0]).name)
+                self.assertIn("inspect the destination and retained backup", payload["next_action"])
+                self.assertEqual("link", json.loads(receipt.read_text(encoding="utf-8"))["mode"])
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    azhou_hub._print_lifecycle("migrate", payload, target)
+                self.assertIn(backups[0].name, output.getvalue())
+                self.assertIn("inspect the destination and retained backup", output.getvalue())
 
 
 if __name__ == "__main__":

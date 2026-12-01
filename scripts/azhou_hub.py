@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import errno
 import hashlib
 import hmac
 import json
@@ -714,6 +716,32 @@ def _remove_created_installation(
     return True
 
 
+def _publish_exclusively(source: Path, destination: Path) -> None:
+    if os.name == "nt":
+        os.rename(source, destination)
+        return
+    library = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        function = getattr(library, "renamex_np", None)
+        rename_excl = 0x00000004
+        arguments = (os.fsencode(source), os.fsencode(destination), rename_excl)
+        types = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+    elif sys.platform.startswith("linux"):
+        function = getattr(library, "renameat2", None)
+        at_fdcwd, rename_noreplace = -100, 1
+        arguments = (at_fdcwd, os.fsencode(source), at_fdcwd, os.fsencode(destination), rename_noreplace)
+        types = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    else:
+        function = None
+    if function is None:
+        raise OSError(errno.ENOTSUP, "atomic exclusive publication is unavailable", str(destination))
+    function.argtypes = types
+    function.restype = ctypes.c_int
+    if function(*arguments) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(destination))
+
+
 def _copy_package(source: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.stage-", dir=destination.parent))
@@ -723,7 +751,7 @@ def _copy_package(source: Path, destination: Path) -> None:
             target = stage / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target, follow_symlinks=False)
-        os.replace(stage, destination)
+        _publish_exclusively(stage, destination)
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)
         raise
@@ -1003,9 +1031,8 @@ def setup_skills(
 
 
 def install_components(args: argparse.Namespace, *, root: Path) -> int:
-    """Review both installers' plans, then apply them to one Codex project."""
+    """Review component plans, then apply them to one project."""
     import integration_common
-    import integration_pstack
 
     selected = set(INSTALL_COMPONENTS if args.all else args.component)
     skill_plan = None
@@ -1018,6 +1045,13 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
             raise PackageError(f"project skill directory uses a symlink: {target}")
 
     try:
+        if args.host == "antigravity-desktop":
+            if "pstack" in selected or args.codex_bin or args.codex_home:
+                raise PackageError(
+                    "Antigravity Desktop does not support pstack or Codex-only options; "
+                    "select only hub-skills and/or agent-rules-books and omit Codex-only options"
+                )
+            print("Target host: Antigravity Desktop (experimental)")
         workspace = args.workspace.expanduser().resolve()
         target = workspace / ".agents" / "skills"
         if not workspace.is_dir():
@@ -1044,6 +1078,8 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
                 raise PackageError(skill_plan.get("error", "resolve the skill conflicts shown above"))
             copies_needed = any(row["status"] == "planned" for row in skill_plan["skills"])
         if "pstack" in selected:
+            import integration_pstack
+
             executable = args.codex_bin or shutil.which("codex")
             if not executable:
                 raise PackageError("pstack requires Codex CLI; pass its executable with --codex-bin")
@@ -1086,7 +1122,8 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
             print(f"Open a Codex session with pstack using:\n  {shlex.join(launch)}")
         print("Selected components are installed.")
         if completed_skills and pstack_plan is None:
-            print("Open a new Codex chat in the project to use the installed skills.")
+            host = "Antigravity Desktop conversation" if args.host == "antigravity-desktop" else "Codex chat"
+            print(f"Open a new {host} in the project to use the installed skills.")
         return 0
     except (PackageError, integration_common.IntegrationError, OSError, UnicodeError) as exc:
         print(f"Install blocked: {exc}", file=sys.stderr)
@@ -1365,9 +1402,9 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
             old_identity = _path_identity(destination)
             if old_identity is None:
                 raise PackageError("old artifact identity cannot be proven")
-            os.replace(destination, backup)
+            _publish_exclusively(destination, backup)
             backups.append((backup, destination, old_identity))
-            os.replace(stage, destination)
+            _publish_exclusively(stage, destination)
             installed_identities[destination] = stage_identity
             current, current_details = _receipt_item_state(
                 {
@@ -1408,19 +1445,20 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
         restored = True
         for backup, destination, _ in reversed(backups):
             source = Path(new_items[0]["source"])
-            if (destination.exists() or destination.is_symlink()) and not _remove_exact_installation(
-                source,
-                destination,
-                mode,
-                installed_identities.get(destination),
-            ):
-                restored = False
-                continue
+            if destination.exists() or destination.is_symlink():
+                identity = installed_identities.get(destination)
+                if identity is None or not _remove_exact_installation(source, destination, mode, identity):
+                    restored = False
+                    continue
             try:
-                os.replace(backup, destination)
+                _publish_exclusively(backup, destination)
             except OSError:
                 restored = False
-        return _lifecycle_report("rolled_back" if restored else "partial", new_items, error=str(exc), receipt=str(receipt_path))
+        recovery = {} if restored else {
+            "next_action": "Stop concurrent changes and inspect the destination and retained backup before recovery.",
+            "backups": [str(backup) for backup, _, _ in backups if backup.exists() or backup.is_symlink()],
+        }
+        return _lifecycle_report("rolled_back" if restored else "partial", new_items, error=str(exc), receipt=str(receipt_path), **recovery)
     cleanup_errors = []
     old_source = canonical_source(root, receipt["skills"][0]["name"])
     for backup, _, old_identity in backups:
@@ -2066,6 +2104,8 @@ def _print_lifecycle(command: str, payload: dict[str, Any], target: Path) -> Non
         print(f"Record name: {recovery['record_name']}; state: {recovery['record_state']}")
         print(f"Directory identity: {recovery['directory_identity']}")
         print(f"Record identity: {recovery['record_identity']}; receipt identity: {recovery['receipt_identity']}")
+    for backup in payload.get("backups", []):
+        print(f"Retained backup: {json.dumps(backup, ensure_ascii=False)}")
     if status == "partial":
         print((recovery or payload).get("next_action", "Stop concurrent changes and inspect the receipt and target manually; do not automatically delete or retry."))
 
@@ -2373,10 +2413,11 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     setup.add_argument("--managed", action="store_true", help="Opt into receipt-owned lifecycle management")
     setup.add_argument("--json", action="store_true", help="Emit stable JSON receipt")
 
-    install = subcommands.add_parser("install", help="Preview and confirm installing components into a Codex project")
+    install = subcommands.add_parser("install", help="Preview and confirm installing project components")
     selection = install.add_mutually_exclusive_group(required=True)
-    selection.add_argument("--all", action="store_true", help="Select Hub Skills, pstack, and Agent Rules Books")
+    selection.add_argument("--all", action="store_true", help="Select Hub Skills, pstack, and Agent Rules Books (Codex only)")
     selection.add_argument("--component", nargs="+", choices=INSTALL_COMPONENTS, help="Select one or more components")
+    install.add_argument("--host", choices=("codex", "antigravity-desktop"), default="codex", help="Target host (default: codex; Antigravity Desktop is experimental and excludes pstack)")
     install.add_argument("--workspace", type=Path, default=Path.cwd(), help="Target project (defaults to the current directory)")
     install.add_argument("--codex-bin", type=Path, help="Absolute Codex executable path for pstack (defaults to codex on PATH)")
     install.add_argument("--codex-home", type=Path, help="Absolute path to a dedicated Codex home for pstack")

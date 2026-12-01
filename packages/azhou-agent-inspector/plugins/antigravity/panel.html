@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>阿舟 Agent 工作台</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 100%/1.5 system-ui, sans-serif;
+      --background: light-dark(#f9f4ee, #211a1c);
+      --ink: light-dark(#2e241f, #fff2e7);
+      --muted: light-dark(#55463e, #e0d0c6);
+      --line: light-dark(#dbcbbc, #685454);
+    }
+    body { margin: 0; padding: 1.25rem; background: var(--background); color: var(--ink); }
+    h1 { margin: 0; font-size: 1.2rem; }
+    p { max-width: 40rem; color: var(--muted); }
+    button { padding: .35rem .7rem; border: 1px solid var(--line); border-radius: .45rem; color: inherit; background: transparent; font: inherit; }
+    button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    dl { margin: 1.25rem 0 0; }
+    dt { color: var(--muted); }
+    dd { margin: .25rem 0 0; font-size: 1.35rem; font-weight: 650; }
+  </style>
+</head>
+<body>
+  <h1>阿舟 Agent 工作台</h1>
+  <p id="state" role="status">正在连接工作台…</p>
+  <button type="button" id="refresh" hidden>刷新</button>
+  <dl id="timing" hidden>
+    <dt>本轮耗时（从模型调用开始，含工具）</dt>
+    <dd id="duration"></dd>
+  </dl>
+  <script>
+    const status = document.querySelector('#state');
+    const notices = {
+      unbound: '当前入口未绑定会话，请在对话中调用工作台。',
+      unavailable: '暂无可用的会话耗时。',
+      running: '本轮进行中。',
+      interrupted: '本轮已中断。',
+      complete: '最近完成的一轮',
+    };
+    const timing = document.querySelector('#timing');
+    const duration = document.querySelector('#duration');
+    const refresh = document.querySelector('#refresh');
+    let received = false;
+    let pending = false;
+    let sequence = 1;
+    let activeRequest = 0;
+    let binding = null;
+    let timer;
+    function display(data) {
+      received = true;
+      status.textContent = notices[data?.state] ?? '未收到可用的会话数据。';
+      const valid = data?.state === 'complete' && Number.isFinite(data.durationMs) && data.durationMs >= 0;
+      timing.hidden = !valid;
+      duration.textContent = valid ? `${(data.durationMs / 1000).toFixed(1)} 秒` : '';
+    }
+    window.addEventListener('message', event => {
+      if (event.source !== parent || event.data?.jsonrpc !== '2.0') return;
+      const message = event.data;
+      if (message.id === 1 && message.result) {
+        parent.postMessage({jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {}}, '*');
+        refresh.hidden = false;
+        refresh.disabled = !binding;
+      }
+      if (message.method === 'ui/notifications/tool-input') {
+        clearTimeout(timer);
+        pending = false;
+        binding = null;
+        refresh.disabled = true;
+        timing.hidden = true;
+        duration.textContent = '';
+        status.textContent = '正在连接工作台…';
+      }
+      if (message.method === 'ui/notifications/tool-result') {
+        clearTimeout(timer);
+        pending = false;
+        const token = message.params?._meta?.['azhou/refresh_token'];
+        binding = typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+        refresh.disabled = !binding;
+        display(message.params?.structuredContent);
+      }
+      if (message.id === activeRequest && pending) {
+        clearTimeout(timer);
+        pending = false;
+        const data = message.result?.structuredContent;
+        if (data?.state === 'unbound') binding = null;
+        refresh.disabled = !binding;
+        if (data) display(data);
+        else status.textContent = '刷新失败，请重试。';
+      }
+    });
+    refresh.addEventListener('click', () => {
+      if (pending || !binding) return;
+      pending = true;
+      activeRequest = ++sequence;
+      refresh.disabled = true;
+      timing.hidden = true;
+      duration.textContent = '';
+      status.textContent = '正在刷新…';
+      parent.postMessage({jsonrpc: '2.0', id: activeRequest, method: 'tools/call', params: {
+        name: 'refresh_session', arguments: {token: binding},
+      }}, '*');
+      timer = setTimeout(() => {
+        pending = false;
+        refresh.disabled = false;
+        status.textContent = '刷新超时，请重试。';
+      }, 8000);
+    });
+    if (parent !== window) {
+      parent.postMessage({jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: {
+        appInfo: {name: 'azhou-agent-workbench', version: '0.12.13'},
+        protocolVersion: '2026-01-26', appCapabilities: {},
+      }}, '*');
+      setTimeout(() => { if (!received) status.textContent = '未收到可用的会话数据。'; }, 10000);
+    } else {
+      status.textContent = '请在 Antigravity 中打开工作台。';
+    }
+  </script>
+</body>
+</html>

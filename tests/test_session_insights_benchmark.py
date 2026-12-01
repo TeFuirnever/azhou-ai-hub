@@ -123,12 +123,49 @@ class SessionInsightsCliTest(unittest.TestCase):
         capped = self.aggregate("--max-sessions", "2")["harnesses"]["claude-code"]
         self.assertEqual(2, capped["session_count"])
 
-    def test_fail_closed_hold_for_zcode_only(self) -> None:
+    def test_fail_closed_holds_for_unsupported_harnesses(self) -> None:
         aggregate = self.aggregate()
-        self.assertEqual(["zcode unsupported"], aggregate["holds"])
+        self.assertEqual(["zcode unsupported", "antigravity-desktop unsupported"], aggregate["holds"])
         zcode = aggregate["harnesses"]["zcode"]
         self.assertEqual("unsupported", zcode["status"])
         self.assertNotIn("session_count", zcode)
+        self.assertEqual(
+            {"status": "unsupported", "hold": "antigravity-desktop unsupported"},
+            aggregate["harnesses"]["antigravity-desktop"],
+        )
+
+    def test_antigravity_desktop_holds_for_unverified_store(self) -> None:
+        store = self.work / "unverified-store"
+        store.mkdir()
+        marker = store / "synthetic-session.jsonl"
+        marker.write_text('secret-test-marker\n', encoding="utf-8")
+        hold = "antigravity-desktop unsupported"
+        for command in ("detect", "discover", "metadata", "aggregate"):
+            with self.subTest(command=command):
+                result = run_cli(command, "--harness", "antigravity-desktop",
+                                 "--store-root", str(store), cwd=self.work)
+                self.assertEqual(0, result.returncode, result.stderr)
+                payload = json.loads(result.stdout)
+                section = payload["harnesses"]["antigravity-desktop"] if command in ("detect", "aggregate") else payload
+                self.assertEqual("unsupported", section["status"])
+                self.assertEqual(hold, section["hold"])
+                self.assertNotIn("session_count", section)
+                self.assertNotIn("sessions", section)
+                self.assertNotIn(str(store), result.stdout)
+                self.assertNotIn("secret-test-marker", result.stdout)
+                if command == "detect":
+                    self.assertIsNone(section["store_present"])
+        self.assertEqual('secret-test-marker\n', marker.read_text(encoding="utf-8"))
+        self.assertFalse((self.work / ".azhou").exists())
+
+    def test_antigravity_only_aggregate_preserves_existing_cache(self) -> None:
+        cache = self.work / ".azhou" / "super-session-insights" / "metadata-cache.json"
+        cache.parent.mkdir(parents=True)
+        original = '{"schema":"super-session-insights.metadata-cache.v1","stores":{"sentinel":{"files":{}}}}'
+        cache.write_text(original, encoding="utf-8")
+        result = run_cli("aggregate", "--harness", "antigravity-desktop", cwd=self.work)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(original, cache.read_text(encoding="utf-8"))
 
     def test_zcode_hold_survives_populated_unrecognized_shapes(self) -> None:
         detected = run_cli("detect", "--harness", "zcode", "--store-root", str(self.store))
@@ -227,6 +264,7 @@ class SessionInsightsCliTest(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertNotIn(self.benchmark.EXCERPT_SENTINEL, text)
         self.assertIn("zcode unsupported", text)
+        self.assertIn("antigravity-desktop unsupported", text)
         self.assertNotIn("codex unsupported", text)
 
     def test_report_default_output_lands_in_azhou_namespace(self) -> None:

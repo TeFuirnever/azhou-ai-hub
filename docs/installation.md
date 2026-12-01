@@ -15,8 +15,44 @@ These routes install individual Hub Skills. Claude Code and ZCode use a local cl
 | Codex | Follow [the first-install walkthrough](#first-install-in-codex). |
 | Claude Code | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.claude/skills/` root. |
 | ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md) for the tested version and packages. |
+| Antigravity Desktop | [Try the candidate project route](#try-antigravity-desktop). This host is still under evaluation and is not a supported production route. |
 
-See the [support matrix](support-matrix.md) for the evidence and limits of each route. Other harnesses are not currently supported. The [unified component installer](#install-hub-components-in-codex) targets Codex projects.
+See the [support matrix](support-matrix.md) for the evidence and limits of each route. Harnesses outside the maintained set are not currently supported. The unified component installer has a [Codex route](#install-hub-components-in-codex) and an experimental Antigravity Desktop route below.
+
+## Try Antigravity Desktop
+
+This is an experimental project-scoped route, not production support for Antigravity Desktop or for every Hub component. A local test used Hub Setup to install `super-i-have-adhd` and App 2.36.0 to invoke it; its stop event did not fully match the Skill protocol. Ask Azhou, hooks, session reporting, and the Workbench still have [open checks](../evidence/antigravity-recon-2026-12-01.md#open-work).
+
+In one App 2.36.0 test, the terminal sandbox blocked the Chrome inspection required by `super-archify` after its other artifact checks passed. A blocked browser check is a hold, not a verified diagram; use the host's permission flow if that access is appropriate for the task.
+
+In a terminal, enter a local Hub checkout. Set `SKILLS_HOME` to `.agents/skills` inside the same project that you open in Antigravity Desktop. The example installs only the tested Skill as a managed copy. To try another Skill, replace `SKILL` with its canonical name and check that package's prerequisites; the example does not establish its Desktop behavior. Python 3.11 or later is required.
+
+~~~bash
+SKILL=super-i-have-adhd
+SKILLS_HOME="/absolute/path/to/your/project/.agents/skills"
+mkdir -p "$SKILLS_HOME"
+python scripts/azhou_hub.py setup --managed --skill "$SKILL" --target "$SKILLS_HOME" --mode copy --json
+~~~
+
+Review the preview, including its source, destination and `planId`. If it reports that the managed copy is already current, no apply is needed. Otherwise replace `<reviewed-planId>` with the preview's value, apply the same plan, and check the installed bytes and receipt:
+
+~~~bash
+python scripts/azhou_hub.py setup --managed --skill "$SKILL" --target "$SKILLS_HOME" --mode copy --apply --plan-id '<reviewed-planId>' --json
+python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json
+~~~
+
+Open a new Antigravity Desktop conversation in that project, type `/super-i-have-adhd`, and select the Skill from the picker. Ask it to break a small task into steps. A name in the picker alone does not prove which copy is loaded when the same Skill also exists in another scope; check the path of the file the host reads when available. Doctor checks the files and receipt, not Desktop discovery or invocation.
+
+If Setup reports a conflicting or unowned destination, stop and inspect that copy instead of replacing it. Keep the managed receipt shown in the preview for [repair, migration, or uninstall](#upgrade-or-uninstall). This route does not install hooks, pstack, or the Workbench.
+
+To try all Hub Skills and Agent Rules Books together, preview the project installer from the Hub checkout:
+
+~~~bash
+python scripts/azhou_hub.py install --host antigravity-desktop \
+  --component hub-skills agent-rules-books --workspace "/absolute/path/to/your/project" --dry-run
+~~~
+
+Review the destinations and remove `--dry-run` to apply. The installer asks for confirmation when copies are needed; if all selected copies already match, it exits without prompting. It copies both catalogs into the project's `.agents/skills/`, reuses matching copies, and stops on conflicts. Publishing a new copy requires an atomic no-replace rename; if the platform or filesystem cannot provide one, the operation fails instead of replacing an unexpected destination. This requirement also applies to Setup and copy-based repair. The bulk installer does not create managed receipts; use the single-Skill Setup route above when you need receipt-owned repair, migration, or uninstall. The Antigravity target rejects `--all`, pstack, and Codex-only options. It does not install hooks or the Workbench, and its file-copy result does not establish Desktop invocation for every package.
 
 ## Install with an agent
 
@@ -379,7 +415,15 @@ python scripts/azhou_hub.py uninstall --receipt "$RECEIPT" --target "$SKILLS_HOM
 
 A successful managed uninstall keeps its receipt unchanged and records the removal using a hard link under `.azhou/hub/uninstalled/`. Doctor verifies the record and that the target remains absent. The target filesystem must support hard links. A missing Skill can still appear as a warning when specifically selected for installation checks. If uninstall returns `partial`, stop concurrent changes and inspect the receipt and any reported record manually; do not automatically delete or retry. See the [recovery details](foundations.md#managed-checkout-lifecycle-explicit-opt-in).
 
+If managed migration returns `partial`, stop concurrent changes and inspect the destination and reported retained backup before recovery. Do not automatically delete either or retry: another process may have created or changed them. Migration uses atomic no-replace publication for its backup, new artifact, and backup restoration; this does not exclude all concurrent changes during the surrounding checks.
+
 Add `--apply` only after reviewing the JSON plan. There is no force overwrite, cross-root migration, hook cleanup or receipt-less adoption.
+
+### Unreleased checkout upgrade: exclusive publication
+
+The unpublished Antigravity support candidate changes checkout Setup, copy repair and managed migration relative to checkout `36234bb5f60ecb444121579d668178f581db0234`. Earlier code used a replace operation; the candidate requires an atomic no-replace rename. On a platform or filesystem without it, these operations can fail even if they previously succeeded. No released version is assigned to this change yet.
+
+Before upgrading, preserve the source revision, receipt and any local changes. From the candidate checkout, run the relevant JSON preview above and review the target and receipt. Apply only after review, then run `python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json` to check the result. If the operation reports the rename is unavailable, retain the existing installation and receipt; for a separate installation, choose a project on a filesystem that supports the operation and use the [project setup steps](#try-antigravity-desktop) with its own target and receipt. If a result is `partial`, follow the backup inspection guidance above before taking further action. A simulated unavailable API preserved an old managed link and receipt; a subsequent migration on the maintainer's macOS filesystem passed. Other platforms and filesystems remain unverified.
 
 To move a managed installation to changed package bytes, use the checkout that still matches the old receipt to dry-run and apply `uninstall`. After confirming removal, archive that receipt outside the active receipts directory. Update the source checkout, run managed `setup` for the new revision, and verify the new install with `doctor`. For rollback, keep the old revision and use the same sequence in reverse with a fresh receipt. If the old source already drifted, inspect with `doctor` and recover the receipt's exact source at its recorded path before using this sequence.
 

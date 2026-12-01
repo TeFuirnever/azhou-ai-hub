@@ -47,6 +47,10 @@ User-facing hook messages use the fixed `🟡 阿舟提醒` and `🧠 阿舟记�
 | OpenCode skill/scripts | Skill and recovery scripts exist; no checked hard-stop adapter | Skill description/project rule first; hook capability reported as unavailable until implemented. |
 | Other runtimes including zcode | No proven hook contract in the audited source | Keep runtime-neutral skill behavior; use history collector and manual invocation. |
 
+## Experimental Antigravity pre-invocation adapter
+
+`scripts/antigravity_hook.py render-hooks` prints a disabled workspace-hook fragment. It requires an explicit matching conversation ID and one matching workspace before sending the existing fixed reminder to the next model invocation. It reads no transcript and never requests continuation. Enable it only after reviewing the printed paths and host configuration. A private marker under `.azhou/super-repo-pedant/hooks/antigravity/` limits reminders to one per workspace and conversation; its filename is a hash. A new closeout in the same conversation is also suppressed. If the marker cannot be created safely, or output delivery fails after it is created, no reminder is retried automatically. It has not been validated in the App and does not implement Stop or PreCompact. Do not treat injected model context as a user-visible advisory.
+
 ## Optional planning composition
 
 When planning-with-files is active, its all-phases-complete state may be treated as a closeout reminder signal. Super Repo Pedant must still establish its own explicit mode, repository scope, current code truth, authorization boundary, and receipt. Planning state never becomes repository authority.

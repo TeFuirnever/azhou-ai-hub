@@ -15,6 +15,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTERS = {
     "pstack": "integration_pstack",
+    "pstack-antigravity": "integration_pstack_antigravity",
     "azhou-agent-inspector": "integration_agent_inspector",
 }
 

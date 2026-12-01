@@ -12,6 +12,8 @@ python scripts/azhou_hub.py integrations pstack --help
 
 Use Python 3.11+ and a verified Codex executable for operations that need the native runtime. Commands default to the canonical package under `packages/`; optional `--source` accepts only that exact absolute package path as an assertion and cannot select an external checkout. The native acceptance evidence is dated and applies only to the recorded macOS Codex runtime in the [historical report](../evidence/optional-integrations-2026-10-25.md); other operating systems and arbitrary Codex versions are not covered. Resolve and inspect the executable, not only the command found first on `PATH`.
 
+Antigravity development candidates are separate from the existing host installations: `python scripts/azhou_hub.py integrations pstack-antigravity plan` describes the experimental pstack builder and fingerprints the package and adapter inputs; `python scripts/azhou_hub.py integrations azhou-agent-inspector plan --harness antigravity-desktop` describes the experimental Workbench MCP panel and disabled timing hook; token metrics remain unavailable. Synthetic CLI cases exercised pstack Skills, subagent dispatch and its instrumented hook. Separate Desktop cases exercised a pstack subagent and Workbench panel timing, refresh and a two-conversation switch; full installation and workflow acceptance remain unverified. A separate Repo Pedant hook candidate renders a disabled pre-invocation fragment and does not install itself. These candidates must not be represented as production support.
+
 ## Delivery and ownership
 
 | Entry | Package runtime and adapter scope | Native owner and boundary |

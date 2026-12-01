@@ -23,6 +23,8 @@ Open an agent session in your project and paste this install prompt. Your agent 
 
 [Choose your agent host](docs/installation.md#choose-your-agent-host). See [package-manager install](docs/installation.md#package-manager-install) for Skills CLI, or install from a checkout with a [manual copy](docs/installation.md#manual-copy) or [development symlink](docs/installation.md#development-symlink).
 
+An [experimental Antigravity Desktop project route](docs/installation.md#try-antigravity-desktop) can install individual Skills or both Hub Skill and Agent Rules Book catalogs. Selected Desktop and CLI cases have been exercised, but the host is not yet supported for production; see the [module-level observations](evidence/antigravity-recon-2026-12-01.md#module-level-observations). Session Insights reports Antigravity session statistics as unsupported. pstack, hooks and Azhou Agent Workbench are not installed by this route. Separate plugin and hook candidates are under development; selected CLI and Desktop cases exercised pstack subagent dispatch and Workbench timing and refresh; full workflow and installation acceptance remains open. Browser-dependent workflows may require host permission. Checkout copy installation requires a filesystem with atomic no-replace rename support.
+
 Check the [Excalidraw runtime requirements](skills/super-excalidraw-diagram/references/setup.md#runtime-requirements) before rendering or exporting.
 
 ### First install in Codex
@@ -63,7 +65,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Excalidraw Diagram](skills/super-excalidraw-diagram/SKILL.md) | Draw an editable Excalidraw diagram and export it as SVG or PNG. |
 | [Eli5](skills/super-eli5/SKILL.md) | Explain a difficult idea with a self-contained HTML visual. |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | Describe your task and get a skill recommendation. |
-| [Arch Doc](skills/super-arch-doc/SKILL.md) | Draft or review an architecture document using upstream sources. |
+| [Arch Doc](skills/super-arch-doc/SKILL.md) | Draft or review an architecture document using upstream sources; scaffolds use the requested title and refuse existing output paths. |
 | [Session Insights](skills/super-session-insights/SKILL.md) | Summarize usage and patterns in authorized local agent sessions. |
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | Rewrite agent instructions in controlled English using ASD-STE100 rules. |
 | [Archify](skills/super-archify/SKILL.md) | Turn a system, plan, or codebase into an interactive HTML map. |
