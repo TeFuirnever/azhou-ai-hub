@@ -101,6 +101,11 @@ This is exploratory evidence, not a support or release acceptance. The observed 
 
 79. After the Antigravity adapter inputs moved out of pstack's shared adapter directory, the existing upstream generation chain completed and produced 2,961 tracked files with no byte or executable-bit differences and no additional files. The separate Antigravity builder then produced 574 files matching the previously installed candidate byte-for-byte and by executable bit; `agy plugin validate --strict` still reported 68 Skills, 12 agents and one hook. Its new source fingerprint was `85515e4dfab9e2dedac29ceff813286e74625bcf3e91aa5128a1d8c00ca1645a`. These checks do not establish Desktop behavior.
 
+
+80. In a separate synthetic workspace, Antigravity CLI ran the generated `/setup-pstack` entry with `inherit` already selected. The model read the generated Skill and Antigravity adapter, then described the selection as conversation-only; the two input files were unchanged afterward. Source fingerprint was `85515e4dfab9e2dedac29ceff813286e74625bcf3e91aa5128a1d8c00ca1645a`; stream SHA-256 was `aac198782d22ff114144fee3b92e36404dd172bc876a4cefdc97d7fa8c2f1544`. The model's statement about agent discovery was not independently verified; no agent dispatch or Desktop execution was tested.
+
+81. In a distinct synthetic CLI workspace, a fixture wrapper created a matching synthetic closeout state and passed the host `PreInvocation` event to the unmodified Repo Pedant candidate. The candidate exited 0 and returned its fixed `injectSteps` reminder; the CLI completed the synthetic request. The candidate and copied adapter SHA-256 was `d054eb46ed5d4bc01c1742b57a67ff3e19e5b0bd102a87a069316814823dd334`; successful stream SHA-256 was `b139e8ed1dcc54e0d278fcc1a660946ef19568f58d5660570d9ec3260ab7bb17`. Two earlier fixture runs failed because a local dependency was missing; the successful fixture included it. The fixture enabled the hook and created the state, so this does not establish the actual Skill closeout workflow, model use of injected context, a user-visible Desktop reminder, or a non-blocking Stop adapter.
+
 Some observations above describe separate experimental candidates that are not included in this minimal installation change, including the Repo Pedant transcript reader, Arch Doc scaffold changes, Diagram Design path and onboarding changes, the reflection-output fix, and project-copy update. Their recorded outcomes do not describe the current package implementations.
 
 ## Module-level observations
@@ -150,7 +155,7 @@ Every Agent Rules Book below had one recorded synthetic CLI invocation and works
 | `the-pragmatic-programmer` | Not recorded |
 | `working-effectively-with-legacy-code` | Not recorded |
 
-The project installer copied both catalogs in an isolated project (25). Observations 62–63 used a separate copy-update candidate that is not included here. Installation does not prove invocation. For Azhou Agent Workbench, one model-initiated MCP call supplied matching synthetic conversation IDs, but panel launch, refresh and metric semantics remain unverified (34, 41). pstack is a separate maintenance scope and has no Antigravity adapter or native installation claim in this investigation (7, 13).
+The project installer copied both catalogs in an isolated project (25). Observations 62–63 used a separate copy-update candidate that is not included here. Installation does not prove invocation. For Azhou Agent Workbench, one model-initiated MCP call supplied matching synthetic conversation IDs, but panel launch, refresh and metric semantics remain unverified (34, 41). The original reconnaissance did not include an Antigravity pstack adapter or installation (7, 13); subsequent separately requested plugin evidence appears in observations 73, 75–76 and 79–80.
 
 ## Session Insights impact
 
