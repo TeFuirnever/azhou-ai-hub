@@ -30,7 +30,7 @@ def main(argv=None, *, hub_root=common.ROOT):
             info = path.stat()
             if not stat.S_ISREG(info.st_mode) or not path.resolve().is_relative_to(source):
                 raise common.IntegrationError("Antigravity builder input is not a contained regular file")
-            inputs[str(path.relative_to(source))] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            inputs[path.relative_to(source).as_posix()] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                                                     "mode": stat.S_IMODE(info.st_mode)}
     except OSError as exc:
         raise common.IntegrationError("Antigravity builder or adapter unavailable") from exc
