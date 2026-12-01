@@ -327,6 +327,8 @@ def parse_antigravity_file(path: Path) -> ParsedSession:
                     raise ValueError("invalid user input timestamp") from exc
                 started_at = timestamp
             items.append(Item(kind="message", role="user", text=row["content"]))
+        elif kind == "SYSTEM_MESSAGE" and source in {"SYSTEM_SDK", "SYSTEM"} and isinstance(row.get("content"), str):
+            items.append(Item(kind="boundary"))
         elif kind == "PLANNER_RESPONSE" and source == "MODEL" and not pending_tool:
             content = row.get("content")
             if isinstance(content, str) and content:

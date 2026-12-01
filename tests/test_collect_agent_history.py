@@ -94,6 +94,22 @@ class CollectAgentHistoryTest(unittest.TestCase):
             self.assertEqual(0, json.loads(result.stdout)['runs_found'])
             self.assertNotIn('synthetic injection', result.stdout)
 
+    def test_antigravity_system_messages_separate_requests(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            for source in ('SYSTEM_SDK', 'SYSTEM'):
+                rows = [
+                    {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "clean up docs"},
+                    {"type": "SYSTEM_MESSAGE", "source": source, "status": "DONE", "content": "private synthetic system content"},
+                    {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "tool_calls": [{"name": "read_file", "args": {"Path": "/synthetic/super-repo-pedant/SKILL.md"}}]},
+                    {"type": "GENERIC", "source": "MODEL", "status": "DONE", "content": "synthetic tool output"},
+                ]
+                path.write_text(''.join(json.dumps(dict(row, step_index=i)) + '\n' for i, row in enumerate(rows)), encoding='utf-8')
+                with self.subTest(source=source):
+                    session = MODULE.parse_session('antigravity-desktop', path)
+                    self.assertEqual([], MODULE.marker_positions(session.items, {'super-repo-pedant'}))
+                    self.assertNotIn('private synthetic system content', repr(session.items))
+
     def test_antigravity_skill_tool_after_injection_does_not_inherit_prior_request(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'selected.jsonl'
@@ -174,6 +190,7 @@ class CollectAgentHistoryTest(unittest.TestCase):
             for row in (
                 {"type": "USER_INPUT", "source": "UNKNOWN", "status": "DONE", "content": "/super-repo-pedant"},
                 {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "RUNNING", "content": "/super-repo-pedant"},
+                {"type": "SYSTEM_MESSAGE", "source": "UNKNOWN", "status": "DONE", "content": "unrecognized"},
                 {"type": "UNKNOWN", "source": "MODEL", "status": "DONE"},
             ):
                 path.write_text(json.dumps(dict(row, step_index=0)) + '\n', encoding='utf-8')
