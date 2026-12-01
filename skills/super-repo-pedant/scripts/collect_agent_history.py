@@ -91,6 +91,10 @@ class ParsedSession:
     items: list[Item]
 
 
+class TruncatedTranscriptError(ValueError):
+    pass
+
+
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
@@ -301,6 +305,11 @@ def parse_antigravity_file(path: Path) -> ParsedSession:
         row = json.loads(line)
         if not isinstance(row, dict) or row.get("status") != "DONE":
             raise ValueError("unsupported or unfinished transcript record")
+        truncated_fields = row.get("truncated_fields", [])
+        if not isinstance(truncated_fields, list) or any(not isinstance(field, str) for field in truncated_fields):
+            raise ValueError("invalid truncation metadata")
+        if truncated_fields:
+            raise TruncatedTranscriptError("selected transcript has truncated fields")
         index = row.get("step_index")
         if type(index) is not int or index <= previous_index:
             raise ValueError("invalid transcript order")
@@ -677,6 +686,8 @@ def collect(
                         read_error = "selected_file_access_denied"
                     elif isinstance(exc, OSError):
                         read_error = "selected_file_unavailable"
+                    elif isinstance(exc, TruncatedTranscriptError):
+                        read_error = "selected_transcript_truncated"
                     else:
                         read_error = "unsupported_or_changed_transcript"
                 continue

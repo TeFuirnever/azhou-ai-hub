@@ -209,6 +209,40 @@ class CollectAgentHistoryTest(unittest.TestCase):
             self.assertEqual(1, result.returncode)
             self.assertEqual(0, json.loads(result.stdout)['runs_found'])
 
+    def test_antigravity_rejects_truncated_transcript_without_partial_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            rows = [
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "/super-repo-pedant private synthetic request"},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "synthetic-check"}}]},
+                {"type": "GENERIC", "source": "MODEL", "status": "DONE", "content": "partial output", "truncated_fields": ["content"]},
+            ]
+            path.write_text(''.join(json.dumps(dict(row, step_index=i)) + '\n' for i, row in enumerate(rows)), encoding='utf-8')
+            for output_format in ('json', 'markdown'):
+                result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path), '--format', output_format], capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual(1, result.returncode)
+                self.assertIn('selected_transcript_truncated', result.stdout)
+                self.assertNotIn('private synthetic request', result.stdout + result.stderr)
+                self.assertNotIn('partial output', result.stdout + result.stderr)
+                if output_format == 'json':
+                    self.assertEqual(0, json.loads(result.stdout)['runs_found'])
+
+    def test_antigravity_rejects_invalid_truncation_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            row = {"step_index": 0, "type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "/super-repo-pedant", "truncated_fields": "content"}
+            for invalid in ('content', [1]):
+                row['truncated_fields'] = invalid
+                path.write_text(json.dumps(row) + '\n', encoding='utf-8')
+                result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual(1, result.returncode)
+                self.assertEqual('unsupported_or_changed_transcript', json.loads(result.stdout)['runtime_coverage']['antigravity-desktop']['read_error'])
+            row['truncated_fields'] = []
+            path.write_text(json.dumps(row) + '\n', encoding='utf-8')
+            result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding='utf-8')
+            self.assertEqual(0, result.returncode)
+            self.assertEqual(1, json.loads(result.stdout)['runs_found'])
+
     def test_antigravity_access_denial_reports_only_a_safe_error_code(self) -> None:
         with patch.object(MODULE, 'parse_session', side_effect=PermissionError('private synthetic detail')):
             report = MODULE.collect({}, ('antigravity-desktop',), {'super-repo-pedant'}, 20, False,
