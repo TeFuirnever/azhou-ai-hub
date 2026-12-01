@@ -654,11 +654,12 @@ def collect(
     antigravity_transcript: Path | None = None,
 ) -> dict[str, Any]:
     runs: list[dict[str, Any]] = []
-    coverage: dict[str, dict[str, int]] = {}
+    coverage: dict[str, dict[str, Any]] = {}
     for runtime in runtimes:
         runtime_runs: list[dict[str, Any]] = []
         scanned = 0
         parse_errors = 0
+        read_error: str | None = None
         if runtime == EXPERIMENTAL_RUNTIME:
             if antigravity_transcript is None:
                 raise ValueError("Antigravity requires an explicitly selected transcript")
@@ -669,8 +670,15 @@ def collect(
             scanned += 1
             try:
                 session = parse_session(runtime, path)
-            except (OSError, ValueError, json.JSONDecodeError):
+            except (OSError, ValueError) as exc:
                 parse_errors += 1
+                if runtime == EXPERIMENTAL_RUNTIME:
+                    if isinstance(exc, PermissionError):
+                        read_error = "selected_file_access_denied"
+                    elif isinstance(exc, OSError):
+                        read_error = "selected_file_unavailable"
+                    else:
+                        read_error = "unsupported_or_changed_transcript"
                 continue
             positions = marker_positions(session.items, names)
             invocation_kind = None
@@ -701,6 +709,8 @@ def collect(
             "runs_found": len(runtime_runs),
             "limit_per_runtime": limit,
         }
+        if read_error is not None:
+            coverage[runtime]["read_error"] = read_error
 
     outcome_counts: dict[str, int] = {}
     for run in runs:
@@ -753,6 +763,9 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| {runtime} | {values['files_scanned']} | {values['parse_errors']} | "
             f"{values['runs_found']} | {values['limit_per_runtime']} |"
         )
+    selected_error = report["runtime_coverage"].get(EXPERIMENTAL_RUNTIME, {}).get("read_error")
+    if selected_error:
+        lines.extend(["", f"- Selected file: `{selected_error}`."])
     lines.extend(
         [
             "",

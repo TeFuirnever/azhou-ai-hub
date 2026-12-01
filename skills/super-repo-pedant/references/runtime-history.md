@@ -43,6 +43,8 @@ This is a candidate for the observed App 2.36.0 record shape, not an authenticat
 
 The result uses `super-repo-pedant.history.experimental.v1`, includes only hashed identifiers and no text by default, and prints to stdout; `--output` is rejected for this path. `--include-excerpts` requires separate authorization for model-visible material. The normal evidence validator rejects the experimental schema and runtime: this report cannot be used as a validated evolution evidence bundle. `--runtime all` remains the three established runtimes and does not select or scan Antigravity. Other formats and operating systems remain unverified.
 
+On a selected-file failure, experimental coverage includes a fixed `read_error` code: `selected_file_access_denied` for a permission error, `selected_file_unavailable` for another filesystem error, or `unsupported_or_changed_transcript` for an unsupported shape, unavailable safe-read capability or detected change. The code contains no path or exception text. Access denial alone does not distinguish filesystem permissions from a sandbox or other policy; inspect the relevant host's permission flow before retrying.
+
 ## Normalized evidence
 
 Each detected run records:

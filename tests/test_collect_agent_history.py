@@ -199,6 +199,7 @@ class CollectAgentHistoryTest(unittest.TestCase):
                 result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(1, result.returncode)
                 self.assertEqual(1, json.loads(result.stdout)['runtime_coverage']['antigravity-desktop']['parse_errors'])
+                self.assertEqual('unsupported_or_changed_transcript', json.loads(result.stdout)['runtime_coverage']['antigravity-desktop']['read_error'])
 
             path.write_text('\n'.join(json.dumps(row) for row in [
                 {"step_index": 0, "type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "/super-repo-pedant"},
@@ -207,6 +208,25 @@ class CollectAgentHistoryTest(unittest.TestCase):
             result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(1, result.returncode)
             self.assertEqual(0, json.loads(result.stdout)['runs_found'])
+
+    def test_antigravity_access_denial_reports_only_a_safe_error_code(self) -> None:
+        with patch.object(MODULE, 'parse_session', side_effect=PermissionError('private synthetic detail')):
+            report = MODULE.collect({}, ('antigravity-desktop',), {'super-repo-pedant'}, 20, False,
+                                    antigravity_transcript=Path('/private/synthetic-path'))
+        self.assertEqual('selected_file_access_denied', report['runtime_coverage']['antigravity-desktop']['read_error'])
+        self.assertEqual(1, report['runtime_coverage']['antigravity-desktop']['parse_errors'])
+        for output in (json.dumps(report), MODULE.render_markdown(report)):
+            self.assertIn('selected_file_access_denied', output)
+            self.assertNotIn('private synthetic detail', output)
+            self.assertNotIn('/private/synthetic-path', output)
+
+    def test_antigravity_missing_file_reports_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'missing.jsonl'
+            result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding='utf-8')
+            self.assertEqual(1, result.returncode)
+            self.assertEqual('selected_file_unavailable', json.loads(result.stdout)['runtime_coverage']['antigravity-desktop']['read_error'])
+            self.assertNotIn(str(path), result.stdout + result.stderr)
 
     def test_antigravity_rejects_oversized_transcript(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
