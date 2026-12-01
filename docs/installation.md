@@ -54,6 +54,20 @@ python scripts/azhou_hub.py install --host antigravity-desktop \
 
 Review the destinations and remove `--dry-run` to apply. The installer asks for confirmation when copies are needed; if all selected copies already match, it exits without prompting. It copies both catalogs into the project's `.agents/skills/`, reuses matching copies, and stops on conflicts. Publishing a new copy requires an atomic no-replace rename; if the platform or filesystem cannot provide one, the operation fails instead of replacing an unexpected destination. This requirement also applies to Setup and copy-based repair. The bulk installer does not create managed receipts; use the single-Skill Setup route above when you need receipt-owned repair, migration, or uninstall. The Antigravity target rejects `--all`, pstack, and Codex-only options. It does not install hooks or the Workbench, and its file-copy result does not establish Desktop invocation for every package.
 
+### Preview a project copy update
+
+For a conflicting project copy, this experimental command inspects one selected Hub Skill or Agent Rules Book and proposes a backup location. It does not update, move, adopt or delete any files, and there is no apply command yet. Use physical absolute paths without symlink components, and an existing backup directory inside the project but outside `.agents`:
+
+~~~bash
+python scripts/azhou_hub.py preview-copy-update --catalog hub-skills --name super-arch-doc \
+  --workspace "/absolute/path/to/your/project" \
+  --backup-dir "/absolute/path/to/your/project/backups" --json
+~~~
+
+For a book, select `--catalog agent-rules-books` and its listed name. The summary includes entry counts and a plan ID; the ID can change with the working directory and is not authorization to change the copy. Add `--include-inventory` with `--json` to print local file paths, identities and hashes; this can expose private filenames to whoever receives the output. File contents are not printed.
+
+The preview inventories all files in both directories, including files ignored by installation. It refuses symbolic links, hard-linked files, special files, nested filesystem boundaries, an existing backup and any existing checkout-managed receipt in that target. Each inventory is limited to 100,000 entries and 2 GiB. It requires POSIX directory-descriptor support and a backup on the target filesystem. A detected change blocks the preview; matching observations are not proof of an atomic snapshot or ownership. Stop concurrent writers before reviewing, and use the existing manual or managed [upgrade instructions](#upgrade-or-uninstall) for any actual change.
+
 ## Install with an agent
 
 Use this procedure to install one named Hub Skill in the project the user has open.

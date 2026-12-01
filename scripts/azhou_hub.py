@@ -1132,6 +1132,69 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
         return 1
 
 
+def preview_copy_update(args: argparse.Namespace, *, root: Path) -> int:
+    """Review one explicitly selected project copy without changing it."""
+    import azhou_copy_update_plan
+
+    try:
+        workspace = args.workspace.expanduser()
+        backup = args.backup_dir.expanduser()
+        if any(not path.is_absolute() or '..' in path.parts for path in (workspace, backup)):
+            raise PackageError('workspace and backup directory must be absolute paths without parent traversal')
+        if workspace.is_symlink() or not workspace.is_dir():
+            raise PackageError('workspace must be an existing non-symlink directory')
+        try:
+            relative_backup = backup.relative_to(workspace)
+        except ValueError as exc:
+            raise PackageError('backup directory must be inside the workspace') from exc
+        if relative_backup.parts and relative_backup.parts[0] == '.agents':
+            raise PackageError('backup directory must be outside the workspace .agents directory')
+        if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', args.name):
+            raise PackageError('invalid package name')
+        hubs = set(canonical_skills(root))
+        books = set((root / BOOK_SKILL_LIST).read_text(encoding='utf-8').splitlines())
+        if hubs & books:
+            raise PackageError('Hub and book catalogs overlap')
+        permitted = hubs if args.catalog == 'hub-skills' else books
+        if args.name not in permitted:
+            raise PackageError('package is not in the selected catalog')
+        source_root = root / ('skills' if args.catalog == 'hub-skills' else '.agents/skills')
+        source = source_root.absolute() / args.name
+        installed = workspace / '.agents' / 'skills' / args.name
+        plan = azhou_copy_update_plan.plan_copy_update(source, installed, workspace / relative_backup)
+        plan.pop('planId')
+        plan.update({'workspace': str(workspace), 'catalog': args.catalog})
+        plan['planId'] = hashlib.sha256(_canonical_json(plan)).hexdigest()
+        source_inventory = plan.pop('source_inventory')
+        installed_inventory = plan.pop('installed_inventory')
+        result = {
+            'schema_version': 'azhou-ai-hub.copy-update-preview.experimental.v1',
+            'status': 'preview', 'applied': False,
+            'workspace': plan['workspace'], 'catalog': plan['catalog'],
+            'source': plan['source'], 'installed': plan['installed'], 'backup': plan['backup'],
+            'source_entries': len(source_inventory), 'installed_entries': len(installed_inventory),
+            'planId': plan['planId'],
+        }
+        if args.include_inventory:
+            result['source_inventory'] = source_inventory
+            result['installed_inventory'] = installed_inventory
+        if args.json:
+            print(json.dumps(result, ensure_ascii=True, indent=2))
+        else:
+            print('Read-only copy update preview; no apply command is available.')
+            print(f"Source: {result['source']} ({result['source_entries']} entries)")
+            print(f"Installed: {result['installed']} ({result['installed_entries']} entries)")
+            print(f"Proposed backup: {result['backup']}")
+            print(f"Plan ID: {result['planId']}")
+        return 0
+    except (PackageError, azhou_copy_update_plan.PlanError, OSError, UnicodeError) as exc:
+        if args.json:
+            print(json.dumps({'status': 'fail', 'applied': False, 'error': str(exc)}, ensure_ascii=True, indent=2))
+        else:
+            print(f'Copy update preview blocked: {exc}', file=sys.stderr)
+        return 1
+
+
 def _check(name: str, status: str, details: str) -> dict[str, str]:
     return {"name": name, "status": status, "details": details}
 
@@ -2423,6 +2486,14 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     install.add_argument("--codex-home", type=Path, help="Absolute path to a dedicated Codex home for pstack")
     install.add_argument("--dry-run", action="store_true", help="Show the plan without making any changes")
 
+    preview_update = subcommands.add_parser("preview-copy-update", help="Preview one project copy update without changing files (experimental)")
+    preview_update.add_argument("--catalog", choices=("hub-skills", "agent-rules-books"), required=True)
+    preview_update.add_argument("--name", required=True, help="One package name from the selected catalog")
+    preview_update.add_argument("--workspace", type=Path, required=True, help="Absolute path to the existing project")
+    preview_update.add_argument("--backup-dir", type=Path, required=True, help="Existing directory inside the project, outside .agents")
+    preview_update.add_argument("--json", action="store_true", help="Emit the preview as JSON")
+    preview_update.add_argument("--include-inventory", action="store_true", help="Include local file paths and hashes in JSON; requires --json")
+
     for command, help_text in (("repair", "Restore missing artifacts from a managed receipt"), ("uninstall", "Remove artifacts from a managed receipt")):
         lifecycle = subcommands.add_parser(command, help=help_text)
         lifecycle.add_argument("--receipt", type=Path, required=True)
@@ -2470,6 +2541,11 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
     args = build_parser(root).parse_args(argv)
     if args.command == "install":
         return install_components(args, root=root)
+    if args.command == "preview-copy-update":
+        if args.include_inventory and not args.json:
+            print('Copy update preview blocked: --include-inventory requires --json', file=sys.stderr)
+            return 1
+        return preview_copy_update(args, root=root)
     skills = args.skill if getattr(args, "skill", None) else canonical_skills(root)
 
     if args.command == "scope":
