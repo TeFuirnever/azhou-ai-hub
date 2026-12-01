@@ -75,6 +75,61 @@ class CollectAgentHistoryTest(unittest.TestCase):
             session = MODULE.parse_session("antigravity-desktop", path)
             self.assertEqual([], MODULE.marker_positions(session.items, {"super-repo-pedant"}))
 
+    def test_antigravity_injected_input_breaks_attribution_to_prior_user(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            rows = [
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "clean up docs"},
+                {"type": "USER_INPUT", "source": "SYSTEM_SDK", "status": "DONE", "content": "/super-repo-pedant synthetic injection"},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "tool_calls": [{"name": "read_file", "args": {"Path": "/synthetic/super-repo-pedant/SKILL.md"}}]},
+                {"type": "GENERIC", "source": "MODEL", "status": "DONE", "content": "synthetic tool output"},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "content": "## Tidy receipt"},
+            ]
+            path.write_text(''.join(json.dumps(dict(row, step_index=i)) + '\n' for i, row in enumerate(rows)), encoding='utf-8')
+            session = MODULE.parse_session('antigravity-desktop', path)
+            self.assertEqual([], MODULE.marker_positions(session.items, {'super-repo-pedant'}))
+            self.assertEqual([], MODULE.receipt_request_positions(session.items))
+            result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding='utf-8')
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual(0, json.loads(result.stdout)['runs_found'])
+            self.assertNotIn('synthetic injection', result.stdout)
+
+    def test_antigravity_skill_tool_after_injection_does_not_inherit_prior_request(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            rows = [
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "private prior request"},
+                {"type": "USER_INPUT", "source": "SYSTEM_SDK", "status": "DONE", "content": "synthetic injection"},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "tool_calls": [{"name": "Skill", "args": {"skill": "super-repo-pedant"}}]},
+                {"type": "GENERIC", "source": "MODEL", "status": "DONE", "content": "synthetic tool output"},
+            ]
+            path.write_text(''.join(json.dumps(dict(row, step_index=i)) + '\n' for i, row in enumerate(rows)), encoding='utf-8')
+            session = MODULE.parse_session('antigravity-desktop', path)
+            positions = MODULE.marker_positions(session.items, {'super-repo-pedant'})
+            self.assertEqual(1, len(positions))
+            run = MODULE.analyze_window(path=path, session=session, names={'super-repo-pedant'}, start=positions[0], end=len(session.items), include_excerpts=False)
+            self.assertEqual('skill_tool', run['invocation_kind'])
+            self.assertIsNone(run['request_digest'])
+
+    def test_antigravity_injection_ends_existing_window_and_new_request_is_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            rows = [
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "/super-repo-pedant first"},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "content": "before injection"},
+                {"type": "USER_INPUT", "source": "SYSTEM_SDK", "status": "DONE", "content": "synthetic injection"},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "synthetic-check"}}]},
+                {"type": "GENERIC", "source": "MODEL", "status": "DONE", "content": "Command exited with code 1."},
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "content": "/super-repo-pedant second"},
+            ]
+            path.write_text(''.join(json.dumps(dict(row, step_index=i)) + '\n' for i, row in enumerate(rows)), encoding='utf-8')
+            session = MODULE.parse_session('antigravity-desktop', path)
+            positions = MODULE.marker_positions(session.items, {'super-repo-pedant'})
+            self.assertEqual(2, len(positions))
+            first = MODULE.analyze_window(path=path, session=session, names={'super-repo-pedant'}, start=positions[0], end=positions[1], include_excerpts=False)
+            self.assertEqual(0, first['tool_calls_heuristic'])
+            self.assertEqual(0, first['failed_tool_outputs_heuristic'])
+
     def test_antigravity_cli_requires_selected_file_and_limits_output(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

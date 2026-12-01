@@ -311,6 +311,7 @@ def parse_antigravity_file(path: Path) -> ParsedSession:
             raise ValueError("missing tool response")
         if kind == "USER_INPUT":
             if source == "SYSTEM_SDK":
+                items.append(Item(kind="boundary"))
                 continue
             if source != "USER_EXPLICIT" or not isinstance(row.get("content"), str):
                 raise ValueError("unsupported user input record")
@@ -445,6 +446,8 @@ def is_invocation_marker(item: Item, names: set[str]) -> bool:
 
 def preceding_user_text(items: list[Item], index: int) -> str:
     for item in reversed(items[:index]):
+        if item.kind == "boundary":
+            break
         if item.kind == "message" and item.role == "user" and not is_synthetic_user(item.text):
             return item.text
     return ""
@@ -462,10 +465,13 @@ def marker_positions(items: list[Item], names: set[str]) -> list[int]:
         if positions:
             previous = positions[-1]
             distinct_request = any(
-                candidate.kind == "message"
-                and candidate.role == "user"
-                and not is_synthetic_user(candidate.text)
-                and not user_skill_marker(candidate.text, names)
+                candidate.kind == "boundary"
+                or (
+                    candidate.kind == "message"
+                    and candidate.role == "user"
+                    and not is_synthetic_user(candidate.text)
+                    and not user_skill_marker(candidate.text, names)
+                )
                 for candidate in items[previous + 1 : index]
             )
             if not distinct_request:
@@ -486,6 +492,8 @@ def receipt_request_positions(items: list[Item]) -> list[int]:
             continue
         for request_index in range(receipt_index - 1, -1, -1):
             candidate = items[request_index]
+            if candidate.kind == "boundary":
+                break
             if (
                 candidate.kind == "message"
                 and candidate.role == "user"
@@ -511,6 +519,8 @@ def preceding_request(items: list[Item], marker: int, names: set[str]) -> str:
         if remainder:
             return remainder
     for item in reversed(items[:marker]):
+        if item.kind == "boundary":
+            break
         if item.kind == "message" and item.role == "user" and not is_synthetic_user(item.text):
             if not user_skill_marker(item.text, names):
                 return item.text
@@ -551,6 +561,8 @@ def analyze_window(
     seen_assistant = False
 
     for item in session.items[start + 1 : end]:
+        if item.kind == "boundary":
+            break
         if item.kind == "message" and item.role == "assistant":
             assistant_messages += 1
             seen_assistant = True
