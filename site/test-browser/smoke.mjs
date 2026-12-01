@@ -781,9 +781,16 @@ try {
     await check(`zero layout shift (CLS = 0) on ${label}`, { width: 1440 }, routePath, async page => {
       const cls = await page.evaluate(`(async () => {
         let total = 0;
+        const sources = [];
         const observer = new PerformanceObserver((list) => {
           for (const entry of list.getEntries()) {
-            if (!entry.hadRecentInput) total += entry.value;
+            if (!entry.hadRecentInput) {
+              total += entry.value;
+              for (const source of entry.sources || []) {
+                const n = source.node;
+                sources.push(n ? (n.tagName + (n.id ? "#" + n.id : "") + (typeof n.className === "string" && n.className ? "." + n.className.trim().split(/\\s+/).join(".") : "")) : "unknown");
+              }
+            }
           }
         });
         observer.observe({ type: "layout-shift", buffered: true });
@@ -792,9 +799,9 @@ try {
         window.scrollTo(0, 0);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         observer.disconnect();
-        return total;
+        return { total, sources };
       })()`);
-      assert.equal(cls, 0, `Expected CLS === 0 on ${routePath}, got ${cls}`);
+      assert.equal(cls.total, 0, `Expected CLS === 0 on ${routePath}, got ${cls.total} (${cls.sources.join(", ")})`);
     });
   }
 
