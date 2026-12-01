@@ -234,6 +234,27 @@ class CollectAgentHistoryTest(unittest.TestCase):
             self.assertEqual(1, result.returncode)
             self.assertEqual(0, json.loads(result.stdout)['runs_found'])
 
+    def test_antigravity_rejects_missing_steps_without_partial_attribution(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            rows = [
+                {'type': 'USER_INPUT', 'source': 'USER_EXPLICIT', 'status': 'DONE', 'created_at': '2026-12-01T03:28:45Z', 'content': 'clean up docs'},
+                {'type': 'PLANNER_RESPONSE', 'source': 'MODEL', 'status': 'DONE', 'tool_calls': [{'name': 'read_file', 'args': {'Path': '/synthetic/super-repo-pedant/SKILL.md'}}]},
+                {'type': 'GENERIC', 'source': 'MODEL', 'status': 'DONE', 'content': 'synthetic tool output'},
+            ]
+            for indexes in ([0, 1, 2], [1, 2, 3], [0, 2, 3]):
+                with self.subTest(indexes=indexes):
+                    path.write_text(''.join(json.dumps(dict(row, step_index=index)) + '\n' for row, index in zip(rows, indexes)), encoding='utf-8')
+                    result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding='utf-8')
+                    report = json.loads(result.stdout)
+                    if indexes == [0, 1, 2]:
+                        self.assertEqual(0, result.returncode, result.stderr)
+                        self.assertEqual(1, report['runs_found'])
+                    else:
+                        self.assertEqual(1, result.returncode, result.stderr)
+                        self.assertEqual(0, report['runs_found'])
+                        self.assertEqual('unsupported_or_changed_transcript', report['runtime_coverage']['antigravity-desktop']['read_error'])
+
     def test_antigravity_rejects_truncated_transcript_without_partial_runs(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'selected.jsonl'

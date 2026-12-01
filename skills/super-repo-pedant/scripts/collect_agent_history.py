@@ -311,7 +311,7 @@ def parse_antigravity_file(path: Path) -> ParsedSession:
         if truncated_fields:
             raise TruncatedTranscriptError("selected transcript has truncated fields")
         index = row.get("step_index")
-        if type(index) is not int or index <= previous_index:
+        if type(index) is not int or index != previous_index + 1:
             raise ValueError("invalid transcript order")
         previous_index = index
         seen_record = True
