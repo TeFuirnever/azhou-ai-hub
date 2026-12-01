@@ -6,10 +6,18 @@ layout: base.njk
 {% from "install-actions.njk" import installActions %}
 {% set installGuide = site.blobBase ~ '/docs/installation.md' %}
 <article class="doc-card">
-  <h1>{{ title }}</h1>
-  <p>{{ '选择一个技能，查看安装方式和使用说明。也可以让 Ask Azhou 为你推荐。' if zh else 'Select a skill for installation and usage instructions, or ask Ask Azhou for a recommendation.' }}
-    <a id="ask-azhou-install-link" href="#super-ask-azhou">{{ '安装 Ask Azhou' if zh else 'Install Ask Azhou' }}</a>
-  </p>
+  <div class="page-hero-band skills-hero">
+    <div class="page-hero-copy">
+      <h1>{{ title }}</h1>
+      <p>{{ '选择一个技能，查看安装方式和使用说明。也可以让 Ask Azhou 为你推荐。' if zh else 'Select a skill for installation and usage instructions, or ask Ask Azhou for a recommendation.' }}
+        <a id="ask-azhou-install-link" href="#super-ask-azhou">{{ '安装 Ask Azhou' if zh else 'Install Ask Azhou' }}</a>
+      </p>
+    </div>
+    <picture class="page-hero-art" aria-hidden="true">
+      <source type="image/webp" srcset="{{ '/assets/azhou-working.webp' | url }}">
+      <img src="{{ '/assets/azhou-working.png' | url }}" width="148" height="148" decoding="async" alt="">
+    </picture>
+  </div>
   <form id="skill-filter" role="search" action="{{ site.routes[lang].skills | url }}" method="get" hidden>
     <label for="skill-search">{{ '搜索任务或包名' if zh else 'Search tasks or package names' }}</label>
     <div class="skill-search-controls">

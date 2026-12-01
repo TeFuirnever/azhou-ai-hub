@@ -737,6 +737,136 @@ try {
       console.log(`SKIP: ${lang} Pagefind query (the published library is empty)`);
     }
   }
+
+  await check("CSS transitions and keyframes animate compositor-only properties", { width: 1200 }, site.routes.en.home, async page => {
+    const violations = await page.evaluate(`(() => {
+      const allowed = new Set(["transform", "opacity", "clip-path"]);
+      const bad = [];
+      function walk(rules) {
+        for (const rule of rules) {
+          if (rule.type === CSSRule.STYLE_RULE) {
+            const prop = rule.style.transitionProperty;
+            if (prop && prop !== "none") {
+              for (const item of prop.split(",").map(s => s.trim()).filter(Boolean)) {
+                if (!allowed.has(item)) bad.push({ kind: "transition", selector: rule.selectorText, prop: item });
+              }
+            }
+          } else if (rule.type === CSSRule.KEYFRAMES_RULE) {
+            for (const keyframe of rule.cssRules) {
+              for (let i = 0; i < keyframe.style.length; i++) {
+                const name = keyframe.style[i];
+                if (!allowed.has(name)) bad.push({ kind: "keyframe", name: rule.name, prop: name });
+              }
+            }
+          } else if ("cssRules" in rule) {
+            walk(rule.cssRules);
+          }
+        }
+      }
+      for (const sheet of document.styleSheets) {
+        try { walk(sheet.cssRules); } catch {}
+      }
+      return bad;
+    })()`);
+    assert.deepEqual(violations, [], `Expected compositor-only CSS animations, found: ${JSON.stringify(violations)}`);
+  });
+
+  for (const [label, routePath] of [
+    ["home-en", site.routes.en.home],
+    ["home-zh", site.routes.zh.home],
+    ["skills-en", site.routes.en.skills],
+    ["library-en", site.routes.en.library],
+    ["library-zh", site.routes.zh.library],
+  ]) {
+    await check(`zero layout shift (CLS = 0) on ${label}`, { width: 1440 }, routePath, async page => {
+      const cls = await page.evaluate(`(async () => {
+        let total = 0;
+        const sources = [];
+        const observer = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            if (!entry.hadRecentInput) {
+              total += entry.value;
+              for (const source of entry.sources || []) {
+                const n = source.node;
+                sources.push(n ? (n.tagName + (n.id ? "#" + n.id : "") + (typeof n.className === "string" && n.className ? "." + n.className.trim().split(/\\s+/).join(".") : "")) : "unknown");
+              }
+            }
+          }
+        });
+        observer.observe({ type: "layout-shift", buffered: true });
+        window.scrollTo(0, 600);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        window.scrollTo(0, 0);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        observer.disconnect();
+        return { total, sources };
+      })()`);
+      assert.equal(cls.total, 0, `Expected CLS === 0 on ${routePath}, got ${cls.total} (${cls.sources.join(", ")})`);
+    });
+  }
+
+  await check("rapid interruption across nav, disclosures, and in-page glide settles cleanly", { width: 1200 }, site.routes.en.home, async page => {
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+    const links = await page.evaluate(`Array.from(document.querySelectorAll('.site-head nav a:not(.brand)')).slice(0, 4).map(a => {
+      const r = a.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left };
+    })`);
+    for (let i = 0; i < 6; i++) {
+      const target = links[i % links.length];
+      await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x, y: target.y });
+    }
+    const last = links[5 % links.length];
+    await until(async () => await page.evaluate(`(() => {
+      const el = document.querySelector('.nav-indicator');
+      return Math.abs(el.getBoundingClientRect().left - ${last.left}) < 2 && Number(getComputedStyle(el).opacity) > 0.98;
+    })()`), "Rapid nav sweep settles cleanly on the final target");
+
+    await page.evaluate(`(() => {
+      const target = document.getElementById("capabilities");
+      const top = Math.max(0, window.scrollY + target.getBoundingClientRect().top - innerHeight * 0.5);
+      window.scrollTo(0, top);
+    })()`);
+    await page.click('a[href="#install"]');
+    await page.command("Input.dispatchMouseEvent", { type: "mouseWheel", x: 600, y: 400, deltaX: 0, deltaY: -120 });
+    await new Promise(resolve => setTimeout(resolve, 260));
+    const abortedAtTop = await page.evaluate(`Math.abs(document.getElementById("install").getBoundingClientRect().top - 89) > 20`);
+    assert.ok(abortedAtTop, "Wheel input mid-glide must abort in-page smooth scroll without snapping back");
+  });
+
+  await check("rapid disclosure toggles settle cleanly on skills catalog", { width: 1200 }, site.routes.en.skills, async page => {
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+    for (let i = 0; i < 6; i++) {
+      await page.click("#skill-list > li:first-child > details > summary");
+    }
+    assert.equal(await page.evaluate(`document.querySelector("#skill-list > li:first-child > details").open`), false);
+    await page.click("#skill-list > li:first-child > details > summary");
+    assert.equal(await page.evaluate(`document.querySelector("#skill-list > li:first-child > details").open`), true);
+  });
+
+  for (const width of [1440, 390]) {
+    await check(`no horizontal overflow across core routes at ${width}px (light/dark, reduced-motion)`, { width }, site.routes.en.home, async page => {
+      for (const theme of ["light", "dark"]) {
+        for (const routePath of [site.routes.en.home, site.routes.zh.home, site.routes.en.skills, site.routes.zh.library]) {
+          await page.command("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width === 390 });
+          await page.command("Emulation.setEmulatedMedia", {
+            features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }],
+          });
+          await page.navigate(server.url(routePath));
+          const dims = await page.evaluate(`({ inner: window.innerWidth, scroll: document.documentElement.scrollWidth })`);
+          assert.equal(dims.inner, width, `Expected innerWidth ${width} on ${routePath} (${theme}), got ${dims.inner}`);
+          assert.ok(dims.scroll <= dims.inner + 1, `Horizontal overflow at ${width}px (${theme}) on ${routePath}: ${dims.scroll} > ${dims.inner}`);
+          if (routePath === site.routes.en.home) {
+            assert.equal(await page.evaluate(`getComputedStyle(document.querySelector(".nav-indicator")).display`), "none");
+            assert.equal(await page.evaluate(`document.querySelector("[data-cursor-pendant-toggle]").hidden`), true);
+            if (width === 390) {
+              const h1Left = await page.evaluate(`document.querySelector(".home-hero h1").getBoundingClientRect().left`);
+              assert.ok(h1Left >= 12, `Expected 390px home hero gutter >= 12px, got ${h1Left}`);
+            }
+          }
+        }
+      }
+    });
+  }
   console.log(`Browser smoke passed: ${passed} scenarios`);
 } finally {
   await browser?.close();

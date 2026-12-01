@@ -16,7 +16,6 @@ function syncToc() {
 if (toc) {
   syncToc();
   wide.addEventListener("change", syncToc);
-  summary.addEventListener("click", () => wide.removeEventListener("change", syncToc));
 }
 
 const views = [...document.querySelectorAll("[data-reading-view]")];
@@ -24,14 +23,15 @@ const readingNav = document.querySelector(".reading-views");
 const language = document.getElementById("switch-language");
 
 function chapterAtReadingLine(preferVisibleAnchor = false) {
-  const header = readingNav ?? document.querySelector(".site-head");
+  const stickyReading = readingNav && getComputedStyle(readingNav).position === "sticky" ? readingNav : null;
+  const header = stickyReading ?? document.querySelector(".site-head");
   const edge = Math.max(0, header.getBoundingClientRect().bottom);
   if (preferVisibleAnchor) {
     const selected = chapters.find(({ link }) => link.hash === location.hash);
     const top = selected?.heading?.getBoundingClientRect().top;
     if (top >= edge - 2 && top < innerHeight) return selected;
   }
-  const line = edge + 48;
+  const line = Math.max(edge + 64, 128);
   return chapters.findLast(({ heading }) => heading && heading.getBoundingClientRect().top <= line);
 }
 
