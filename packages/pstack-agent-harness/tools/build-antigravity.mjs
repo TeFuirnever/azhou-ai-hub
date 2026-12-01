@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Materialize a separate experimental plugin from the assembled Codex tree.
 import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
@@ -55,6 +55,10 @@ for (const path of [join(root, 'harness'), join(root, 'harness/pstack'), source,
 }
 const parent = realpathSync(parentPath);
 const target = join(parent, basename(destination));
+const inSource = relative(realpathSync(root), target);
+if (!inSource || (!inSource.startsWith(`..${sep}`) && inSource !== '..' && !isAbsolute(inSource))) {
+  throw new Error('Output must be outside the pstack package.');
+}
 for (const name of ['skills', 'docs', 'agents', 'LICENSE']) rejectLinks(join(source, name));
 const before = sourceFingerprint();
 mkdirSync(target);
