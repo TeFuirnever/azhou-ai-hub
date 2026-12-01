@@ -89,7 +89,7 @@ For a selected `NAME` and the first 16 characters of the reviewed plan ID (`PREF
 
 #### Unreleased checkout upgrade
 
-Relative to the preview-only checkout `4174c206`, this candidate adds the explicit update command and requires a user-owned backup directory without group or other POSIX permissions. It also changes how absent receipt directories are represented in the plan. Run a fresh preview on the current checkout; do not reuse an older plan ID. No existing copy or backup is changed by that preview.
+Relative to the preview-only checkout `4174c206`, this candidate adds the explicit update command and requires a user-owned backup directory without group or other POSIX permissions. Azhou Setup can guide this separate project-copy route; it does not adopt the copy or replace a package manager or managed receipt. The candidate also changes how absent receipt directories are represented in the plan. Run a fresh preview on the current checkout; do not reuse an older plan ID. No existing copy or backup is changed by that preview.
 
 ## Install with an agent
 

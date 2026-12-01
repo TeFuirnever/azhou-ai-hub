@@ -6,7 +6,7 @@
 - Python 3.11 or newer.
 - An explicit writable Agent Skills root supplied by the user or calling environment.
 
-This Skill is harness-neutral and does not bundle the repository-level Foundation CLI or infer host installation paths. The same package can guide Codex, Claude Code, zcode, or another compatible harness; only the explicit target root changes.
+This Skill is harness-neutral and does not bundle the repository-level Foundation CLI or infer host installation paths. The maintained hosts are Codex, Claude Code and ZCode; Antigravity Desktop has an experimental project route. Discovery and permissions must be checked in the active host.
 
 ## Dry-run and apply
 
@@ -40,3 +40,26 @@ Follow the Hub [upgrade and uninstall guide](https://github.com/TeFuirnever/azho
 The receipt records the source path and digest as well as the installed artifact identity. A changed source is a conflict for repair and uninstall. Before changing the source checkout, use the existing source to inspect the receipt and preview `uninstall`. After an explicitly authorized uninstall succeeds, move the old receipt out of the active receipt directory. Preserve the original source revision and archived receipt. Update the source checkout, run managed `setup` against the same target with a fresh plan, and verify the new bytes with `doctor`. Restore the old revision through the same receipt-owned sequence if rollback is needed. An absent old source or changed installed artifact requires recovery of the exact source or user-owned changes before proceeding.
 
 If uninstall reports `partial`, stop concurrent changes and show any `recovery` fields. The observed path and identities may have changed again. Inspect the receipt and record manually without following links; do not automatically delete the record or repeat the uninstall.
+
+## Project-copy update
+
+Use this experimental route only for an explicitly selected project copy installed by the Hub component installer, not a package-manager installation or a receipt-managed copy. Resolve the Hub checkout, the absolute project workspace, one catalog (`hub-skills` or `agent-rules-books`), one package name, and an existing private backup directory inside the project but outside `.agents`. The directory must be owned by the current user with no group or other POSIX permissions; ACLs can grant additional access. Stop active agents and other project writers. The host must allow access to both checkout and project.
+
+From the same working directory, preview with the chosen values:
+
+~~~bash
+python scripts/azhou_hub.py preview-copy-update --catalog <catalog> --name <name> \
+  --workspace <absolute-project> --backup-dir <absolute-private-backup-directory> --json
+~~~
+
+Review the source, installed path, backup path and `planId`. Add `--include-inventory` to the JSON preview to review paths, identities and hashes; the inventory may expose private filenames and can be large. Review local changes with the user before applying. The backup retains the entire old directory, but local changes are not merged into the new copy. The operation creates no managed receipt and does not adopt the copy.
+
+After the user authorizes the exact plan and target, use the same checkout, working directory and selection:
+
+~~~bash
+python scripts/azhou_hub.py update-project-copy --catalog <catalog> --name <name> \
+  --workspace <absolute-project> --backup-dir <absolute-private-backup-directory> \
+  --plan-id <reviewed-planId> --apply --json
+~~~
+
+Report the returned installed path, backup and recovery record. If the result is `partial` or execution stops unexpectedly, stop concurrent changes and inspect the reported expected paths, identities, recovery record and lock before deciding how to recover. Paths may have moved and the record may be incomplete; do not automatically delete or retry. Atomic exclusive descriptor-relative rename and a same-filesystem backup are required. This route has not been validated end to end in Antigravity Desktop.

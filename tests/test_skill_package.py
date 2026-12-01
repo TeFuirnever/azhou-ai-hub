@@ -291,6 +291,27 @@ class SkillPackageTest(unittest.TestCase):
         self.assertNotIn("/user/starred/", skill)
         self.assertNotIn("github.com/TeFuirnever/azhou-ai-hub", cli)
         self.assertNotIn("/user/starred/", cli)
+
+    def test_azhou_setup_routes_selected_project_copies_without_adoption(self) -> None:
+        skill = (ROOT / "skills" / "super-azhou-setup" / "SKILL.md").read_text(encoding="utf-8")
+        setup = (ROOT / "skills" / "super-azhou-setup" / "references" / "setup.md").read_text(encoding="utf-8")
+        self.assertIn("[project-copy update](references/setup.md#project-copy-update)", skill)
+        section = setup.split("## Project-copy update", 1)[1]
+        for boundary in (
+            "not a package-manager installation or a receipt-managed copy",
+            "Stop active agents and other project writers",
+            "preview-copy-update",
+            "--include-inventory",
+            "local changes are not merged",
+            "creates no managed receipt",
+            "user authorizes the exact plan and target",
+            "update-project-copy",
+            "--plan-id <reviewed-planId> --apply --json",
+            "do not automatically delete or retry",
+        ):
+            with self.subTest(boundary=boundary):
+                self.assertIn(boundary, section)
+
     def test_repo_pedant_brand_layer_covers_the_interactive_lifecycle(self) -> None:
         skill = SKILL.read_text(encoding="utf-8")
         brand = (SKILL_DIR / "references" / "brand-layer.md").read_text(encoding="utf-8")
