@@ -88,8 +88,38 @@ try {
       return left > first.left + 3 && left < second.left - 3;
     }, "The highlight visibly travels toward the next link");
     await until(async () => Math.abs((await highlight()).left - second.left) < 1, "The highlight settles under the next link");
+    await page.evaluate(`window.addEventListener("click", event => event.preventDefault(), { capture: true, once: true })`);
+    await page.command("Input.dispatchMouseEvent", { type: "mousePressed", x: second.left + 2, y: second.y, button: "left", clickCount: 1 });
+    assert.ok(await page.evaluate(`document.querySelector('.nav-indicator').hasAttribute('data-pressed')`),
+      "Pointer-down marks the navigation indicator as pressed");
+    await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", x: second.left + 2, y: second.y, button: "left", clickCount: 1 });
+    assert.ok(await page.evaluate(`!document.querySelector('.nav-indicator').hasAttribute('data-pressed')`),
+      "Pointer-up clears the navigation indicator press state");
+    await move(second.left + 2, second.y + 80);
+    await until(async () => {
+      const op = (await highlight()).opacity;
+      return op > 0.1 && op < 0.92;
+    }, "The highlight fades out after leaving the nav");
+    await move(first.right - 2, first.y);
+    await until(async () => {
+      const { left } = await highlight();
+      return left > first.left + 2 && left < second.left - 2;
+    }, "Re-entering mid-fade glides back from the current position");
+    await until(async () => Math.abs((await highlight()).left - first.left) < 1 && (await highlight()).opacity > .98,
+      "The interrupted highlight settles under the re-entered link");
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await until(async () => (await highlight()).display === "none", "Reduced motion removes the moving highlight");
+  });
+  await check("sticky header elevates on scroll and clears at top without horizontal overflow", { width: 1200 }, site.routes.en.home, async page => {
+    assert.equal(await page.evaluate(`document.querySelector('.site-head').hasAttribute('data-elevated')`), false);
+    await page.evaluate("window.scrollTo(0, 240)");
+    await until(() => page.evaluate(`document.querySelector('.site-head').hasAttribute('data-elevated')`),
+      "Header elevates when scrolled past the top rule");
+    assert.ok(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),
+      "Elevated header does not introduce horizontal overflow");
+    await page.evaluate("window.scrollTo(0, 0)");
+    await until(() => page.evaluate(`!document.querySelector('.site-head').hasAttribute('data-elevated')`),
+      "Header clears elevation at the top of the page");
   });
   for (const width of [650, 1440]) {
     await check(`RSS stays under the pointer when rapidly toggled at ${width}px`, { width }, site.routes.en.library, async page => {
@@ -609,6 +639,19 @@ try {
         await page.click("#switch-language");
         await until(() => page.evaluate(`document.documentElement?.lang === ${JSON.stringify(other === "zh" ? "zh-CN" : "en")}
           && location.hash === ${JSON.stringify(fragment)}`), "Language switch keeps the exact subsection");
+      });
+
+      await check(`${lang}: article TOC tracks reading position on scroll without changing location.hash`, { width: 1200 }, article, async page => {
+        const chapters = await page.evaluate(`Array.from(document.querySelectorAll('.article-toc a')).map(a => {
+          const el = document.getElementById(decodeURIComponent(a.hash.slice(1)));
+          return el ? { hash: a.hash, top: el.getBoundingClientRect().top } : null;
+        }).filter(Boolean)`);
+        if (chapters.length < 2) return;
+        const target = chapters[1];
+        await page.evaluate(`window.scrollTo({ top: Math.max(0, scrollY + ${target.top} - 120), behavior: "instant" })`);
+        await until(() => page.evaluate(`document.querySelector('.article-toc a[aria-current="location"]')?.getAttribute('href') === ${JSON.stringify(target.hash)}`),
+          "Scrolling into a chapter marks it as the current TOC location");
+        assert.equal(await page.evaluate("location.hash"), "", "Scroll tracking must not rewrite location.hash");
       });
 
       const search = `?q=${encodeURIComponent(archived.title)}#results-title`;

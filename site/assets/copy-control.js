@@ -34,8 +34,11 @@ for (const button of document.querySelectorAll(".copy-actions [data-copy]")) {
     if (message.textContent !== text) message.textContent = text;
   }
   function acknowledge(firstConfirmation) {
-    if (!animatable() || !firstConfirmation) return;
-    acknowledgment = check.animate([{ opacity: .7 }, { opacity: 1 }], { duration: feedback, easing });
+    if (!animatable() || !firstConfirmation || typeof check?.animate !== "function") return;
+    acknowledgment = check.animate(
+      [{ opacity: 0, transform: "scale(.82)" }, { opacity: 1, transform: "scale(1)" }],
+      { duration: feedback, easing }
+    );
   }
   function retire() {
     if (motion.matches) {

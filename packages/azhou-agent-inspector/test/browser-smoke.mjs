@@ -134,6 +134,12 @@ const codexPage = `<!doctype html><body>${harness}<script>
     await until(() => !panel("#round").hidden && text("#round").includes("上一已完成轮"),
       "Codex lost the previous-turn label after interruption");
 
+    await until(() => panel("#feedback").hasAttribute("data-retiring"), "Codex feedback did not enter retiring fade state", 200);
+    if (text("#feedback") !== "已刷新。") throw new Error("Codex feedback cleared its text before fading out");
+    panel("#refresh").click();
+    if (panel("#feedback").hasAttribute("data-retiring")) throw new Error("A new refresh did not interrupt feedback retirement");
+    await until(() => text("#feedback") === "已刷新。", "Interrupted feedback retirement did not show the new confirmation");
+
     if (frame.contentDocument.activeElement !== panel("#refresh")) throw new Error("Codex refresh stole focus");
 
     refreshMode = "failed";
@@ -240,6 +246,8 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
   const doc = () => frame.contentDocument;
   const value = (id) => doc()?.getElementById(id)?.textContent;
   checkUi(async () => {
+    await until(() => doc()?.querySelector(".brand h1"), "ZCode heading rendered");
+    const headingLeftBeforeLoad = doc().querySelector(".brand h1").getBoundingClientRect().left;
     await until(() => value("dName") === "Smoke B" && Number(value("dRate")) === 200, "ZCode did not follow the focused session");
     await until(() => value("resourceStatus") === "System resources unavailable", "ZCode did not report first resource read failure");
     if (!doc().getElementById("resourceReadings").hidden) throw new Error("ZCode displayed placeholders after the first resource read failed");
@@ -291,9 +299,12 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     frame.contentWindow.smoke.failSessions = false;
     await until(() => doc().getElementById("live").dataset.state === "live", "Dashboard did not resume after reconnecting");
     const portrait = doc().querySelector(".brand img");
-    await until(() => portrait.naturalWidth > 0, "ZCode portrait did not load");
+    await until(() => portrait.naturalWidth > 0 && !portrait.classList.contains("is-loading"), "ZCode portrait did not load");
     if (!portrait.naturalWidth || portrait.naturalWidth !== portrait.naturalHeight) {
       throw new Error("ZCode did not load the square portrait");
+    }
+    if (Math.abs(doc().querySelector(".brand h1").getBoundingClientRect().left - headingLeftBeforeLoad) > 0.5) {
+      throw new Error("Loading the ZCode portrait shifted the heading horizontally");
     }
     const wallpaper = new frame.contentWindow.Image();
     wallpaper.src = "data:image/webp;base64,${wallpaper}";
@@ -419,6 +430,9 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
     spark.click();
     const points = byId("sparkline").getAttribute("points");
     spark.click();
+    if (byId("spark").classList.contains("on") || byId("sparkline").getAttribute("points") !== points) {
+      throw new Error("Closing the sparkline cleared its path before fading out");
+    }
     spark.click();
     if (!points || byId("sparkline").getAttribute("points") !== points || spark.getAttribute("aria-pressed") !== "true") {
       throw new Error("Overlay did not restore the cached sparkline while paused");
