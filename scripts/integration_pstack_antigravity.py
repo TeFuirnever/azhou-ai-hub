@@ -18,8 +18,8 @@ def main(argv=None, *, hub_root=common.ROOT):
     parser.parse_args(argv)
     source = common.package_root("pstack", hub_root=hub_root)
     lock = common.load_lock("pstack", hub_root=hub_root)
-    adapter = source / "hub-adapters" / "antigravity.md"
-    setup = source / "hub-adapters" / "antigravity-setup.md"
+    adapter = source / "hub-runtime" / "antigravity" / "adapter.md"
+    setup = source / "hub-runtime" / "antigravity" / "setup.md"
     hook = source / "hub-runtime" / "antigravity" / "session-start.mjs"
     builder = source / "tools" / "build-antigravity.mjs"
     try:

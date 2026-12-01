@@ -35,7 +35,7 @@ function sourceFingerprint() {
     } else throw new Error(`Non-regular source: ${path}`);
   }
   for (const name of ['skills', 'docs', 'agents', 'LICENSE', 'plugin.json']) visit(`runtime/${name}`, join(source, name));
-  for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md', 'hub-adapters/antigravity.md', 'hub-adapters/antigravity-setup.md', 'hub-runtime/antigravity/session-start.mjs', 'tools/build-antigravity.mjs']) {
+  for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md', 'hub-runtime/antigravity/adapter.md', 'hub-runtime/antigravity/setup.md', 'hub-runtime/antigravity/session-start.mjs', 'tools/build-antigravity.mjs']) {
     visit(name, join(root, name));
   }
   return hash.digest('hex');
@@ -71,7 +71,7 @@ for (const name of ['skills', 'docs', 'LICENSE']) {
 for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md']) {
   cpSync(join(root, name), join(target, name), { errorOnExist: true, force: false });
 }
-const adapter = readFileSync(join(root, 'hub-adapters/antigravity.md'), 'utf8');
+const adapter = readFileSync(join(root, 'hub-runtime/antigravity/adapter.md'), 'utf8');
 writeFileSync(join(target, 'docs/harness/antigravity.md'), adapter, { flag: 'wx' });
 const prefix = 'Before following this skill in Antigravity, read [the Antigravity adapter](../../docs/harness/antigravity.md). Its host and safety limits take precedence over Cursor and Codex instructions.\n\n';
 const codexIntro = /^In Codex, read \[the Codex adapter\]\(\.\.\/\.\.\/docs\/harness\/codex\.md\).*\n\n/m;
@@ -84,7 +84,7 @@ for (const name of readdirSync(join(target, 'skills'))) {
   writeFileSync(path, content.slice(0, end + 5) + '\n' + prefix + content.slice(end + 5));
 }
 mkdirSync(join(target, 'skills', 'setup-pstack'));
-cpSync(join(root, 'hub-adapters/antigravity-setup.md'), join(target, 'skills', 'setup-pstack', 'SKILL.md'), { errorOnExist: true, force: false });
+cpSync(join(root, 'hub-runtime/antigravity/setup.md'), join(target, 'skills', 'setup-pstack', 'SKILL.md'), { errorOnExist: true, force: false });
 mkdirSync(join(target, 'scripts'));
 cpSync(join(root, 'hub-runtime/antigravity/session-start.mjs'), join(target, 'scripts/session-start.mjs'), { errorOnExist: true, force: false });
 const hooks = { 'pstack-session-start': { enabled: false, SessionStart: [

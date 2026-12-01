@@ -21,7 +21,7 @@ class AntigravityIntegrationPlanTest(unittest.TestCase):
         result = self.plan("pstack-antigravity", "plan")
         self.assertEqual("antigravity-desktop", result["harness"])
         self.assertEqual(64, len(result["source_lock_sha256"]))
-        self.assertEqual({"hub-adapters/antigravity.md", "hub-adapters/antigravity-setup.md",
+        self.assertEqual({"hub-runtime/antigravity/adapter.md", "hub-runtime/antigravity/setup.md",
                           "hub-runtime/antigravity/session-start.mjs", "tools/build-antigravity.mjs"},
                          set(result["adapter_inputs"]))
         self.assertTrue(all(len(item["sha256"]) == 64 and isinstance(item["mode"], int)
