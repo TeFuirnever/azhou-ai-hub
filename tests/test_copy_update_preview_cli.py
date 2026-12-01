@@ -25,10 +25,11 @@ class CopyUpdatePreviewCliTest(unittest.TestCase):
         self.project = self.root / 'project'
         self.backup = self.project / 'backups'
         self.backup.mkdir(parents=True)
+        self.backup.chmod(0o700)
         self.scripts = self.checkout / 'scripts'
         self.scripts.mkdir(parents=True)
         original = Path(__file__).resolve().parents[1] / 'scripts'
-        for name in ('azhou_hub.py', 'azhou_runtime_state.py', 'azhou_copy_update_plan.py'):
+        for name in ('azhou_hub.py', 'azhou_runtime_state.py', 'azhou_copy_update_plan.py', 'azhou_copy_update_apply.py'):
             shutil.copyfile(original / name, self.scripts / name)
         self.hub_source = self.checkout / 'skills' / 'sample'
         self.book_source = self.checkout / '.agents' / 'skills' / 'sample-book'
@@ -126,6 +127,121 @@ class CopyUpdatePreviewCliTest(unittest.TestCase):
         output = self.cli('hub-skills', '../sample', '--json')
         self.assertEqual(1, output.returncode)
         self.assertIn('invalid package name', output.stdout)
+
+    def test_reviewed_update_retains_original_for_each_catalog(self) -> None:
+        for catalog, name, source in (
+            ('hub-skills', 'sample', self.hub_source),
+            ('agent-rules-books', 'sample-book', self.book_source),
+        ):
+            with self.subTest(catalog=catalog):
+                installed = self.installed / name
+                original = (installed / 'SKILL.md').read_text()
+                preview = self.cli(catalog, name, '--json')
+                self.assertEqual(0, preview.returncode, preview.stderr)
+                plan_id = json.loads(preview.stdout)['planId']
+                command = [sys.executable, str(self.scripts / 'azhou_hub.py'), 'update-project-copy',
+                           '--catalog', catalog, '--name', name, '--workspace', str(self.project),
+                           '--backup-dir', str(self.backup), '--plan-id', plan_id, '--apply', '--json']
+                result = subprocess.run(command, cwd=self.root, capture_output=True, text=True, encoding='utf-8', check=False)
+                self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual('pass', report['status'])
+                self.assertTrue(report['applied'])
+                self.assertEqual((source / 'SKILL.md').read_text(), (installed / 'SKILL.md').read_text())
+                self.assertEqual(original, (Path(report['backup']) / 'SKILL.md').read_text())
+                if name == 'sample':
+                    self.assertEqual('synthetic local changes', (Path(report['backup']) / 'user-private.txt').read_text())
+                events = [json.loads(line)['event'] for line in Path(report['recovery_record']).read_text().splitlines()]
+                self.assertEqual(['prepared', 'staged', 'backup-moved', 'published', 'completed'], events)
+
+    def test_stale_plan_refuses_update_without_moving_copy(self) -> None:
+        preview = self.cli('hub-skills', 'sample', '--json')
+        plan_id = json.loads(preview.stdout)['planId']
+        (self.installed / 'sample' / 'user-private.txt').write_text('changed after preview')
+        command = [sys.executable, str(self.scripts / 'azhou_hub.py'), 'update-project-copy',
+                   '--catalog', 'hub-skills', '--name', 'sample', '--workspace', str(self.project),
+                   '--backup-dir', str(self.backup), '--plan-id', plan_id, '--apply', '--json']
+        result = subprocess.run(command, cwd=self.root, capture_output=True, text=True, encoding='utf-8', check=False)
+        self.assertEqual(1, result.returncode)
+        self.assertEqual('fail', json.loads(result.stdout)['status'])
+        self.assertEqual('changed after preview', (self.installed / 'sample' / 'user-private.txt').read_text())
+        self.assertEqual([], list(self.backup.iterdir()))
+
+    def test_changed_source_and_missing_apply_cannot_publish(self) -> None:
+        preview = self.cli('hub-skills', 'sample', '--json')
+        plan_id = json.loads(preview.stdout)['planId']
+        command = [sys.executable, str(self.scripts / 'azhou_hub.py'), 'update-project-copy',
+                   '--catalog', 'hub-skills', '--name', 'sample', '--workspace', str(self.project),
+                   '--backup-dir', str(self.backup), '--plan-id', plan_id, '--json']
+        missing_apply = subprocess.run(command, cwd=self.root, capture_output=True, text=True, encoding='utf-8', check=False)
+        self.assertNotEqual(0, missing_apply.returncode)
+        (self.hub_source / 'SKILL.md').write_text('changed after preview')
+        stale = subprocess.run(command + ['--apply'], cwd=self.root, capture_output=True, text=True, encoding='utf-8', check=False)
+        self.assertEqual(1, stale.returncode)
+        self.assertEqual('fail', json.loads(stale.stdout)['status'])
+        self.assertEqual('synthetic local changes', (self.installed / 'sample' / 'user-private.txt').read_text())
+        self.assertEqual([], list(self.backup.iterdir()))
+
+    def test_interrupted_after_backup_preserves_original_and_recovery_record(self) -> None:
+        preview = self.cli('hub-skills', 'sample', '--json')
+        plan_id = json.loads(preview.stdout)['planId']
+        argv = ['update-project-copy', '--catalog', 'hub-skills', '--name', 'sample',
+                '--workspace', str(self.project), '--backup-dir', str(self.backup),
+                '--plan-id', plan_id, '--apply', '--json']
+        program = '''
+import json, os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / 'scripts'))
+import azhou_hub
+import azhou_copy_update_apply as update
+rename = update.rename_exclusive_at
+def interrupt_after_rename(*args):
+    rename(*args)
+    os._exit(41)
+update.rename_exclusive_at = interrupt_after_rename
+os._exit(azhou_hub.main(json.loads(sys.argv[2]), root=root))
+'''
+        result = subprocess.run([sys.executable, '-c', program, str(self.checkout), json.dumps(argv)],
+                                cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=15, check=False)
+        self.assertEqual(41, result.returncode, result.stderr)
+        self.assertFalse((self.installed / 'sample').exists())
+        self.assertEqual('synthetic local changes', (self.backup / 'sample.previous' / 'user-private.txt').read_text())
+        records = list(self.backup.glob('sample.update-*.jsonl'))
+        self.assertEqual(1, len(records))
+        events = [json.loads(line)['event'] for line in records[0].read_text().splitlines()]
+        self.assertEqual(['prepared', 'staged'], events)
+        self.assertTrue((self.installed / '.azhou/hub/mutation.lock').is_dir())
+        self.assertTrue(any(p.name.startswith('.sample.stage-') for p in self.installed.iterdir()))
+
+    def test_unexpected_execution_error_is_reported_as_uncertain(self) -> None:
+        preview = self.cli('hub-skills', 'sample', '--json')
+        plan_id = json.loads(preview.stdout)['planId']
+        argv = ['update-project-copy', '--catalog', 'hub-skills', '--name', 'sample',
+                '--workspace', str(self.project), '--backup-dir', str(self.backup),
+                '--plan-id', plan_id, '--apply', '--json']
+        program = '''
+import json, os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / 'scripts'))
+import azhou_hub
+import azhou_copy_update_apply as update
+def move_then_fail(plan, ignored):
+    os.rename(plan['installed'], plan['backup'])
+    raise RuntimeError('synthetic unexpected error')
+update.execute_plan = move_then_fail
+raise SystemExit(azhou_hub.main(json.loads(sys.argv[2]), root=root))
+'''
+        result = subprocess.run([sys.executable, '-c', program, str(self.checkout), json.dumps(argv)],
+                                cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=15, check=False)
+        self.assertEqual(1, result.returncode, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual('partial', report['status'])
+        self.assertIsNone(report['applied'])
+        self.assertEqual(str(self.backup / 'sample.previous'), report['expected_backup'])
+        self.assertEqual('synthetic local changes', (self.backup / 'sample.previous' / 'user-private.txt').read_text())
+        self.assertIn('Do not delete or retry automatically', report['next_action'])
 
 
 if __name__ == '__main__':

@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from scripts import azhou_copy_update_plan as update
+from scripts import azhou_hub
 
 
 @unittest.skipUnless(
@@ -28,6 +29,7 @@ class CopyUpdatePlanTest(unittest.TestCase):
         self.backup = self.root / 'project' / 'backups'
         for path in (self.source, self.installed, self.backup):
             path.mkdir(parents=True)
+        self.backup.chmod(0o700)
         (self.source / 'SKILL.md').write_text('new source', encoding='utf-8')
         (self.installed / 'SKILL.md').write_text('old source', encoding='utf-8')
         (self.installed / 'node_modules').mkdir()
@@ -75,6 +77,12 @@ class CopyUpdatePlanTest(unittest.TestCase):
         self.assertEqual('old source', (self.installed / 'SKILL.md').read_text())
         self.assertEqual([], list(self.backup.iterdir()))
 
+    def test_backup_directory_must_be_private(self) -> None:
+        self.backup.chmod(0o755)
+        with self.assertRaisesRegex(update.PlanError, 'no group or other permissions'):
+            self.plan()
+        self.assertEqual('old source', (self.installed / 'SKILL.md').read_text())
+
     def test_receipts_are_not_adopted_or_overwritten(self) -> None:
         receipts = self.installed.parent / '.azhou' / 'hub' / 'receipts'
         receipts.mkdir(parents=True)
@@ -83,6 +91,11 @@ class CopyUpdatePlanTest(unittest.TestCase):
         with self.assertRaisesRegex(update.PlanError, 'ownership review'):
             self.plan()
         self.assertEqual('existing receipt', receipt.read_text())
+
+    def test_project_mutation_lock_does_not_invalidate_preview_without_receipts(self) -> None:
+        before = self.plan()['planId']
+        with azhou_hub._mutation_lock(self.installed.parent):
+            self.assertEqual(before, self.plan()['planId'])
 
     def test_receipt_created_during_planning_is_not_ignored(self) -> None:
         scan = update._inventory
@@ -133,6 +146,15 @@ class CopyUpdatePlanTest(unittest.TestCase):
         with self.assertRaisesRegex(update.PlanError, 'hard-linked'):
             self.plan()
         self.assertEqual('outside synthetic content', private.read_text())
+
+    def test_special_file_mode_is_refused_before_update(self) -> None:
+        file = self.installed / 'SKILL.md'
+        file.chmod(0o4755)
+        if not file.stat().st_mode & 0o4000:
+            self.skipTest('filesystem does not preserve the setuid bit')
+        with self.assertRaisesRegex(update.PlanError, 'special file mode'):
+            self.plan()
+        self.assertEqual('old source', file.read_text())
 
     def test_file_changed_during_read_rejects_the_plan(self) -> None:
         read = os.read
@@ -191,6 +213,18 @@ class CopyUpdatePlanTest(unittest.TestCase):
         nested.mkdir()
         with self.assertRaisesRegex(update.PlanError, 'overlaps'):
             update.plan_copy_update(self.source, self.installed, nested)
+
+    def test_physical_aliases_are_refused_even_when_names_differ(self) -> None:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        source_fd = os.open(self.source, flags)
+        target_fd = os.open(self.installed.parent, flags)
+        installed_fd = os.open(self.installed, flags)
+        backup_fd = os.open(self.backup, flags)
+        for fd in (source_fd, target_fd, installed_fd, backup_fd):
+            self.addCleanup(os.close, fd)
+        self.assertFalse(update._physical_overlap([source_fd], [target_fd, installed_fd], [backup_fd]))
+        self.assertTrue(update._physical_overlap([source_fd], [target_fd, source_fd], [backup_fd]))
+        self.assertTrue(update._physical_overlap([source_fd], [target_fd, installed_fd], [target_fd]))
 
     def test_project_local_walk_does_not_require_opening_system_root(self) -> None:
         repo = Path(__file__).resolve().parents[1]

@@ -23,11 +23,11 @@ class PlanError(ValueError):
 
 
 def _identity(value: os.stat_result) -> list[int]:
-    return [value.st_dev, value.st_ino, value.st_mode]
+    return [value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid]
 
 
 def _version(value: os.stat_result) -> tuple[int, ...]:
-    return (value.st_dev, value.st_ino, value.st_mode, value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+    return (value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid, value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
 
 
 def _flags() -> int:
@@ -116,6 +116,8 @@ def _inventory(fd: int) -> list[dict[str, object]]:
             elif stat.S_ISREG(entry.st_mode):
                 if entry.st_nlink != 1:
                     raise PlanError('hard-linked files require manual review')
+                if stat.S_IMODE(entry.st_mode) & 0o7000:
+                    raise PlanError('special file mode requires manual review')
                 total += entry.st_size
                 if total > MAX_BYTES:
                     raise PlanError('inventory byte limit exceeded')
@@ -162,7 +164,7 @@ def _receipt_state(target_fd: int) -> dict[str, object]:
                 except FileNotFoundError:
                     if not bound():
                         raise PlanError('receipt path changed during planning')
-                    return {'state': 'absent', 'missing': name, 'identities': [_identity(os.fstat(item)) for item in fds]}
+                    return {'state': 'absent'}
                 raise PlanError('receipt path changed during planning')
             fds.append(fd)
             opened.append(name)
@@ -179,6 +181,23 @@ def _receipt_state(target_fd: int) -> dict[str, object]:
 
 def _same_filesystem(first: int, second: int) -> bool:
     return os.fstat(first).st_dev == os.fstat(second).st_dev
+
+
+def _private_backup_directory(fd: int) -> bool:
+    info = os.fstat(fd)
+    return info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) & 0o077 == 0
+
+
+def _physical_overlap(source_fds: list[int], installed_fds: list[int], backup_fds: list[int]) -> bool:
+    source = _identity(os.fstat(source_fds[-1]))[:2]
+    installed = _identity(os.fstat(installed_fds[-1]))[:2]
+    target = _identity(os.fstat(installed_fds[-2]))[:2]
+    backup = _identity(os.fstat(backup_fds[-1]))[:2]
+    source_chain = [_identity(os.fstat(fd))[:2] for fd in source_fds]
+    installed_chain = [_identity(os.fstat(fd))[:2] for fd in installed_fds]
+    backup_chain = [_identity(os.fstat(fd))[:2] for fd in backup_fds]
+    return (source in installed_chain or installed in source_chain or source in backup_chain
+            or backup in source_chain or target in backup_chain or backup == installed)
 
 
 def plan_copy_update(source: Path, installed: Path, backup_dir: Path) -> dict[str, object]:
@@ -198,8 +217,12 @@ def plan_copy_update(source: Path, installed: Path, backup_dir: Path) -> dict[st
             raise PlanError('installed package cannot be the current working directory')
         source_fd, installed_fd, backup_fd = source_fds[-1], installed_fds[-1], backup_fds[-1]
         target_fd = installed_fds[-2]
+        if _physical_overlap(source_fds, installed_fds, backup_fds):
+            raise PlanError('source, installed copy or backup overlap by filesystem identity')
         if not _same_filesystem(target_fd, backup_fd) or not _same_filesystem(target_fd, installed_fd):
             raise PlanError('backup must be on the same filesystem as the installed copy')
+        if not _private_backup_directory(backup_fd):
+            raise PlanError('backup directory must be owned by the current user with no group or other permissions')
         receipts = _receipt_state(target_fd)
         try:
             os.stat(backup_name, dir_fd=backup_fd, follow_symlinks=False)

@@ -56,7 +56,7 @@ Review the destinations and remove `--dry-run` to apply. The installer asks for 
 
 ### Preview a project copy update
 
-For a conflicting project copy, this experimental command inspects one selected Hub Skill or Agent Rules Book and proposes a backup location. It does not update, move, adopt or delete any files, and there is no apply command yet. Use physical absolute paths without symlink components, and an existing backup directory inside the project but outside `.agents`:
+For a conflicting project copy, this experimental command inspects one selected Hub Skill or Agent Rules Book and proposes a backup location. The preview does not update, move, adopt or delete files. Use physical absolute paths without symlink components, and an existing backup directory inside the project but outside `.agents`. The backup directory must be owned by the current user and have no group or other POSIX permissions; check its ACLs separately if they can grant additional access:
 
 ~~~bash
 python scripts/azhou_hub.py preview-copy-update --catalog hub-skills --name super-arch-doc \
@@ -64,9 +64,30 @@ python scripts/azhou_hub.py preview-copy-update --catalog hub-skills --name supe
   --backup-dir "/absolute/path/to/your/project/backups" --json
 ~~~
 
-For a book, select `--catalog agent-rules-books` and its listed name. The summary includes entry counts and a plan ID; the ID can change with the working directory and is not authorization to change the copy. Add `--include-inventory` with `--json` to print local file paths, identities and hashes; this can expose private filenames to whoever receives the output. File contents are not printed.
+For a book, select `--catalog agent-rules-books` and its listed name. The summary includes entry counts and a plan ID; the ID can change with the working directory and is not authorization to change the copy. Add `--include-inventory` with `--json` to print local file paths, identities and hashes; this can expose private filenames to whoever receives the output. File contents are not printed. Review the inventory and any local changes before applying: the update retains the entire old directory in the backup but does not merge local changes into the new copy.
 
-The preview inventories all files in both directories, including files ignored by installation. It refuses symbolic links, hard-linked files, special files, nested filesystem boundaries, an existing backup and any existing checkout-managed receipt in that target. Each inventory is limited to 100,000 entries and 2 GiB. It requires POSIX directory-descriptor support and a backup on the target filesystem. A detected change blocks the preview; matching observations are not proof of an atomic snapshot or ownership. Stop concurrent writers before reviewing, and use the existing manual or managed [upgrade instructions](#upgrade-or-uninstall) for any actual change.
+The preview inventories all files in both directories, including files ignored by installation. It refuses symbolic links, hard-linked files, special files or file modes, nested filesystem boundaries, an existing backup and any existing checkout-managed receipt in that target. Each inventory is limited to 100,000 entries and 2 GiB. It requires POSIX directory-descriptor support and a backup on the target filesystem. A detected change blocks the preview; matching observations are not proof of an atomic snapshot or ownership.
+
+### Update a project copy
+
+Stop active agents and other writers for the project. After reviewing a fresh preview from the same working directory and checkout, use its exact plan ID with the same selection and paths:
+
+~~~bash
+python scripts/azhou_hub.py update-project-copy --catalog hub-skills --name super-arch-doc \
+  --workspace "/absolute/path/to/your/project" \
+  --backup-dir "/absolute/path/to/your/project/backups" \
+  --plan-id '<reviewed-planId>' --apply --json
+~~~
+
+The experimental operation stages a new package copy, moves the complete previous directory to the proposed backup without replacing an existing entry, and publishes the new copy. It retains the backup and a private recovery record; it does not adopt the old copy or create a managed-install receipt. The new copy follows the package installer's file selection and executable-bit contract, but does not preserve source timestamps or extended attributes; its directories are created with owner-only permissions. To update again, select another empty backup location. Atomic exclusive descriptor-relative rename is required; unavailable platforms or filesystems fail rather than overwrite. The project lock coordinates Hub commands, not other writers, and can leave its state directories even if the update is refused.
+
+If the result is `partial`, or the process stops unexpectedly, stop concurrent changes and inspect the installed path, stage, backup, recovery record and lock before deciding how to recover. A partial JSON result uses `applied: null` when publication is uncertain. Reported paths are expected locations and may have moved; verify identities before touching them. The record describes observed transitions and can be incomplete if a process stops between a filesystem change and the next record. Do not automatically delete files, remove a lock, or retry. This route has not yet been validated end to end in Antigravity Desktop; use the existing [managed or manual upgrade instructions](#upgrade-or-uninstall) when its prerequisites cannot be met.
+
+For a selected `NAME` and the first 16 characters of the reviewed plan ID (`PREFIX`), the expected locations are `.agents/skills/NAME`, `.agents/skills/.NAME.stage-PREFIX`, `BACKUP_DIR/NAME.previous`, `BACKUP_DIR/NAME.update-PREFIX.jsonl`, and `.agents/skills/.azhou/hub/mutation.lock`. These names help locate evidence after an interruption; they do not prove which objects are owned or safe to move.
+
+#### Unreleased checkout upgrade
+
+Relative to the preview-only checkout `4174c206`, this candidate adds the explicit update command and requires a user-owned backup directory without group or other POSIX permissions. It also changes how absent receipt directories are represented in the plan. Run a fresh preview on the current checkout; do not reuse an older plan ID. No existing copy or backup is changed by that preview.
 
 ## Install with an agent
 

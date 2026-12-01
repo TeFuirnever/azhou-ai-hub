@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 [按 Agent 工具选择安装方式（英文）](docs/installation.md#choose-your-agent-host)。Skills CLI 见[包管理器安装指南（英文）](docs/installation.md#package-manager-install)。也可以从本地仓库[手动复制（英文）](docs/installation.md#manual-copy)或[创建开发软链接（英文）](docs/installation.md#development-symlink)。
 
-Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installation.md#try-antigravity-desktop)可安装单个 Skill，或同时安装 Hub Skills 和 Agent Rules Books；已测试隔离的 Info、Doctor、Setup 预览及 MCP 案例，但宿主尚未进入正式生产支持范围。Session Insights 会明确提示 Antigravity 会话统计尚不支持。Repo Pedant 有针对单个授权转写文件的实验性读取器；保守的读取调用识别可能漏掉 shell 读取，事件序号有缺口的文件会被拒绝；不能据此认定会话绑定或进化证据已验证。在 sandbox 中直接读取宿主转写的测试被拒绝访问，具体权限原因尚未确定。反思报告的输出修复已在记录的候选版本上通过 sandbox 完整门禁；浏览器检查可能需要宿主权限。[实验性副本更新预览（英文）](docs/installation.md#preview-a-project-copy-update)可检查单个项目副本，但不能执行更新。从本地仓库复制安装要求文件系统支持目标不存在时的原子重命名。托管迁移若报告 partial，恢复前应检查保留的备份。
+Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installation.md#try-antigravity-desktop)可安装单个 Skill，或同时安装 Hub Skills 和 Agent Rules Books；已测试隔离的 Info、Doctor、Setup 预览及 MCP 案例，但宿主尚未进入正式生产支持范围。Session Insights 会明确提示 Antigravity 会话统计尚不支持。Repo Pedant 有针对单个授权转写文件的实验性读取器；保守的读取调用识别可能漏掉 shell 读取，事件序号有缺口的文件会被拒绝；不能据此认定会话绑定或进化证据已验证。在 sandbox 中直接读取宿主转写的测试被拒绝访问，具体权限原因尚未确定。反思报告的输出修复已在记录的候选版本上通过 sandbox 完整门禁；浏览器检查可能需要宿主权限。[实验性项目副本更新（英文）](docs/installation.md#preview-a-project-copy-update)可替换一个已审核的副本，并保留备份与恢复记录；本地修改只保存在备份中，不会自动合并。Desktop 更新路径仍未验证。从本地仓库复制安装要求文件系统支持目标不存在时的原子重命名。托管迁移若报告 partial，恢复前应检查保留的备份。
 
 渲染或导出 Excalidraw 图前，先核对[本地运行要求（英文）](skills/super-excalidraw-diagram/references/setup.md#runtime-requirements)。
 
