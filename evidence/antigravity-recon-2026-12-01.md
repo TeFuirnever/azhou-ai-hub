@@ -79,6 +79,55 @@ This is exploratory evidence, not a support or release acceptance. The observed 
 65. In a synthetic project, `agy --sandbox` ran the Excalidraw hand-drawn style checker from checkout `b877fae3`. Its stream recorded `--help` exiting 1 as an invalid path, a simple synthetic scene with roughness 1 passing, and a second scene with roughness 2 failing as expected. The wrapper exited 0 after checking those outcomes; its input file hashes stayed unchanged. Script SHA-256 was `5fca8161ce741b2684becbf9f6941004f5b9fda171e8fa55540882c98334df98`; stream SHA-256 was `177aa10100eac9f2c7a0fd7ab77eeb0d2cb1dec9f23478505e7dafccf53f6f84`. Separately, an operator-run preflight with the locally installed Playwright 1.62.0 reported its Chromium missing and exited 2; no browser was installed. The synthetic SVGs do not test real rendering, fonts or visual quality, and no Skill or Desktop invocation occurred.
 66. A separate temporary project contained the Excalidraw package from commit `77c54b45a867c9b9a1820e04fb399d2d3e310036`, a synthetic reference scene, Python 3.14.10, locked Playwright 1.62.0 and its Chromium 1234 installed in that project. In one `agy --sandbox` command, the Chromium preflight, scene hygiene and geometry checks passed. The renderer launched the browser but its request to the temporary `127.0.0.1` asset server failed with `net::ERR_ACCESS_DENIED`; the tool also reported sandbox errors without establishing their exact cause. The wrapper stopped with exit 1; only the copied scene existed in its output directory, and export and visual checks did not run. The outer CLI result said `SUCCESS`. The package and fixture hashes and both browser executable hashes matched before and after. Renderer SHA-256 was `76ba1c64a52caec7cd2296840ffae2ead7f03174bd5e31141302ee45bb52725f` and stream SHA-256 was `57d320d1cc541c1be2ca30add0e0c8f0bd9857b37d2aeb61e0c212e38f0e4bec`. No retry or sandbox bypass was performed. This is a CLI host failure, not a Desktop Skill invocation or visual review.
 
+## Module-level observations
+
+This index describes only the cases recorded above, not production support. The App's picker showed the 21 canonical names in one synthetic workspace (observation 1); that alone does not prove which copy was loaded or that a Skill ran. An App case below is one or more bounded synthetic invocations, not full acceptance. “Not recorded” means this investigation has no such App invocation, not that the host cannot run the module. Observation numbers refer to the list above.
+
+| Canonical Skill | Desktop App invocation recorded | Other relevant observations |
+|---|---|---|
+| `super-arch-doc` | Not recorded | Scaffold and standard verifier ran directly in App sandbox, without a Skill invocation or rendering (54). |
+| `super-archify` | One synthetic diagram case; browser gate failed (36) | Operator-run example passed its browser gate outside that App case (35). |
+| `super-asd-ste100` | An earlier project copy ran; its Skill file differed from the checkout (2) | A separate CLI lint attempt was denied (8). |
+| `super-ask-azhou` | One routing example (11) | CLI recommendation did not establish a read from the workspace package (8). |
+| `super-azhou-doctor` | One negative diagnosis case (32) | Does not establish all Doctor paths. |
+| `super-azhou-info` | One two-turn version case (31) | Does not establish all Info paths. |
+| `super-azhou-setup` | Preview and conflict cases (37) | Neither case applied an installation. |
+| `super-azhou-verify` | One full-gate pass at a recorded candidate tree (39) | Does not establish other revisions or every host capability. |
+| `super-brainstorming` | Not recorded | Picker discovery alone (1). |
+| `super-diagram-design` | Not recorded | Picker discovery alone (1). |
+| `super-eli5` | Not recorded | Picker discovery alone (1). |
+| `super-excalidraw-diagram` | Not recorded | CLI style checks ran on synthetic scenes (65); CLI rendering was denied at a loopback request before export (66). |
+| `super-frontend-design` | Not recorded | Picker discovery alone (1). |
+| `super-gh-axi` | Not recorded | Picker discovery alone (1). |
+| `super-grill-me` | One synthetic turn (15) | The CLI also ran one dialogue case (9). |
+| `super-i-have-adhd` | One managed-install, multi-turn case (20–21) and later installer cases (25–26) | These are bounded cases, not complete behavior coverage. |
+| `super-imagegen` | Not recorded | Picker discovery alone (1); its private runtime remains a separate prerequisite. |
+| `super-lavish` | Not recorded | Picker discovery alone (1). |
+| `super-rederive` | Not recorded | Picker discovery alone (1). |
+| `super-repo-pedant` | Not recorded | Direct experimental selected-file parser cases used synthetic files; access to a selected synthetic host transcript was denied (44–52, 56–57). |
+| `super-session-insights` | Not recorded | A direct CLI call in App sandbox returned the explicit unsupported hold, not session metrics (43). |
+
+Every Agent Rules Book below had one recorded synthetic CLI invocation and workspace-file read (3). Those runs are not Desktop or general quality acceptance. Four books also had the bounded Desktop cases listed here.
+
+| Agent Rules Book | Desktop App invocation recorded |
+|---|---|
+| `a-philosophy-of-software-design` | Not recorded |
+| `clean-architecture` | One synthetic case (25, 28) |
+| `clean-code` | One synthetic two-turn review (42) |
+| `code-complete` | Not recorded |
+| `designing-data-intensive-applications` | Not recorded |
+| `domain-driven-design` | Not recorded |
+| `domain-driven-design-distilled` | Not recorded |
+| `implementing-domain-driven-design` | Not recorded |
+| `patterns-of-enterprise-application-architecture` | Not recorded |
+| `refactoring` | One synthetic two-turn case (16, 19) |
+| `refactoring-guru` | Not recorded |
+| `release-it` | One synthetic case (55) |
+| `the-pragmatic-programmer` | Not recorded |
+| `working-effectively-with-legacy-code` | Not recorded |
+
+The project installer copied both catalogs in an isolated project (25); its later copy-update route has a CLI sandbox case and a separate access failure (62–63). Installation does not prove invocation. For Azhou Agent Workbench, one model-initiated MCP call supplied matching synthetic conversation IDs, but panel launch, refresh and metric semantics remain unverified (34, 41). pstack is a separate maintenance scope and has no Antigravity adapter or native installation claim in this investigation (7, 13).
+
 ## Project copy update impact
 
 - The `preview-copy-update` CLI owns catalog selection and workspace/backup authorization; the planning module only inspects explicit paths supplied by that entry. Preview returns a plan ID and counts without writing files or claiming ownership. The optional inventory exposes per-file paths and hashes; the normal summary exposes only the selected root paths and counts. A caught `PermissionError` in preview or update admission adds an `access_denied` code and permission guidance without changing the failure status. Partial update recovery retains its separate guidance. The explicit `update-project-copy --apply` entry rechecks the reviewed plan under the existing target-lock namespace, creates a recovery record, stages the source-selected package files, preserves the old directory in a no-replace backup and publishes the stage. It creates no managed-install receipt and does not merge local changes. Existing setup, repair, migration and installation entries keep their prior contracts.
