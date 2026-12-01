@@ -54,43 +54,6 @@ python scripts/azhou_hub.py install --host antigravity-desktop \
 
 Review the destinations and remove `--dry-run` to apply. The installer asks for confirmation when copies are needed; if all selected copies already match, it exits without prompting. It copies both catalogs into the project's `.agents/skills/`, reuses matching copies, and stops on conflicts. Publishing a new copy requires an atomic no-replace rename; if the platform or filesystem cannot provide one, the operation fails instead of replacing an unexpected destination. This requirement also applies to Setup and copy-based repair. The bulk installer does not create managed receipts; use the single-Skill Setup route above when you need receipt-owned repair, migration, or uninstall. The Antigravity target rejects `--all`, pstack, and Codex-only options. It does not install hooks or the Workbench, and its file-copy result does not establish Desktop invocation for every package.
 
-### Preview a project copy update
-
-For a conflicting project copy, this experimental command inspects one selected Hub Skill or Agent Rules Book and proposes a backup location. The preview does not update, move, adopt or delete files. Use physical absolute paths without symlink components, and an existing backup directory inside the project but outside `.agents`. The backup directory must be owned by the current user and have no group or other POSIX permissions; check its ACLs separately if they can grant additional access:
-
-~~~bash
-python scripts/azhou_hub.py preview-copy-update --catalog hub-skills --name super-arch-doc \
-  --workspace "/absolute/path/to/your/project" \
-  --backup-dir "/absolute/path/to/your/project/backups" --json
-~~~
-
-For a book, select `--catalog agent-rules-books` and its listed name. The summary includes entry counts and a plan ID; the ID can change with the working directory and is not authorization to change the copy. Add `--include-inventory` with `--json` to print local file paths, identities and hashes; this can expose private filenames to whoever receives the output. File contents are not printed. Review the inventory and any local changes before applying: the update retains the entire old directory in the backup but does not merge local changes into the new copy.
-
-The preview inventories all files in both directories, including files ignored by installation. It refuses symbolic links, hard-linked files, special files or file modes, nested filesystem boundaries, an existing backup and any entries in the target's current or legacy checkout-managed receipt directories, even for another Skill. Inspect receipt ownership before proceeding; do not automatically migrate or delete receipts. Each inventory is limited to 100,000 entries and 2 GiB. It requires POSIX directory-descriptor support and a backup on the target filesystem. A detected change blocks the preview; matching observations are not proof of an atomic snapshot or ownership.
-
-The host must permit access to both the checkout and the project. In one synthetic Antigravity CLI sandbox test, a preview could not access a checkout outside the working directory, although the same preview had succeeded in an ordinary terminal. When preview or update admission catches a filesystem permission error, JSON output includes `error_code: access_denied` and a suggested next action. If the host denies access, stop and use its normal permission flow; do not retry through a sandbox bypass. This case does not establish Desktop behavior.
-
-### Update a project copy
-
-Stop active agents and other writers for the project. After reviewing a fresh preview from the same working directory and checkout, use its exact plan ID with the same selection and paths:
-
-~~~bash
-python scripts/azhou_hub.py update-project-copy --catalog hub-skills --name super-arch-doc \
-  --workspace "/absolute/path/to/your/project" \
-  --backup-dir "/absolute/path/to/your/project/backups" \
-  --plan-id '<reviewed-planId>' --apply --json
-~~~
-
-The experimental operation stages a new package copy, moves the complete previous directory to the proposed backup without replacing an existing entry, and publishes the new copy. It retains the backup and a private recovery record; it does not adopt the old copy or create a managed-install receipt. The new copy follows the package installer's file selection and executable-bit contract, but does not preserve source timestamps or extended attributes; its directories are created with owner-only permissions. To update again, select another empty backup location. Atomic exclusive descriptor-relative rename is required; unavailable platforms or filesystems fail rather than overwrite. The project lock coordinates Hub commands, not other writers, and can leave its state directories even if the update is refused.
-
-If the result is `partial`, or the process stops unexpectedly, stop concurrent changes and inspect the installed path, stage, backup, recovery record and lock before deciding how to recover. A partial JSON result uses `applied: null` when publication is uncertain. Reported paths are expected locations and may have moved; verify identities before touching them. The record describes observed transitions and can be incomplete if a process stops between a filesystem change and the next record. Do not automatically delete files, remove a lock, or retry. One synthetic update passed in the Antigravity CLI sandbox, but this route has not yet been validated end to end in Antigravity Desktop; use the existing [managed or manual upgrade instructions](#upgrade-or-uninstall) when its prerequisites cannot be met.
-
-For a selected `NAME` and the first 16 characters of the reviewed plan ID (`PREFIX`), the expected locations are `.agents/skills/NAME`, `.agents/skills/.NAME.stage-PREFIX`, `BACKUP_DIR/NAME.previous`, `BACKUP_DIR/NAME.update-PREFIX.jsonl`, and `.agents/skills/.azhou/hub/mutation.lock`. These names help locate evidence after an interruption; they do not prove which objects are owned or safe to move.
-
-#### Unreleased checkout upgrade
-
-Relative to the preview-only checkout `4174c206`, this candidate adds the explicit update command and requires a user-owned backup directory without group or other POSIX permissions. Azhou Setup can guide this separate project-copy route; it does not adopt the copy or replace a package manager or managed receipt. Compared with checkout `827f3958`, preview and update also refuse nonempty legacy receipt directories. The candidate binds an existing empty legacy receipt directory to the plan. Run a fresh preview on the current checkout; do not reuse an older plan ID. No existing copy or backup is changed by that preview.
-
 ## Install with an agent
 
 Use this procedure to install one named Hub Skill in the project the user has open.

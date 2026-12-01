@@ -29,8 +29,6 @@ python skills/super-repo-pedant/scripts/collect_agent_history.py \
 
 The collector reads Codex, Claude, and zcode formats. It emits no raw text by default and labels every inferred process or outcome field as heuristic. Use `--include-excerpts` only for local review; never commit that output.
 
-An [experimental Antigravity selected-file reader](runtime-history.md#experimental-antigravity-selected-file-reader) is separate from this collection and cannot supply a validated evolution evidence bundle.
-
 Validate a JSON report before comparison or storage:
 
 ```bash

@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 import re
-import stat
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,8 +16,6 @@ from typing import Any, Iterable
 
 
 RUNTIMES = ("codex", "claude", "zcode")
-EXPERIMENTAL_RUNTIME = "antigravity-desktop"
-MAX_SELECTED_TRANSCRIPT_BYTES = 32 * 1024 * 1024
 SYNTHETIC_PREFIXES = (
     "<recommended_plugins>",
     "<environment_context>",
@@ -89,10 +86,6 @@ class ParsedSession:
     started_at: str | None
     origin: str | None
     items: list[Item]
-
-
-class TruncatedTranscriptError(ValueError):
-    pass
 
 
 def digest(value: str) -> str:
@@ -276,92 +269,6 @@ def parse_zcode_file(path: Path) -> ParsedSession:
     return ParsedSession("zcode", session_id, started_at, origin, items)
 
 
-def parse_antigravity_file(path: Path) -> ParsedSession:
-    if not hasattr(os, "O_NOFOLLOW"):
-        raise ValueError("safe selected-file reading is unavailable")
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
-    with os.fdopen(descriptor, "rb") as handle:
-        before = os.fstat(handle.fileno())
-        if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_SELECTED_TRANSCRIPT_BYTES:
-            raise ValueError("selected transcript is not a bounded regular file")
-        raw = handle.read(MAX_SELECTED_TRANSCRIPT_BYTES + 1)
-        after = os.fstat(handle.fileno())
-        current = path.lstat()
-        identity = lambda value: (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns)
-        if len(raw) > MAX_SELECTED_TRANSCRIPT_BYTES or identity(before) != identity(after) or identity(after) != identity(current):
-            raise ValueError("selected transcript changed while reading")
-    try:
-        lines = raw.decode("utf-8").splitlines()
-    except UnicodeDecodeError as exc:
-        raise ValueError("selected transcript is not UTF-8") from exc
-    items: list[Item] = []
-    started_at: str | None = None
-    pending_tool = False
-    seen_record = False
-    previous_index = -1
-    for line in lines:
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        if not isinstance(row, dict) or row.get("status") != "DONE":
-            raise ValueError("unsupported or unfinished transcript record")
-        truncated_fields = row.get("truncated_fields", [])
-        if not isinstance(truncated_fields, list) or any(not isinstance(field, str) for field in truncated_fields):
-            raise ValueError("invalid truncation metadata")
-        if truncated_fields:
-            raise TruncatedTranscriptError("selected transcript has truncated fields")
-        index = row.get("step_index")
-        if type(index) is not int or index != previous_index + 1:
-            raise ValueError("invalid transcript order")
-        previous_index = index
-        seen_record = True
-        kind, source = row.get("type"), row.get("source")
-        if pending_tool and kind != "GENERIC":
-            raise ValueError("missing tool response")
-        if kind == "USER_INPUT":
-            if source == "SYSTEM_SDK":
-                items.append(Item(kind="boundary"))
-                continue
-            if source != "USER_EXPLICIT" or not isinstance(row.get("content"), str):
-                raise ValueError("unsupported user input record")
-            timestamp = row.get("created_at")
-            if started_at is None:
-                if not isinstance(timestamp, str):
-                    raise ValueError("missing user input timestamp")
-                try:
-                    parsed_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-                    if parsed_time.utcoffset() is None:
-                        raise ValueError("timestamp lacks offset")
-                except ValueError as exc:
-                    raise ValueError("invalid user input timestamp") from exc
-                started_at = timestamp
-            items.append(Item(kind="message", role="user", text=row["content"]))
-        elif kind == "SYSTEM_MESSAGE" and source in {"SYSTEM_SDK", "SYSTEM"} and isinstance(row.get("content"), str):
-            items.append(Item(kind="boundary"))
-        elif kind == "PLANNER_RESPONSE" and source == "MODEL" and not pending_tool:
-            content = row.get("content")
-            if isinstance(content, str) and content:
-                items.append(Item(kind="message", role="assistant", text=content))
-            calls = row.get("tool_calls", [])
-            if not isinstance(calls, list) or len(calls) > 1:
-                raise ValueError("unsupported tool call shape")
-            for call in calls:
-                if not isinstance(call, dict) or not isinstance(call.get("name"), str) or not isinstance(call.get("args"), dict):
-                    raise ValueError("unsupported tool call")
-                items.append(Item(kind="tool_call", name=call["name"], arguments=json_text(call["args"])))
-                pending_tool = True
-        elif kind == "GENERIC" and source == "MODEL" and pending_tool and isinstance(row.get("content"), str):
-            text = row["content"]
-            failed = bool(re.search(r"Command exited with code\s+[1-9]\d*", text, re.IGNORECASE))
-            items.append(Item(kind="tool_output", text=text, failed=failed))
-            pending_tool = False
-        else:
-            raise ValueError("unsupported transcript event")
-    if not seen_record or pending_tool:
-        raise ValueError("empty or unfinished transcript")
-    return ParsedSession(EXPERIMENTAL_RUNTIME, str(path.absolute()), started_at, None, items)
-
-
 def parse_session(runtime: str, path: Path) -> ParsedSession:
     if runtime == "codex":
         return parse_codex_file(path)
@@ -369,8 +276,6 @@ def parse_session(runtime: str, path: Path) -> ParsedSession:
         return parse_claude_file(path)
     if runtime == "zcode":
         return parse_zcode_file(path)
-    if runtime == EXPERIMENTAL_RUNTIME:
-        return parse_antigravity_file(path)
     raise ValueError(f"unsupported runtime: {runtime}")
 
 
@@ -437,23 +342,9 @@ def skill_tool_marker(item: Item, names: set[str]) -> bool:
     return bool(normalized & {name.lower() for name in names})
 
 
-def skill_file_read_marker(item: Item, names: set[str], runtime: str | None = None) -> bool:
+def skill_file_read_marker(item: Item, names: set[str]) -> bool:
     if item.kind != "tool_call":
         return False
-    if runtime == EXPERIMENTAL_RUNTIME:
-        if item.name != "read_file":
-            return False
-        try:
-            args = json.loads(item.arguments)
-        except json.JSONDecodeError:
-            return False
-        path = args.get("Path") if isinstance(args, dict) else None
-        if not isinstance(path, str):
-            return False
-        return any(
-            re.search(rf"(?:^|[/\\]){re.escape(name.lower())}[/\\]skill\.md$", path.lower())
-            for name in names
-        )
     lowered = item.arguments.lower()
     return any(
         re.search(rf"(?:^|[/\\]){re.escape(name.lower())}[/\\]skill\.md(?![\w./-])", lowered)
@@ -471,18 +362,16 @@ def is_invocation_marker(item: Item, names: set[str]) -> bool:
 
 def preceding_user_text(items: list[Item], index: int) -> str:
     for item in reversed(items[:index]):
-        if item.kind == "boundary":
-            break
         if item.kind == "message" and item.role == "user" and not is_synthetic_user(item.text):
             return item.text
     return ""
 
 
-def marker_positions(items: list[Item], names: set[str], runtime: str | None = None) -> list[int]:
+def marker_positions(items: list[Item], names: set[str]) -> list[int]:
     positions: list[int] = []
     for index, item in enumerate(items):
         explicit_marker = is_invocation_marker(item, names)
-        inferred_read = skill_file_read_marker(item, names, runtime) and bool(
+        inferred_read = skill_file_read_marker(item, names) and bool(
             CLEANUP_REQUEST_RE.search(preceding_user_text(items, index))
         )
         if not explicit_marker and not inferred_read:
@@ -490,13 +379,10 @@ def marker_positions(items: list[Item], names: set[str], runtime: str | None = N
         if positions:
             previous = positions[-1]
             distinct_request = any(
-                candidate.kind == "boundary"
-                or (
-                    candidate.kind == "message"
-                    and candidate.role == "user"
-                    and not is_synthetic_user(candidate.text)
-                    and not user_skill_marker(candidate.text, names)
-                )
+                candidate.kind == "message"
+                and candidate.role == "user"
+                and not is_synthetic_user(candidate.text)
+                and not user_skill_marker(candidate.text, names)
                 for candidate in items[previous + 1 : index]
             )
             if not distinct_request:
@@ -517,8 +403,6 @@ def receipt_request_positions(items: list[Item]) -> list[int]:
             continue
         for request_index in range(receipt_index - 1, -1, -1):
             candidate = items[request_index]
-            if candidate.kind == "boundary":
-                break
             if (
                 candidate.kind == "message"
                 and candidate.role == "user"
@@ -544,8 +428,6 @@ def preceding_request(items: list[Item], marker: int, names: set[str]) -> str:
         if remainder:
             return remainder
     for item in reversed(items[:marker]):
-        if item.kind == "boundary":
-            break
         if item.kind == "message" and item.role == "user" and not is_synthetic_user(item.text):
             if not user_skill_marker(item.text, names):
                 return item.text
@@ -586,8 +468,6 @@ def analyze_window(
     seen_assistant = False
 
     for item in session.items[start + 1 : end]:
-        if item.kind == "boundary":
-            break
         if item.kind == "message" and item.role == "assistant":
             assistant_messages += 1
             seen_assistant = True
@@ -617,7 +497,7 @@ def analyze_window(
     if invocation_kind is None:
         if skill_tool_marker(session.items[start], names):
             invocation_kind = "skill_tool"
-        elif skill_file_read_marker(session.items[start], names, session.runtime):
+        elif skill_file_read_marker(session.items[start], names):
             invocation_kind = "skill_file_read"
         else:
             invocation_kind = "explicit_user"
@@ -674,38 +554,21 @@ def collect(
     names: set[str],
     limit: int,
     include_excerpts: bool,
-    antigravity_transcript: Path | None = None,
 ) -> dict[str, Any]:
     runs: list[dict[str, Any]] = []
-    coverage: dict[str, dict[str, Any]] = {}
+    coverage: dict[str, dict[str, int]] = {}
     for runtime in runtimes:
         runtime_runs: list[dict[str, Any]] = []
         scanned = 0
         parse_errors = 0
-        read_error: str | None = None
-        if runtime == EXPERIMENTAL_RUNTIME:
-            if antigravity_transcript is None:
-                raise ValueError("Antigravity requires an explicitly selected transcript")
-            paths = [antigravity_transcript]
-        else:
-            paths = session_files(runtime, roots[runtime])
-        for path in paths:
+        for path in session_files(runtime, roots[runtime]):
             scanned += 1
             try:
                 session = parse_session(runtime, path)
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, json.JSONDecodeError):
                 parse_errors += 1
-                if runtime == EXPERIMENTAL_RUNTIME:
-                    if isinstance(exc, PermissionError):
-                        read_error = "selected_file_access_denied"
-                    elif isinstance(exc, OSError):
-                        read_error = "selected_file_unavailable"
-                    elif isinstance(exc, TruncatedTranscriptError):
-                        read_error = "selected_transcript_truncated"
-                    else:
-                        read_error = "unsupported_or_changed_transcript"
                 continue
-            positions = marker_positions(session.items, names, session.runtime)
+            positions = marker_positions(session.items, names)
             invocation_kind = None
             if not positions:
                 positions = receipt_request_positions(session.items)
@@ -734,19 +597,13 @@ def collect(
             "runs_found": len(runtime_runs),
             "limit_per_runtime": limit,
         }
-        if read_error is not None:
-            coverage[runtime]["read_error"] = read_error
 
     outcome_counts: dict[str, int] = {}
     for run in runs:
         signal = run["outcome_signal"]
         outcome_counts[signal] = outcome_counts.get(signal, 0) + 1
     return {
-        "schema_version": (
-            "super-repo-pedant.history.experimental.v1"
-            if EXPERIMENTAL_RUNTIME in coverage
-            else "super-repo-pedant.history.v1"
-        ),
+        "schema_version": "super-repo-pedant.history.v1",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "skill_names": sorted(names),
         "privacy": {
@@ -766,13 +623,6 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines = [
         "# Super Repo Pedant history triage",
         "",
-    ]
-    if report["schema_version"] == "super-repo-pedant.history.experimental.v1":
-        lines.extend([
-            "- Experimental selected-file report; source labels are untrusted and this is not validated evolution evidence.",
-            "",
-        ])
-    lines.extend([
         f"- Skills: {', '.join(report['skill_names'])}",
         f"- Runs found: {report['runs_found']}",
         f"- Raw text included: {str(report['privacy']['raw_text_included']).lower()}",
@@ -782,15 +632,12 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "| Runtime | Files scanned | Parse errors | Runs | Limit/runtime |",
         "|---|---:|---:|---:|---:|",
-    ])
+    ]
     for runtime, values in report["runtime_coverage"].items():
         lines.append(
             f"| {runtime} | {values['files_scanned']} | {values['parse_errors']} | "
             f"{values['runs_found']} | {values['limit_per_runtime']} |"
         )
-    selected_error = report["runtime_coverage"].get(EXPERIMENTAL_RUNTIME, {}).get("read_error")
-    if selected_error:
-        lines.extend(["", f"- Selected file: `{selected_error}`."])
     lines.extend(
         [
             "",
@@ -816,11 +663,10 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runtime", action="append", choices=(*RUNTIMES, EXPERIMENTAL_RUNTIME, "all"), default=[])
+    parser.add_argument("--runtime", action="append", choices=(*RUNTIMES, "all"), default=[])
     parser.add_argument("--codex-home", type=Path, default=Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")))
     parser.add_argument("--claude-home", type=Path, default=Path(os.environ.get("CLAUDE_HOME", Path.home() / ".claude")))
     parser.add_argument("--zcode-home", type=Path, default=Path(os.environ.get("ZCODE_HOME", Path.home() / ".zcode")))
-    parser.add_argument("--antigravity-transcript", type=Path, help="one explicitly selected experimental Antigravity transcript")
     parser.add_argument("--skill", default="super-repo-pedant")
     parser.add_argument("--alias", action="append", default=[])
     parser.add_argument("--limit", type=int, default=20, help="maximum matching runs per runtime")
@@ -831,14 +677,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     if args.limit < 1:
         parser.error("--limit must be at least 1")
     requested = args.runtime or ["all"]
-    if (EXPERIMENTAL_RUNTIME in requested) != (args.antigravity_transcript is not None):
-        parser.error("--runtime antigravity-desktop and --antigravity-transcript must be provided together")
-    if EXPERIMENTAL_RUNTIME in requested and args.output is not None:
-        parser.error("experimental Antigravity reads only print to stdout; --output is unavailable")
-    if "all" in requested:
-        args.runtimes = RUNTIMES + ((EXPERIMENTAL_RUNTIME,) if EXPERIMENTAL_RUNTIME in requested else ())
-    else:
-        args.runtimes = tuple(dict.fromkeys(requested))
+    args.runtimes = RUNTIMES if "all" in requested else tuple(dict.fromkeys(requested))
     return args
 
 
@@ -850,11 +689,8 @@ def main(argv: list[str] | None = None) -> int:
         "claude": args.claude_home,
         "zcode": args.zcode_home,
     }
-    report = collect(roots, args.runtimes, names, args.limit, args.include_excerpts, args.antigravity_transcript)
+    report = collect(roots, args.runtimes, names, args.limit, args.include_excerpts)
     output = json.dumps(report, ensure_ascii=False, indent=2) + "\n" if args.format == "json" else render_markdown(report)
-    if report["runtime_coverage"].get(EXPERIMENTAL_RUNTIME, {}).get("parse_errors", 0):
-        sys.stdout.write(output)
-        return 1
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(output, encoding="utf-8")

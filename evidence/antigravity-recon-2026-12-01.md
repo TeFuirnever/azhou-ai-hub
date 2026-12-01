@@ -85,23 +85,27 @@ This is exploratory evidence, not a support or release acceptance. The observed 
 
 71. At checkout `827f3958`, a local regression reproduced an ownership gap: a real managed receipt moved into the supported legacy receipt directory did not block project-copy preview. The candidate refuses nonempty current and legacy receipt directories. In a separate synthetic project, `agy --sandbox` ran a CLI preview against a valid legacy migration source; the preview failed without applying, all 45 fixture file hashes remained unchanged, and the backup stayed empty. A second sandboxed CLI case updated an unowned copy with no receipt: the installed tree matched the source, its old files and synthetic local note remained in backup, an unrelated sentinel stayed intact, and the recovery record had five completed events. Neither case invoked a Skill or tested Desktop. The planner SHA-256 was `798f0a2079058818381928509554a048bdc248f8933cb723b1d4d254a3f35e9c`; negative and positive stream SHA-256 values were `73e5f13130392456f6d6a64561c62c316561c8890104c51a91d4b42307ac23bd` and `b026ce83beeee6636285676c1fd3d541aa069cda314b206ca5e1c23273fd3776`.
 
+72. In a disposable project, one `agy --sandbox` command ran the ELI5 audience-check script on a short synthetic HTML page, an over-budget page and a missing file. The wrapper exited 0 after verifying their respective exit codes 0, 1 and 2, including the long-block violation. All four fixture-file hashes remained unchanged. The copied script SHA-256 was `faebae74d0a1d42dc57c588782acca64ce2b30ada0340f1859779e809fe5c26e`; the stream SHA-256 was `210fac05d6cc55cccfc000d85bb3e21dc97f9222986739c816548c7faf7367dd`. This did not invoke the Skill, create or inspect a browser artifact, or test Desktop.
+
+Some observations below describe separate experimental candidates that are not included in this minimal installation change, including the Repo Pedant transcript reader, Arch Doc scaffold changes, Diagram Design path and onboarding changes, the reflection-output fix, and project-copy update. Their recorded outcomes do not describe the current package implementations.
+
 ## Module-level observations
 
 This index describes only the cases recorded above, not production support. The App's picker showed the 21 canonical names in one synthetic workspace (observation 1); that alone does not prove which copy was loaded or that a Skill ran. An App case below is one or more bounded synthetic invocations, not full acceptance. “Not recorded” means this investigation has no such App invocation, not that the host cannot run the module. Observation numbers refer to the list above.
 
 | Canonical Skill | Desktop App invocation recorded | Other relevant observations |
 |---|---|---|
-| `super-arch-doc` | Not recorded | Scaffold and standard verifier ran directly in App sandbox, without a Skill invocation or rendering (54). |
+| `super-arch-doc` | Not recorded | A separate scaffold candidate ran directly in App sandbox without a Skill invocation or rendering (54); that candidate is not included here. |
 | `super-archify` | One synthetic diagram case; browser gate failed (36) | Operator-run example passed its browser gate outside that App case (35). |
 | `super-asd-ste100` | An earlier project copy ran; its Skill file differed from the checkout (2) | A separate CLI lint attempt was denied (8). |
 | `super-ask-azhou` | One routing example (11) | CLI recommendation did not establish a read from the workspace package (8). |
 | `super-azhou-doctor` | One negative diagnosis case (32) | Does not establish all Doctor paths. |
 | `super-azhou-info` | One two-turn version case (31) | Does not establish all Info paths. |
-| `super-azhou-setup` | Preview and conflict cases (37) | Neither App case applied an installation; a separate CLI sandbox exercised the project-copy command chain without invoking the Skill (70). |
+| `super-azhou-setup` | Preview and conflict cases (37) | Neither App case applied an installation; observation 70 used a separate copy-update candidate not included here. |
 | `super-azhou-verify` | One full-gate pass at a recorded candidate tree (39) | Does not establish other revisions or every host capability. |
 | `super-brainstorming` | Not recorded | Picker discovery alone (1). |
-| `super-diagram-design` | Not recorded | CLI sandbox found three corrected installed extractor paths and processed synthetic inputs (68); a separate script read the updated onboarding reference and a named synthetic Skill (69). Neither invoked the Skill or rendered a diagram. |
-| `super-eli5` | Not recorded | Picker discovery alone (1). |
+| `super-diagram-design` | Not recorded | Observations 68–69 used separate path and onboarding candidates not included here; neither invoked the Skill or rendered a diagram. |
+| `super-eli5` | Not recorded | Picker discovery (1); the audience-check script ran on three synthetic CLI sandbox cases without a Skill invocation (72). |
 | `super-excalidraw-diagram` | Not recorded | CLI style checks ran on synthetic scenes (65); CLI rendering was denied at a loopback request before export (66). |
 | `super-frontend-design` | Not recorded | Picker discovery alone (1). |
 | `super-gh-axi` | Not recorded | Picker discovery alone (1). |
@@ -110,7 +114,7 @@ This index describes only the cases recorded above, not production support. The 
 | `super-imagegen` | Not recorded | Picker discovery alone (1); its private runtime remains a separate prerequisite. |
 | `super-lavish` | Not recorded | Picker discovery alone (1). |
 | `super-rederive` | Not recorded | A CLI sandbox case read a fixed synthetic Git commit and identified a symlink entry (67); it did not invoke the Skill. |
-| `super-repo-pedant` | Not recorded | Direct experimental selected-file parser cases used synthetic files; access to a selected synthetic host transcript was denied (44–52, 56–57). |
+| `super-repo-pedant` | Not recorded | Separate experimental selected-file parser cases used synthetic files; access to a selected synthetic host transcript was denied (44–52, 56–57). The parser is not included here. |
 | `super-session-insights` | Not recorded | A direct CLI call in App sandbox returned the explicit unsupported hold, not session metrics (43). |
 
 Every Agent Rules Book below had one recorded synthetic CLI invocation and workspace-file read (3). Those runs are not Desktop or general quality acceptance. Four books also had the bounded Desktop cases listed here.
@@ -132,37 +136,7 @@ Every Agent Rules Book below had one recorded synthetic CLI invocation and works
 | `the-pragmatic-programmer` | Not recorded |
 | `working-effectively-with-legacy-code` | Not recorded |
 
-The project installer copied both catalogs in an isolated project (25); its later copy-update route has a CLI sandbox case and a separate access failure (62–63). Installation does not prove invocation. For Azhou Agent Workbench, one model-initiated MCP call supplied matching synthetic conversation IDs, but panel launch, refresh and metric semantics remain unverified (34, 41). pstack is a separate maintenance scope and has no Antigravity adapter or native installation claim in this investigation (7, 13).
-
-## Setup project-copy guidance impact
-
-- Azhou Setup routes an explicitly selected unowned component-installer project copy to the existing experimental preview and update commands. The CLI remains the mutation owner; the guidance preserves package-manager and managed-receipt ownership, user review, the private backup, no merge or adoption, and partial-state inspection. Observation 70 covers one synthetic CLI chain, not a model following the Skill or a Desktop update. A same-host first-turn token comparison was not measured.
-
-## Project copy update impact
-
-- The `preview-copy-update` CLI owns catalog selection and workspace/backup authorization; the planning module only inspects explicit paths supplied by that entry. Preview returns a plan ID and counts without writing files or claiming ownership. The optional inventory exposes per-file paths and hashes; the normal summary exposes only the selected root paths and counts. A caught `PermissionError` in preview or update admission adds an `access_denied` code and permission guidance without changing the failure status. Partial update recovery retains its separate guidance. The explicit `update-project-copy --apply` entry rechecks the reviewed plan under the existing target-lock namespace, creates a recovery record, stages the source-selected package files, preserves the old directory in a no-replace backup and publishes the stage. It creates no managed-install receipt and does not merge local changes. Existing setup, repair, migration and installation entries keep their prior contracts.
-- The planner refuses nonempty current and legacy checkout-managed receipt directories, even for unrelated receipts, binds an existing empty legacy directory to the plan, and inventories all source and installed entries rather than applying installation's ignore rules. Descriptor checks, exclusive renames, private backup permissions and rechecks reduce risk but are not an atomic snapshot or a host-wide writer lock. The record owner reports an uncertain result if creation succeeds but writing and closing fail, and attempts to close both of its descriptors. After a recorded mutation, failures report partial or uncertain state and leave the backup, stage and record for inspection rather than automatic deletion or retry. Observations 59, 61 and 62 and local regression tests cover two real package sources on macOS, stale plans, conflicts and process interruption, synthetic Linux tmpfs and ext4 cases, and one sandboxed CLI host update with both paths inside the working directory. Observation 63 records a failed sandboxed preview with a sibling checkout. Observation 71 and local regression tests also cover legacy receipt refusal before apply and at later update stages; concurrent mutation remains outside an atomic guarantee. Desktop apply, power-loss recovery, ACL behavior, Windows and other Linux filesystems remain unverified. A same-host first-turn prompt-token comparison was not measured.
-
-## Diagram Design path impact
-
-- The draw.io, Excalidraw and PlantUML import references now point to the canonical local package directory and search pattern. The extractors and upstream license remain unchanged; provenance records the original reference hashes and the local packaging difference. A regression checks each documented path against the package, and observation 68 checks three synthetic imports in an isolated CLI host. Desktop invocation and the model's use of these references remain unverified; a same-host first-turn token comparison was not measured.
-- Installed-Skill onboarding names Codex, Claude Code, ZCode and the experimental Antigravity project route instead of offering host-specific examples outside the project's maintained set. Explicit user-provided paths and the token-extraction procedure remain; provenance retains the upstream reference hash. Observation 69 covers only direct file access in a CLI sandbox, not model-driven onboarding. A same-host first-turn token comparison was not measured.
-
-## Excalidraw setup impact
-
-- The setup guide no longer presents the style checker's unsupported `--help` argument as a smoke check. It directs readers to run the existing checker on a generated scene and its same-stem SVG. Observation 65 covers the documented error and simple positive and negative checks in the CLI sandbox; observation 66 records a renderer hold at loopback access before any image was created. Official export, visual review and Desktop invocation remain unverified.
-
-## Arch Doc scaffold impact
-
-- `new_doc.py` owns creation of the caller-selected output. Exclusive creation is the commit point; it refuses an existing destination, including a competing file or dangling symlink. A write error can leave a partial new file and is reported for inspection rather than silently removed. Template files remain read-only; the selected parent remains caller-controlled.
-- Regression checks cover a normal create, repeat refusal, a concurrent destination and a dangling symlink, plus a partial write failure. The first sandbox case covers ordinary create and repeat refusal on an isolated copied package; observation 54 covers a later title/link correction and standard closing check. Document substance, optional rendering and host-wide Skill support remain unverified.
-
-## Repo Pedant history impact
-
-- The existing history collector owns an explicit experimental `antigravity-desktop` selected-file route. It does not discover the Antigravity store, include it in `--runtime all`, or write a report via `--output`. The default three-runtime route is unchanged. Unrecognized, unfinished or explicitly truncated records and detected selected-file changes fail closed; input labels remain untrusted. Observed `SYSTEM_SDK` input and `SYSTEM`/`SYSTEM_SDK` system-message content is discarded and separates attribution windows; this can conservatively omit later activity. The source file path is hashed as the experimental session identity and is not proof of a host session ID.
-- The normal evidence validator and its v1 schema reject the experimental report, so it cannot silently become validated evolution evidence. The Skill and public support documentation identify the limit. CLI fixtures cover injection, parse failure, symlink and output refusal; observations 44 and 49 cover sandboxed synthetic cases. Selected-file failures now carry a fixed, path-free category, without claiming the reason for an access denial. A real Skill invocation, authenticated session binding, broader host formats and promotion eligibility remain open.
-- Antigravity cleanup inference now restricts Skill-file read attempts to the host's `read_file` `Path` rather than matching arbitrary tool arguments. Other runtime heuristics are unchanged; shell reads can be missed, and a recorded attempt does not prove success. Observation 56 and regression cases cover positive and negative shapes; the [unreleased upgrade note](../skills/super-repo-pedant/references/runtime-history.md#unreleased-checkout-upgrade) explains how to compare older experimental counts.
-- The selected-file parser also requires indices to begin at zero and remain consecutive, preventing attribution across a visible gap; a nonconforming source fails the whole experimental report. A consecutive sequence alone does not prove completeness. Observation 57 covers three synthetic cases; other host formats remain unverified.
+The project installer copied both catalogs in an isolated project (25). Observations 62–63 used a separate copy-update candidate that is not included here. Installation does not prove invocation. For Azhou Agent Workbench, one model-initiated MCP call supplied matching synthetic conversation IDs, but panel launch, refresh and metric semantics remain unverified (34, 41). pstack is a separate maintenance scope and has no Antigravity adapter or native installation claim in this investigation (7, 13).
 
 ## Session Insights impact
 

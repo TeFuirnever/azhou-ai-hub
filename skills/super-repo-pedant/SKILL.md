@@ -70,8 +70,6 @@ python <skill-dir>/scripts/inventory_knowledge.py snapshot \
 
 脚本机械列出根目录、仓库内所有 Markdown（排除 vendor/build/cache）、所有项目 agent 指令和显式 memory/global 候选。补充当前 harness 暴露但脚本无法自动发现的 surface。路径候选见 [runtime-history.md](references/runtime-history.md)，项目/全局边界见 [knowledge-surfaces.md](references/knowledge-surfaces.md)。
 
-Antigravity 的历史读取仅有[明确授权单个文件的实验路径](references/runtime-history.md#experimental-antigravity-selected-file-reader)，不能自动发现会话或作为已验证进化证据。
-
 在 inventory 中完成：
 
 - 每个项目判定 `runnable_stage`；

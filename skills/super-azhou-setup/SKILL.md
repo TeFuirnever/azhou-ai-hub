@@ -32,8 +32,6 @@ For a Skills CLI installation, use the package manager for that exact skill and 
 
 For checkout-managed installations, follow the workflow below. To update a managed installation after source bytes change, first inspect the receipt and the installed bytes. If the original source is still at the receipt-recorded path and matches the receipt, preview and perform receipt-owned uninstall, preserve the old receipt outside the active receipt directory, then install the new source with a new managed setup plan. Verify with Doctor. Retain the previous source revision and receipt so the user can restore them. If the original source no longer matches, stop the affected update and explain the exact mismatch. Do not delete the destination or receipt to bypass it.
 
-For an explicitly selected project copy installed by the Hub component installer, use the experimental [project-copy update](references/setup.md#project-copy-update) when it has no managed or package-manager owner. Review the source, destination, backup, inventory and exact plan before an authorized apply. The old copy is retained in the backup; local changes are not merged into the new copy. A partial result requires inspection, not automatic deletion or retry. This operation creates no managed receipt and does not adopt the copy.
-
 ## Workflow
 
 1. Resolve the checkout from a user-supplied path, or from the current Git root only when both `scripts/azhou_hub.py` and `docs/skill-standard.md` exist. Do not scan unrelated directories or infer a harness home.

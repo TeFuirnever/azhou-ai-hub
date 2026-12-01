@@ -1132,150 +1132,6 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
         return 1
 
 
-def prepare_copy_update(args: argparse.Namespace, *, root: Path) -> dict[str, Any]:
-    """Authorize paths and bind a read-only plan for one project copy."""
-    import azhou_copy_update_plan
-
-    workspace = args.workspace.expanduser()
-    backup = args.backup_dir.expanduser()
-    if any(not path.is_absolute() or '..' in path.parts for path in (workspace, backup)):
-        raise PackageError('workspace and backup directory must be absolute paths without parent traversal')
-    if workspace.is_symlink() or not workspace.is_dir():
-        raise PackageError('workspace must be an existing non-symlink directory')
-    try:
-        relative_backup = backup.relative_to(workspace)
-    except ValueError as exc:
-        raise PackageError('backup directory must be inside the workspace') from exc
-    if relative_backup.parts and relative_backup.parts[0] == '.agents':
-        raise PackageError('backup directory must be outside the workspace .agents directory')
-    if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', args.name):
-        raise PackageError('invalid package name')
-    hubs = set(canonical_skills(root))
-    books = set((root / BOOK_SKILL_LIST).read_text(encoding='utf-8').splitlines())
-    if hubs & books:
-        raise PackageError('Hub and book catalogs overlap')
-    permitted = hubs if args.catalog == 'hub-skills' else books
-    if args.name not in permitted:
-        raise PackageError('package is not in the selected catalog')
-    source_root = root / ('skills' if args.catalog == 'hub-skills' else '.agents/skills')
-    source = source_root.absolute() / args.name
-    installed = workspace / '.agents' / 'skills' / args.name
-    plan = azhou_copy_update_plan.plan_copy_update(source, installed, workspace / relative_backup)
-    plan.pop('planId')
-    plan.update({'workspace': str(workspace), 'catalog': args.catalog})
-    plan['planId'] = hashlib.sha256(_canonical_json(plan)).hexdigest()
-    return plan
-
-
-COPY_UPDATE_ACCESS_ACTION = (
-    'Check filesystem and host permissions for the checkout, project and backup. '
-    'Use the host permission flow when appropriate; do not bypass restrictions or retry automatically.'
-)
-
-
-def preview_copy_update(args: argparse.Namespace, *, root: Path) -> int:
-    """Review one explicitly selected project copy without changing it."""
-    import azhou_copy_update_plan
-
-    try:
-        plan = prepare_copy_update(args, root=root)
-        source_inventory = plan['source_inventory']
-        installed_inventory = plan['installed_inventory']
-        result = {
-            'schema_version': 'azhou-ai-hub.copy-update-preview.experimental.v1',
-            'status': 'preview', 'applied': False,
-            'workspace': plan['workspace'], 'catalog': plan['catalog'],
-            'source': plan['source'], 'installed': plan['installed'], 'backup': plan['backup'],
-            'source_entries': len(source_inventory), 'installed_entries': len(installed_inventory),
-            'planId': plan['planId'],
-            'warning': 'Local changes are not merged into the new copy; review the inventory before applying.',
-        }
-        if args.include_inventory:
-            result['source_inventory'] = source_inventory
-            result['installed_inventory'] = installed_inventory
-        if args.json:
-            print(json.dumps(result, ensure_ascii=True, indent=2))
-        else:
-            print('Read-only copy update preview; review before using update-project-copy.')
-            print(f"Source: {result['source']} ({result['source_entries']} entries)")
-            print(f"Installed: {result['installed']} ({result['installed_entries']} entries)")
-            print(f"Proposed backup: {result['backup']}")
-            print(f"Plan ID: {result['planId']}")
-            print(result['warning'])
-        return 0
-    except (PackageError, azhou_copy_update_plan.PlanError, OSError, UnicodeError) as exc:
-        result = {'status': 'fail', 'applied': False, 'error': str(exc)}
-        if isinstance(exc, PermissionError):
-            result.update({'error_code': 'access_denied', 'next_action': COPY_UPDATE_ACCESS_ACTION})
-        if args.json:
-            print(json.dumps(result, ensure_ascii=True, indent=2))
-        else:
-            print(f'Copy update preview blocked: {exc}', file=sys.stderr)
-            if 'next_action' in result:
-                print(result['next_action'], file=sys.stderr)
-        return 1
-
-
-def update_project_copy(args: argparse.Namespace, *, root: Path) -> int:
-    """Apply a reviewed project-copy plan while preserving its old directory."""
-    import azhou_copy_update_apply
-
-    lock = None
-    execution_started = False
-    result: dict[str, Any] = {'status': 'fail', 'applied': False}
-    try:
-        plan = prepare_copy_update(args, root=root)
-        if args.plan_id != plan['planId']:
-            raise PackageError('update plan changed; run preview again')
-        lock = azhou_copy_update_apply.UpdateLock(Path(plan['installed']).parent)
-        lock.acquire()
-        plan = prepare_copy_update(args, root=root)
-        if args.plan_id != plan['planId']:
-            raise PackageError('update plan changed after locking; run preview again')
-        execution_started = True
-        result = azhou_copy_update_apply.execute_plan(plan, frozenset(IGNORED_PACKAGE_PARTS))
-    except Exception as exc:
-        if execution_started:
-            installed = Path(plan['installed'])
-            backup = Path(plan['backup'])
-            result = {
-                'status': 'partial', 'applied': None, 'error': str(exc), 'planId': plan['planId'],
-                'expected_installed': str(installed), 'expected_backup': str(backup),
-                'expected_stage': str(installed.parent / f".{installed.name}.stage-{plan['planId'][:16]}"),
-                'expected_recovery_record': str(backup.parent / f"{installed.name}.update-{plan['planId'][:16]}.jsonl"),
-                'next_action': 'Stop concurrent changes. Paths may have moved: verify identities and inspect the installed copy, stage, backup and recovery record before deciding how to recover. Do not delete or retry automatically.',
-            }
-        else:
-            result = {'status': 'partial' if isinstance(exc, azhou_copy_update_apply.UpdateLockError) else 'fail', 'applied': False, 'error': str(exc)}
-            if isinstance(exc, PermissionError):
-                result.update({'error_code': 'access_denied', 'next_action': COPY_UPDATE_ACCESS_ACTION})
-        if result['status'] == 'partial' and not execution_started:
-            result['next_action'] = 'Stop concurrent changes and inspect the target lock before retrying.'
-    finally:
-        try:
-            lock_closed = lock is None or lock.close()
-        except Exception:
-            lock_closed = False
-        if not lock_closed:
-            result['status'] = 'partial'
-            result['lock_error'] = 'The update lock could not be verified or removed.'
-            result['next_action'] = 'Stop concurrent changes and inspect the target lock and any reported recovery paths before deciding what to do.'
-        if lock is not None and result['status'] != 'pass':
-            result['expected_lock'] = str(lock.target / '.azhou' / 'hub' / 'mutation.lock')
-    result['schema_version'] = 'azhou-ai-hub.copy-update.experimental.v1'
-    if args.json:
-        print(json.dumps(result, ensure_ascii=True, indent=2))
-    elif result['status'] == 'pass':
-        print(f"Updated project copy. Previous copy retained at: {result['backup']}")
-        print(f"Recovery record: {result['recovery_record']}")
-    else:
-        print(f"Copy update {result['status']}: {result.get('error', result.get('lock_error', 'inspect recovery paths'))}", file=sys.stderr)
-        for key in ('installed', 'backup', 'recovery_record', 'expected_installed', 'expected_backup', 'expected_stage', 'expected_recovery_record', 'expected_lock', 'expected_original_identity', 'expected_stage_identity', 'next_action'):
-            if key in result:
-                print(f"{key}: {result[key]}", file=sys.stderr)
-    return 0 if result['status'] == 'pass' else 1
-
-
 def _check(name: str, status: str, details: str) -> dict[str, str]:
     return {"name": name, "status": status, "details": details}
 
@@ -2567,23 +2423,6 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     install.add_argument("--codex-home", type=Path, help="Absolute path to a dedicated Codex home for pstack")
     install.add_argument("--dry-run", action="store_true", help="Show the plan without making any changes")
 
-    preview_update = subcommands.add_parser("preview-copy-update", help="Preview one project copy update without changing files (experimental)")
-    preview_update.add_argument("--catalog", choices=("hub-skills", "agent-rules-books"), required=True)
-    preview_update.add_argument("--name", required=True, help="One package name from the selected catalog")
-    preview_update.add_argument("--workspace", type=Path, required=True, help="Absolute path to the existing project")
-    preview_update.add_argument("--backup-dir", type=Path, required=True, help="Existing directory inside the project, outside .agents")
-    preview_update.add_argument("--json", action="store_true", help="Emit the preview as JSON")
-    preview_update.add_argument("--include-inventory", action="store_true", help="Include local file paths and hashes in JSON; requires --json")
-
-    update_copy = subcommands.add_parser("update-project-copy", help="Replace one reviewed project copy while retaining a backup (experimental)")
-    update_copy.add_argument("--catalog", choices=("hub-skills", "agent-rules-books"), required=True)
-    update_copy.add_argument("--name", required=True, help="One package name from the selected catalog")
-    update_copy.add_argument("--workspace", type=Path, required=True, help="Absolute path to the existing project")
-    update_copy.add_argument("--backup-dir", type=Path, required=True, help="Existing directory inside the project, outside .agents")
-    update_copy.add_argument("--plan-id", required=True, help="Plan ID from the matching read-only preview")
-    update_copy.add_argument("--apply", action="store_true", required=True, help="Apply the reviewed plan")
-    update_copy.add_argument("--json", action="store_true", help="Emit the result as JSON")
-
     for command, help_text in (("repair", "Restore missing artifacts from a managed receipt"), ("uninstall", "Remove artifacts from a managed receipt")):
         lifecycle = subcommands.add_parser(command, help=help_text)
         lifecycle.add_argument("--receipt", type=Path, required=True)
@@ -2631,13 +2470,6 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
     args = build_parser(root).parse_args(argv)
     if args.command == "install":
         return install_components(args, root=root)
-    if args.command == "preview-copy-update":
-        if args.include_inventory and not args.json:
-            print('Copy update preview blocked: --include-inventory requires --json', file=sys.stderr)
-            return 1
-        return preview_copy_update(args, root=root)
-    if args.command == "update-project-copy":
-        return update_project_copy(args, root=root)
     skills = args.skill if getattr(args, "skill", None) else canonical_skills(root)
 
     if args.command == "scope":

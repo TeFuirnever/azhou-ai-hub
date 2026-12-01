@@ -328,15 +328,9 @@ def open_directory(path):
     require(os.name == 'posix' and os.open in os.supports_dir_fd and hasattr(os, 'O_NOFOLLOW'),
             'secure directory publication unavailable')
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(path.anchor, flags)
     try:
-        relative = path.relative_to(Path.cwd())
-    except (OSError, ValueError):
-        anchor, parts = path.anchor, path.parts[1:]
-    else:
-        anchor, parts = '.', relative.parts
-    fd = os.open(anchor, flags)
-    try:
-        for part in parts:
+        for part in path.parts[1:]:
             child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child

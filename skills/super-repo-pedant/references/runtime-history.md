@@ -29,28 +29,6 @@ These candidates were reconciled against the `neat-freak` 4.0.0 source in reposi
 
 Use repeated `--runtime` flags for a subset or `--runtime all` for all three. `--limit` applies per runtime so a runtime with many matches cannot starve another.
 
-### Experimental Antigravity selected-file reader
-
-With explicit authorization for one specific transcript, the collector can inspect that file without discovering other Antigravity conversations:
-
-```bash
-python <skill-dir>/scripts/collect_agent_history.py \
-  --runtime antigravity-desktop \
-  --antigravity-transcript /absolute/authorized-transcript.jsonl
-```
-
-This is a candidate for the observed App 2.36.0 record shape, not an authenticated host API or production support. It expects a completed transcript and accepts only an ordered, UTF-8 regular file up to 32 MiB, opened without following a final symlink. Its event indices must start at zero and be consecutive. Unknown event shapes, incomplete records, missing indices or a detected file identity or metadata change during reading fail the selected-file parse and return exit 1; these checks cannot detect every missing final record or renumbered gap, or prove an atomic snapshot. It neither searches the host store nor establishes that a file belongs to the current conversation or a particular person. Source labels are untrusted observations: the observed `SYSTEM_SDK` input and `SYSTEM` or `SYSTEM_SDK` system messages have their content excluded and separate attribution windows, which can conservatively omit later activity; `USER_EXPLICIT` is only a host-provided classification, not proof of user authorship. Do not rely on a zero-run result when `parse_errors` is nonzero.
-
-For cleanup-request inference, the Antigravity route recognizes a recorded `read_file` call only when its `Path` ends in the selected Skill's `SKILL.md`. A call is evidence of an attempted read, not proof that it succeeded or that a Skill was invoked. Shell reads and other tool shapes may be missed; explicit invocation markers and receipt inference remain separate heuristics.
-
-The result uses `super-repo-pedant.history.experimental.v1`, includes only hashed identifiers and no text by default, and prints to stdout; `--output` is rejected for this path. `--include-excerpts` requires separate authorization for model-visible material. The normal evidence validator rejects the experimental schema and runtime: this report cannot be used as a validated evolution evidence bundle. `--runtime all` remains the three established runtimes and does not select or scan Antigravity. Other formats and operating systems remain unverified.
-
-On a selected-file failure, experimental coverage includes a fixed `read_error` code: `selected_file_access_denied` for a permission error, `selected_file_unavailable` for another filesystem error, `selected_transcript_truncated` for a reported truncated field, or `unsupported_or_changed_transcript` for an unsupported shape, unavailable safe-read capability or detected change. The code contains no path or exception text. Access denial alone does not distinguish filesystem permissions from a sandbox or other policy; inspect the relevant host's permission flow before retrying. An observed hook-provided `transcript.jsonl` contained a truncation marker; do not silently fall back to another transcript or treat partial output as complete evidence.
-
-#### Unreleased checkout upgrade
-
-The checkout after `811ae77a` narrows Antigravity's inferred Skill-file reads and requires zero-based consecutive event indices. Earlier experimental reports could count any tool argument containing a Skill path, including writes or commands that only printed it; those cases no longer count as reads. A file with an index gap or a nonzero initial index now fails instead of producing a report of partial runs. Other runtimes are unchanged. To compare reports, preserve the old report, rerun the same explicitly authorized transcript with the command above, and inspect changed classifications against the selected source. A lower count alone is not proof of fewer real invocations. If the file fails the index check, obtain a complete authorized source or retain the failure; do not renumber records. No stored transcript or report is migrated automatically.
-
 ## Normalized evidence
 
 Each detected run records:
