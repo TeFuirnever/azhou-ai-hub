@@ -61,7 +61,10 @@ eleventyComputed:
     {% endif %}
     <div class="article-copy">
       <div class="reading-note">
-        <h2>{{ '阿舟导读' if zh else 'Azhou’s reading note' }}</h2>
+        <h2>
+          <img class="note-avatar" src="{{ '/assets/azhou-avatar.png' | url }}" width="24" height="24" alt="" aria-hidden="true">
+          <span>{{ '阿舟导读' if zh else 'Azhou’s reading note' }}</span>
+        </h2>
         <p>{{ (entry.note if zh else entry.noteEn) | escape }}</p>
       </div>
       {% if entry.essay.length %}
