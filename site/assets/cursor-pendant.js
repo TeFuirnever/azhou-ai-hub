@@ -6,6 +6,9 @@
   const sprite = swing?.querySelector('img');
   if (!grid || !toggle || !pendant || !swing || !sprite) return;
 
+  const tokens = getComputedStyle(document.documentElement);
+  const arrivalDuration = parseFloat(tokens.getPropertyValue('--motion-feedback')) || 120;
+  const arrivalEasing = tokens.getPropertyValue('--motion-ease').trim() || 'cubic-bezier(.23, 1, .32, 1)';
   const blinkAsset = new Image();
   const followTransition = 'transform 40ms ease-out';
   const maxSwing = 20;
@@ -157,7 +160,7 @@
       arrivalAnimation?.cancel();
       arrivalAnimation = pendant.animate(
         [{ opacity: 0 }, { opacity: 1 }],
-        { duration: 120, easing: 'cubic-bezier(.23, 1, .32, 1)' }
+        { duration: arrivalDuration, easing: arrivalEasing }
       );
     }
     const width = pendant.offsetWidth;

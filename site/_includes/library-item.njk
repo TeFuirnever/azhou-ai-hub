@@ -7,7 +7,5 @@
   <h3><a data-catalog-link href="{{ entryPath | url }}" lang="{{ item.lang | escape }}">{{ item.title | escape }}</a></h3>
   {% if item.scope == "full" %}
     <span class="entry-type">{{ '可读归档' if lang == 'zh' else 'Archived text' }}</span>
-  {% else %}
-    <span class="entry-type">{{ '导读与原文链接' if lang == 'zh' else 'Reading note and source link' }}</span>
   {% endif %}
 </li>
