@@ -3,8 +3,8 @@
 
 Read-only observer: the CLI only reads harness session stores, never writes
 into them, and never contacts the network. The Claude Code adapter parses
-``<store-root>/projects/<encoded-cwd>/*.jsonl``; the Codex adapter parses dated rollout files, and the zcode adapter
-fails closed with an ``unsupported`` hold. All metrics are UTC; the scan window and recency cap anchor to the
+``<store-root>/projects/<encoded-cwd>/*.jsonl``; the Codex adapter parses dated rollout files. ZCode and
+Antigravity Desktop fail closed with ``unsupported`` holds. All metrics are UTC; the scan window and recency cap anchor to the
 newest observed session timestamp in the store, never to wall-clock now, so a
 static store always yields the same aggregate. Excerpts-off aggregate runs
 reuse a disposable per-file metadata cache (mtime+size keyed, no transcript
@@ -37,7 +37,7 @@ DEFAULT_MAX_SESSIONS = 200
 FIRST_PROMPT_LIMIT = 200
 INTERRUPTION_MARKER = "[Request interrupted by user]"
 
-HARNESSES = ("claude-code", "codex", "zcode")
+HARNESSES = ("claude-code", "codex", "zcode", "antigravity-desktop")
 SUPPORTED_HARNESSES = ("claude-code", "codex")
 UNSUPPORTED_HOLD = {name: f"{name} unsupported" for name in HARNESSES if name not in SUPPORTED_HARNESSES}
 
@@ -771,14 +771,16 @@ def aggregate_sessions(
 def build_aggregate(args: argparse.Namespace) -> dict[str, Any]:
     harnesses: dict[str, Any] = {}
     holds: list[str] = []
-    cache = load_metadata_cache(Path.cwd()) if not args.include_excerpts else None
-    for harness in selected_harnesses(args.harness):
-        root = store_root(harness, args.store_root)
+    selected = selected_harnesses(args.harness)
+    use_cache = not args.include_excerpts and any(h in SUPPORTED_HARNESSES for h in selected)
+    cache = load_metadata_cache(Path.cwd()) if use_cache else None
+    for harness in selected:
         if harness not in SUPPORTED_HARNESSES:
             hold = UNSUPPORTED_HOLD[harness]
             harnesses[harness] = {"status": "unsupported", "hold": hold}
             holds.append(hold)
             continue
+        root = store_root(harness, args.store_root)
         if not harness_store_present(harness, root):
             harnesses[harness] = {"status": "missing"}
             continue
@@ -806,6 +808,13 @@ def build_aggregate(args: argparse.Namespace) -> dict[str, Any]:
 def cmd_detect(args: argparse.Namespace) -> int:
     harnesses: dict[str, Any] = {}
     for harness in selected_harnesses(args.harness):
+        if harness == "antigravity-desktop":
+            harnesses[harness] = {
+                "status": "unsupported",
+                "store_present": None,
+                "hold": UNSUPPORTED_HOLD[harness],
+            }
+            continue
         root = store_root(harness, args.store_root)
         present = harness_store_present(harness, root)
         if harness not in SUPPORTED_HARNESSES:
@@ -1130,7 +1139,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         "verification": "rendered from super-session-insights.aggregate.v1 input; no metric recomputed",
         "holds": holds,
         "next_action": (
-            "verify codex/zcode transcript formats before claiming cross-harness coverage"
+            "verify unsupported harness session formats before claiming cross-harness coverage"
             if holds
             else "review before sharing"
         ),

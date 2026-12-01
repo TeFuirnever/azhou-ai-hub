@@ -538,7 +538,10 @@ def cmd_check(_: argparse.Namespace) -> int:
         zcode_section = aggregate["harnesses"]["zcode"]
         if zcode_section != {"status": "unsupported", "hold": "zcode unsupported"}:
             errors.append(f"fail-closed section drift for zcode: {zcode_section}")
-        if aggregate["holds"] != ["zcode unsupported"]:
+        antigravity_section = aggregate["harnesses"]["antigravity-desktop"]
+        if antigravity_section != {"status": "unsupported", "hold": "antigravity-desktop unsupported"}:
+            errors.append(f"fail-closed section drift for antigravity-desktop: {antigravity_section}")
+        if aggregate["holds"] != ["zcode unsupported", "antigravity-desktop unsupported"]:
             errors.append(f"holds drift: {aggregate['holds']}")
         zcode_detect = cli_json("detect", "--harness", "zcode", "--store-root", str(store))
         zcode_detect_entry = zcode_detect["harnesses"]["zcode"]

@@ -33,7 +33,7 @@ python <skill-dir>/scripts/session_insights.py aggregate --out .azhou/super-sess
 python <skill-dir>/scripts/session_insights.py report --aggregate .azhou/super-session-insights/aggregates.json
 ```
 
-- `detect`：报告各家 harness 存储是否在场；Codex 已接入同一管线，zcode 可检测但保持 `unsupported`。
+- `detect`：报告 harness 存储状态；Codex 已接入同一管线，zcode 可检测但保持 `unsupported`。Antigravity Desktop 尚无已验证的存储适配器，状态为 `unsupported`，`store_present` 为 `null`（未知）。
 - `discover`：列出会话清单（id、项目、起止），不含指标。
 - `metadata`：流式逐行解析，输出逐会话元数据 JSON；跳过 malformed 行、`isSidechain`/`isMeta` 行与非消息簿记类型；全为 sidechain/meta 的会话计为 skipped-subagent。
 - `aggregate`：产出 `super-session-insights.aggregate.v1`，唯一事实源；默认 `--days 30`、`--max-sessions 200`（最近优先），`--project <path>` 缩到单项目。窗口与上限锚定 store 内最新会话时间戳，不是墙钟——静态 store 结果必然确定。
@@ -58,6 +58,7 @@ python <skill-dir>/scripts/session_insights.py report --aggregate .azhou/super-s
 - 默认产物 `<当前项目>/.azhou/super-session-insights/report-<日期>.md`（自动建目录）；`--out` 指向用户自选的交付物位置。
 - 摘录默认关闭；`--include-excerpts` 时摘录先脱敏（家目录替换为 `~`、`sk-`/`ghp_`/`github_pat_`/`AKIA`/`AIza`/PEM 等密钥样式打码），报告页脚固定提醒分享前人工审查。
 - zcode 适配器 fail closed 且为最终交付态（#162 侦察结论：3.11.2 无明文会话转写存储；#168 交付确认）：任何 aggregate/report 尝试只记录 `unsupported` hold，绝不产出猜测数字；即使存储出现更丰富但未核实的形状，hold 也不移动，将来格式变化需新的只读侦察才能重启。Codex 适配器只解析 `sessions/` 下递归匹配的 `rollout-*.jsonl`（任意深度）：`thread_source != "user"` 的 rollout、developer 消息与注入型 user 文本一律跳过；Codex 无已核实的 API 错误标记，`error_count` 恒为 0。
+- Antigravity Desktop 在 `all` 与显式 `--harness antigravity-desktop` 中返回 `unsupported` hold，不探测或解析其会话存储，不产出会话指标。这是未验证状态，不是该宿主的统计支持。
 
 ## roast 红线
 
