@@ -36,6 +36,8 @@ Run the public `scripts/azhou_hub.py` command through the selected [feature reci
 
 The runner prints the absolute path to a unique `azhou-hub-foundation-proof-*` directory outside the checkout. Each CLI or Git step records its argv and working directory (`.command.json`), stdout (`.out`), stderr (`.err`) and exit code (`.exit`). `result.json` records the journey verdict and whether cleanup completed. The setup preview also records directory listings before and after the action and reads the installation state from a second public command, `doctor --target`. The checkout version is checked again after the preview.
 
+For `verify`, keep the checkout frozen for the full run. The runner retains the before-and-after Foundation scope reports and runtime fingerprints. If checkout or verifier inputs differ, the journey fails and the gate transcript remains available.
+
 Report the action and matching observed state together. If a journey lacks a precondition, retain the attempted command and failure. A preview proves the planned action and observed local state. If the claim includes network behavior, capture separate network evidence. Installed bytes, Codex catalog discovery, and actual host invocation each require their own journey.
 
 ## Cleanup

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 
 import argparse
+import hashlib
+from importlib.metadata import PackageNotFoundError, distribution
 import json
 import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -135,8 +139,53 @@ def check_setup_preview(evidence, scratch, version):
     require(cli_json(evidence, "after-version", "version") == version, "Checkout version changed during setup previews.")
 
 
-def check_repo_gate(evidence):
+def file_identity(path):
+    resolved = Path(path).resolve(strict=True)
+    with resolved.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"path": str(resolved), "mode": stat.S_IMODE(resolved.stat().st_mode), "sha256": digest}
+
+
+def lexer_identity():
+    try:
+        lexer = distribution("Pygments")
+    except PackageNotFoundError:
+        return None
+    files = [
+        file_identity(lexer.locate_file(path))
+        for path in sorted(lexer.files or ())
+        if path.parts[0] == "pygments" and path.suffix == ".py"
+    ]
+    require(files, "Cannot identify the installed Pygments source files.")
+    digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode("utf-8")).hexdigest()
+    return {"version": lexer.version, "file_count": len(files), "manifest_sha256": digest}
+
+
+def gate_snapshot(evidence, when, head):
+    step = f"verify-scope-{when}"
+    code = cli_step(evidence, step, "scope", "--project", str(Path.cwd()), "--base", head, "--head", head)
+    scope = json_result(evidence, step, code, "change-scope")
+    git = shutil.which("git")
+    require(git, "Cannot locate the Git executable used by the verifier.")
+    runtime = {
+        "python_version": sys.version,
+        "python": file_identity(sys.executable),
+        "git": file_identity(git),
+        "pygments": lexer_identity(),
+        "runner": file_identity(__file__),
+        "foundation_cli": file_identity(ENTRY),
+        "repository_gate": file_identity("scripts/verify.py"),
+    }
+    write_json(evidence / f"verify-runtime-{when}.json", runtime)
+    return scope, runtime
+
+
+def check_repo_gate(evidence, head):
+    before = gate_snapshot(evidence, "before", head)
+    require(before[0]["resolved"]["worktree_head"] == head, "Checkout HEAD changed before repository verification.")
     code = cli_step(evidence, "verify", "verify")
+    after = gate_snapshot(evidence, "after", head)
+    require(before == after, "Checkout or verifier inputs changed during repository verification. Repeat on a stable checkout.")
     require(code == 0, f"Repository verification exited {code}. See the command transcript.")
     lines = read_output(evidence, "verify").rstrip().splitlines()
     require(lines and lines[-1] == "verification passed", "Repository verifier did not report its passing verdict.")
@@ -166,7 +215,7 @@ def main():
             elif args.journey == "setup-preview":
                 check_setup_preview(evidence, scratch, version)
             elif args.journey == "verify":
-                check_repo_gate(evidence)
+                check_repo_gate(evidence, version["commit"])
         result["verdict"] = "passed"
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         result["error"] = str(exc)
