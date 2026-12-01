@@ -1167,6 +1167,12 @@ def prepare_copy_update(args: argparse.Namespace, *, root: Path) -> dict[str, An
     return plan
 
 
+COPY_UPDATE_ACCESS_ACTION = (
+    'Check filesystem and host permissions for the checkout, project and backup. '
+    'Use the host permission flow when appropriate; do not bypass restrictions or retry automatically.'
+)
+
+
 def preview_copy_update(args: argparse.Namespace, *, root: Path) -> int:
     """Review one explicitly selected project copy without changing it."""
     import azhou_copy_update_plan
@@ -1198,10 +1204,15 @@ def preview_copy_update(args: argparse.Namespace, *, root: Path) -> int:
             print(result['warning'])
         return 0
     except (PackageError, azhou_copy_update_plan.PlanError, OSError, UnicodeError) as exc:
+        result = {'status': 'fail', 'applied': False, 'error': str(exc)}
+        if isinstance(exc, PermissionError):
+            result.update({'error_code': 'access_denied', 'next_action': COPY_UPDATE_ACCESS_ACTION})
         if args.json:
-            print(json.dumps({'status': 'fail', 'applied': False, 'error': str(exc)}, ensure_ascii=True, indent=2))
+            print(json.dumps(result, ensure_ascii=True, indent=2))
         else:
             print(f'Copy update preview blocked: {exc}', file=sys.stderr)
+            if 'next_action' in result:
+                print(result['next_action'], file=sys.stderr)
         return 1
 
 
@@ -1236,6 +1247,8 @@ def update_project_copy(args: argparse.Namespace, *, root: Path) -> int:
             }
         else:
             result = {'status': 'partial' if isinstance(exc, azhou_copy_update_apply.UpdateLockError) else 'fail', 'applied': False, 'error': str(exc)}
+            if isinstance(exc, PermissionError):
+                result.update({'error_code': 'access_denied', 'next_action': COPY_UPDATE_ACCESS_ACTION})
         if result['status'] == 'partial' and not execution_started:
             result['next_action'] = 'Stop concurrent changes and inspect the target lock before retrying.'
     finally:

@@ -104,6 +104,48 @@ class CopyUpdatePreviewCliTest(unittest.TestCase):
         self.assertNotEqual(0, output.returncode)
         self.assertEqual([], list(self.backup.iterdir()))
 
+    def test_access_denial_reports_host_permissions_without_retry(self) -> None:
+        program = '''
+import errno, sys
+from pathlib import Path
+from unittest.mock import patch
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / 'scripts'))
+import azhou_hub
+error = PermissionError(errno.EPERM, 'synthetic permission denial')
+with patch.object(azhou_hub, 'prepare_copy_update', side_effect=error):
+    sys.exit(azhou_hub.main(sys.argv[2:], root=root))
+'''
+        common = ['--catalog', 'hub-skills', '--name', 'sample', '--workspace', str(self.project), '--backup-dir', str(self.backup)]
+        for command, extra in (('preview-copy-update', []), ('update-project-copy', ['--plan-id', '0' * 64, '--apply'])):
+            with self.subTest(command=command):
+                result = subprocess.run([sys.executable, '-c', program, str(self.checkout), command, *common, *extra, '--json'], cwd=self.root, capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual(1, result.returncode)
+                report = json.loads(result.stdout)
+                self.assertEqual('fail', report['status'])
+                self.assertFalse(report['applied'])
+                self.assertEqual('access_denied', report['error_code'])
+                self.assertIn('host', report['next_action'])
+                self.assertIn('do not bypass', report['next_action'].lower())
+        result = subprocess.run([sys.executable, '-c', program, str(self.checkout), 'preview-copy-update', *common], cwd=self.root, capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(1, result.returncode)
+        self.assertIn('host', result.stderr)
+        self.assertEqual('synthetic local changes', (self.installed / 'sample' / 'user-private.txt').read_text())
+        self.assertEqual([], list(self.backup.iterdir()))
+
+    def test_unreadable_installed_copy_reports_access_denial(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest('root can read a mode-000 directory')
+        installed = self.installed / 'sample'
+        installed.chmod(0)
+        self.addCleanup(installed.chmod, 0o700)
+        result = self.cli('hub-skills', 'sample', '--json')
+        self.assertEqual(1, result.returncode)
+        report = json.loads(result.stdout)
+        self.assertEqual('access_denied', report['error_code'])
+        self.assertFalse(report['applied'])
+        self.assertEqual([], list(self.backup.iterdir()))
+
     def test_existing_receipt_and_backup_block_without_changing_the_copy(self) -> None:
         receipts = self.installed / '.azhou' / 'hub' / 'receipts'
         receipts.mkdir(parents=True)
@@ -112,6 +154,8 @@ class CopyUpdatePreviewCliTest(unittest.TestCase):
         blocked = self.cli('hub-skills', 'sample', '--json')
         self.assertEqual(1, blocked.returncode)
         self.assertIn('ownership review', json.loads(blocked.stdout)['error'])
+        self.assertNotIn('error_code', json.loads(blocked.stdout))
+        self.assertNotIn('next_action', json.loads(blocked.stdout))
         self.assertEqual('unrelated synthetic receipt', receipt.read_text())
         receipt.unlink()
         (self.backup / 'sample.previous').mkdir()

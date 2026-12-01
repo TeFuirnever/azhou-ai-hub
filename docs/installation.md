@@ -68,7 +68,7 @@ For a book, select `--catalog agent-rules-books` and its listed name. The summar
 
 The preview inventories all files in both directories, including files ignored by installation. It refuses symbolic links, hard-linked files, special files or file modes, nested filesystem boundaries, an existing backup and any existing checkout-managed receipt in that target. Each inventory is limited to 100,000 entries and 2 GiB. It requires POSIX directory-descriptor support and a backup on the target filesystem. A detected change blocks the preview; matching observations are not proof of an atomic snapshot or ownership.
 
-The host must permit access to both the checkout and the project. In one synthetic Antigravity CLI sandbox test, a preview could not access a checkout outside the working directory, although the same preview had succeeded in an ordinary terminal. If the host denies access, stop and use its normal permission flow; do not retry through a sandbox bypass. This case does not establish Desktop behavior.
+The host must permit access to both the checkout and the project. In one synthetic Antigravity CLI sandbox test, a preview could not access a checkout outside the working directory, although the same preview had succeeded in an ordinary terminal. When preview or update admission catches a filesystem permission error, JSON output includes `error_code: access_denied` and a suggested next action. If the host denies access, stop and use its normal permission flow; do not retry through a sandbox bypass. This case does not establish Desktop behavior.
 
 ### Update a project copy
 
