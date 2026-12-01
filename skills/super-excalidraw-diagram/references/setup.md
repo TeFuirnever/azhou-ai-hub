@@ -94,11 +94,15 @@ uv run python "$SKILL_DIR/scripts/check-playwright-runtime.py"
 uv run playwright install --list
 
 python "$SKILL_DIR/scripts/check-scene-hygiene.py" --help
-python "$SKILL_DIR/scripts/check-handdrawn-style.py" --help
 node "$SKILL_DIR/scripts/to-excalidraw.mjs"
 ```
 
 The last command prints usage and exits `1`; that is the expected no-input smoke result.
+The hand-drawn style checker does not provide a `--help` option. After generating a scene and its same-stem SVG, check both with:
+
+```bash
+python "$SKILL_DIR/scripts/check-handdrawn-style.py" /absolute/path/to/diagram.excalidraw
+```
 
 ## Script-specific requirements
 
