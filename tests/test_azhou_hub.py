@@ -2459,6 +2459,52 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertTrue((target / "sample").is_symlink())
             self.assertEqual("link", json.loads(receipt.read_text(encoding="utf-8"))["mode"])
 
+    def test_migrate_preserves_destination_created_after_backup(self) -> None:
+        for identical in (False, True):
+            with self.subTest(identical=identical), tempfile.TemporaryDirectory() as directory:
+                root, target, receipt = self._managed_fixture(directory, mode="link")
+                destination = target / "sample"
+                real_replace = os.replace
+                real_publish = azhou_hub._publish_exclusively
+                external_identity = None
+
+                def create_external(source, backup):
+                    nonlocal external_identity
+                    if Path(source) == destination.parent.resolve() / destination.name and ".backup-" in Path(backup).name:
+                        if identical:
+                            shutil.copytree(root / "skills/sample", destination)
+                        else:
+                            destination.mkdir()
+                        external_identity = azhou_hub._path_identity(destination)
+
+                def replace_and_race(source, backup):
+                    real_replace(source, backup)
+                    create_external(source, backup)
+
+                def publish_and_race(source, backup):
+                    real_publish(source, backup)
+                    create_external(source, backup)
+
+                with mock.patch.object(azhou_hub.os, "replace", side_effect=replace_and_race), mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=publish_and_race):
+                    result, payload = self._json_main(["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "copy", "--apply", "--json"], root=root)
+
+                self.assertEqual(1, result)
+                self.assertEqual("partial", payload["status"])
+                self.assertIsNotNone(external_identity)
+                self.assertEqual(external_identity, azhou_hub._path_identity(destination))
+                self.assertEqual(identical, (destination / "SKILL.md").exists())
+                backups = list(target.glob(".sample.backup-*"))
+                self.assertEqual(1, len(backups))
+                self.assertTrue(backups[0].is_symlink())
+                self.assertEqual(backups[0].name, Path(payload["backups"][0]).name)
+                self.assertIn("inspect the destination and retained backup", payload["next_action"])
+                self.assertEqual("link", json.loads(receipt.read_text(encoding="utf-8"))["mode"])
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    azhou_hub._print_lifecycle("migrate", payload, target)
+                self.assertIn(backups[0].name, output.getvalue())
+                self.assertIn("inspect the destination and retained backup", output.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

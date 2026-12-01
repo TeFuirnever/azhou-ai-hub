@@ -716,7 +716,7 @@ def _remove_created_installation(
     return True
 
 
-def _publish_directory_exclusively(source: Path, destination: Path) -> None:
+def _publish_exclusively(source: Path, destination: Path) -> None:
     if os.name == "nt":
         os.rename(source, destination)
         return
@@ -734,7 +734,7 @@ def _publish_directory_exclusively(source: Path, destination: Path) -> None:
     else:
         function = None
     if function is None:
-        raise OSError(errno.ENOTSUP, "atomic exclusive directory publication is unavailable", str(destination))
+        raise OSError(errno.ENOTSUP, "atomic exclusive publication is unavailable", str(destination))
     function.argtypes = types
     function.restype = ctypes.c_int
     if function(*arguments) != 0:
@@ -751,7 +751,7 @@ def _copy_package(source: Path, destination: Path) -> None:
             target = stage / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target, follow_symlinks=False)
-        _publish_directory_exclusively(stage, destination)
+        _publish_exclusively(stage, destination)
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)
         raise
@@ -1402,9 +1402,9 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
             old_identity = _path_identity(destination)
             if old_identity is None:
                 raise PackageError("old artifact identity cannot be proven")
-            os.replace(destination, backup)
+            _publish_exclusively(destination, backup)
             backups.append((backup, destination, old_identity))
-            os.replace(stage, destination)
+            _publish_exclusively(stage, destination)
             installed_identities[destination] = stage_identity
             current, current_details = _receipt_item_state(
                 {
@@ -1445,19 +1445,20 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
         restored = True
         for backup, destination, _ in reversed(backups):
             source = Path(new_items[0]["source"])
-            if (destination.exists() or destination.is_symlink()) and not _remove_exact_installation(
-                source,
-                destination,
-                mode,
-                installed_identities.get(destination),
-            ):
-                restored = False
-                continue
+            if destination.exists() or destination.is_symlink():
+                identity = installed_identities.get(destination)
+                if identity is None or not _remove_exact_installation(source, destination, mode, identity):
+                    restored = False
+                    continue
             try:
-                os.replace(backup, destination)
+                _publish_exclusively(backup, destination)
             except OSError:
                 restored = False
-        return _lifecycle_report("rolled_back" if restored else "partial", new_items, error=str(exc), receipt=str(receipt_path))
+        recovery = {} if restored else {
+            "next_action": "Stop concurrent changes and inspect the destination and retained backup before recovery.",
+            "backups": [str(backup) for backup, _, _ in backups if backup.exists() or backup.is_symlink()],
+        }
+        return _lifecycle_report("rolled_back" if restored else "partial", new_items, error=str(exc), receipt=str(receipt_path), **recovery)
     cleanup_errors = []
     old_source = canonical_source(root, receipt["skills"][0]["name"])
     for backup, _, old_identity in backups:
@@ -2103,6 +2104,8 @@ def _print_lifecycle(command: str, payload: dict[str, Any], target: Path) -> Non
         print(f"Record name: {recovery['record_name']}; state: {recovery['record_state']}")
         print(f"Directory identity: {recovery['directory_identity']}")
         print(f"Record identity: {recovery['record_identity']}; receipt identity: {recovery['receipt_identity']}")
+    for backup in payload.get("backups", []):
+        print(f"Retained backup: {json.dumps(backup, ensure_ascii=False)}")
     if status == "partial":
         print((recovery or payload).get("next_action", "Stop concurrent changes and inspect the receipt and target manually; do not automatically delete or retry."))
 

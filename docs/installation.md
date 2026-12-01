@@ -413,7 +413,15 @@ python scripts/azhou_hub.py uninstall --receipt "$RECEIPT" --target "$SKILLS_HOM
 
 A successful managed uninstall keeps its receipt unchanged and records the removal using a hard link under `.azhou/hub/uninstalled/`. Doctor verifies the record and that the target remains absent. The target filesystem must support hard links. A missing Skill can still appear as a warning when specifically selected for installation checks. If uninstall returns `partial`, stop concurrent changes and inspect the receipt and any reported record manually; do not automatically delete or retry. See the [recovery details](foundations.md#managed-checkout-lifecycle-explicit-opt-in).
 
+If managed migration returns `partial`, stop concurrent changes and inspect the destination and reported retained backup before recovery. Do not automatically delete either or retry: another process may have created or changed them. Migration uses atomic no-replace publication for its backup, new artifact, and backup restoration; this does not exclude all concurrent changes during the surrounding checks.
+
 Add `--apply` only after reviewing the JSON plan. There is no force overwrite, cross-root migration, hook cleanup or receipt-less adoption.
+
+### Unreleased checkout upgrade: exclusive publication
+
+The unpublished Antigravity support candidate changes checkout Setup, copy repair and managed migration relative to checkout `36234bb5f60ecb444121579d668178f581db0234`. Earlier code used a replace operation; the candidate requires an atomic no-replace rename. On a platform or filesystem without it, these operations can fail even if they previously succeeded. No released version is assigned to this change yet.
+
+Before upgrading, preserve the source revision, receipt and any local changes. From the candidate checkout, run the relevant JSON preview above and review the target and receipt. Apply only after review, then run `python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json` to check the result. If the operation reports the rename is unavailable, retain the existing installation and receipt; for a separate installation, choose a project on a filesystem that supports the operation and use the [project setup steps](#try-antigravity-desktop) with its own target and receipt. If a result is `partial`, follow the backup inspection guidance above before taking further action. A simulated unavailable API preserved an old managed link and receipt; a subsequent migration on the maintainer's macOS filesystem passed. Other platforms and filesystems remain unverified.
 
 To move a managed installation to changed package bytes, use the checkout that still matches the old receipt to dry-run and apply `uninstall`. After confirming removal, archive that receipt outside the active receipts directory. Update the source checkout, run managed `setup` for the new revision, and verify the new install with `doctor`. For rollback, keep the old revision and use the same sequence in reverse with a fresh receipt. If the old source already drifted, inspect with `doctor` and recover the receipt's exact source at its recorded path before using this sequence.
 
