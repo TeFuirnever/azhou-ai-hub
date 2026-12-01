@@ -437,9 +437,23 @@ def skill_tool_marker(item: Item, names: set[str]) -> bool:
     return bool(normalized & {name.lower() for name in names})
 
 
-def skill_file_read_marker(item: Item, names: set[str]) -> bool:
+def skill_file_read_marker(item: Item, names: set[str], runtime: str | None = None) -> bool:
     if item.kind != "tool_call":
         return False
+    if runtime == EXPERIMENTAL_RUNTIME:
+        if item.name != "read_file":
+            return False
+        try:
+            args = json.loads(item.arguments)
+        except json.JSONDecodeError:
+            return False
+        path = args.get("Path") if isinstance(args, dict) else None
+        if not isinstance(path, str):
+            return False
+        return any(
+            re.search(rf"(?:^|[/\\]){re.escape(name.lower())}[/\\]skill\.md$", path.lower())
+            for name in names
+        )
     lowered = item.arguments.lower()
     return any(
         re.search(rf"(?:^|[/\\]){re.escape(name.lower())}[/\\]skill\.md(?![\w./-])", lowered)
@@ -464,11 +478,11 @@ def preceding_user_text(items: list[Item], index: int) -> str:
     return ""
 
 
-def marker_positions(items: list[Item], names: set[str]) -> list[int]:
+def marker_positions(items: list[Item], names: set[str], runtime: str | None = None) -> list[int]:
     positions: list[int] = []
     for index, item in enumerate(items):
         explicit_marker = is_invocation_marker(item, names)
-        inferred_read = skill_file_read_marker(item, names) and bool(
+        inferred_read = skill_file_read_marker(item, names, runtime) and bool(
             CLEANUP_REQUEST_RE.search(preceding_user_text(items, index))
         )
         if not explicit_marker and not inferred_read:
@@ -603,7 +617,7 @@ def analyze_window(
     if invocation_kind is None:
         if skill_tool_marker(session.items[start], names):
             invocation_kind = "skill_tool"
-        elif skill_file_read_marker(session.items[start], names):
+        elif skill_file_read_marker(session.items[start], names, session.runtime):
             invocation_kind = "skill_file_read"
         else:
             invocation_kind = "explicit_user"
@@ -691,7 +705,7 @@ def collect(
                     else:
                         read_error = "unsupported_or_changed_transcript"
                 continue
-            positions = marker_positions(session.items, names)
+            positions = marker_positions(session.items, names, session.runtime)
             invocation_kind = None
             if not positions:
                 positions = receipt_request_positions(session.items)

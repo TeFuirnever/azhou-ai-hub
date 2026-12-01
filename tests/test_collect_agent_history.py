@@ -75,6 +75,31 @@ class CollectAgentHistoryTest(unittest.TestCase):
             session = MODULE.parse_session("antigravity-desktop", path)
             self.assertEqual([], MODULE.marker_positions(session.items, {"super-repo-pedant"}))
 
+    def test_antigravity_only_infers_skill_read_from_read_file_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            skill_path = '/synthetic/super-repo-pedant/SKILL.md'
+            cases = (
+                ('read_file', {'Path': skill_path}, 1),
+                ('read_file', {'Path': '/synthetic/other.md', 'note': skill_path}, 0),
+                ('write_file', {'Path': skill_path, 'Content': 'synthetic'}, 0),
+                ('run_command', {'CommandLine': f'printf %s {skill_path}'}, 0),
+            )
+            for name, args, expected in cases:
+                with self.subTest(tool=name, args=args):
+                    rows = [
+                        {'type': 'USER_INPUT', 'source': 'USER_EXPLICIT', 'status': 'DONE', 'created_at': '2026-12-01T03:28:45Z', 'content': 'clean up docs'},
+                        {'type': 'PLANNER_RESPONSE', 'source': 'MODEL', 'status': 'DONE', 'tool_calls': [{'name': name, 'args': args}]},
+                        {'type': 'GENERIC', 'source': 'MODEL', 'status': 'DONE', 'content': 'synthetic tool output'},
+                    ]
+                    path.write_text(''.join(json.dumps(dict(row, step_index=i)) + '\n' for i, row in enumerate(rows)), encoding='utf-8')
+                    result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding='utf-8')
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(expected, report['runs_found'])
+                    if expected:
+                        self.assertEqual('skill_file_read', report['runs'][0]['invocation_kind'])
+
     def test_antigravity_injected_input_breaks_attribution_to_prior_user(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'selected.jsonl'
