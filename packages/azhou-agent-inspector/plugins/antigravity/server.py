@@ -11,6 +11,7 @@ MIME = "text/html;profile=mcp-app"
 TOOL = "session_performance"
 SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 ROOT = Path(__file__).resolve().parent
+MAX_REQUEST_BYTES = 1024 * 1024
 
 
 def session_status(meta: object) -> dict[str, str]:
@@ -55,7 +56,16 @@ def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
 
 
 def main() -> None:
-    for line in sys.stdin:
+    while True:
+        line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)
+        if not line:
+            break
+        if len(line) > MAX_REQUEST_BYTES:
+            while line and not line.endswith(b"\n"):
+                line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)
+            print(json.dumps({"jsonrpc": "2.0", "id": None,
+                              "error": {"code": -32600, "message": "Request too large"}}), flush=True)
+            continue
         rid = None
         try:
             message = json.loads(line)

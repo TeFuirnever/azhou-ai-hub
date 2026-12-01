@@ -18,10 +18,11 @@ def main(argv=None, *, hub_root=common.ROOT):
     source = common.package_root("pstack", hub_root=hub_root)
     lock = common.load_lock("pstack", hub_root=hub_root)
     adapter = source / "hub-adapters" / "antigravity.md"
+    setup = source / "hub-adapters" / "antigravity-setup.md"
     builder = source / "tools" / "build-antigravity.mjs"
     try:
         inputs = {str(path.relative_to(source)): hashlib.sha256(path.read_bytes()).hexdigest()
-                  for path in (adapter, builder)}
+                  for path in (adapter, setup, builder)}
     except OSError as exc:
         raise common.IntegrationError("Antigravity builder or adapter unavailable") from exc
     result = {"harness": "antigravity-desktop", "status": "experimental",
@@ -29,6 +30,6 @@ def main(argv=None, *, hub_root=common.ROOT):
               "adapter_inputs_sha256": inputs, "builder": str(builder),
               "instructions": str(source / "README.md"),
               "limitations": ["native installation and invocation unverified",
-                              "model-sheet setup and hooks are not included"]}
+                              "persistent model-sheet setup and hooks are not included"]}
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

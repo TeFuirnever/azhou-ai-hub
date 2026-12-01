@@ -34,7 +34,7 @@ function sourceFingerprint() {
     } else throw new Error(`Non-regular source: ${path}`);
   }
   for (const name of ['skills', 'docs', 'agents', 'LICENSE', 'plugin.json']) visit(`runtime/${name}`, join(source, name));
-  for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md', 'hub-adapters/antigravity.md', 'tools/build-antigravity.mjs']) {
+  for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md', 'hub-adapters/antigravity.md', 'hub-adapters/antigravity-setup.md', 'tools/build-antigravity.mjs']) {
     visit(name, join(root, name));
   }
   return hash.digest('hex');
@@ -66,20 +66,25 @@ for (const name of readdirSync(join(target, 'skills'))) {
   const content = text.replace(codexIntro, '');
   writeFileSync(path, content.slice(0, end + 5) + '\n' + prefix + content.slice(end + 5));
 }
+mkdirSync(join(target, 'skills', 'setup-pstack'));
+cpSync(join(root, 'hub-adapters/antigravity-setup.md'), join(target, 'skills', 'setup-pstack', 'SKILL.md'), { errorOnExist: true, force: false });
 mkdirSync(join(target, 'references', 'pstack-agents'), { recursive: true });
 cpSync(join(source, 'agents'), join(target, 'references', 'pstack-agents'), { recursive: true });
 mkdirSync(join(target, 'agents'));
 for (const file of readdirSync(join(source, 'agents'))) {
   if (!file.endsWith('.md')) continue;
-  const name = file.slice(0, -3);
-  const content = `---\nname: ${name}\ndescription: Follow the bundled ${name} role instructions for a pstack task.\nmainAgent: false\nsubagent: true\nmodel: inherit\n---\n\nRead ../references/pstack-agents/${file} and ../docs/harness/antigravity.md before the task. Host rules and the adapter take precedence.\n`;
-  writeFileSync(join(target, 'agents', file), content, { flag: 'wx' });
+  const role = file.slice(0, -3);
+  for (const tier of ['inherit', 'flash', 'pro']) {
+    const name = tier === 'inherit' ? role : `${role}-${tier}`;
+    const content = `---\nname: ${name}\ndescription: Follow the bundled ${role} role instructions for a pstack task using the ${tier} tier.\nmainAgent: false\nsubagent: true\nmodel: ${tier}\n---\n\nRead ../references/pstack-agents/${file} and ../docs/harness/antigravity.md before the task. Host rules and the adapter take precedence.\n`;
+    writeFileSync(join(target, 'agents', `${name}.md`), content, { flag: 'wx' });
+  }
 }
 const sourceManifest = JSON.parse(readFileSync(join(source, 'plugin.json'), 'utf8'));
 const manifest = { name: 'pstack-azhouzhou', displayName: 'pstack', version: sourceManifest.version,
   description: 'Experimental pstack workflows for Antigravity.', author: sourceManifest.author,
   homepage: sourceManifest.homepage, repository: sourceManifest.repository, license: sourceManifest.license };
 writeFileSync(join(target, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
-writeFileSync(join(target, 'README.md'), '# pstack for Antigravity\n\nExperimental build. Read docs/harness/antigravity.md before use. No hook or model-sheet lifecycle is included; setup-pstack is omitted.\n', { flag: 'wx' });
+writeFileSync(join(target, 'README.md'), '# pstack for Antigravity\n\nExperimental build. Read docs/harness/antigravity.md before use. setup-pstack selects a tier for this session only; no hook or persistent model-sheet lifecycle is included.\n', { flag: 'wx' });
 if (sourceFingerprint() !== before) throw new Error('Source changed during build; inspect the incomplete output before reuse.');
 console.log(JSON.stringify({ status: 'prepared', path: target, source_sha256: before }));
