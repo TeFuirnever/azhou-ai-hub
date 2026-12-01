@@ -201,54 +201,25 @@ Or the gate offers this as option (b) and the user names the skill.
 
 ### Step 1 — locate the skill
 
-Use the installed-skill location exposed by the current agent when available. Otherwise search locations for the active harness:
-
-**Pi:**
-
-1. `~/.pi/agent/skills/<skill-name>/` and `~/.agents/skills/<skill-name>/` (user installs)
-2. `.pi/skills/<skill-name>/` in the current directory, plus `.agents/skills/<skill-name>/` from the current directory through the repo root (project installs)
-3. Package paths listed in `~/.pi/agent/settings.json` or `.pi/settings.json`; managed packages live under `~/.pi/agent/git/`, `~/.pi/agent/npm/`, `.pi/git/`, or `.pi/npm/`
-
-**Claude Code:**
-
-1. `~/.claude/skills/<skill-name>/` (user install)
-2. `.claude/skills/<skill-name>/` (project install)
-
-**Kiro:**
-
-1. `.kiro/skills/<skill-name>/` (workspace install)
-2. `~/.kiro/skills/<skill-name>/` (global install)
-
-**OpenCode:**
-
-1. `.opencode/skills/<skill-name>/` (project install)
-2. `~/.config/opencode/skills/<skill-name>/` (global install)
-
-**Cursor:**
-
-1. `.cursor/skills/<skill-name>/` or `.agents/skills/<skill-name>/` (project install)
-2. `~/.cursor/skills/<skill-name>/` or `~/.agents/skills/<skill-name>/` (user install)
-
-**Cline (CLI or VS Code):**
-
-1. `.cline/skills/<skill-name>/` or `.agents/skills/<skill-name>/` (workspace install)
-2. `~/.cline/skills/<skill-name>/` or `~/.agents/skills/<skill-name>/` (user install)
+Use the installed-skill location exposed by the current agent when available. Otherwise, check the configured location for the active host:
 
 **Codex:**
 
-1. The skill root exposed by an active marketplace plugin
-2. `~/.agents/skills/<skill-name>/` (user install or editable-clone link)
+1. The skill root exposed by an active marketplace plugin.
+2. `.agents/skills/<skill-name>/` in the current project, or `~/.agents/skills/<skill-name>/` for a user install.
 
-**GitHub Copilot:**
+**Claude Code:**
 
-1. `.github/skills/<skill-name>/`, `.agents/skills/<skill-name>/`, or `.claude/skills/<skill-name>/` (project install)
-2. `~/.copilot/skills/<skill-name>/`, `~/.agents/skills/<skill-name>/`, or `~/.claude/skills/<skill-name>/` (user install)
+1. `.claude/skills/<skill-name>/` in the current project.
+2. `~/.claude/skills/<skill-name>/` for a user install.
 
-**Factory Droid:**
+**ZCode:**
 
-1. `~/.factory/skills/<skill-name>/` (personal install)
-2. `.factory/skills/<skill-name>/` from the current directory through the repo root (folder-specific or project install)
-3. The active path shown in `/skills` under **Plugins**; installed plugins keep the shared `skills/<skill-name>/` directory inside Droid's plugin cache
+1. `.agents/skills/<skill-name>/` in the current project when configured as a skill root.
+
+**Antigravity Desktop (experimental):**
+
+1. `.agents/skills/<skill-name>/` in the current project when using the project-copy route. Picker visibility alone does not prove which copy was loaded.
 
 Finally, check any path the user provides explicitly. If the skill is still not found, ask the user to confirm the name or provide its path.
 

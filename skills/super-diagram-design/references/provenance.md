@@ -23,13 +23,14 @@ The capability baseline at the locked commit is the complete diagram pipeline: 5
 
 - vendors the reference pages, assets, scripts and licenses from the pinned commit; `SKILL.md` includes local guidance for file paths and skipped visual reviews (the upstream `SKILL.md` SHA-256 above identifies the unmodified source);
 - corrects the local package root and search pattern in the draw.io, Excalidraw and PlantUML import references after the canonical rename; their upstream SHA-256 values are respectively `55e340657f7c2f54c9be2349b4b71786779e4ae5d89fb4c1ce4f31de5e49ec08`, `323260ca813c3ee5c196362d6424779ee1d3cfcc1afb23329f60d59674a3aeec` and `12b98f00c25fa417489e8ae6a9daf2e4accc8c2450d2f1ed3511fcb55567a3ed`; the import behavior and scripts are unchanged;
+- narrows the installed-Skill onboarding location examples to the maintained hosts and the experimental Antigravity project route. Upstream `references/onboarding.md` SHA-256 is `b420037953cfca24d406db1589f1ec28bc3b518c651dbb28caef5a20fd499276`; explicit user-provided paths and the token-extraction workflow remain available;
 - narrows frontmatter to the neutral `name`, `description`, and `invocation` contract; the upstream `license: MIT` key and the `metadata.version "2.6"` field move into this record;
 - adds the Azhou identity anchor, the brand protocol, and the stable receipt (`super-diagram-design.receipt.v1`);
 - adds [setup.md](setup.md) recording the Python 3 runtime baseline and the optional Playwright export/preview boundary that the upstream assumes preinstalled;
 - adds this provenance record and the [upstream compatibility map](upstream-compatibility.md);
 - compresses the frontmatter description's visual-type enumeration to representative types, and names the functional boundaries with `super-archify` and `super-excalidraw-diagram` in the entry description; the upstream name `diagram-design` keeps working as a trigger.
 
-Classification: `faithful` — the complete upstream capability is retained. Local differences in `SKILL.md` and the three import references are packaging and path guidance; the scripts and remaining imported references and assets remain byte-identical. Frontmatter normalization, brand protocol, receipt, provenance, setup and compatibility records are packaging or interaction layers, which skill-standard §2.3 excludes from `adapted`.
+Classification: `faithful` — the upstream diagram and token-extraction capability is retained. Local differences in `SKILL.md` and four references are packaging, host-scope and path guidance; the scripts and remaining imported references and assets remain byte-identical. Frontmatter normalization, brand protocol, receipt, provenance, setup and compatibility records are packaging or interaction layers, which skill-standard §2.3 excludes from `adapted`.
 
 ## Showcase deferral
 
