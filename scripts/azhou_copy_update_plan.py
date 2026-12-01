@@ -146,7 +146,7 @@ def _inventory(fd: int) -> list[dict[str, object]]:
     return rows
 
 
-def _receipt_state(target_fd: int) -> dict[str, object]:
+def _receipt_directory_state(target_fd: int, components: tuple[str, ...], label: str) -> dict[str, object]:
     fds: list[int] = []
     current = target_fd
     opened: list[str] = []
@@ -155,7 +155,7 @@ def _receipt_state(target_fd: int) -> dict[str, object]:
         return _bound([target_fd, *fds], opened)
 
     try:
-        for name in ('.azhou', 'hub', 'receipts'):
+        for name in components:
             try:
                 fd = os.open(name, _flags(), dir_fd=current)
             except FileNotFoundError:
@@ -170,13 +170,19 @@ def _receipt_state(target_fd: int) -> dict[str, object]:
             opened.append(name)
             current = fd
         if os.listdir(current):
-            raise PlanError('receipts need individual ownership review')
+            raise PlanError(f'{label} receipts need individual ownership review')
         if not bound():
             raise PlanError('receipt path changed during planning')
         return {'state': 'empty', 'identities': [_identity(os.fstat(fd)) for fd in fds]}
     finally:
         for fd in reversed(fds):
             os.close(fd)
+
+
+def _receipt_state(target_fd: int) -> dict[str, object]:
+    current = _receipt_directory_state(target_fd, ('.azhou', 'hub', 'receipts'), 'managed')
+    legacy = _receipt_directory_state(target_fd, ('.azhou-ai-hub', 'receipts'), 'legacy')
+    return current if legacy['state'] == 'absent' else {**current, 'legacy': legacy}
 
 
 def _same_filesystem(first: int, second: int) -> bool:

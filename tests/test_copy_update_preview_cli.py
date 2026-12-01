@@ -164,6 +164,28 @@ with patch.object(azhou_hub, 'prepare_copy_update', side_effect=error):
         self.assertIn('backup destination already exists', json.loads(blocked.stdout)['error'])
         self.assertEqual('synthetic local changes', (self.installed / 'sample' / 'user-private.txt').read_text())
 
+    def test_legacy_managed_receipt_blocks_project_copy_update(self) -> None:
+        shutil.rmtree(self.installed / 'sample')
+        command = [sys.executable, str(self.scripts / 'azhou_hub.py'), 'setup', '--target', str(self.installed),
+                   '--skill', 'sample', '--mode', 'copy', '--managed', '--json']
+        planned = subprocess.run(command, cwd=self.root, capture_output=True, text=True, encoding='utf-8', check=True)
+        plan = json.loads(planned.stdout)
+        applied = subprocess.run(command + ['--apply', '--plan-id', plan['planId']], cwd=self.root,
+                                 capture_output=True, text=True, encoding='utf-8', check=True)
+        receipt = Path(json.loads(applied.stdout)['receipt'])
+        original_receipt = receipt.read_bytes()
+        legacy = self.installed / '.azhou-ai-hub' / 'receipts' / 'sample.json'
+        legacy.parent.mkdir(parents=True)
+        shutil.copy2(receipt, legacy)
+        shutil.rmtree(self.installed / '.azhou')
+        before = (self.installed / 'sample' / 'SKILL.md').read_bytes()
+        preview = self.cli('hub-skills', 'sample', '--json')
+        self.assertEqual(1, preview.returncode, preview.stdout)
+        self.assertIn('legacy receipts', json.loads(preview.stdout)['error'])
+        self.assertEqual(original_receipt, legacy.read_bytes())
+        self.assertEqual(before, (self.installed / 'sample' / 'SKILL.md').read_bytes())
+        self.assertEqual([], list(self.backup.iterdir()))
+
     def test_inventory_requires_json_and_invalid_name_is_rejected(self) -> None:
         output = self.cli('hub-skills', 'sample', '--include-inventory')
         self.assertEqual(1, output.returncode)
@@ -209,6 +231,26 @@ with patch.object(azhou_hub, 'prepare_copy_update', side_effect=error):
         self.assertEqual(1, result.returncode)
         self.assertEqual('fail', json.loads(result.stdout)['status'])
         self.assertEqual('changed after preview', (self.installed / 'sample' / 'user-private.txt').read_text())
+        self.assertEqual([], list(self.backup.iterdir()))
+
+    def test_legacy_receipt_created_after_preview_blocks_apply(self) -> None:
+        preview = self.cli('hub-skills', 'sample', '--json')
+        self.assertEqual(0, preview.returncode, preview.stderr + preview.stdout)
+        plan_id = json.loads(preview.stdout)['planId']
+        receipt = self.installed / '.azhou-ai-hub' / 'receipts' / 'other.json'
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text('synthetic legacy receipt')
+        command = [sys.executable, str(self.scripts / 'azhou_hub.py'), 'update-project-copy',
+                   '--catalog', 'hub-skills', '--name', 'sample', '--workspace', str(self.project),
+                   '--backup-dir', str(self.backup), '--plan-id', plan_id, '--apply', '--json']
+        result = subprocess.run(command, cwd=self.root, capture_output=True, text=True, encoding='utf-8', check=False)
+        self.assertEqual(1, result.returncode, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual('fail', report['status'])
+        self.assertFalse(report['applied'])
+        self.assertIn('legacy receipts', report['error'])
+        self.assertEqual('synthetic legacy receipt', receipt.read_text())
+        self.assertEqual('synthetic local changes', (self.installed / 'sample' / 'user-private.txt').read_text())
         self.assertEqual([], list(self.backup.iterdir()))
 
     def test_changed_source_and_missing_apply_cannot_publish(self) -> None:

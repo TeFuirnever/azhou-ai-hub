@@ -43,7 +43,7 @@ If uninstall reports `partial`, stop concurrent changes and show any `recovery` 
 
 ## Project-copy update
 
-Use this experimental route only for an explicitly selected project copy installed by the Hub component installer, not a package-manager installation or a receipt-managed copy. Resolve the Hub checkout, the absolute project workspace, one catalog (`hub-skills` or `agent-rules-books`), one package name, and an existing private backup directory inside the project but outside `.agents`. The directory must be owned by the current user with no group or other POSIX permissions; ACLs can grant additional access. Stop active agents and other project writers. The host must allow access to both checkout and project.
+Use this experimental route only for an explicitly selected project copy installed by the Hub component installer, not a package-manager installation or a receipt-managed copy. Resolve the Hub checkout, the absolute project workspace, one catalog (`hub-skills` or `agent-rules-books`), one package name, and an existing private backup directory inside the project but outside `.agents`. The directory must be owned by the current user with no group or other POSIX permissions; ACLs can grant additional access. Any entries in the current or legacy checkout-managed receipt directories block this route, even for another Skill. Inspect ownership; do not automatically migrate or delete receipts. Stop active agents and other project writers. The host must allow access to both checkout and project.
 
 From the same working directory, preview with the chosen values:
 

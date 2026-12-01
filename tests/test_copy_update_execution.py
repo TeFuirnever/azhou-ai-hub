@@ -169,6 +169,43 @@ class CopyUpdateExecutionTest(unittest.TestCase):
         self.assertTrue(Path(str(result['expected_stage'])).is_dir())
         self.assertEqual(['prepared', 'staged', 'backup-moved', 'partial'], self.events(result))
 
+    def test_legacy_receipt_created_after_staging_stops_before_backup(self) -> None:
+        stage = update.stage_copy
+        receipts = self.installed.parent / '.azhou-ai-hub' / 'receipts'
+
+        def create_legacy_after_staging(*args):
+            result = stage(*args)
+            receipts.mkdir(parents=True)
+            (receipts / 'other.json').write_text('concurrent legacy receipt')
+            return result
+
+        with mock.patch.object(update, 'stage_copy', side_effect=create_legacy_after_staging):
+            result = self.run_update()
+        self.assertEqual('partial', result['status'])
+        self.assertEqual('preserve user data', (self.installed / 'user-file').read_text())
+        self.assertEqual('concurrent legacy receipt', (receipts / 'other.json').read_text())
+        self.assertFalse((self.backups / 'sample.previous').exists())
+        self.assertTrue(Path(str(result['expected_stage'])).is_dir())
+        self.assertEqual(['prepared', 'staged', 'partial'], self.events(result))
+
+    def test_legacy_receipt_created_after_backup_stops_before_publication(self) -> None:
+        rename = update.rename_exclusive_at
+        receipts = self.installed.parent / '.azhou-ai-hub' / 'receipts'
+
+        def create_legacy_after_backup(source_fd, source_name, target_fd, target_name):
+            rename(source_fd, source_name, target_fd, target_name)
+            receipts.mkdir(parents=True)
+            (receipts / 'other.json').write_text('concurrent legacy receipt')
+
+        with mock.patch.object(update, 'rename_exclusive_at', side_effect=create_legacy_after_backup):
+            result = self.run_update()
+        self.assertEqual('partial', result['status'])
+        self.assertFalse(self.installed.exists())
+        self.assertEqual('concurrent legacy receipt', (receipts / 'other.json').read_text())
+        self.assertEqual('preserve user data', (self.backups / 'sample.previous' / 'user-file').read_text())
+        self.assertTrue(Path(str(result['expected_stage'])).is_dir())
+        self.assertEqual(['prepared', 'staged', 'backup-moved', 'partial'], self.events(result))
+
     def test_parent_replaced_during_backup_is_reported_as_partial(self) -> None:
         rename = update.rename_exclusive_at
         target = self.installed.parent

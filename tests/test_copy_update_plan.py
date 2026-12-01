@@ -92,6 +92,28 @@ class CopyUpdatePlanTest(unittest.TestCase):
             self.plan()
         self.assertEqual('existing receipt', receipt.read_text())
 
+    def test_empty_legacy_receipt_directory_is_bound_to_the_plan(self) -> None:
+        before = self.plan()['planId']
+        legacy = self.installed.parent / '.azhou-ai-hub' / 'receipts'
+        legacy.mkdir(parents=True)
+        after = self.plan()['planId']
+        self.assertNotEqual(before, after)
+        self.assertEqual(after, self.plan()['planId'])
+        (legacy / 'other.json').write_text('existing legacy receipt')
+        with self.assertRaisesRegex(update.PlanError, 'legacy receipts need individual ownership review'):
+            self.plan()
+        self.assertEqual('existing legacy receipt', (legacy / 'other.json').read_text())
+
+    def test_symlinked_legacy_receipt_directory_is_not_followed(self) -> None:
+        outside = self.root / 'outside-receipts'
+        outside.mkdir()
+        (outside / 'sentinel').write_text('untouched')
+        legacy = self.installed.parent / '.azhou-ai-hub'
+        legacy.symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(OSError):
+            self.plan()
+        self.assertEqual('untouched', (outside / 'sentinel').read_text())
+
     def test_project_mutation_lock_does_not_invalidate_preview_without_receipts(self) -> None:
         before = self.plan()['planId']
         with azhou_hub._mutation_lock(self.installed.parent):
