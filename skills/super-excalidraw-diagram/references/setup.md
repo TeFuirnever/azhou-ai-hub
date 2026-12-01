@@ -118,9 +118,18 @@ python "$SKILL_DIR/scripts/check-handdrawn-style.py" /absolute/path/to/diagram.e
 
 ## When the sandbox blocks the browser
 
-Some harness sandboxes deny the whole preview chain: Playwright import,
-Chromium launch, `file://` preview, or system image tools all fail. The chain
-degrades deterministically instead of ending in a silent skip:
+Some harness sandboxes deny parts of the preview chain, including Playwright
+import, Chromium launch, `file://` preview, or system image tools.
+
+The PNG renderer also serves its local assets over a temporary `127.0.0.1`
+HTTP endpoint. In one synthetic Antigravity CLI sandbox case, Chromium started
+but that request returned `ERR_ACCESS_DENIED` and no PNG was produced. If a
+host denies this access, stop and use its normal permission flow; do not retry
+through a sandbox bypass. When no artifact exists, the artifact-bound visual
+check below cannot run; retain the hold and report that no visual review was
+performed.
+
+When an artifact is available, use this fallback:
 
 1. Keep the deterministic gates. `check-scene-hygiene.py`,
    `check-handdrawn-style.py`, and `audit-overlaps.py` run on plain Python
