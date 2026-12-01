@@ -17,7 +17,7 @@ These routes install individual Hub Skills. Claude Code and ZCode use a local cl
 | ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md) for the tested version and packages. |
 | Antigravity Desktop | [Try the candidate project route](#try-antigravity-desktop). This host is still under evaluation and is not a supported production route. |
 
-See the [support matrix](support-matrix.md) for the evidence and limits of each route. Harnesses outside the maintained set are not currently supported. The [unified component installer](#install-hub-components-in-codex) targets Codex projects.
+See the [support matrix](support-matrix.md) for the evidence and limits of each route. Harnesses outside the maintained set are not currently supported. The unified component installer has a [Codex route](#install-hub-components-in-codex) and an experimental Antigravity Desktop route below.
 
 ## Try Antigravity Desktop
 
@@ -42,6 +42,15 @@ python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --js
 Open a new Antigravity Desktop conversation in that project, type `/super-i-have-adhd`, and select the Skill from the picker. Ask it to break a small task into steps. A name in the picker alone does not prove which copy is loaded when the same Skill also exists in another scope; check the path of the file the host reads when available. Doctor checks the files and receipt, not Desktop discovery or invocation.
 
 If Setup reports a conflicting or unowned destination, stop and inspect that copy instead of replacing it. Keep the managed receipt shown in the preview for [repair, migration, or uninstall](#upgrade-or-uninstall). This route does not install hooks, pstack, or the Workbench.
+
+To try all Hub Skills and Agent Rules Books together, preview the project installer from the Hub checkout:
+
+~~~bash
+python scripts/azhou_hub.py install --host antigravity-desktop \
+  --component hub-skills agent-rules-books --workspace "/absolute/path/to/your/project" --dry-run
+~~~
+
+Review the destinations and remove `--dry-run` to apply. The installer asks for confirmation when copies are needed; if all selected copies already match, it exits without prompting. It copies both catalogs into the project's `.agents/skills/`, reuses matching copies, and stops on conflicts. The bulk installer does not create managed receipts; use the single-Skill Setup route above when you need receipt-owned repair, migration, or uninstall. The Antigravity target rejects `--all`, pstack, and Codex-only options. It does not install hooks or the Workbench, and its file-copy result does not establish Desktop invocation for every package.
 
 ## Install with an agent
 
