@@ -19,7 +19,6 @@
 """
 import argparse
 import datetime
-import shutil
 import sys
 from pathlib import Path
 
@@ -41,10 +40,6 @@ def main() -> int:
     if not src.is_file():
         print(f"FAIL template not found: {src}")
         return 1
-    if args.out.exists():
-        print(f"FAIL output already exists (never overwrite): {args.out}")
-        return 1
-
     text = src.read_text(encoding="utf-8")
     for placeholder in ("<产品或系统名称>", "<主题>", "<产品需求主题>"):
         text = text.replace(placeholder, args.title)
@@ -59,8 +54,27 @@ def main() -> int:
         lines = [control] + lines
     else:
         lines.insert(h1 + 1, "\n" + control.rstrip("\n"))
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text("\n".join(lines), encoding="utf-8")
+    try:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"FAIL cannot prepare output directory: {exc.strerror or type(exc).__name__}", file=sys.stderr)
+        return 1
+    try:
+        output = args.out.open("x", encoding="utf-8")
+    except FileExistsError:
+        print(f"FAIL output already exists (never overwrite): {args.out}")
+        return 1
+    except (OSError, UnicodeError) as exc:
+        detail = exc.strerror if isinstance(exc, OSError) else "text encoding error"
+        print(f"FAIL cannot create output: {detail or type(exc).__name__}", file=sys.stderr)
+        return 1
+    try:
+        with output:
+            output.write("\n".join(lines))
+    except (OSError, UnicodeError) as exc:
+        detail = exc.strerror if isinstance(exc, OSError) else "text encoding error"
+        print(f"FAIL output write failed; inspect {args.out} for a partial file: {detail or type(exc).__name__}", file=sys.stderr)
+        return 1
     print(f"scaffolded: {args.out} (profile={args.profile}, id={args.doc_id})")
     return 0
 

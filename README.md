@@ -65,7 +65,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Excalidraw Diagram](skills/super-excalidraw-diagram/SKILL.md) | Draw an editable Excalidraw diagram and export it as SVG or PNG. |
 | [Eli5](skills/super-eli5/SKILL.md) | Explain a difficult idea with a self-contained HTML visual. |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | Describe your task and get a skill recommendation. |
-| [Arch Doc](skills/super-arch-doc/SKILL.md) | Draft or review an architecture document using upstream sources. |
+| [Arch Doc](skills/super-arch-doc/SKILL.md) | Draft or review an architecture document using upstream sources; scaffolds refuse existing output paths. |
 | [Session Insights](skills/super-session-insights/SKILL.md) | Summarize usage and patterns in authorized local agent sessions. |
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | Rewrite agent instructions in controlled English using ASD-STE100 rules. |
 | [Archify](skills/super-archify/SKILL.md) | Turn a system, plan, or codebase into an interactive HTML map. |
