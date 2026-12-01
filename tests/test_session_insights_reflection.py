@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import chdir
 import hashlib
 import importlib.util
 import json
@@ -7,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -251,6 +253,53 @@ class ReflectionTest(unittest.TestCase):
         self.write()
         self.assertEqual(1, self.run_cli('validate-evidence', '--input', 'evidence.json').returncode)
 
+    def test_workspace_publication_when_sandbox_denies_root_open(self):
+        spec = importlib.util.spec_from_file_location('reflection_runtime_sandbox', CLI)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        real_open = os.open
+
+        def sandbox_open(path, *args, **kwargs):
+            if path == os.path.abspath(os.sep):
+                raise PermissionError('synthetic sandbox denies opening filesystem root')
+            return real_open(path, *args, **kwargs)
+
+        sandbox_os = types.SimpleNamespace(**vars(os))
+        sandbox_os.open = sandbox_open
+        sandbox_os.supports_dir_fd = set(os.supports_dir_fd) | {sandbox_open}
+        (self.root / 'local').mkdir(mode=0o700)
+        with tempfile.TemporaryDirectory() as outside:
+            (self.root / 'alias').symlink_to(outside, target_is_directory=True)
+            with chdir(self.root), mock.patch.object(module, 'os', sandbox_os):
+                module.render(self.ev, self.result, 'local/run')
+                with self.assertRaises(OSError):
+                    module.render(self.ev, self.result, 'alias/run')
+                with self.assertRaises(PermissionError):
+                    module.render(self.ev, self.result, str(Path(outside) / 'run'))
+            self.assertEqual([], list(Path(outside).iterdir()))
+        self.assertTrue((self.root / 'local/run/receipt.json').is_file())
+
+    def test_moving_workspace_during_publication_does_not_redirect_artifacts(self):
+        spec = importlib.util.spec_from_file_location('reflection_runtime_workspace_move', CLI)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        workspace, moved, outside = (self.root / name for name in ('workspace', 'moved', 'outside'))
+        workspace.mkdir()
+        outside.mkdir()
+        real_open = module.open_parent
+
+        def swap(*args):
+            result = real_open(*args)
+            workspace.rename(moved)
+            workspace.symlink_to(outside, target_is_directory=True)
+            return result
+
+        with chdir(workspace), mock.patch.object(module, 'open_parent', side_effect=swap):
+            with self.assertRaises(module.Invalid):
+                module.render(self.ev, self.result, 'run')
+        self.assertEqual([], list(outside.iterdir()))
+        self.assertEqual([], list(moved.iterdir()))
+
     @unittest.skipUnless(os.name == 'posix' and os.open in os.supports_dir_fd, 'requires directory descriptors')
     def test_parent_replacement_cannot_redirect_private_artifacts(self):
         spec = importlib.util.spec_from_file_location('reflection_runtime', CLI)
@@ -267,7 +316,7 @@ class ReflectionTest(unittest.TestCase):
             approved.rename(moved)
             approved.symlink_to(outside, target_is_directory=True)
             return result
-        with mock.patch.object(module, 'open_parent', side_effect=swap):
+        with chdir(self.root), mock.patch.object(module, 'open_parent', side_effect=swap):
             with self.assertRaises(module.Invalid):
                 module.render(self.ev, self.result, str(approved / 'run'))
         self.assertEqual([], list(outside.iterdir()))
@@ -289,7 +338,7 @@ class ReflectionTest(unittest.TestCase):
                 approved.rename(moved)
                 approved.symlink_to(outside, target_is_directory=True)
             return real_check(*args)
-        with mock.patch.object(module, 'parent_matches', side_effect=swap_on_publish):
+        with chdir(self.root), mock.patch.object(module, 'parent_matches', side_effect=swap_on_publish):
             with self.assertRaises(module.Invalid):
                 module.render(self.ev, self.result, str(approved / 'run'))
         self.assertEqual([], list(outside.iterdir()))
@@ -311,7 +360,7 @@ class ReflectionTest(unittest.TestCase):
                 approved.rename(moved)
                 approved.symlink_to(outside, target_is_directory=True)
             return real_check(*args)
-        with mock.patch.object(module, 'parent_matches', side_effect=swap_after_publish):
+        with chdir(self.root), mock.patch.object(module, 'parent_matches', side_effect=swap_after_publish):
             with self.assertRaises(module.Invalid):
                 module.render(self.ev, self.result, str(approved / 'run'))
         self.assertEqual([], list(outside.iterdir()))
