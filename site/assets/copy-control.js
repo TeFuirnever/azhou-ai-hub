@@ -36,7 +36,7 @@ for (const button of document.querySelectorAll(".copy-actions [data-copy]")) {
   function acknowledge(firstConfirmation) {
     if (!animatable() || !firstConfirmation || typeof check?.animate !== "function") return;
     acknowledgment = check.animate(
-      [{ opacity: 0, transform: "scale(.82)" }, { opacity: 1, transform: "scale(1)" }],
+      [{ opacity: 0, transform: "scale(.92)" }, { opacity: 1, transform: "scale(1)" }],
       { duration: feedback, easing }
     );
   }

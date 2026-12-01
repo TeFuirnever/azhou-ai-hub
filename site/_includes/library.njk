@@ -4,6 +4,11 @@ layout: base.njk
 {% set zh = lang == 'zh' %}
 {% from "rss-subscribe.njk" import rssSubscribe %}
 <section class="library-intro">
+  <svg class="library-fox-seal" width="220" height="220" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+    <path d="M26 94C32 54 62 28 98 24C92 58 72 84 40 94L26 94Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M68 32C78 36 86 44 90 54" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="88" cy="84" r="3" fill="currentColor"/>
+  </svg>
   <div class="wrap">
     <div class="library-section-head">
       <h1>{{ '阿舟来源库' if zh else 'Azhou Source Library' }}</h1>
