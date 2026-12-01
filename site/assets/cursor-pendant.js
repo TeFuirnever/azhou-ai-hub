@@ -36,6 +36,7 @@
   let reactionTimer = 0;
   let reaction = null;
   let blinkReady = false;
+  let arrivalAnimation = null;
 
   function setSprite(name) {
     if (sprite.getAttribute('src') !== sprite.dataset[name]) sprite.src = sprite.dataset[name];
@@ -93,6 +94,8 @@
 
   function hide() {
     pendant.hidden = true;
+    arrivalAnimation?.cancel();
+    arrivalAnimation = null;
     clearReactions();
     dragStart = null;
     dragged = false;
@@ -150,6 +153,13 @@
     const gridHeight = grid.clientHeight;
     const arriving = pendant.hidden;
     pendant.hidden = false;
+    if (arriving && typeof pendant.animate === 'function') {
+      arrivalAnimation?.cancel();
+      arrivalAnimation = pendant.animate(
+        [{ opacity: 0 }, { opacity: 1 }],
+        { duration: 120, easing: 'cubic-bezier(.23, 1, .32, 1)' }
+      );
+    }
     const width = pendant.offsetWidth;
     const height = pendant.offsetHeight;
     const horizontal = fitAxis(x, width, gridWidth, 22, horizontalSide, 18, 18);

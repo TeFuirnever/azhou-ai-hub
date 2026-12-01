@@ -165,6 +165,7 @@
         animation: route-enter var(--motion-change) var(--motion-ease) both;
       }
     }
+    a, button, summary, input, select { -webkit-tap-highlight-color: transparent; }
     a {
       color: var(--az-accent);
       text-decoration: underline;
@@ -199,7 +200,15 @@
       -webkit-backdrop-filter: saturate(1.4) blur(16px);
       backdrop-filter: saturate(1.4) blur(16px);
       border-bottom: 1px solid var(--az-border-2);
-      box-shadow: 0 6px 16px transparent;
+    }
+    .site-head::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      box-shadow: var(--az-shadow-head);
+      opacity: 0;
     }
     @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
       .site-head { background: var(--az-bg); }
@@ -213,9 +222,9 @@
     }
     @media (min-width: 46rem) {
       .site-head[data-elevated] {
-        box-shadow: var(--az-shadow-head);
         border-bottom-color: color-mix(in srgb, var(--az-rule) 28%, transparent);
       }
+      .site-head[data-elevated]::after { opacity: 1; }
     }
     .site-head nav {
       position: relative; isolation: isolate;
@@ -243,6 +252,9 @@
       .site-head nav a[aria-current="page"] { text-decoration: underline; }
       .site-head nav a[aria-current="page"]::after { display: none; }
     }
+    .site-head nav:not(.has-nav-indicator) a:not(.brand):active {
+      background-color: var(--az-accent-surface);
+    }
     .nav-indicator {
       display: none;
       position: absolute;
@@ -257,6 +269,7 @@
       inline-size: var(--w, 0px);
       block-size: var(--h, 0px);
     }
+    .nav-indicator[data-pressed] { background: var(--az-accent-surface); }
     .spacer { flex: 1; }
     .wrap { max-width: 1440px; margin: 0 auto; padding: 0 24px; }
     .band { background: var(--az-band); border-bottom: 1px solid var(--az-band-border); }
@@ -400,10 +413,14 @@
       @media (hover: hover) and (pointer: fine) and (min-width: 46rem) {
         .nav-indicator {
           display: block;
-          transition: opacity var(--motion-change) var(--motion-ease);
+          transition:
+            opacity var(--motion-change) var(--motion-ease),
+            background-color var(--motion-press) var(--motion-ease);
         }
         .nav-indicator[data-hovering] { opacity: 1; }
       }
+      .site-head { transition: border-bottom-color var(--motion-change) var(--motion-ease); }
+      .site-head::after { transition: opacity var(--motion-change) var(--motion-ease); }
       details > summary::before { transition: transform var(--motion-change) var(--motion-move); }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -580,6 +597,7 @@
             lastRect = null;
             movement?.cancel();
             delete indicator.dataset.hovering;
+            delete indicator.dataset.pressed;
           }
         };
         const positionIndicator = (link, forceJump = false) => {
@@ -587,9 +605,10 @@
           const navRect = nav.getBoundingClientRect();
           const linkRect = link.getBoundingClientRect();
           const wasHovering = indicator.hasAttribute("data-hovering");
+          const wasVisible = wasHovering || parseFloat(getComputedStyle(indicator).opacity) > 0.05;
           const gap = lastRect ? Math.max(linkRect.left - lastRect.right, lastRect.left - linkRect.right) : 0;
           const rowChanged = lastRect ? Math.abs(linkRect.top - lastRect.top) > 10 : false;
-          const shouldJump = forceJump || !wasHovering || gap > 80 || rowChanged;
+          const shouldJump = forceJump || !wasVisible || gap > 80 || rowChanged;
           const previous = shouldJump ? null : indicator.getBoundingClientRect();
           movement?.cancel();
           const x = linkRect.left - navRect.left;
@@ -604,22 +623,32 @@
             movement = indicator.animate([
               { transform: from + " " + fit },
               { transform: `translate3d(${x}px, ${y}px, 0)` },
-            ], { duration: duration("--motion-change"), easing: moveEasing });
+            ], { duration: duration("--motion-change"), easing });
           }
           indicator.setAttribute("data-hovering", "");
           activeLink = link;
           lastRect = linkRect;
         };
+        const clearPress = () => indicator.removeAttribute("data-pressed");
         const hideIndicator = () => {
           activeLink = null;
+          clearPress();
           indicator.removeAttribute("data-hovering");
         };
+        nav.addEventListener("pointerdown", (event) => {
+          if (event.pointerType === "touch" || event.button || !enabled()) return;
+          const link = event.target.closest("a");
+          if (link && nav.contains(link)) indicator.setAttribute("data-pressed", "");
+        });
+        nav.addEventListener("pointerup", clearPress);
+        nav.addEventListener("pointercancel", clearPress);
         nav.addEventListener("pointerover", (event) => {
           if (event.pointerType === "touch" || !enabled()) return;
           const link = event.target.closest("a");
           if (link && nav.contains(link)) positionIndicator(link);
         });
         nav.addEventListener("pointerleave", () => {
+          clearPress();
           const focused = enabled() ? nav.querySelector("a:focus-visible") : null;
           if (focused) positionIndicator(focused);
           else hideIndicator();
@@ -716,14 +745,14 @@
       let announcing = false;
       window.addEventListener("hashchange", () => {
         if (announcing) return;
-        if (glide) { glide.resolve(false); stopGlide(); }
+        if (glide) stopGlide();
         highlightTarget();
       });
       for (const type of ["pointerdown", "keydown", "wheel", "touchstart", "input", "click"]) {
         window.addEventListener(type, dismissMark, { capture: true, passive: true });
       }
       motion.addEventListener("change", () => {
-        if (glide) { glide.resolve(false); stopGlide(); }
+        if (glide) stopGlide();
         else highlightTarget();
       }, true);
       highlightTarget();
@@ -735,6 +764,7 @@
         glide = null;
         current.listener.abort();
         cancelAnimationFrame(current.frame);
+        current.resolve(false);
       }
       function landing(target) {
         const rest = landingPosition(target);
@@ -748,7 +778,11 @@
           const distance = Math.abs(span);
           const current = { listener: new AbortController(), expected: from, frame: 0, resolve };
           const settle = (arrived) => {
-            stopGlide();
+            if (glide === current) {
+              glide = null;
+              current.listener.abort();
+              cancelAnimationFrame(current.frame);
+            }
             if (arrived) scrollTo(0, to);
             resolve(arrived);
           };
@@ -767,9 +801,10 @@
           window.addEventListener("scroll", () => {
             if (glide && Math.abs(scrollY - glide.expected) > 2.5) settle(false);
           }, options);
-          const started = performance.now();
+          let started = null;
           const time = Math.min(duration("--motion-expand"), duration("--motion-change") + distance * .08);
           const tick = (now) => {
+            if (started === null) started = now;
             const progress = Math.min(1, Math.max(0, (now - started) / time));
             current.expected = from + span * (bezier ? bezier(progress) : progress);
             scrollTo(0, current.expected);

@@ -83,13 +83,20 @@
   body.line :is(#btnSpark, .spark) { display: none; }
   .dot { transition: background-color var(--motion-feedback) var(--motion-ease); }
   .state { transition: color var(--motion-feedback) var(--motion-ease); }
+  .num { transition: color var(--motion-feedback) var(--motion-ease); }
   .cbtn {
+    -webkit-tap-highlight-color: transparent;
     transition: border-color var(--motion-feedback) var(--motion-ease),
                 background-color var(--motion-feedback) var(--motion-ease),
-                color var(--motion-feedback) var(--motion-ease), opacity var(--motion-feedback) var(--motion-ease),
-                transform var(--motion-feedback) var(--motion-ease);
+                color var(--motion-feedback) var(--motion-ease), opacity var(--motion-feedback) var(--motion-ease);
   }
   @media (prefers-reduced-motion: no-preference) {
+    .cbtn {
+      transition: border-color var(--motion-feedback) var(--motion-ease),
+                  background-color var(--motion-feedback) var(--motion-ease),
+                  color var(--motion-feedback) var(--motion-ease), opacity var(--motion-feedback) var(--motion-ease),
+                  transform var(--motion-feedback) var(--motion-ease);
+    }
     #btnPause span { transition: opacity var(--motion-feedback) var(--motion-ease); }
     .spark { transition: opacity var(--motion-change) var(--motion-ease); }
     .cbtn:not([aria-disabled="true"]):active { transform: scale(.98); transition-duration: var(--motion-press); }
@@ -151,7 +158,8 @@
 
   function drawSpark(hist) {
     var poly = $("sparkline");
-    if (!sparkOn || !hist || hist.length < 2) {
+    if (!sparkOn) return;
+    if (!hist || hist.length < 2) {
       if (poly.getAttribute("points") !== "") poly.setAttribute("points", "");
       return;
     }

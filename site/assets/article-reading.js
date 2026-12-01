@@ -19,16 +19,6 @@ if (toc) {
   summary.addEventListener("click", () => wide.removeEventListener("change", syncToc));
 }
 
-function markChapter() {
-  for (const { link } of chapters) {
-    if (link.hash === location.hash) link.setAttribute("aria-current", "location");
-    else link.removeAttribute("aria-current");
-  }
-}
-
-markChapter();
-window.addEventListener("hashchange", markChapter);
-
 const views = [...document.querySelectorAll("[data-reading-view]")];
 const readingNav = document.querySelector(".reading-views");
 const language = document.getElementById("switch-language");
@@ -45,6 +35,21 @@ function chapterAtReadingLine(preferVisibleAnchor = false) {
   return chapters.findLast(({ heading }) => heading && heading.getBoundingClientRect().top <= line);
 }
 
+let currentMarkedLink = null;
+function markChapter(activeChapter) {
+  const chapter = activeChapter === undefined
+    ? (chapters.find(({ link }) => link.hash === location.hash) ?? chapterAtReadingLine(true))
+    : activeChapter;
+  const nextLink = chapter?.link ?? null;
+  if (nextLink === currentMarkedLink) return;
+  currentMarkedLink?.removeAttribute("aria-current");
+  nextLink?.setAttribute("aria-current", "location");
+  currentMarkedLink = nextLink;
+}
+
+markChapter();
+window.addEventListener("hashchange", () => markChapter());
+
 function updateReadingLinks() {
   const chapter = chapterAtReadingLine(true);
   for (const view of views) view.hash = chapter?.link.hash ?? "";
@@ -57,7 +62,9 @@ if (toc) {
     if (scrollFrame) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
+      const visible = chapterAtReadingLine(true);
       lastChapter = chapterAtReadingLine() ?? lastChapter;
+      markChapter(visible);
     });
   }, { passive: true });
   language.addEventListener("click", () => {

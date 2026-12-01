@@ -64,7 +64,7 @@
     button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .status, .feedback, .round, dt, footer { font-size: 0.8125rem; color: var(--muted); }
-    .status { margin: 1rem 0 0.625rem; }
+    .status { margin: 1rem 0 0.625rem; transition: color var(--motion-feedback) var(--motion-ease); }
     .status[data-state="running"] { color: var(--accent); }
     .feedback { min-block-size: 1.5em; margin: 0 0 0.625rem; }
     .round { margin: 0 0 0.5rem; font-weight: 600; }
@@ -107,19 +107,38 @@
     .details div + div { border-block-start: 1px solid var(--line); }
     .details dd { min-inline-size: 0; font-size: 0.875rem; text-align: end; }
     .performance { margin-block-start: 0.625rem; font-size: 0.875rem; }
-    .performance summary { cursor: pointer; width: fit-content; padding: 0.25rem; }
+    .performance summary {
+      cursor: pointer; width: fit-content; padding: 0.25rem; border-radius: 0.35rem; list-style: none;
+    }
+    .performance summary::-webkit-details-marker { display: none; }
+    .performance summary::before {
+      content: ""; display: inline-block; inline-size: 0.42em; block-size: 0.42em;
+      margin-inline: 0.1em 0.55em; vertical-align: 0.12em;
+      border-inline-end: 2px solid; border-block-end: 2px solid;
+      transform: rotate(-45deg);
+    }
+    .performance[open] > summary::before { transform: rotate(45deg); }
     .performance summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, .performance summary { -webkit-tap-highlight-color: transparent; }
     button {
       transition: border-color var(--motion-feedback) var(--motion-ease),
-                  color var(--motion-feedback) var(--motion-ease),
-                  transform var(--motion-feedback) var(--motion-ease);
+                  color var(--motion-feedback) var(--motion-ease);
     }
-    .feedback { transition: opacity var(--motion-change) var(--motion-ease); }
-    .feedback:empty { opacity: 0; }
+    .feedback { transition: opacity var(--motion-feedback) var(--motion-ease); }
+    .feedback:empty, .feedback[data-retiring] { opacity: 0; }
+    .feedback[data-retiring] { transition-duration: var(--motion-change); }
     @media (prefers-reduced-motion: no-preference) {
+      @keyframes state-arrive { from { opacity: .86; } }
+      button {
+        transition: border-color var(--motion-feedback) var(--motion-ease),
+                    color var(--motion-feedback) var(--motion-ease),
+                    transform var(--motion-feedback) var(--motion-ease);
+      }
       button:not([aria-disabled="true"]):active {
         transform: scale(.98); transition-duration: var(--motion-press);
       }
+      .performance summary::before { transition: transform var(--motion-change) cubic-bezier(.4, 0, .2, 1); }
+      .performance[open] > .details { animation: state-arrive var(--motion-change) var(--motion-ease); }
     }
     footer { margin-block-start: 1rem; overflow-wrap: anywhere; }
   </style>
@@ -193,9 +212,30 @@
     };
     const metrics = document.querySelectorAll("[data-metric]");
 
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const changeDuration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-change")) || 160;
     let revision = 0;
     let activeRefresh;
     let feedbackReset;
+    let feedbackRetire;
+    function setFeedback(text) {
+      clearTimeout(feedbackReset);
+      clearTimeout(feedbackRetire);
+      feedback.removeAttribute("data-retiring");
+      if (feedback.textContent !== text) feedback.textContent = text;
+    }
+    function retireFeedback() {
+      clearTimeout(feedbackRetire);
+      if (motion.matches) {
+        setFeedback("");
+        return;
+      }
+      feedback.setAttribute("data-retiring", "");
+      feedbackRetire = setTimeout(() => setFeedback(""), changeDuration);
+    }
+    motion.addEventListener("change", () => {
+      if (motion.matches && feedback.hasAttribute("data-retiring")) setFeedback("");
+    });
     function acceptSnapshot(data, clearFeedback = true) {
       if (data !== null && !Object.hasOwn(notices, data?.state)) return false;
 
@@ -223,10 +263,9 @@
         return term.textContent + " " + value.textContent;
       }).join("\n");
       if (clearFeedback) {
-        clearTimeout(feedbackReset);
         activeRefresh = undefined;
         refresh.removeAttribute("aria-disabled");
-        feedback.textContent = "";
+        setFeedback("");
       }
       return true;
     }
@@ -275,9 +314,8 @@
       if (!canRefresh() || activeRefresh) return;
       const current = Symbol();
       activeRefresh = current;
-      clearTimeout(feedbackReset);
       refresh.setAttribute("aria-disabled", "true");
-      feedback.textContent = "正在刷新…";
+      setFeedback("正在刷新…");
       try {
         let result;
         if (ready) result = await rpc("tools/call", { name: "session_performance", arguments: {} });
@@ -285,12 +323,12 @@
 
         if (activeRefresh === current) {
           if (!acceptSnapshot(result?.structuredContent, false)) throw Error("missing snapshot");
-          feedback.textContent = "已刷新。";
-          feedbackReset = setTimeout(() => { feedback.textContent = ""; }, 3500);
+          setFeedback("已刷新。");
+          feedbackReset = setTimeout(retireFeedback, 3500);
         }
       } catch {
         if (activeRefresh === current) {
-          feedback.textContent = snapshot.hidden ? "刷新失败，请重试。" : "刷新失败，仍显示上次数据。";
+          setFeedback(snapshot.hidden ? "刷新失败，请重试。" : "刷新失败，仍显示上次数据。");
         }
       } finally {
         if (activeRefresh === current) {
