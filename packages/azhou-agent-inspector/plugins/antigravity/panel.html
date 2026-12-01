@@ -34,7 +34,7 @@
   <script>
     const status = document.querySelector('#state');
     const notices = {
-      unbound: '当前入口未提供可核对的会话身份。',
+      unbound: '当前入口未绑定会话，请在对话中调用工作台。',
       unavailable: '暂无可用的会话耗时。',
       running: '本轮进行中。',
       interrupted: '本轮已中断。',
@@ -47,6 +47,7 @@
     let pending = false;
     let sequence = 1;
     let activeRequest = 0;
+    let binding = null;
     let timer;
     function display(data) {
       received = true;
@@ -61,23 +62,37 @@
       if (message.id === 1 && message.result) {
         parent.postMessage({jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {}}, '*');
         refresh.hidden = false;
+        refresh.disabled = !binding;
+      }
+      if (message.method === 'ui/notifications/tool-input') {
+        clearTimeout(timer);
+        pending = false;
+        binding = null;
+        refresh.disabled = true;
+        timing.hidden = true;
+        duration.textContent = '';
+        status.textContent = '正在连接工作台…';
       }
       if (message.method === 'ui/notifications/tool-result') {
         clearTimeout(timer);
         pending = false;
-        refresh.disabled = false;
+        const token = message.params?._meta?.['azhou/refresh_token'];
+        binding = typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+        refresh.disabled = !binding;
         display(message.params?.structuredContent);
       }
       if (message.id === activeRequest && pending) {
         clearTimeout(timer);
         pending = false;
-        refresh.disabled = false;
-        if (message.result?.structuredContent) display(message.result.structuredContent);
+        const data = message.result?.structuredContent;
+        if (data?.state === 'unbound') binding = null;
+        refresh.disabled = !binding;
+        if (data) display(data);
         else status.textContent = '刷新失败，请重试。';
       }
     });
     refresh.addEventListener('click', () => {
-      if (pending) return;
+      if (pending || !binding) return;
       pending = true;
       activeRequest = ++sequence;
       refresh.disabled = true;
@@ -85,7 +100,7 @@
       duration.textContent = '';
       status.textContent = '正在刷新…';
       parent.postMessage({jsonrpc: '2.0', id: activeRequest, method: 'tools/call', params: {
-        name: 'session_performance', arguments: {},
+        name: 'refresh_session', arguments: {token: binding},
       }}, '*');
       timer = setTimeout(() => {
         pending = false;

@@ -15,13 +15,17 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   frame.addEventListener('load', () => { frame.contentDocument.documentElement.style.colorScheme = theme; });
   frame.width = '320'; frame.height = '480'; frame.src = '/panel'; document.body.append(frame);
   const send = value => frame.contentWindow.postMessage({jsonrpc:'2.0', ...value}, '*');
+  const token = 'a'.repeat(43);
   let refreshId;
   window.addEventListener('message', event => {
     if (event.source !== frame.contentWindow) return;
     const {method, id} = event.data || {};
     if (method === 'ui/initialize') send({id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}});
-    if (method === 'ui/notifications/initialized') send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}}});
-    if (method === 'tools/call') { refreshId = id; send({id, result:{structuredContent:{state:'complete', durationMs:1500}}}); }
+    if (method === 'ui/notifications/initialized') send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':token}}});
+    if (method === 'tools/call') {
+      if (event.data.params?.name !== 'refresh_session' || event.data.params?.arguments?.token !== token) throw Error('refresh binding');
+      refreshId = id; send({id, result:{structuredContent:{state:'complete', durationMs:1500}}});
+    }
   });
   async function wait(condition, label) {
     for (let i=0; i<100; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -36,13 +40,14 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     if (element('#timing').hidden) throw Error('completed timing hidden');
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'unbound'}}});
     await wait(() => element('#timing').hidden, 'unbound retained timing');
+    if (!element('#refresh').disabled) throw Error('unbound refresh enabled');
     send({id:refreshId, result:{structuredContent:{state:'complete', durationMs:999000}}});
     await new Promise(resolve => setTimeout(resolve, 100));
     if (!element('#timing').hidden) throw Error('stale reply restored timing');
     const body = element('body').getBoundingClientRect();
     if (body.right > 320 || body.left < 0) throw Error('narrow panel overflow');
     if (frame.contentWindow.getComputedStyle(frame.contentDocument.documentElement).colorScheme !== theme) throw Error('theme not applied');
-    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500}}});
+    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500}, _meta:{'azhou/refresh_token':token}}});
     await wait(() => element('#duration')?.textContent === '1.5 秒', 'final fixture timing');
   }
   run().then(() => document.querySelector('#result').dataset.result='pass')

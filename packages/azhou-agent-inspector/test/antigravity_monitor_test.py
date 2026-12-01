@@ -117,6 +117,37 @@ class AntigravityTimingTest(unittest.TestCase):
         self.assertEqual({"state": "complete", "durationMs": 123}, result)
         read.assert_called_once_with(SESSION)
 
+    def test_refresh_tokens_are_bounded_expiring_and_session_scoped(self):
+        server.refresh_tokens.clear()
+        self.addCleanup(server.refresh_tokens.clear)
+        meta = {"antigravity.google/conversation_id": SESSION,
+                "antigravity.google/root_conversation_id": SESSION}
+        other_meta = {"antigravity.google/conversation_id": OTHER,
+                      "antigravity.google/root_conversation_id": OTHER}
+        with mock.patch.object(server.time, "monotonic", return_value=100), \
+             mock.patch.object(metrics, "snapshot", side_effect=lambda session: {"session": session}):
+            first = server.dispatch("tools/call", {"name": "session_performance", "arguments": {}, "_meta": meta})
+            second = server.dispatch("tools/call", {"name": "session_performance", "arguments": {}, "_meta": other_meta})
+            token = first["_meta"]["azhou/refresh_token"]
+            other_token = second["_meta"]["azhou/refresh_token"]
+            self.assertNotEqual(token, other_token)
+            self.assertNotIn(SESSION, token)
+            self.assertEqual({"session": SESSION}, server.refresh_status(token))
+            self.assertEqual({"session": OTHER}, server.refresh_status(other_token))
+            self.assertEqual({"state": "unbound"}, server.refresh_status("invalid"))
+            unbound = server.dispatch("tools/call", {"name": "session_performance", "arguments": {}, "_meta": {}})
+            self.assertNotIn("_meta", unbound)
+        with mock.patch.object(server.time, "monotonic", return_value=100 + server.TOKEN_TTL):
+            self.assertEqual({"state": "unbound"}, server.refresh_status(token))
+        with mock.patch.object(server, "MAX_TOKENS", 2), mock.patch.object(server.time, "monotonic", return_value=200):
+            oldest = server.issue_refresh_token(SESSION)
+            server.issue_refresh_token(SESSION)
+            server.issue_refresh_token(OTHER)
+            self.assertEqual({"state": "unbound"}, server.refresh_status(oldest))
+        tools = server.dispatch("tools/list", {})["tools"]
+        refresh = next(item for item in tools if item["name"] == "refresh_session")
+        self.assertEqual(["app"], refresh["_meta"]["ui"]["visibility"])
+
     def test_hook_and_mcp_use_only_bounded_numeric_state(self):
         env = dict(os.environ, HOME=str(self.home), PYTHONDONTWRITEBYTECODE="1")
         event = self.event("PreInvocation", invocationNum=0, lastUserInput="private synthetic prompt")
