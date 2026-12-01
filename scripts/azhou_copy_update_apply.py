@@ -1,6 +1,6 @@
-"""Descriptor-anchored primitives for a future project-copy update.
+"""Descriptor-anchored operations for an experimental project-copy update.
 
-These helpers do not install packages or authorize adoption of existing copies.
+The caller authorizes the source and target; existing copies are not adopted.
 """
 from __future__ import annotations
 
@@ -44,7 +44,11 @@ class RecoveryJournal:
             os.fsync(self.directory_fd)
         except Exception as exc:
             created = self.fd is not None
-            self.close()
+            try:
+                self.close()
+            except Exception:
+                if not created:
+                    raise
             if created:
                 raise JournalError('recovery record was created but could not be verified; inspect it before retrying') from exc
             raise
@@ -86,12 +90,18 @@ class RecoveryJournal:
             raise JournalError('recovery record write failed; inspect it before retrying') from exc
 
     def close(self) -> None:
-        if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
-        if self.directory_fd is not None:
-            os.close(self.directory_fd)
-            self.directory_fd = None
+        error: OSError | None = None
+        for attribute in ('fd', 'directory_fd'):
+            descriptor = getattr(self, attribute)
+            setattr(self, attribute, None)
+            if descriptor is not None:
+                try:
+                    os.close(descriptor)
+                except OSError as exc:
+                    if error is None:
+                        error = exc
+        if error is not None:
+            raise error
 
 
 class UpdateLock:

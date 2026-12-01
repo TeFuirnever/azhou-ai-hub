@@ -205,6 +205,26 @@ else:
                 update.RecoveryJournal(directory_fd, 'recovery.jsonl', {'event': 'prepared'})
         self.assertTrue((self.root / 'recovery.jsonl').is_file())
 
+    def test_record_close_attempts_both_descriptors_when_one_fails(self) -> None:
+        directory_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        self.addCleanup(os.close, directory_fd)
+        journal = update.RecoveryJournal(directory_fd, 'recovery.jsonl', {'event': 'prepared'})
+        file_fd, owned_directory_fd = journal.fd, journal.directory_fd
+        real_close = os.close
+        closed = []
+
+        def close_then_fail(fd):
+            real_close(fd)
+            closed.append(fd)
+            if fd == file_fd:
+                raise OSError('synthetic close failure')
+
+        with mock.patch.object(os, 'close', side_effect=close_then_fail):
+            with self.assertRaisesRegex(OSError, 'synthetic close failure'):
+                journal.close()
+        self.assertEqual([file_fd, owned_directory_fd], closed)
+        journal.close()
+
 
 if __name__ == '__main__':
     unittest.main()

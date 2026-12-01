@@ -133,6 +133,22 @@ class CopyUpdateExecutionTest(unittest.TestCase):
         self.assertTrue(Path(str(result['expected_stage'])).is_dir())
         self.assertEqual(['prepared', 'staged', 'partial'], self.events(result))
 
+    def test_record_creation_and_close_failure_reports_partial(self) -> None:
+        close = update.RecoveryJournal.close
+
+        def close_then_fail(journal):
+            close(journal)
+            raise OSError('synthetic close failure')
+
+        with mock.patch.object(update.RecoveryJournal, 'append', side_effect=update.JournalError('synthetic write failure')):
+            with mock.patch.object(update.RecoveryJournal, 'close', new=close_then_fail):
+                result = self.run_update()
+        self.assertEqual('partial', result['status'])
+        self.assertIsNone(result['applied'])
+        self.assertTrue(Path(str(result['expected_recovery_record'])).is_file())
+        self.assertEqual('preserve user data', (self.installed / 'user-file').read_text())
+        self.assertFalse((self.backups / 'sample.previous').exists())
+
     def test_receipt_created_after_backup_stops_before_publication(self) -> None:
         rename = update.rename_exclusive_at
         calls = 0
