@@ -13,18 +13,27 @@
 
 行为:
   1. 复制模板到 --out（模板本体不动，PROVENANCE 哈希不受影响）。
-  2. 标题占位 `<产品或系统名称>` / `<主题>` 替换为给定标题。
+  2. 各模板的标题占位替换为给定标题；选择入口在标题后附加给定标题。
   3. 在首个一级标题后插入文档控制行：ID / 版本 0.1 / 状态 / 日期。
 退出码: 0 成功；1 参数或文件错误。
 """
 import argparse
 import datetime
+import re
 import sys
 from pathlib import Path
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "references" / "templates"
 PROFILES = ("software-implementation-architecture", "design-doc",
             "feature-detailed-design", "prd")
+PACKAGE_REFERENCES = {
+    "design-doc.md": "design-doc.md",
+    "prd.md": "references/templates/prd.md",
+    "software-implementation-architecture.md": "references/templates/software-implementation-architecture.md",
+    "feature-detailed-design.md": "references/templates/feature-detailed-design.md",
+    "../adr-template.md": "references/adr-template.md",
+    "industry-best-practice-baseline.md": "references/templates/industry-best-practice-baseline.md",
+}
 
 
 def main() -> int:
@@ -41,11 +50,14 @@ def main() -> int:
         print(f"FAIL template not found: {src}")
         return 1
     text = src.read_text(encoding="utf-8")
-    for placeholder in ("<产品或系统名称>", "<主题>", "<产品需求主题>"):
+    targets = "|".join(re.escape(target) for target in PACKAGE_REFERENCES)
+    text = re.sub(
+        rf"\[([^\]]+)\]\(({targets})(#[^)]*)?\)",
+        lambda match: f"{match.group(1)}（super-arch-doc skill 内 {PACKAGE_REFERENCES[match.group(2)]}{match.group(3) or ''}）",
+        text,
+    )
+    for placeholder in ("<产品或系统名称>", "<产品或功能名称>", "<功能或特性名称>", "<主题>", "<产品需求主题>"):
         text = text.replace(placeholder, args.title)
-    import re
-    text = re.sub(r"\[([^\]]+)\]\(design-doc\.md(#[^)]*)?\)",
-                  r"\1（super-arch-doc skill 内 design-doc.md\2）", text)
     control = (f"> 文档 ID：`{args.doc_id}` · 版本：`0.1` · 状态：`{args.status}`"
                f" · 日期：`{datetime.date.today().isoformat()}`\n\n")
     lines = text.split("\n")
@@ -53,6 +65,8 @@ def main() -> int:
     if h1 is None:
         lines = [control] + lines
     else:
+        if args.profile == "design-doc":
+            lines[h1] += f"：{args.title}"
         lines.insert(h1 + 1, "\n" + control.rstrip("\n"))
     try:
         args.out.parent.mkdir(parents=True, exist_ok=True)

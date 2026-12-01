@@ -20,14 +20,39 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
-def run_scaffold(out: Path) -> subprocess.CompletedProcess[str]:
+def run_scaffold(out: Path, profile: str = 'design-doc') -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(SCRIPT), 'design-doc', 'ARCH-2026-099', 'Synthetic system', '--out', str(out)],
+        [sys.executable, str(SCRIPT), profile, 'ARCH-2026-099', 'Synthetic system', '--out', str(out)],
         capture_output=True, text=True, encoding='utf-8', check=False,
     )
 
 
 class ArchDocScaffoldTest(unittest.TestCase):
+    def test_each_profile_has_no_broken_template_links(self) -> None:
+        verifier = SCRIPT.with_name('verify_doc.py')
+        with tempfile.TemporaryDirectory() as directory:
+            for profile in MODULE.PROFILES:
+                with self.subTest(profile=profile):
+                    out = Path(directory) / profile / 'document.md'
+                    created = run_scaffold(out, profile)
+                    self.assertEqual(0, created.returncode, created.stdout + created.stderr)
+                    checked = subprocess.run([sys.executable, str(verifier), str(out)], capture_output=True, text=True, encoding='utf-8')
+                    self.assertEqual(0, checked.returncode, checked.stdout + checked.stderr)
+                    body = out.read_text(encoding='utf-8')
+                    self.assertIn('https://', body)
+                    self.assertIn('Synthetic system', body.splitlines()[0])
+                    if profile == 'design-doc':
+                        for name in ('references/templates/prd.md', 'references/templates/software-implementation-architecture.md', 'references/templates/feature-detailed-design.md', 'references/adr-template.md', 'references/templates/industry-best-practice-baseline.md'):
+                            self.assertIn(f'super-arch-doc skill 内 {name}', body)
+
+    def test_title_is_not_rewritten_as_a_template_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / 'document.md'
+            title = '[Project](prd.md)'
+            result = subprocess.run([sys.executable, str(SCRIPT), 'software-implementation-architecture', 'ARCH-2026-099', title, '--out', str(out)], capture_output=True, text=True, encoding='utf-8')
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn(title, out.read_text(encoding='utf-8'))
+
     def test_existing_output_is_preserved(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / 'document.md'

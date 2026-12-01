@@ -65,7 +65,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Excalidraw Diagram](skills/super-excalidraw-diagram/SKILL.md) | 画一张可继续编辑的 Excalidraw 图，并导出 SVG 或 PNG。 |
 | [Eli5](skills/super-eli5/SKILL.md) | 用一份可独立打开的 HTML 图解讲清复杂概念。 |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | 描述你要做的事，找到适合的技能。 |
-| [Arch Doc](skills/super-arch-doc/SKILL.md) | 从上游资料起草或审查架构文档；脚手架拒绝已有输出路径。 |
+| [Arch Doc](skills/super-arch-doc/SKILL.md) | 从上游资料起草或审查架构文档；脚手架使用指定标题并拒绝已有输出路径。 |
 | [Session Insights](skills/super-session-insights/SKILL.md) | 从已授权的本地 Agent 会话整理使用情况和工作规律。 |
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | 用 ASD-STE100 规则改写给 Agent 看的英文指令。 |
 | [Archify](skills/super-archify/SKILL.md) | 把系统、方案或代码库变成可交互的 HTML 架构图。 |
