@@ -23,7 +23,7 @@ Open an agent session in your project and paste this install prompt. Your agent 
 
 [Choose your agent host](docs/installation.md#choose-your-agent-host). See [package-manager install](docs/installation.md#package-manager-install) for Skills CLI, or install from a checkout with a [manual copy](docs/installation.md#manual-copy) or [development symlink](docs/installation.md#development-symlink).
 
-An [experimental Antigravity Desktop project route](docs/installation.md#try-antigravity-desktop) can install individual Skills or both Hub Skill and Agent Rules Book catalogs; isolated Skill and MCP probes have been exercised, but the host is not yet supported for production. Checkout copy installation requires a filesystem with atomic no-replace rename support. If a managed migration reports partial, inspect its retained backup before recovery.
+An [experimental Antigravity Desktop project route](docs/installation.md#try-antigravity-desktop) can install individual Skills or both Hub Skill and Agent Rules Book catalogs; isolated Skill and MCP probes have been exercised, but the host is not yet supported for production. Browser checks may require host permission. Checkout copy installation requires a filesystem with atomic no-replace rename support. If a managed migration reports partial, inspect its retained backup before recovery.
 
 Check the [Excalidraw runtime requirements](skills/super-excalidraw-diagram/references/setup.md#runtime-requirements) before rendering or exporting.
 

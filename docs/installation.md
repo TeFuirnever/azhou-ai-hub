@@ -23,6 +23,8 @@ See the [support matrix](support-matrix.md) for the evidence and limits of each 
 
 This is an experimental project-scoped route, not production support for Antigravity Desktop or for every Hub component. A local test used Hub Setup to install `super-i-have-adhd` and App 2.36.0 to invoke it; its stop event did not fully match the Skill protocol. Ask Azhou, hooks, session reporting, and the Workbench still have [open checks](../evidence/antigravity-recon-2026-12-01.md#open-work).
 
+In one App 2.36.0 test, the terminal sandbox blocked the Chrome inspection required by `super-archify` after its other artifact checks passed. A blocked browser check is a hold, not a verified diagram; use the host's permission flow if that access is appropriate for the task.
+
 In a terminal, enter a local Hub checkout. Set `SKILLS_HOME` to `.agents/skills` inside the same project that you open in Antigravity Desktop. The example installs only the tested Skill as a managed copy. To try another Skill, replace `SKILL` with its canonical name and check that package's prerequisites; the example does not establish its Desktop behavior. Python 3.11 or later is required.
 
 ~~~bash
