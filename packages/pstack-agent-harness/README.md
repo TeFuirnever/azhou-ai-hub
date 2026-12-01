@@ -27,7 +27,18 @@ The build assembles the sources into a scratch tree, applies the patch queue, ru
 
 ## Experimental Antigravity build
 
-`node tools/build-antigravity.mjs /absolute/path/to/new-plugin-directory` builds a separate plugin from the assembled Codex tree and the Hub Antigravity adapter. The destination must be outside the pstack package, be an absolute, normalized path with no symlinked parent, and not exist; a failed build can leave an incomplete directory for inspection. The source tree is not modified. Review `python scripts/azhou_hub.py integrations pstack-antigravity plan` from the Hub checkout before building; its package digest and adapter input hashes and modes are separate from the builder output fingerprint. These observations are not an atomic snapshot. The build supplies a host-specific `setup-pstack` for a conversation-only tier choice and includes a disabled-by-default experimental `SessionStart` hook. Persistent model-sheet setup is not included. Antigravity model tiers and tool contracts differ from Cursor and Codex; workflows requiring unavailable model or subagent capabilities must hold. This candidate has not been validated, installed or invoked in Antigravity, and does not claim full pstack support. The host plugin manager owns any later installation.
+`node tools/build-antigravity.mjs /absolute/path/to/new-plugin-directory` builds a separate plugin from the assembled Codex tree and the Hub Antigravity adapter. The destination must be outside the pstack package, be an absolute, normalized path with no symlinked parent, and not exist; a failed build can leave an incomplete directory for inspection. The source tree is not modified. Review `python scripts/azhou_hub.py integrations pstack-antigravity plan` from the Hub checkout before building; its package digest and adapter input hashes and modes are separate from the builder output fingerprint. These observations are not an atomic snapshot. The build supplies a host-specific `setup-pstack` for a conversation-only tier choice and includes a disabled-by-default experimental `SessionStart` hook. Persistent model-sheet setup is not included. Antigravity model tiers and tool contracts differ from Cursor and Codex; workflows requiring unavailable model or subagent capabilities must hold. The plugin validator and one bounded sandboxed CLI Skill case passed; an instrumented CLI case observed the optional hook run. Desktop installation and full pstack workflows remain unverified. The host plugin manager owns any later installation.
+
+After reviewing the generated directory, validate and install it with the native manager:
+
+```sh
+agy plugin validate --strict /absolute/path/to/new-plugin-directory
+agy plugin install /absolute/path/to/new-plugin-directory
+```
+
+The generated hook is disabled; enabling it is a separate host decision. The
+native installer test used a disposable home, not the user's existing plugin
+registry. Plugin registration and discovery do not prove workflow quality.
 
 ## Install
 

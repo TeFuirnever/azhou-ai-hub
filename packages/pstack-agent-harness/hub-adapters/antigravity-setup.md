@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Setup pstack for this Antigravity session
 
-Read [the Antigravity adapter](../../docs/harness/antigravity.md) first. Ask the
+Read `docs/harness/antigravity.md` in the installed plugin first. Ask the
 user to choose `inherit`, `flash`, or `pro` for pstack subagents if they have
 not already stated a preference. `inherit` is the conservative default. These
 are host tiers, not promises about a particular model vendor or reasoning level.

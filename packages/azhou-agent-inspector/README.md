@@ -7,7 +7,16 @@ Azhou AI Hub 的 Agent 状态透视模块。当前版本提供 Performance，展
 | Codex Desktop | `codex plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `codex plugin add azhou-agent-inspector@azhou-agent-tools` | 在会话中调用阿舟 Agent 工作台读取统计。若回复中出现可展开的面板卡片，可从卡片打开侧栏。需要 Python 3 和本地 rollout 记录。 |
 | ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 输入框底部显示生成速率，点击打开会话仪表盘。辅助命令包括 `/tps`。需要 Node.js。 |
 
-Antigravity 的实验性插件入口位于 `plugins/antigravity/`。它提供 MCP 面板和会话身份状态，但目前不读取宿主会话，也不提供性能数据；手动打开或身份不完整时显示未绑定。此候选尚未验证、安装或在 Desktop 中调用，不代表 Antigravity 性能监控已支持。安装由 Antigravity 原生插件管理器负责。
+Antigravity 的实验性插件入口位于 `plugins/antigravity/`。默认关闭的 `azhou-workbench-timing` Hook 可记录从首次模型调用到本轮空闲结束的耗时（含工具），不读取会话正文；会话或工作区不匹配、事件重叠和计时异常时不报告耗时。它不提供 token、吞吐、费用或上下文占用。状态保存在 `~/.cache/azhou-agent-workbench/antigravity/`，会话与工作区标识使用哈希；可通过 `AZHOU_WORKBENCH_HOME` 指定已有、由当前用户拥有且不允许组或其他用户写入的状态根。状态会保留到用户删除；该计时路径依赖 POSIX 文件描述符与锁，其他平台暂不提供耗时。手动打开面板或身份不完整时显示未绑定。该候选的 Desktop 安装、面板绑定和 Hook 递送尚未验证；安装由 Antigravity 原生插件管理器负责。
+
+从本包目录可先核对插件，再由原生管理器安装：
+
+```sh
+agy plugin validate --strict plugins/antigravity
+agy plugin install plugins/antigravity
+```
+
+安装后 Hook 仍默认关闭，需在宿主中单独启用才能记录耗时。若宿主拒绝 MCP 工具访问，使用宿主的权限流程处理，不通过其他途径读取同一目标。
 
 Codex 侧栏与 ZCode 的仪表盘使用相同的阿舟头像、工作室壁纸和深浅两套配色。两边都把整轮耗时和速率放在主指标区。ZCode 在输入框底部提供速率入口，并展示会话统计和生成速率曲线。切到要查看的会话，再点该会话输入框的速率。仪表盘在会话标题下显示完整工作目录，窄栏里会换行。
 

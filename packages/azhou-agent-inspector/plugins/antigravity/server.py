@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import sys
 
+import metrics
+
 URI = "ui://azhou/antigravity.html"
 MIME = "text/html;profile=mcp-app"
 TOOL = "session_performance"
@@ -14,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 MAX_REQUEST_BYTES = 1024 * 1024
 
 
-def session_status(meta: object) -> dict[str, str]:
+def session_status(meta: object) -> dict[str, object]:
     if not isinstance(meta, dict):
         return {"state": "unbound"}
     current = meta.get("antigravity.google/conversation_id")
@@ -23,7 +25,7 @@ def session_status(meta: object) -> dict[str, str]:
         return {"state": "unbound"}
     if not SESSION.fullmatch(current) or not SESSION.fullmatch(root) or current.lower() != root.lower():
         return {"state": "unbound"}
-    return {"state": "unavailable"}
+    return metrics.snapshot(current)
 
 
 def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
@@ -36,7 +38,7 @@ def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": [{"name": TOOL, "description": "Show the availability of Antigravity session statistics.",
+        return {"tools": [{"name": TOOL, "description": "Show available Antigravity session timing.",
                            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
                            "annotations": {"readOnlyHint": True, "openWorldHint": False},
                            "_meta": {"ui": {"resourceUri": URI}, "com.google.antigravity/ui": {
@@ -80,7 +82,7 @@ def main() -> None:
             reply = {"result": dispatch(message["method"], params)}
         except KeyError:
             reply = {"error": {"code": -32601, "message": "Unknown method or resource"}}
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RecursionError):
             reply = {"error": {"code": -32602, "message": "Invalid request"}}
         print(json.dumps({"jsonrpc": "2.0", "id": rid, **reply}), flush=True)
 

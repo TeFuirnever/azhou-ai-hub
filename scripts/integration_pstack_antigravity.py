@@ -38,8 +38,8 @@ def main(argv=None, *, hub_root=common.ROOT):
               "source": str(source), "source_lock_sha256": common.plan_digest(lock),
               "adapter_inputs": inputs, "builder": str(builder),
               "instructions": str(source / "README.md"),
-              "limitations": ["native installation and invocation unverified",
+              "limitations": ["Desktop installation and full workflows unverified",
                               "persistent model-sheet setup is not included",
-                              "the optional SessionStart hook is disabled and unverified"]}
+                              "the optional SessionStart hook is disabled; Desktop delivery unverified"]}
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

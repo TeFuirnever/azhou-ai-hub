@@ -24,6 +24,7 @@ def main(argv=None, *, hub_root=common.ROOT):
         plan.pop("marketplace_root")
         plan.update({"plugin_root": str(source / "plugins" / "antigravity"),
                      "plugin": "azhou-agent-workbench", "status": "experimental",
-                     "limitations": ["session statistics unavailable", "host installation and invocation unverified"]})
+                     "limitations": ["token and rate statistics unavailable", "timing hook disabled by default",
+                                     "host installation and invocation unverified"]})
     print(json.dumps(plan, indent=2))
     return 0
