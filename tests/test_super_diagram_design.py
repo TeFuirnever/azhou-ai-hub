@@ -1,11 +1,9 @@
 """Integrity suite for the super-diagram-design canonical skill.
 
-Pins the vendored upstream baseline (cathrynlavery/diagram-design at the
-immutable provenance commit, frontmatter metadata version "2.6"; the
-upstream published no tag or release as of 2026-11-22, so the pin is the
-main tip recorded that day), the hub packaging layer (frontmatter contract,
-brand protocol, receipt), the fail-closed setup boundary and the retained
-license copy the receipt depends on.
+Pins the current package bytes and their documented upstream baseline
+(cathrynlavery/diagram-design at the immutable provenance commit, metadata
+version "2.6"), the hub packaging layer, the fail-closed setup boundary and
+the retained license copy the receipt depends on.
 """
 
 from __future__ import annotations
@@ -276,10 +274,10 @@ PINNED_SHA256 = {
     "references/doctor.md": "3df848b2431ea9cacc0898ef774c92d58dd7c2e6da26f474ea18d0266e445ff8",
     "references/export-registry.md": "6d35bdccf32e7a2f28ebafac75d099451881a3ad9e268798c86acea2c2c66410",
     "references/export.md": "356aae225112e81a22c3bda90a6c3dfd9ace1c987ec3f02bd01441cabc184266",
-    "references/import-drawio.md": "55e340657f7c2f54c9be2349b4b71786779e4ae5d89fb4c1ce4f31de5e49ec08",
-    "references/import-excalidraw.md": "323260ca813c3ee5c196362d6424779ee1d3cfcc1afb23329f60d59674a3aeec",
+    "references/import-drawio.md": "33ae07569fd7e9669501890210933f9d8233e7f6a297cce740f17c6ebeef6e04",
+    "references/import-excalidraw.md": "1ec17e2c6f2bb60731b2fc7977787b2304502cfee234609f9241a0f091c70cf4",
     "references/import-mermaid.md": "90afc8a43511f9e2f92f7347b13b31145f14d35f55e25dd9a2e2687a55c91473",
-    "references/import-plantuml.md": "12b98f00c25fa417489e8ae6a9daf2e4accc8c2450d2f1ed3511fcb55567a3ed",
+    "references/import-plantuml.md": "3c8facba7f8b8f2eb0c4dc6aa4c985db0358b414395f818778bcd19d359f2fc1",
     "references/layout-budget.md": "daa613c1d7e1f6fc59664587869f4114d47a6a9f8e4ee299a25e4360e7faefb6",
     "references/onboarding.md": "b420037953cfca24d406db1589f1ec28bc3b518c651dbb28caef5a20fd499276",
     "references/output-spec.md": "12dc0eed3514e387328651652604ef4fba1a76bce1823a79f4da2993336d1e69",
@@ -289,7 +287,7 @@ PINNED_SHA256 = {
     "references/primitive-terminal.md": "7b52c2fb229c822a60b0061caa64ae6a68aacd4f1c22a1a98d1d0eaaa2333b55",
     "references/primitives-core.md": "601305baed49217870dda15a0ebc879a6a560608cb63fe2108aaebee1abefbc9",
     "references/profiles.md": "8afea09015a456b218287f08a2e9ac44bb50f6a9ebd2a7c1487bd774e89f9016",
-    "references/provenance.md": "f6bb4993aff143d308a9930bbfe7ec19662500017bc8efb5fe45d521beed81cd",
+    "references/provenance.md": "5e50245d89d6f9d9c5688718c23f28b786964feae25fc8039daa1a129cd4817d",
     "references/semantic-patterns.md": "be3e828fbbf0479f2cd651dc08413481ba695eb9f249a5cf9af72b7860e364db",
     "references/setup.md": "a9fa04c9d739f2e1a6599f5028a18be2df2c2e0775003dc1d7618fba8fbf9d52",
     "references/style-guide.md": "320881ec802004384c09ce4f4f087b9242d926b08071d6b908160e14c707d155",
@@ -344,7 +342,7 @@ PINNED_SHA256 = {
     "references/type-venn.md": "7ead49ed70f1b2506beb83e9c84862d7dbc63f1225f0e50ecc6e2b1b4a632b38",
     "references/type-wardley.md": "4060402f648fa2ec858850f532675f52ac5d5df0b209c9c9450cc3df332114fb",
     "references/type-waterfall.md": "07db1d30ce52356884b9c7005ad473434c6104257eee0252e3487209e59d0da9",
-    "references/upstream-compatibility.md": "fafeac758c2f5ccce50c622ab0bba6c4119d0d1b6225c7233ce15a4ad6d1eb39",
+    "references/upstream-compatibility.md": "84b4c6c26c4012ee6cc2a731c636ab6c295d73bb9f392f874c5f51f136a90497",
     "scripts/drawio_extract.py": "328e683a2d536a15a45ea8dfc1887bd62f9f1195910f21384dfed6206ae1f7c7",
     "scripts/excalidraw_extract.py": "58f7284b6ee4c1d98d3ec5d7b59221ed273ef2efe76b34ac386de2d194fc087b",
     "scripts/export_png.py": "430ddcc2d39441808bd4217fbdeb944dbb6de0be281782705a81747986d7d348",
@@ -379,6 +377,14 @@ class SuperDiagramDesignPackageTest(unittest.TestCase):
         for relative, expected in PINNED_SHA256.items():
             data = (SKILL_DIR / relative).read_bytes()
             self.assertEqual(expected, hashlib.sha256(data).hexdigest(), relative)
+
+    def test_import_guides_resolve_the_canonical_package(self) -> None:
+        for kind in ("drawio", "excalidraw", "plantuml"):
+            with self.subTest(kind=kind):
+                reference = (SKILL_DIR / "references" / f"import-{kind}.md").read_text(encoding="utf-8")
+                self.assertIn("skills/super-diagram-design/", reference)
+                self.assertIn(f"**/super-diagram-design/scripts/{kind}_extract.py", reference)
+                self.assertTrue((SKILL_DIR / "scripts" / f"{kind}_extract.py").is_file())
 
     def test_package_file_whitelist_is_exhaustive(self) -> None:
         shipped = sorted(
