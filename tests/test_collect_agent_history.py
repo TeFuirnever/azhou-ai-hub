@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -60,6 +62,119 @@ class CollectAgentHistoryTest(unittest.TestCase):
             "messages": messages,
         }
         (target / "session-test.json").write_text(json.dumps(data), encoding="utf-8")
+
+    def test_antigravity_selected_file_filters_injected_user_input(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "selected.jsonl"
+            rows = [
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "ordinary synthetic request"},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "content": "synthetic response"},
+                {"type": "USER_INPUT", "source": "SYSTEM_SDK", "status": "DONE", "content": "/super-repo-pedant injected"},
+            ]
+            path.write_text(''.join(json.dumps(dict(row, step_index=i)) + '\n' for i, row in enumerate(rows)), encoding='utf-8')
+            session = MODULE.parse_session("antigravity-desktop", path)
+            self.assertEqual([], MODULE.marker_positions(session.items, {"super-repo-pedant"}))
+
+    def test_antigravity_cli_requires_selected_file_and_limits_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            selected = root / "selected.jsonl"
+            rows = [
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "/super-repo-pedant private-synthetic-input"},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "synthetic-check"}}]},
+                {"type": "GENERIC", "source": "MODEL", "status": "DONE", "content": "Command exited with code 1."},
+                {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "content": "synthetic response"},
+            ]
+            selected.write_text(''.join(json.dumps(dict(row, step_index=i)) + '\n' for i, row in enumerate(rows)), encoding='utf-8')
+            missing = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop'], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(0, missing.returncode)
+            result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(selected)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(0, result.returncode, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual('super-repo-pedant.history.experimental.v1', report['schema_version'])
+            self.assertEqual({'antigravity-desktop'}, set(report['runtime_coverage']))
+            self.assertEqual(1, report['runs_found'])
+            self.assertEqual('tool_failure_signal', report['runs'][0]['outcome_signal'])
+            self.assertEqual(1, report['runs'][0]['failed_tool_outputs_heuristic'])
+            self.assertNotIn('private-synthetic-input', result.stdout)
+            self.assertNotIn(str(selected), result.stdout)
+            markdown = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(selected), '--format', 'markdown'], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(0, markdown.returncode, markdown.stderr)
+            self.assertIn('not validated evolution evidence', markdown.stdout)
+            self.assertNotIn('private-synthetic-input', markdown.stdout)
+            report_path = root / 'candidate.json'
+            report_path.write_text(result.stdout, encoding='utf-8')
+            validator = SCRIPT.with_name('validate_evidence_bundle.py')
+            validation = subprocess.run([sys.executable, str(validator), str(report_path), '--format', 'json'], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(0, validation.returncode)
+            self.assertFalse(json.loads(validation.stdout)['valid'])
+            original = selected.read_bytes()
+            forbidden = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(selected), '--output', str(selected)], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(0, forbidden.returncode)
+            self.assertEqual(original, selected.read_bytes())
+
+    def test_antigravity_rejects_unknown_or_incomplete_events(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            for row in (
+                {"type": "USER_INPUT", "source": "UNKNOWN", "status": "DONE", "content": "/super-repo-pedant"},
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "RUNNING", "content": "/super-repo-pedant"},
+                {"type": "UNKNOWN", "source": "MODEL", "status": "DONE"},
+            ):
+                path.write_text(json.dumps(dict(row, step_index=0)) + '\n', encoding='utf-8')
+                with self.subTest(row=row), self.assertRaises(ValueError):
+                    MODULE.parse_session('antigravity-desktop', path)
+                result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(1, result.returncode)
+                self.assertEqual(1, json.loads(result.stdout)['runtime_coverage']['antigravity-desktop']['parse_errors'])
+
+            path.write_text('\n'.join(json.dumps(row) for row in [
+                {"step_index": 0, "type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "created_at": "2026-12-01T03:28:45Z", "content": "/super-repo-pedant"},
+                {"step_index": 1, "type": "UNKNOWN", "source": "MODEL", "status": "DONE"},
+            ]) + '\n', encoding='utf-8')
+            result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(1, result.returncode)
+            self.assertEqual(0, json.loads(result.stdout)['runs_found'])
+
+    def test_antigravity_rejects_oversized_transcript(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'oversized.jsonl'
+            with path.open('wb') as stream:
+                stream.truncate(MODULE.MAX_SELECTED_TRANSCRIPT_BYTES + 1)
+            result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(path)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(1, result.returncode)
+            self.assertEqual(1, json.loads(result.stdout)['runtime_coverage']['antigravity-desktop']['parse_errors'])
+
+    @unittest.skipUnless(hasattr(__import__('os'), 'O_NOFOLLOW'), 'requires no-follow file open')
+    def test_antigravity_rejects_file_changed_while_reading(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'selected.jsonl'
+            path.write_text('{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","status":"DONE","created_at":"2026-12-01T03:28:45Z","content":"synthetic"}\n', encoding='utf-8')
+            original_fstat = MODULE.os.fstat
+            calls = 0
+
+            def changing_fstat(descriptor):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    path.write_text('changed fixture', encoding='utf-8')
+                return original_fstat(descriptor)
+
+            with patch.object(MODULE.os, 'fstat', side_effect=changing_fstat), self.assertRaises(ValueError):
+                MODULE.parse_session('antigravity-desktop', path)
+
+    @unittest.skipUnless(hasattr(__import__('os'), 'O_NOFOLLOW'), 'requires no-follow file open')
+    def test_antigravity_rejects_symlinked_selected_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / 'target.jsonl'
+            target.write_text('secret', encoding='utf-8')
+            link = root / 'selected.jsonl'
+            link.symlink_to(target)
+            result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', 'antigravity-desktop', '--antigravity-transcript', str(link)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(1, result.returncode)
+            self.assertNotIn('secret', result.stdout + result.stderr)
+            self.assertEqual('secret', target.read_text(encoding='utf-8'))
 
     def test_codex_filters_wrappers_and_counts_outcome_signals(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

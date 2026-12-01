@@ -29,6 +29,20 @@ These candidates were reconciled against the `neat-freak` 4.0.0 source in reposi
 
 Use repeated `--runtime` flags for a subset or `--runtime all` for all three. `--limit` applies per runtime so a runtime with many matches cannot starve another.
 
+### Experimental Antigravity selected-file reader
+
+With explicit authorization for one specific transcript, the collector can inspect that file without discovering other Antigravity conversations:
+
+```bash
+python <skill-dir>/scripts/collect_agent_history.py \
+  --runtime antigravity-desktop \
+  --antigravity-transcript /absolute/authorized-transcript.jsonl
+```
+
+This is a candidate for the observed App 2.36.0 record shape, not an authenticated host API or production support. It accepts only a completed, ordered, UTF-8 regular file up to 32 MiB, opened without following a final symlink. Unknown event shapes, incomplete records or a detected file identity or metadata change during reading fail the selected-file parse and return exit 1; the metadata check does not prove an atomic snapshot. It neither searches the host store nor establishes that a file belongs to the current conversation or a particular person. Source labels are untrusted observations: the observed `SYSTEM_SDK` input is excluded, while `USER_EXPLICIT` is only a host-provided classification, not proof of user authorship. Do not rely on a zero-run result when `parse_errors` is nonzero.
+
+The result uses `super-repo-pedant.history.experimental.v1`, includes only hashed identifiers and no text by default, and prints to stdout; `--output` is rejected for this path. `--include-excerpts` requires separate authorization for model-visible material. The normal evidence validator rejects the experimental schema and runtime: this report cannot be used as a validated evolution evidence bundle. `--runtime all` remains the three established runtimes and does not select or scan Antigravity. Other formats and operating systems remain unverified.
+
 ## Normalized evidence
 
 Each detected run records:
