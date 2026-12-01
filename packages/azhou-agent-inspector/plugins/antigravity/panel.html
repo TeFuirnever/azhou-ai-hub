@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>阿舟 Agent 工作台</title>
+  <style>
+    :root { color-scheme: light dark; font: 100%/1.5 system-ui, sans-serif; }
+    body { margin: 1.25rem; }
+    h1 { font-size: 1.2rem; }
+    p { max-width: 40rem; }
+  </style>
+</head>
+<body>
+  <h1>阿舟 Agent 工作台</h1>
+  <p id="state" role="status">正在连接工作台…</p>
+  <script>
+    const status = document.querySelector('#state');
+    const notices = {
+      unbound: '当前入口未提供可核对的会话身份。',
+      unavailable: 'Antigravity 会话统计暂不可用。',
+    };
+    let received = false;
+    window.addEventListener('message', event => {
+      if (event.source !== parent || event.data?.jsonrpc !== '2.0') return;
+      const message = event.data;
+      if (message.id === 1 && message.result) {
+        parent.postMessage({jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {}}, '*');
+      }
+      if (message.method === 'ui/notifications/tool-result') {
+        received = true;
+        status.textContent = notices[message.params?.structuredContent?.state] ?? '未收到可用的会话数据。';
+      }
+    });
+    if (parent !== window) {
+      parent.postMessage({jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: {
+        appInfo: {name: 'azhou-agent-workbench', version: '0.12.13'},
+        protocolVersion: '2026-01-26', appCapabilities: {},
+      }}, '*');
+      setTimeout(() => { if (!received) status.textContent = '未收到可用的会话数据。'; }, 10000);
+    } else {
+      status.textContent = '请在 Antigravity 中打开工作台。';
+    }
+  </script>
+</body>
+</html>

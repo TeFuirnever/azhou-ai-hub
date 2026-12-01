@@ -11,13 +11,19 @@ except ImportError:
 def main(argv=None, *, hub_root=common.ROOT):
     parser = argparse.ArgumentParser(prog="azhou-ai-hub integrations azhou-agent-inspector")
     parser.add_argument("command", choices=["plan"])
-    parser.add_argument("--harness", required=True, choices=["codex", "zcode"])
+    parser.add_argument("--harness", required=True, choices=["codex", "zcode", "antigravity-desktop"])
     args = parser.parse_args(argv)
     component = "azhou-agent-inspector"
     source = common.package_root(component, hub_root=hub_root)
     lock = common.load_lock(component, hub_root=hub_root)
-    print(json.dumps({"harness": args.harness, "marketplace_root": str(source),
-                      "plugin": component + "@azhou-agent-tools",
-                      "source_lock_sha256": common.plan_digest(lock),
-                      "instructions": str(source / "README.md")}, indent=2))
+    plan = {"harness": args.harness, "marketplace_root": str(source),
+            "plugin": component + "@azhou-agent-tools",
+            "source_lock_sha256": common.plan_digest(lock),
+            "instructions": str(source / "README.md")}
+    if args.harness == "antigravity-desktop":
+        plan.pop("marketplace_root")
+        plan.update({"plugin_root": str(source / "plugins" / "antigravity"),
+                     "plugin": "azhou-agent-workbench", "status": "experimental",
+                     "limitations": ["session statistics unavailable", "host installation and invocation unverified"]})
+    print(json.dumps(plan, indent=2))
     return 0

@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// Materialize a separate experimental plugin from the assembled Codex tree.
+import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const source = join(root, 'harness/pstack/codex');
+const destination = process.argv[2];
+if (process.argv.length !== 3 || !destination || !isAbsolute(destination)) {
+  throw new Error('Provide one absolute path to a new plugin directory.');
+}
+
+function rejectLinks(path) {
+  const entry = lstatSync(path);
+  if (entry.isSymbolicLink()) throw new Error(`Symbolic link in source: ${path}`);
+  if (entry.isDirectory()) for (const name of readdirSync(path)) rejectLinks(join(path, name));
+  else if (!entry.isFile()) throw new Error(`Non-regular source: ${path}`);
+}
+
+function sourceFingerprint() {
+  const hash = createHash('sha256');
+  function visit(label, path) {
+    const entry = lstatSync(path);
+    if (entry.isSymbolicLink()) throw new Error(`Symbolic link in source: ${path}`);
+    hash.update(`${label}\0${entry.mode & 0o777}\0`);
+    if (entry.isDirectory()) {
+      for (const name of readdirSync(path).sort()) visit(`${label}/${name}`, join(path, name));
+    } else if (entry.isFile()) {
+      const contents = readFileSync(path);
+      hash.update(`${contents.length}\0`);
+      hash.update(contents);
+    } else throw new Error(`Non-regular source: ${path}`);
+  }
+  for (const name of ['skills', 'docs', 'agents', 'LICENSE', 'plugin.json']) visit(`runtime/${name}`, join(source, name));
+  for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md', 'hub-adapters/antigravity.md', 'tools/build-antigravity.mjs']) {
+    visit(name, join(root, name));
+  }
+  return hash.digest('hex');
+}
+
+const parent = realpathSync(dirname(destination));
+const target = join(parent, basename(destination));
+for (const name of ['skills', 'docs', 'agents', 'LICENSE']) rejectLinks(join(source, name));
+const before = sourceFingerprint();
+mkdirSync(target);
+for (const name of ['skills', 'docs', 'LICENSE']) {
+  cpSync(join(source, name), join(target, name), {
+    recursive: true, errorOnExist: true, force: false,
+    filter: path => path !== join(source, 'skills', 'setup-pstack'),
+  });
+}
+for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md']) {
+  cpSync(join(root, name), join(target, name), { errorOnExist: true, force: false });
+}
+const adapter = readFileSync(join(root, 'hub-adapters/antigravity.md'), 'utf8');
+writeFileSync(join(target, 'docs/harness/antigravity.md'), adapter, { flag: 'wx' });
+const prefix = 'Before following this skill in Antigravity, read [the Antigravity adapter](../../docs/harness/antigravity.md). Its host and safety limits take precedence over Cursor and Codex instructions.\n\n';
+const codexIntro = /^In Codex, read \[the Codex adapter\]\(\.\.\/\.\.\/docs\/harness\/codex\.md\).*\n\n/m;
+for (const name of readdirSync(join(target, 'skills'))) {
+  const path = join(target, 'skills', name, 'SKILL.md');
+  const text = readFileSync(path, 'utf8');
+  const end = text.indexOf('\n---\n', 4);
+  if (!text.startsWith('---\n') || end < 0) throw new Error(`Invalid skill entry: ${name}`);
+  const content = text.replace(codexIntro, '');
+  writeFileSync(path, content.slice(0, end + 5) + '\n' + prefix + content.slice(end + 5));
+}
+mkdirSync(join(target, 'references', 'pstack-agents'), { recursive: true });
+cpSync(join(source, 'agents'), join(target, 'references', 'pstack-agents'), { recursive: true });
+mkdirSync(join(target, 'agents'));
+for (const file of readdirSync(join(source, 'agents'))) {
+  if (!file.endsWith('.md')) continue;
+  const name = file.slice(0, -3);
+  const content = `---\nname: ${name}\ndescription: Follow the bundled ${name} role instructions for a pstack task.\nmainAgent: false\nsubagent: true\nmodel: inherit\n---\n\nRead ../references/pstack-agents/${file} and ../docs/harness/antigravity.md before the task. Host rules and the adapter take precedence.\n`;
+  writeFileSync(join(target, 'agents', file), content, { flag: 'wx' });
+}
+const sourceManifest = JSON.parse(readFileSync(join(source, 'plugin.json'), 'utf8'));
+const manifest = { name: 'pstack-azhouzhou', displayName: 'pstack', version: sourceManifest.version,
+  description: 'Experimental pstack workflows for Antigravity.', author: sourceManifest.author,
+  homepage: sourceManifest.homepage, repository: sourceManifest.repository, license: sourceManifest.license };
+writeFileSync(join(target, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
+writeFileSync(join(target, 'README.md'), '# pstack for Antigravity\n\nExperimental build. Read docs/harness/antigravity.md before use. No hook or model-sheet lifecycle is included; setup-pstack is omitted.\n', { flag: 'wx' });
+if (sourceFingerprint() !== before) throw new Error('Source changed during build; inspect the incomplete output before reuse.');
+console.log(JSON.stringify({ status: 'prepared', path: target, source_sha256: before }));

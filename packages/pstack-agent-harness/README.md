@@ -25,6 +25,10 @@ node tools/build-harness.mjs
 
 The build assembles the sources into a scratch tree, applies the patch queue, runs upstream's own `generate-pstack-harness-trees.mjs` unmodified, then emits the Codex plugin surface and assembles the hooks. It fails rather than reports success when a patch applies but changes none of the files it declares, which is also the signal that upstream carries the fix and the patch should leave the queue.
 
+## Experimental Antigravity build
+
+`node tools/build-antigravity.mjs /absolute/path/to/new-plugin-directory` builds a separate plugin from the assembled Codex tree and the Hub Antigravity adapter. The destination must not exist; a failed build can leave an incomplete directory for inspection. The source tree is not modified. Review `python scripts/azhou_hub.py integrations pstack-antigravity plan` from the Hub checkout before building; its package digest and adapter input hashes are separate from the builder output fingerprint. The build omits `setup-pstack`, native hooks and model-sheet setup. Antigravity model tiers and tool contracts differ from Cursor and Codex; workflows requiring unavailable model or subagent capabilities must hold. This candidate has not been validated, installed or invoked in Antigravity, and does not claim full pstack support. The host plugin manager owns any later installation.
+
 ## Install
 
 Set `PSTACK_PACKAGE` to the **absolute path** of this package before

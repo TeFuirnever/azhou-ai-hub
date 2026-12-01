@@ -158,6 +158,12 @@ The project installer copied both catalogs in an isolated project (25). Observat
 - The `render` entry owns private output publication through `open_parent` and `open_directory`. For a destination inside the physical current working directory, the directory descriptor starts at `.` and all remaining components retain no-follow checks; paths outside that directory still use the existing root-based walk. The host's sandbox remains the access boundary, and a denied outside path is not retried through another root.
 - Parent identity checks, owner-only permissions, exclusive publication and cleanup remain in the existing owner. Tests cover a restricted root, a symlink beneath the working directory, a moved working directory, parent replacement before and after publication, and ordinary private reports. Observation 38 records the actual sandbox failure and focused fix; it does not establish session discovery or metrics.
 
+## Unvalidated integration candidates
+
+The pstack package now contains a separate Antigravity plugin builder and host mapping. It prepares a new directory from the assembled package, reports a fingerprint of its selected inputs, omits `setup-pstack` and hooks, and does not install anything. Its generated plugin and workflows have not been validated or invoked; its source fingerprint is not the Hub integration plan's `runtime_paths` fingerprint.
+
+Workbench has a separate Antigravity MCP App candidate. It only reports whether the host supplied matching root and conversation identifiers; it reads no transcript and reports statistics unavailable. A manual side-panel launch can lack binding. Its panel, protocol and identity behavior have not been verified in the App. The Repo Pedant candidate renders a disabled `PreInvocation` hook; it requires a matching workspace and session and emits only a fixed reminder without forced continuation. Repeated turns can re-inject it, so it does not satisfy the prior non-blocking Stop advisory hold. None of these candidates has been installed or tested on the host.
+
 ## Open work
 
 - **App invocation hold:** the acceptance operator owns the remaining host cases. Verify workspace-copy binding and actual App invocation for each selected Skill and book, including dependencies, negative paths and artifacts; the Ask Azhou startup-order failure needs investigation. Installation, discovery and invocation are separate observations. The shared desktop also has an active task, so switch to the test project only when safe and restore the user's view.
