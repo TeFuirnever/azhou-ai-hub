@@ -15,8 +15,33 @@ These routes install individual Hub Skills. Claude Code and ZCode use a local cl
 | Codex | Follow [the first-install walkthrough](#first-install-in-codex). |
 | Claude Code | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.claude/skills/` root. |
 | ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md) for the tested version and packages. |
+| Antigravity Desktop | [Try the candidate project route](#try-antigravity-desktop). This host is still under evaluation and is not a supported production route. |
 
-See the [support matrix](support-matrix.md) for the evidence and limits of each route. Other harnesses are not currently supported. The [unified component installer](#install-hub-components-in-codex) targets Codex projects.
+See the [support matrix](support-matrix.md) for the evidence and limits of each route. Harnesses outside the maintained set are not currently supported. The [unified component installer](#install-hub-components-in-codex) targets Codex projects.
+
+## Try Antigravity Desktop
+
+This is an experimental project-scoped route, not production support for Antigravity Desktop or for every Hub component. A local test used Hub Setup to install `super-i-have-adhd` and App 2.36.0 to invoke it; its stop event did not fully match the Skill protocol. Ask Azhou, hooks, session reporting, and the Workbench still have [open checks](../evidence/antigravity-recon-2026-12-01.md#open-work).
+
+In a terminal, enter a local Hub checkout. Set `SKILLS_HOME` to `.agents/skills` inside the same project that you open in Antigravity Desktop. The example installs only the tested Skill as a managed copy. To try another Skill, replace `SKILL` with its canonical name and check that package's prerequisites; the example does not establish its Desktop behavior. Python 3.11 or later is required.
+
+~~~bash
+SKILL=super-i-have-adhd
+SKILLS_HOME="/absolute/path/to/your/project/.agents/skills"
+mkdir -p "$SKILLS_HOME"
+python scripts/azhou_hub.py setup --managed --skill "$SKILL" --target "$SKILLS_HOME" --mode copy --json
+~~~
+
+Review the preview, including its source, destination and `planId`. If it reports that the managed copy is already current, no apply is needed. Otherwise replace `<reviewed-planId>` with the preview's value, apply the same plan, and check the installed bytes and receipt:
+
+~~~bash
+python scripts/azhou_hub.py setup --managed --skill "$SKILL" --target "$SKILLS_HOME" --mode copy --apply --plan-id '<reviewed-planId>' --json
+python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json
+~~~
+
+Open a new Antigravity Desktop conversation in that project, type `/super-i-have-adhd`, and select the Skill from the picker. Ask it to break a small task into steps. A name in the picker alone does not prove which copy is loaded when the same Skill also exists in another scope; check the path of the file the host reads when available. Doctor checks the files and receipt, not Desktop discovery or invocation.
+
+If Setup reports a conflicting or unowned destination, stop and inspect that copy instead of replacing it. Keep the managed receipt shown in the preview for [repair, migration, or uninstall](#upgrade-or-uninstall). This route does not install hooks, pstack, or the Workbench.
 
 ## Install with an agent
 

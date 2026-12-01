@@ -2,6 +2,8 @@
 
 The maintained agent-harness set is **Codex, Claude Code, and ZCode**. All other harnesses, including MiMo Code, DeepSeek Harness, Pi and Kimi Code, are unsupported by this project. Antigravity Desktop is a possible future target, not a current support commitment. A portable package may remain readable elsewhere, but that is not a support commitment. This matrix separates shared package behavior from host integration evidence: discovery, invocation, hooks, memory APIs, and optional integrations.
 
+An [experimental Antigravity Desktop project route](installation.md#try-antigravity-desktop) and its [dated investigation](../evidence/antigravity-recon-2026-12-01.md) record a managed install and individual Skill invocations on App 2.36.0. Protocol gaps and host integration checks remain open; the route does not change the supported-harness set or imply package-wide coverage.
+
 - [Check a specific skill by agent host](skill-platform-view.md).
 - [Find the installation steps for your host](installation.md#choose-your-agent-host).
 - [Troubleshoot a missing skill](installation.md#check-that-your-host-finds-the-skill).
