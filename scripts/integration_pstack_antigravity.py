@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import stat
 
 try:
     from . import integration_common as common
@@ -19,17 +20,26 @@ def main(argv=None, *, hub_root=common.ROOT):
     lock = common.load_lock("pstack", hub_root=hub_root)
     adapter = source / "hub-adapters" / "antigravity.md"
     setup = source / "hub-adapters" / "antigravity-setup.md"
+    hook = source / "hub-runtime" / "antigravity" / "session-start.mjs"
     builder = source / "tools" / "build-antigravity.mjs"
     try:
-        inputs = {str(path.relative_to(source)): hashlib.sha256(path.read_bytes()).hexdigest()
-                  for path in (adapter, setup, builder)}
+        inputs = {}
+        for path in (adapter, setup, hook, builder):
+            if any(part.is_symlink() for part in (path, *path.parents) if part != source and part.is_relative_to(source)):
+                raise common.IntegrationError("Antigravity builder inputs cannot be symlinks")
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode) or not path.resolve().is_relative_to(source):
+                raise common.IntegrationError("Antigravity builder input is not a contained regular file")
+            inputs[str(path.relative_to(source))] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                                                    "mode": stat.S_IMODE(info.st_mode)}
     except OSError as exc:
         raise common.IntegrationError("Antigravity builder or adapter unavailable") from exc
     result = {"harness": "antigravity-desktop", "status": "experimental",
               "source": str(source), "source_lock_sha256": common.plan_digest(lock),
-              "adapter_inputs_sha256": inputs, "builder": str(builder),
+              "adapter_inputs": inputs, "builder": str(builder),
               "instructions": str(source / "README.md"),
               "limitations": ["native installation and invocation unverified",
-                              "persistent model-sheet setup and hooks are not included"]}
+                              "persistent model-sheet setup is not included",
+                              "the optional SessionStart hook is disabled and unverified"]}
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

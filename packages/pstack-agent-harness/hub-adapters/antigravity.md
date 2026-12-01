@@ -16,8 +16,8 @@ and the project rules take precedence over Cursor-specific instructions.
 The unsuffixed role inherits the parent; `-flash` and `-pro` select host tiers,
 not a specific vendor or model slug. Select only agents the active host actually
 discovers. Skills that require an unavailable host capability must report that limit rather
-than silently substituting a different workflow. No session hook is installed by
-this adapter. Plugin discovery does not prove that all bundled workflows run.
+than silently substituting a different workflow. The generated plugin includes an optional, disabled-by-default SessionStart hook.
+It provides fixed context only, does not activate a workflow automatically, and is unverified. Plugin discovery does not prove that all bundled workflows run.
 
 Host contracts: [plugins](https://antigravity.google/docs/build-plugins/),
 [subagents](https://antigravity.google/docs/subagents), and

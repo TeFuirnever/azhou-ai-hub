@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Materialize a separate experimental plugin from the assembled Codex tree.
 import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
@@ -11,6 +11,7 @@ const destination = process.argv[2];
 if (process.argv.length !== 3 || !destination || !isAbsolute(destination)) {
   throw new Error('Provide one absolute path to a new plugin directory.');
 }
+if (resolve(destination) !== destination) throw new Error('Output path must be normalized.');
 
 function rejectLinks(path) {
   const entry = lstatSync(path);
@@ -34,13 +35,25 @@ function sourceFingerprint() {
     } else throw new Error(`Non-regular source: ${path}`);
   }
   for (const name of ['skills', 'docs', 'agents', 'LICENSE', 'plugin.json']) visit(`runtime/${name}`, join(source, name));
-  for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md', 'hub-adapters/antigravity.md', 'hub-adapters/antigravity-setup.md', 'tools/build-antigravity.mjs']) {
+  for (const name of ['LICENSE-cursor-team-kit', 'LICENSE-thermos', 'NOTICE-skills.md', 'NOTICE.md', 'hub-adapters/antigravity.md', 'hub-adapters/antigravity-setup.md', 'hub-runtime/antigravity/session-start.mjs', 'tools/build-antigravity.mjs']) {
     visit(name, join(root, name));
   }
   return hash.digest('hex');
 }
 
-const parent = realpathSync(dirname(destination));
+const parentPath = dirname(destination);
+const parsedRoot = parse(parentPath).root;
+let ancestor = parsedRoot;
+for (const part of parentPath.slice(parsedRoot.length).split(sep).filter(Boolean)) {
+  ancestor = join(ancestor, part);
+  if (lstatSync(ancestor).isSymbolicLink()) throw new Error('Output path cannot traverse a symbolic link.');
+}
+for (const path of [join(root, 'harness'), join(root, 'harness/pstack'), source,
+                    join(root, 'hub-adapters'), join(root, 'hub-runtime'),
+                    join(root, 'hub-runtime/antigravity'), join(root, 'tools')]) {
+  if (lstatSync(path).isSymbolicLink()) throw new Error(`Symbolic link in source path: ${path}`);
+}
+const parent = realpathSync(parentPath);
 const target = join(parent, basename(destination));
 for (const name of ['skills', 'docs', 'agents', 'LICENSE']) rejectLinks(join(source, name));
 const before = sourceFingerprint();
@@ -68,6 +81,12 @@ for (const name of readdirSync(join(target, 'skills'))) {
 }
 mkdirSync(join(target, 'skills', 'setup-pstack'));
 cpSync(join(root, 'hub-adapters/antigravity-setup.md'), join(target, 'skills', 'setup-pstack', 'SKILL.md'), { errorOnExist: true, force: false });
+mkdirSync(join(target, 'scripts'));
+cpSync(join(root, 'hub-runtime/antigravity/session-start.mjs'), join(target, 'scripts/session-start.mjs'), { errorOnExist: true, force: false });
+const hooks = { 'pstack-session-start': { enabled: false, SessionStart: [
+  { type: 'command', command: 'node ./scripts/session-start.mjs', timeout: 10 },
+] } };
+writeFileSync(join(target, 'hooks.json'), JSON.stringify(hooks, null, 2) + '\n', { flag: 'wx' });
 mkdirSync(join(target, 'references', 'pstack-agents'), { recursive: true });
 cpSync(join(source, 'agents'), join(target, 'references', 'pstack-agents'), { recursive: true });
 mkdirSync(join(target, 'agents'));
@@ -85,6 +104,6 @@ const manifest = { name: 'pstack-azhouzhou', displayName: 'pstack', version: sou
   description: 'Experimental pstack workflows for Antigravity.', author: sourceManifest.author,
   homepage: sourceManifest.homepage, repository: sourceManifest.repository, license: sourceManifest.license };
 writeFileSync(join(target, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
-writeFileSync(join(target, 'README.md'), '# pstack for Antigravity\n\nExperimental build. Read docs/harness/antigravity.md before use. setup-pstack selects a tier for this session only; no hook or persistent model-sheet lifecycle is included.\n', { flag: 'wx' });
+writeFileSync(join(target, 'README.md'), '# pstack for Antigravity\n\nExperimental build. Read docs/harness/antigravity.md before use. setup-pstack selects a tier for this session only. The optional SessionStart hook is disabled by default; no persistent model-sheet lifecycle is included.\n', { flag: 'wx' });
 if (sourceFingerprint() !== before) throw new Error('Source changed during build; inspect the incomplete output before reuse.');
 console.log(JSON.stringify({ status: 'prepared', path: target, source_sha256: before }));
