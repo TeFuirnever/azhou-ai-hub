@@ -87,7 +87,7 @@ This is exploratory evidence, not a support or release acceptance. The observed 
 
 72. In a disposable project, one `agy --sandbox` command ran the ELI5 audience-check script on a short synthetic HTML page, an over-budget page and a missing file. The wrapper exited 0 after verifying their respective exit codes 0, 1 and 2, including the long-block violation. All four fixture-file hashes remained unchanged. The copied script SHA-256 was `faebae74d0a1d42dc57c588782acca64ce2b30ada0340f1859779e809fe5c26e`; the stream SHA-256 was `210fac05d6cc55cccfc000d85bb3e21dc97f9222986739c816548c7faf7367dd`. This did not invoke the Skill, create or inspect a browser artifact, or test Desktop.
 
-Some observations below describe separate experimental candidates that are not included in this minimal installation change, including the Repo Pedant transcript reader, Arch Doc scaffold changes, Diagram Design path and onboarding changes, the reflection-output fix, and project-copy update. Their recorded outcomes do not describe the current package implementations.
+Some observations above describe separate experimental candidates that are not included in this minimal installation change, including the Repo Pedant transcript reader, Arch Doc scaffold changes, Diagram Design path and onboarding changes, the reflection-output fix, and project-copy update. Their recorded outcomes do not describe the current package implementations.
 
 ## Module-level observations
 
