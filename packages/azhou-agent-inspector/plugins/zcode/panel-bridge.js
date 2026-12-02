@@ -1,14 +1,18 @@
     const host = window.zcode;
+    let hostLocale;
     let hostLanguage;
     function syncHostLanguage() {
       const locale = host?.locale;
+      const changed = locale !== hostLocale;
+      hostLocale = locale;
       const next = !locale || /^zh(?:[-_]|$)/i.test(locale) ? "zh-CN" : "en-US";
-      if (next === hostLanguage) return false;
-      hostLanguage = next;
-      setPanelLanguage(next, next === "en-US"
-        ? { duration: "Turn duration (submit to finish)", unavailable: "Complete usage for this turn is unavailable." }
-        : { duration: "整轮耗时（提交至结束）", unavailable: "本轮暂无完整的用量统计。" });
-      return true;
+      if (next !== hostLanguage) {
+        hostLanguage = next;
+        setPanelLanguage(next, next === "en-US"
+          ? { duration: "Turn duration (submit to finish)", unavailable: "Complete usage for this turn is unavailable." }
+          : { duration: "整轮耗时（提交至结束）", unavailable: "本轮暂无完整的用量统计。" });
+      }
+      return changed;
     }
     syncHostLanguage();
     let ready = false;
@@ -86,16 +90,8 @@
         refresh.hidden = false;
         dashboard.hidden = false;
         host.subscribe?.(() => {
-          const wasQueued = manualQueued;
+          if (syncHostLanguage()) return;
           manualQueued = false;
-          if (syncHostLanguage()) {
-            if (wasQueued) {
-              refresh.removeAttribute("aria-disabled");
-              setFeedback("");
-            }
-            void read();
-            return;
-          }
           acceptSnapshot(null);
           refresh.disabled = nativePending;
           void read();

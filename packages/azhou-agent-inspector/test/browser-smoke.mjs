@@ -572,7 +572,7 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     }
     const details = select("#performance").parentElement;
     details.open = true;
-    fixture.locale("en-GB");
+    fixture.locale("en-US");
     if (frame.contentDocument.documentElement.lang !== "en-US" ||
         select("#refresh").textContent !== "Refresh" || select("#open-dashboard").textContent !== "Session dashboard" ||
         select("#duration-label").textContent !== "Turn duration (submit to finish)" ||
@@ -590,6 +590,13 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     if (select("#snapshot").hidden || select(".rate").textContent !== "42.5 tok/s") {
       throw Error("A failed ZCode read cleared the last available sample");
     }
+    const beforeEnglishVariant = fixture.reads();
+    fixture.locale("en-GB");
+    if (select("#snapshot").hidden || select(".rate").textContent !== "42.5 tok/s" ||
+        select("#feedback").textContent !== "Refresh failed. Showing the last reading." ||
+        frame.contentDocument.documentElement.lang !== "en-US" || fixture.reads() !== beforeEnglishVariant) {
+      throw Error("Changing between English locales reset the current reading or feedback");
+    }
     fixture.fail(false);
     fixture.running(true);
     fixture.hold();
@@ -605,11 +612,17 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
         select("#feedback").textContent !== "Refreshing…") {
       throw Error("Repeated clicks did not queue one refresh behind the poll");
     }
+    fixture.locale("zh-TW");
+    if (fixture.reads() !== reads || refresh.getAttribute("aria-disabled") !== "true" ||
+        select("#feedback").textContent !== "正在刷新…" || select("#snapshot").hidden ||
+        select(".rate").textContent !== "42.5 tok/s") {
+      throw Error("Changing language reset the queued refresh or its reading");
+    }
     fixture.resolveOld();
     await until(() => fixture.readyToSwitch() && fixture.reads() === reads + 1, "The queued click did not start a new native read");
-    if (select("#feedback").textContent !== "Refreshing…") throw Error("The earlier poll acknowledged the click");
+    if (select("#feedback").textContent !== "正在刷新…") throw Error("The earlier poll acknowledged the click");
     fixture.resolveOld();
-    await until(() => select("#feedback").textContent === "Refreshed." &&
+    await until(() => select("#feedback").textContent === "已刷新。" &&
       select("#state").dataset.state === "complete" && !refresh.hasAttribute("aria-disabled"),
       "The click did not display the turn that finished after polling started");
     if (fixture.reads() !== reads + 1) throw Error("The click started extra native requests");
@@ -620,6 +633,10 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     refresh.click();
     fixture.switchSession();
     if (!select("#snapshot").hidden || select("#feedback").textContent) throw Error("A queued click survived a session switch");
+    fixture.hold();
+    fixture.resolveOld();
+    await until(() => fixture.readyToSwitch() && fixture.reads() === beforeSwitch + 1, "ZCode did not request the new session");
+    if (!select("#snapshot").hidden || select("#feedback").textContent) throw Error("The old poll restored the previous session");
     fixture.resolveOld();
     await until(() => select("#state").dataset.state === "empty", "ZCode did not read the new session");
     if (fixture.reads() !== beforeSwitch + 1 || select("#feedback").textContent) {
@@ -628,6 +645,7 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     fixture.switchSession("A");
     await until(() => select("#state").dataset.state === "complete", "ZCode did not recover the first session");
 
+    fixture.locale("en-US");
     fixture.running(true);
     refresh.click();
     await until(() => select("#state").dataset.state === "running" &&
@@ -638,10 +656,9 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     const beforeLocale = fixture.reads();
     fixture.locale("zh-TW");
     if (frame.contentDocument.documentElement.lang !== "zh-CN" || select("#feedback").textContent !== "已刷新。" ||
-        requestCount.previousElementSibling.textContent !== "模型请求数") {
+        requestCount.previousElementSibling.textContent !== "模型请求数" || fixture.reads() !== beforeLocale) {
       throw Error("ZCode did not relocalize its existing feedback");
     }
-    await until(() => fixture.reads() > beforeLocale, "ZCode did not start the locale refresh");
     fixture.running(false);
     fixture.hold();
     const beforeManual = fixture.reads();

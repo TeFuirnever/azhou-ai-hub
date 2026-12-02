@@ -393,7 +393,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const moduleURL = JSON.stringify(new URL("../plugins/zcode/scripts/lib/session.mjs", import.meta.url).href);
   const resumeFile = join(root, "resume");
   function worker(source) {
-    const child = spawn(process.execPath, ["--input-type=module", "-e", source], { stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn(process.execPath, ["--input-type=module", "-e", source], {
+      stdio: ["ignore", "pipe", "inherit"], timeout: 6500,
+    });
     t.after(() => child.kill());
     const exit = once(child, "exit");
     const ready = Promise.race([once(child.stdout, "data"), exit.then(([code]) => {
@@ -425,30 +427,44 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(String((await opening.ready)[0]), "compared");
   const currentPrompt = readSessionState("sess-race").promptTs;
   assert.ok(currentPrompt > earlierStop.ts);
-  const unrelatedPrompt = now - 1000;
-  writeFileSync(join(root, "sessions", "sess-unrelated.json"), JSON.stringify({
-    sessionId: "sess-unrelated", source: "prompt-submit", promptTs: unrelatedPrompt, ts: unrelatedPrompt,
-  }));
-  const unrelated = worker(`
-    import fs from "node:fs";
-    import { recordStop } from ${moduleURL};
-    recordStop("sess-unrelated");
-    fs.writeSync(1, "stopped");
-  `);
-  assert.equal(String((await unrelated.ready)[0]), "stopped");
-  assert.equal((await unrelated.exit)[0], 0);
-  assert.equal(readSessionState("sess-unrelated").source, "stop");
-  assert.equal(readSessionState("sess-unrelated").promptTs, unrelatedPrompt);
-
-  const stopping = worker(`
-    import fs from "node:fs";
-    import { recordStop } from ${moduleURL};
-    fs.writeSync(1, "stopping");
-    recordStop("sess-race");
-  `);
-  assert.equal(String((await stopping.ready)[0]), "stopping");
+  let stopping;
   try {
-    assert.equal(await Promise.race([stopping.exit.then(() => "published"), delay(60, "pending")]), "pending");
+    const unrelatedPrompt = now - 1000;
+    writeFileSync(join(root, "sessions", "sess-unrelated.json"), JSON.stringify({
+      sessionId: "sess-unrelated", source: "prompt-submit", promptTs: unrelatedPrompt, ts: unrelatedPrompt,
+    }));
+    const unrelated = worker(`
+      import fs from "node:fs";
+      import { recordStop } from ${moduleURL};
+      recordStop("sess-unrelated");
+      fs.writeSync(1, "stopped");
+    `);
+    assert.equal(String((await unrelated.ready)[0]), "stopped");
+    assert.equal((await unrelated.exit)[0], 0);
+    assert.equal(readSessionState("sess-unrelated").source, "stop");
+    assert.equal(readSessionState("sess-unrelated").promptTs, unrelatedPrompt);
+
+    stopping = worker(`
+      import fs from "node:fs";
+      import { recordStop, sessionStateFile } from ${moduleURL};
+      const lock = sessionStateFile("sess-race") + ".writer";
+      const rename = fs.renameSync;
+      let reported = false;
+      fs.renameSync = (from, to) => {
+        try {
+          return rename(from, to);
+        } catch (error) {
+          if (!reported && to === lock && ["ENOTEMPTY", "EEXIST", "EPERM", "EACCES"].includes(error.code) &&
+              fs.existsSync(lock)) {
+            reported = true;
+            fs.writeSync(1, "lock contended");
+          }
+          throw error;
+        }
+      };
+      recordStop("sess-race");
+    `);
+    assert.equal(String((await stopping.ready)[0]), "lock contended");
     assert.equal(readSessionState("sess-race").source, "session-start");
   } finally {
     writeFileSync(resumeFile, "");
