@@ -397,6 +397,14 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, since, subm
   } };
 }
 
+function stopTimingQuery(stop) {
+  return { windows: [stop], since: stop.submittedAt, before: stop.ts + 1, submitted: true, preferStarted: true };
+}
+
+export function verifyStopTiming(sessionId, stop) {
+  return queryTurn(sessionId, { workbench: stopTimingQuery(stop) }).performance?.durationMs != null;
+}
+
 function queryTurn(sessionId, opts = {}) {
   const db = openDb();
   try {
@@ -422,7 +430,9 @@ function queryTurn(sessionId, opts = {}) {
     } catch {
       if (!opts.composer) return { sessionId: sid, turnId: null, turn: null, session };
     }
-    const state = readTurnState(sid);
+    const state = readTurnState(sid, {
+      verifyStopTiming: (id, stop) => queryWorkbenchTurn(db, id, stopTimingQuery(stop)).performance?.durationMs != null,
+    });
     const cutoff = opts.current && !(opts.composer && opts.turnId) ? opts.cutoff ?? turnCutoff(state) : null;
     const submitted = cutoff != null && cutoff === verifiedSubmitAt(state);
     let staleRows = turnRows.length > 0 && cutoff != null && turnRows.at(-1).completed_at < cutoff;

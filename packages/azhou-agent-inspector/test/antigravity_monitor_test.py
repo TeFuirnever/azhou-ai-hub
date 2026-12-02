@@ -343,9 +343,9 @@ class AntigravityTimingTest(unittest.TestCase):
                     self.stop()
                 self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
                 self.boot_marker.return_value = "a" * 64
-                with mock.patch.object(metrics.time, "monotonic_ns", return_value=9 * second):
+                with mock.patch.object(metrics.time, "monotonic_ns", return_value=11 * second):
                     self.start()
-                self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+                    self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
                 with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[13 * second, 15 * second]):
                     self.start()
                     self.stop()

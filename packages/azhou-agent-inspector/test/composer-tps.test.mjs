@@ -824,6 +824,43 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(recoveredPanel.outputTokens, 75);
   assert.equal(recoveredPanel.durationMs, 1300);
 
+  for (const busy of [false, true]) {
+    const sid = busy ? "sess-recovered-pending-busy" : "sess-recovered-pending";
+    const pending = { submittedAt: now - 10_000, ts: now - 9000 };
+    const cancelled = { submittedAt: now - 8200, ts: now - 7000 };
+    runHookAt(submitHook, pending.submittedAt, sid);
+    addRequest.run(sid, 70, now - 9700, now - 9300, 100, "pending-a");
+    setLogicalId.run("pending-a-request", sid, now - 9300);
+    runHookAt(stopHook, pending.ts, sid);
+    runHookAt(submitHook, cancelled.submittedAt, sid);
+    db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, 'cancelled', ?, ?)")
+      .run(sid, "cancelled-b", now - 7900, now - 7200);
+    runHookAt(stopHook, cancelled.ts, sid);
+    assert.deepEqual(readSessionState(sid).pendingStop, pending);
+    addTurnUsage.run(sid, "pending-a", 70, 100, 0, 100, 1, now - 9200);
+    const submittedAt = now - 6500;
+    writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify({
+      sessionId: sid, cwd: root, source: "prompt-submit", ts: submittedAt, promptTs: submittedAt,
+    }));
+    const recovered = await panelRead(sid);
+    assert.equal(recovered.state, "running");
+    assert.equal(recovered.lastCompleted.outputTokens, 70);
+    assert.equal(recovered.lastCompleted.durationMs, 1000);
+    if (busy) db.exec("BEGIN EXCLUSIVE");
+    try {
+      runHookAt(stopHook, now - 5500, sid);
+    } finally {
+      if (busy) db.exec("ROLLBACK");
+    }
+    const stopped = readSessionState(sid);
+    assert.equal(stopped.submittedAt, submittedAt);
+    assert.deepEqual(stopped.priorStop, busy ? undefined : pending);
+    assert.deepEqual(stopped.pendingStop, busy ? pending : cancelled);
+    const afterStop = await panelRead(sid);
+    assert.equal(afterStop.state, "unavailable");
+    assert.deepEqual(afterStop.lastCompleted, recovered.lastCompleted);
+  }
+
   const newerSid = "sess-measured-submit";
   const earlierStreamClock = t.mock.method(Date, "now", () => now - 20);
   try {

@@ -303,9 +303,8 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
             if boot is not None:
                 result.update(boot=boot, finished_mono_ns=now)
             elif same_workspace and known_previous_boot:
-                fence = max((value for value in (started, invocation_start) if type(value) is int), default=None)
-                if fence is not None:
-                    result.update(boot=previous_boot, finished_mono_ns=fence)
+                fence = max(now, finished) if type(finished) is int else now
+                result.update(boot=previous_boot, finished_mono_ns=fence)
         if (result is not previous and result["state"] != "complete"
                 and same_workspace):
             prior = _completed(previous if previous.get("state") == "complete" else previous.get("lastCompleted"))

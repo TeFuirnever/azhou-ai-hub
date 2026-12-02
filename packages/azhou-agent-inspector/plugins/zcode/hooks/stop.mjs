@@ -28,7 +28,7 @@ async function main() {
     process.env.ZCODE_SESSION_ID ||
     process.env.CLAUDE_SESSION_ID ||
     "";
-  recordStop(sid, payload.cwd);
+  await recordStop(sid, payload.cwd);
 }
 
 main()

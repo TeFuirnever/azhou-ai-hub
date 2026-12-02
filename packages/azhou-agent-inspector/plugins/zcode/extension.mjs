@@ -278,8 +278,8 @@ export async function activate(ctx) {
           const sessionId = view?.sessionId;
           if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
           try {
-            const { queryTurn, queryObservedTerminal } = await import("./scripts/token-rate.mjs");
-            const record = readTurnState(sessionId, { strict: true });
+            const { queryTurn, queryObservedTerminal, verifyStopTiming } = await import("./scripts/token-rate.mjs");
+            const record = readTurnState(sessionId, { strict: true, verifyStopTiming });
             const { stopped, submitted, observed, streaming, cutoff, terminal } =
               sessionActivity(queryObservedTerminal, sessionId, record);
             const interrupted = terminal && terminal.status !== "completed";

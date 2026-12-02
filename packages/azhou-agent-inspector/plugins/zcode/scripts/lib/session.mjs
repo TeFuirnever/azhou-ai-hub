@@ -128,18 +128,27 @@ function windowOf(stop) {
   return { submittedAt: stop.submittedAt, ts: stop.ts };
 }
 
-function turnAfterLocalStop(local, sid, cwd) {
+function carriedWindows(previous, before, verify) {
+  const prior = validStop(previous?.priorStop, before) ? previous.priorStop : null;
+  const waiting = validStop(previous?.pendingStop, before) ? previous.pendingStop : null;
+  const stopped = previous?.source === "stop" && validStop(previous, before) ? previous : null;
+  if (stopped && verify) {
+    try {
+      if (verify(stopped)) return { priorStop: windowOf(stopped), pendingStop: undefined };
+      if (waiting && verify(waiting)) return { priorStop: windowOf(waiting), pendingStop: windowOf(stopped) };
+    } catch {}
+  }
+  const pending = waiting ?? stopped;
+  return { priorStop: prior ? windowOf(prior) : undefined, pendingStop: pending ? windowOf(pending) : undefined };
+}
+
+function turnAfterLocalStop(local, sid, cwd, verify) {
   if (local?.source !== "stop" || local.sessionId !== sid || !cwd || local.cwd !== cwd) return local;
   const global = readGlobalState();
   if (global?.source !== "prompt-submit" || global.sessionId !== sid || global.cwd !== cwd ||
       !Number.isFinite(global.promptTs) || global.promptTs <= local.ts || global.promptTs > global.ts) return local;
   const before = global.promptTs;
-  const pending = [local, local.pendingStop].find(stop => validStop(stop, before));
-  return {
-    ...global,
-    priorStop: validStop(local.priorStop, before) ? windowOf(local.priorStop) : undefined,
-    pendingStop: pending ? windowOf(pending) : undefined,
-  };
+  return { ...global, ...carriedWindows(local, before, validStop(local.pendingStop, before) ? verify : undefined) };
 }
 
 export function verifiedSubmitAt(state) {
@@ -165,6 +174,21 @@ export function timingWindows(state) {
   return state.source === "stop" && validStop(state, state.ts) ? [state, ...prior] : prior;
 }
 
+async function reconcilePublishedTiming(file, retained, previous, before) {
+  if (previous?.source !== "stop" || !validStop(previous, before)) return;
+  try {
+    const { verifyStopTiming } = await import("../token-rate.mjs");
+    const windows = carriedWindows(previous, before, stop => verifyStopTiming(retained.sessionId, stop));
+    const verified = { ...retained, ...windows };
+    const published = JSON.stringify(retained);
+    if (JSON.stringify(verified) === published) return;
+    withStateWriter(file, () => {
+      const current = readSessionState(retained.sessionId);
+      if (JSON.stringify(current) === published) writeJson(file, verified);
+    });
+  } catch {}
+}
+
 export async function recordPrompt(sid, cwd, source) {
   if (!sid) return;
   const now = Date.now();
@@ -183,46 +207,23 @@ export async function recordPrompt(sid, cwd, source) {
       const previous = readSessionState(sid);
       if (previous?.ts > now) return;
       const matching = previous?.sessionId === sid && (previous.cwd ?? null) === fields.cwd;
-      const prior = matching && validStop(previous.priorStop, now) ? previous.priorStop : null;
-      const waiting = matching && validStop(previous.pendingStop, now) ? previous.pendingStop : null;
-      const stopped = matching && previous.source === "stop" && validStop(previous, now) ? windowOf(previous) : null;
-      const retained = { ...fields };
-      if (prior) retained.priorStop = windowOf(prior);
-      if (waiting || stopped) retained.pendingStop = windowOf(waiting ?? stopped);
+      const retained = { ...fields, ...carriedWindows(matching ? previous : null, now) };
       writeJson(file, retained);
-      return { retained, stopped, waiting };
+      if (matching) return { retained, previous };
     });
   } catch {
     return;
   }
-  if (!publication) return;
-  const { retained, stopped, waiting } = publication;
-  if (!stopped) return;
-  try {
-    const { queryTurn } = await import("../token-rate.mjs");
-    const verified = [stopped, waiting].find(stop => stop &&
-      queryTurn(sid, { workbench: {
-        windows: [stop], since: stop.submittedAt, before: stop.ts + 1, submitted: true, preferStarted: true,
-      } })
-        .performance?.durationMs != null);
-    if (!verified) return;
-    withStateWriter(file, () => {
-      const current = readSessionState(sid);
-      if (JSON.stringify(current) !== JSON.stringify(retained)) return;
-      current.priorStop = windowOf(verified);
-      if (verified === stopped) delete current.pendingStop;
-      else current.pendingStop = stopped;
-      writeJson(file, current);
-    });
-  } catch {}
+  if (publication) await reconcilePublishedTiming(file, publication.retained, publication.previous, now);
 }
 
-export function recordStop(sid, cwd) {
+export async function recordStop(sid, cwd) {
   if (!sid) return;
   const now = Date.now();
   const file = sessionStateFile(sid);
+  let publication;
   try {
-    withStateWriter(file, () => {
+    publication = withStateWriter(file, () => {
       const local = readSessionState(sid);
       const workspace = cwd || local?.cwd || null;
       const prev = turnAfterLocalStop(local, sid, workspace);
@@ -243,8 +244,10 @@ export function recordStop(sid, cwd) {
         if (validStop(prev.pendingStop, before)) next.pendingStop = windowOf(prev.pendingStop);
       }
       writeJson(file, next);
+      if (prev !== local && validStop(local.pendingStop, next.submittedAt)) return { next, local };
     });
   } catch {}
+  if (publication) await reconcilePublishedTiming(file, publication.next, publication.local, publication.next.submittedAt);
 }
 
 export function globalSessionIdMatchingCwd(cwd) {
@@ -275,9 +278,11 @@ export function resolveSessionIdByCwd(db, cwd) {
   }
 }
 
-export function readTurnState(sid, { strict = false } = {}) {
+export function readTurnState(sid, { strict = false, verifyStopTiming } = {}) {
   const local = readSessionState(sid, { strict });
-  if (local && local.sessionId === sid) return turnAfterLocalStop(local, sid, local.cwd);
+  if (local && local.sessionId === sid) {
+    return turnAfterLocalStop(local, sid, local.cwd, verifyStopTiming && (stop => verifyStopTiming(sid, stop)));
+  }
   if (strict) return null;
   if (local && !local.sessionId) return local;
   const global = readGlobalState();
