@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { snapshot } from "./scripts/lib/collect-core.mjs";
-import { readSessionState, validStop } from "./scripts/lib/session.mjs";
+import { readSessionState, timingWindows, turnCutoff } from "./scripts/lib/session.mjs";
 import { performance } from "./workbench-performance.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
@@ -110,7 +110,6 @@ export async function activate(ctx) {
   const estimates = new Map();
   const summaries = new Map();
   const finalRefreshes = new Map();
-  const sessionPerformance = new Map();
   const contextReadings = new Map();
 
   function contextFor(sessionId) {
@@ -210,49 +209,25 @@ export async function activate(ctx) {
           if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
           try {
             const { queryTurn } = await import("./scripts/token-rate.mjs");
-            const prompt = readSessionState(sessionId, { strict: true });
-            const sameSession = prompt?.sessionId === sessionId;
-            const hasPrompt = sameSession && prompt.source === "prompt-submit";
-            const stop = sameSession && prompt.source === "stop" ? prompt : null;
-            const timedStop = stop && Number.isFinite(stop.promptTs) && stop.promptTs < stop.ts ? stop : null;
-            const workspace = sameSession ? prompt.cwd ?? null : null;
-            const before = (hasPrompt || timedStop) && Number.isFinite(prompt.promptTs)
-              ? prompt.promptTs : sameSession ? prompt.ts : undefined;
-            const previousStops = sameSession
-              ? [prompt.priorStop, prompt.pendingStop].filter(stop => validStop(stop, before))
-              : [];
-            const cached = sessionPerformance.get(sessionId);
-            let confirmed = cached?.workspace === workspace && cached.completedAt < before
-              ? cached : null;
-            function read(stop, before) {
-              const summary = queryTurn(sessionId, { workbench: { prompt: stop, before } });
-              if (summary.performance) {
-                const { id, completedAt } = summary.turn;
-                if (Number.isFinite(completedAt) && (!confirmed || completedAt >= confirmed.completedAt)) {
-                  const sample = { state: "complete", ...summary.performance };
-                  if (sample.durationMs === null && confirmed?.id === id && confirmed.completedAt === completedAt) {
-                    sample.durationMs = confirmed.sample.durationMs;
-                    sample.effectiveTps = performance({ output: sample.outputTokens, turn_ms: sample.durationMs }).effectiveTps;
-                  }
-                  confirmed = { id, completedAt, workspace, sample };
-                  sessionPerformance.set(sessionId, confirmed);
-                }
-              }
-              return summary;
+            const local = readSessionState(sessionId, { strict: true });
+            const record = local?.sessionId === sessionId ? local : null;
+            const stopped = record?.source === "stop";
+            const running = record?.source === "prompt-submit" || (!stopped && estimates.has(sessionId));
+            const cutoff = turnCutoff(record);
+            if (running && cutoff == null) return { state: "running" };
+            const windows = timingWindows(record);
+            const before = stopped ? null : cutoff;
+            const summary = queryTurn(sessionId, { workbench: { windows, before } });
+            const awaitingCurrent = stopped && cutoff != null &&
+              (!summary.turn || summary.turn.completedAt < cutoff);
+            if (!summary.performance) {
+              return { state: running ? "running" : awaitingCurrent || windows.length ? "unavailable" : "empty" };
             }
-            const running = hasPrompt || (!stop && estimates.has(sessionId));
-            const current = !running && (timedStop || before === undefined) ? read(timedStop) : null;
-            if (current?.performance) {
-              return { state: "complete", ...current.performance, contextUsagePercent: contextFor(sessionId) };
+            const sample = { state: "complete", ...summary.performance };
+            if (running || awaitingCurrent) {
+              return { state: running ? "running" : "unavailable", lastCompleted: sample };
             }
-            for (const previous of previousStops) read({ ...previous, sessionId, source: "stop" }, before);
-            if (stop && !timedStop) read(null);
-            else if (before !== undefined) read(null, before);
-            if (!running && !timedStop && confirmed) {
-              return { ...confirmed.sample, contextUsagePercent: contextFor(sessionId) };
-            }
-            const state = running ? "running" : current?.turn || previousStops.length ? "unavailable" : "empty";
-            return confirmed ? { state, lastCompleted: confirmed.sample } : { state };
+            return { ...sample, contextUsagePercent: contextFor(sessionId) };
           } catch (error) {
             ctx.log.warn("Could not read session performance", error);
             throw Error("Could not read session performance");

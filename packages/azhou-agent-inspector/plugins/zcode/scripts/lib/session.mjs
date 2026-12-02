@@ -118,14 +118,31 @@ function withStateWriter(file, write) {
   }
 }
 
-export function validStop(stop, before) {
-  return Number.isFinite(stop?.promptTs) && Number.isFinite(stop.ts) && Number.isFinite(before) &&
-    stop.promptTs < stop.ts && stop.ts - stop.promptTs < MAX_STOP_DURATION_MS &&
+function validStop(stop, before) {
+  return Number.isFinite(stop?.submittedAt) && Number.isFinite(stop.ts) && Number.isFinite(before) &&
+    stop.submittedAt < stop.ts && stop.ts - stop.submittedAt < MAX_STOP_DURATION_MS &&
     stop.ts <= before && Date.now() - stop.ts <= STATE_TTL_MS;
 }
 
 function windowOf(stop) {
-  return { promptTs: stop.promptTs, ts: stop.ts };
+  return { submittedAt: stop.submittedAt, ts: stop.ts };
+}
+
+export function turnCutoff(state) {
+  if (!state) return null;
+  if (state.source === "session-start") return state.ts;
+  if (state.source === "stop") {
+    const cutoff = state.submittedAt ?? state.promptTs;
+    return Number.isFinite(cutoff) && cutoff < state.ts ? cutoff : null;
+  }
+  return Number.isFinite(state.promptTs) ? state.promptTs : state.ts;
+}
+
+export function timingWindows(state) {
+  if (!state) return [];
+  const before = turnCutoff(state) ?? state.ts;
+  const prior = [state.priorStop, state.pendingStop].filter(stop => validStop(stop, before));
+  return state.source === "stop" && validStop(state, state.ts) ? [state, ...prior] : prior;
 }
 
 export async function recordPrompt(sid, cwd, source) {
@@ -164,7 +181,7 @@ export async function recordPrompt(sid, cwd, source) {
   try {
     const { queryTurn } = await import("../token-rate.mjs");
     const verified = [stopped, waiting].find(stop => stop &&
-      queryTurn(sid, { workbench: { prompt: { ...stop, sessionId: sid, source: "stop" }, before: now } })
+      queryTurn(sid, { workbench: { windows: [stop], before: stop.ts + 1 } })
         .performance?.durationMs != null);
     if (!verified) return;
     withStateWriter(file, () => {
@@ -193,9 +210,12 @@ export function recordStop(sid, cwd) {
       if (matching) {
         if (prev.source === "prompt-submit" && Number.isFinite(prev.promptTs) &&
             prev.promptTs <= prev.ts && prev.promptTs < now) {
-          next.promptTs = prev.promptTs;
+          next.submittedAt = prev.promptTs;
+        } else {
+          const cutoff = turnCutoff(prev);
+          if (Number.isFinite(cutoff) && cutoff < now) next.promptTs = cutoff;
         }
-        const before = next.promptTs ?? now;
+        const before = turnCutoff(next) ?? now;
         if (validStop(prev.priorStop, before)) next.priorStop = windowOf(prev.priorStop);
         if (validStop(prev.pendingStop, before)) next.pendingStop = windowOf(prev.pendingStop);
       }
@@ -232,11 +252,9 @@ export function resolveSessionIdByCwd(db, cwd) {
   }
 }
 
-export function lastPromptTs(sid, { exact = false } = {}) {
-  const state = readSessionState(sid) ?? readGlobalState();
-  if (!state) return null;
-  if (state.source === "session-start") return exact ? null : state.ts;
-  if (state.source === "stop" && !(Number.isFinite(state.promptTs) && state.promptTs < state.ts)) return null;
-  if (exact && (state.sessionId !== sid || !["prompt-submit", "stop"].includes(state.source))) return null;
-  return Number.isFinite(state.promptTs) ? state.promptTs : exact ? null : state.ts;
+export function readTurnState(sid) {
+  const local = readSessionState(sid);
+  if (local && (!local.sessionId || local.sessionId === sid)) return local;
+  const global = readGlobalState();
+  return global?.sessionId === sid ? global : null;
 }

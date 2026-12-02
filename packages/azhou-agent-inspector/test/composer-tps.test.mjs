@@ -226,7 +226,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const promptTs = now - 1800;
   writeFileSync(stateFile, JSON.stringify({
     sessionId: "sess-a", ts: promptTs, promptTs, source: "prompt-submit",
-    priorStop: { promptTs: now - 6200, ts: now - 4800 },
+    priorStop: { submittedAt: now - 6200, ts: now - 4800 },
   }));
   addMessage.run("sess-a", JSON.stringify({ role: "user" }));
   await current.generate("sess-a", "streaming", 42.1, "request-1");
@@ -239,7 +239,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   setLogicalId.run("native-1", "sess-a", now - 1400);
   await current.generate("sess-a", "final", 39.8, "request-1");
   writeFileSync(stateFile, JSON.stringify({
-    ...readSessionState("sess-a"), ts: now - 100, source: "stop",
+    ...readSessionState("sess-a"), submittedAt: promptTs, promptTs: undefined, ts: now - 100, source: "stop",
   }));
   const pending = await panelRead("sess-a");
   assert.equal(pending.state, "unavailable");
@@ -302,7 +302,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     addTurnUsage.run(sessionId, "idle-turn", 80, 100, 0, 200, 1, now - 600);
     runHookAt(stopHook, now, sessionId);
   }
-  assert.equal(queryTurn("sess-missing-submit", { current: true }).turn.totalMs, 3200);
+  assert.equal(queryTurn("sess-missing-submit", { current: true }).turn.totalMs, null);
   const noSubmit = await panelRead("sess-missing-submit");
   assert.equal(noSubmit.state, "complete");
   assert.equal(noSubmit.outputTokens, 80);
@@ -315,6 +315,56 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(actualSubmit.outputTokens, 80);
   assert.equal(actualSubmit.durationMs, 5000);
   assert.equal(actualSubmit.effectiveTps, 16);
+  assert.equal(queryTurn("sess-measured-submit", { composer: true }).turn.totalMs, 5000);
+
+  const newerSid = "sess-measured-submit";
+  addRequest.run(newerSid, 120, now + 2000, now + 4000, 200, "newer-turn");
+  addTurnUsage.run(newerSid, "newer-turn", 120, 100, 0, 200, 1, now + 4500);
+  runHookAt(stopHook, now + 5000, newerSid);
+  const newer = await panelRead(newerSid);
+  assert.equal(newer.state, "complete");
+  assert.equal(newer.outputTokens, 120);
+  assert.equal(newer.durationMs, null);
+  assert.equal(newer.effectiveTps, null);
+  for (const options of [{}, { current: true }, { current: true, composer: true }]) {
+    const { turn } = queryTurn(newerSid, options);
+    assert.equal(turn.totalOutput, 120);
+    assert.equal(turn.totalMs, null);
+  }
+
+  const legacySid = "sess-legacy-stop";
+  const legacyWindow = { promptTs: now - 1_205_000, ts: now - 1000 };
+  addRequest.run(legacySid, 50, now - 5000, now - 4000, 100, "legacy-turn");
+  addTurnUsage.run(legacySid, "legacy-turn", 50, 100, 0, 100, 1, now - 3000);
+  writeFileSync(join(root, "sessions", legacySid + ".json"), JSON.stringify({
+    sessionId: legacySid, cwd: root, source: "stop", ...legacyWindow,
+  }));
+  const legacyReading = await panelRead(legacySid);
+  assert.equal(legacyReading.state, "complete");
+  assert.equal(legacyReading.outputTokens, 50);
+  assert.equal(legacyReading.durationMs, null);
+  assert.equal(legacyReading.effectiveTps, null);
+  assert.equal(queryTurn(legacySid).turn.totalMs, null);
+  runHookAt(sessionStart, now, legacySid);
+  assert.equal(readSessionState(legacySid).pendingStop, undefined);
+  assert.equal((await panelRead(legacySid)).durationMs, null);
+
+  const waitingSid = "sess-waiting";
+  addRequest.run(waitingSid, 99, now - 1_214_000, now - 1_213_000, 100, "old-turn");
+  addTurnUsage.run(waitingSid, "old-turn", 99, 100, 0, 100, 1, now - 1_212_000);
+  runHookAt(sessionStart, now - 1_205_000, waitingSid);
+  runHookAt(stopHook, now, waitingSid);
+  const waiting = await panelRead(waitingSid);
+  assert.equal(waiting.state, "unavailable");
+  assert.equal(waiting.lastCompleted.outputTokens, 99);
+  for (const options of [{ current: true }, { current: true, composer: true }]) {
+    const result = queryTurn(waitingSid, options);
+    assert.equal(result.noCurrentTurnData, true);
+    assert.equal(result.turn, null);
+  }
+  await current.generate(waitingSid, "streaming", 30);
+  assert.match(current.tooltips.get(waitingSid), /本轮等待请求完成/);
+  assert.doesNotMatch(current.tooltips.get(waitingSid), /输出 99 tok/);
 
   await recordPrompt("sess-a", null, "prompt-submit");
   const nextPrompt = readSessionState("sess-a").promptTs;
@@ -338,7 +388,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(restarted.display.get("sess-a"), "39.8 tok/s");
 
   writeFileSync(stateFile, JSON.stringify({
-    ...readSessionState("sess-a"), ts: nextPrompt + 500, source: "stop",
+    ...readSessionState("sess-a"), submittedAt: nextPrompt, promptTs: undefined, ts: nextPrompt + 500, source: "stop",
   }));
   assert.deepEqual(await panelRead("sess-a"), { ...running, state: "unavailable" });
   const laterClock = t.mock.method(Date, "now", () => nextPrompt + 600);
@@ -362,8 +412,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addTurnUsage.run(lateSid, "late-a", 20, 100, 0, 100, 1, now - 4400);
   addRequest.run(lateSid, 60, now - 2900, now - 2300, 100, "late-b");
   writeFileSync(join(root, "sessions", lateSid + ".json"), JSON.stringify({
-    sessionId: lateSid, source: "stop", promptTs: now - 3000, ts: now - 2000,
-    priorStop: { promptTs: now - 5400, ts: now - 4200 },
+    sessionId: lateSid, source: "stop", submittedAt: now - 3000, ts: now - 2000,
+    priorStop: { submittedAt: now - 5400, ts: now - 4200 },
   }));
   await recordPrompt(lateSid, null, "prompt-submit");
   const beforeCommit = await panelRead(lateSid);
@@ -380,12 +430,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(afterCommit.lastCompleted.effectiveTps, 60);
 
   const busySid = "sess-busy";
-  const pendingA = { promptTs: now - 5200, ts: now - 4200 };
+  const pendingA = { submittedAt: now - 5200, ts: now - 4200 };
   addRequest.run(busySid, 70, now - 5000, now - 4500, 100, "busy-a");
   addTurnUsage.run(busySid, "busy-a", 70, 100, 0, 100, 1, now - 4400);
   addRequest.run(busySid, 90, now - 2900, now - 2300, 100, "busy-interrupted");
   writeFileSync(join(root, "sessions", busySid + ".json"), JSON.stringify({
-    sessionId: busySid, source: "stop", promptTs: now - 3000, ts: now - 2000, pendingStop: pendingA,
+    sessionId: busySid, source: "stop", submittedAt: now - 3000, ts: now - 2000, pendingStop: pendingA,
   }));
   db.exec("BEGIN EXCLUSIVE");
   try {
@@ -402,8 +452,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const raceFile = join(root, "sessions", "sess-race.json");
   const earlierStop = {
-    sessionId: "sess-race", source: "stop", promptTs: now - 1000, ts: now - 400,
-    priorStop: { promptTs: now - 2000, ts: now - 1500 },
+    sessionId: "sess-race", source: "stop", submittedAt: now - 1000, ts: now - 400,
+    priorStop: { submittedAt: now - 2000, ts: now - 1500 },
   };
   writeFileSync(raceFile, JSON.stringify(earlierStop));
   const raceStart = Math.max(Date.now(), nextPrompt + 601);
@@ -474,7 +524,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(String((await unrelated.ready)[0]), "stopped");
     assert.equal((await unrelated.exit)[0], 0);
     assert.equal(readSessionState("sess-unrelated").source, "stop");
-    assert.equal(readSessionState("sess-unrelated").promptTs, unrelatedPrompt);
+    assert.equal(readSessionState("sess-unrelated").submittedAt, unrelatedPrompt);
 
     stopping = worker(`
       import fs from "node:fs";
@@ -504,12 +554,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal((await opening.exit)[0], 0);
   assert.equal((await stopping.exit)[0], 0);
   assert.equal(readSessionState("sess-race").source, "stop");
-  assert.equal(readSessionState("sess-race").promptTs, currentPrompt);
-  assert.deepEqual(readSessionState("sess-race").priorStop, { promptTs: now - 1000, ts: now - 400 });
+  assert.equal(readSessionState("sess-race").submittedAt, currentPrompt);
+  assert.deepEqual(readSessionState("sess-race").priorStop, { submittedAt: now - 1000, ts: now - 400 });
 
   writeFileSync(raceFile, JSON.stringify(earlierStop));
   await recordPrompt("sess-race", null, "session-start");
-  assert.deepEqual(readSessionState("sess-race").priorStop, { promptTs: now - 1000, ts: now - 400 });
+  assert.deepEqual(readSessionState("sess-race").priorStop, { submittedAt: now - 1000, ts: now - 400 });
 
   addTurnUsage.run("sess-a", "turn-after-prompt", 999, 400, 0, 10, 1, nextPrompt + 700);
   addTurnUsage.run("sess-a", "turn-while-closed", 60, 120, 30, 200, 1, now - 150);
@@ -587,7 +637,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   function writeTurnState(sessionId, source, promptTs = now - 1000) {
     const ts = source === "stop" ? now - 200 : promptTs;
-    writeFileSync(join(root, "sessions", sessionId + ".json"), JSON.stringify({ sessionId, promptTs, ts, source }));
+    const timing = source === "stop" ? { submittedAt: promptTs } : { promptTs };
+    writeFileSync(join(root, "sessions", sessionId + ".json"), JSON.stringify({ sessionId, ts, source, ...timing }));
   }
 
   writeTurnState("sess-no-first", "stop");
