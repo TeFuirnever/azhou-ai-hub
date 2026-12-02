@@ -254,17 +254,35 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(pending.lastCompleted.durationMs, 1400);
   await current.generate("sess-a", "final", 39.8, "request-2");
   assert.equal((await panelRead("sess-a")).lastCompleted.outputTokens, 98);
-  addTurnUsage.run("sess-a", "turn-2", 1720, 200, 0, 200, 2, now - 200);
+  addTurnUsage.run("sess-a", "turn-2", 1720, 200, null, 900, 2, now - 200);
+  db.prepare("UPDATE turn_usage SET reasoning_tokens = NULL WHERE session_id = ? AND turn_id = ?")
+    .run("sess-a", "turn-2");
   const aggregateFirst = await panelRead("sess-a");
   assert.equal(aggregateFirst.state, "complete");
   assert.equal(aggregateFirst.outputTokens, 1720);
   assert.equal(aggregateFirst.requests, 2);
   assert.equal(aggregateFirst.generationTps, null);
   assert.equal(queryTurn("sess-a", { composer: true }).turn.totalMsEstimated, true);
-  addRequest.run("sess-a", 20, now - 550, now - 350, 100, "turn-2");
-  setLogicalId.run("native-1", "sess-a", now - 350);
+  addRequest.run("sess-a", 20, now - 540, now - 340, 100, "turn-2");
+  setLogicalId.run("native-1", "sess-a", now - 340);
   assert.equal((await panelRead("sess-a")).generationTps, null);
-  setLogicalId.run("native-2", "sess-a", now - 350);
+  for (let attempt = 0; attempt < 100 && !current.tooltips.get("sess-a").includes("首字 0.9 秒"); attempt++) {
+    await delay(25);
+  }
+  assert.match(current.tooltips.get("sess-a"), /本轮 2 段.*\n首字 0\.9 秒 · 总用时 ≈1\.5 秒/);
+  assert.doesNotMatch(current.tooltips.get("sess-a"), /缓存命中/);
+  const duplicateHistory = await dashboard.tools.sessions.run({}, { view: { sessionId: "sess-a" } });
+  assert.equal(duplicateHistory.focusedSession.turn.totalMs, 1460);
+  assert.equal(duplicateHistory.focusedSession.turn.totalMsEstimated, true);
+  assert.equal(duplicateHistory.focusedSession.turn.totalOutput, 1720);
+  assert.equal(duplicateHistory.focusedSession.turn.totalReasoning, null);
+  assert.equal(duplicateHistory.focusedSession.turn.ttftMs, 900);
+  assert.equal(duplicateHistory.focusedSession.turn.genMs, 0);
+  assert.equal(duplicateHistory.focusedSession.turn.tokPerSec, null);
+  setLogicalId.run("native-2", "sess-a", now - 340);
+  db.prepare("UPDATE turn_usage SET input_tokens = 201 WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-2");
+  assert.equal(queryTurn("sess-a", { composer: true }).turn.totalMsEstimated, true);
+  db.prepare("UPDATE turn_usage SET input_tokens = 200 WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-2");
   db.prepare("UPDATE turn_usage SET output_tokens = 1721 WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-2");
   const inconsistent = await panelRead("sess-a");
   assert.equal(inconsistent.outputTokens, 1721);
@@ -285,6 +303,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(afterStop.focusedSession.turn.requests, 2);
   assert.equal(afterStop.focusedSession.turn.totalMs, 1700);
   assert.equal(afterStop.focusedSession.turn.totalMsEstimated, false);
+  assert.equal(afterStop.focusedSession.turn.ttftMs, 900);
+  assert.equal(afterStop.focusedSession.turn.tokPerSec, 4300);
   const sessionStart = fileURLToPath(new URL("../plugins/zcode/hooks/session-start.mjs", import.meta.url));
   execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
   assert.deepEqual(await panelRead("sess-a"), measured);
@@ -738,6 +758,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: 0, ttftMs: 120, requests: 2,
     contextUsagePercent: undefined,
   });
+  const partialCounters = queryTurn("sess-no-output", { composer: true }).turn;
+  assert.equal(partialCounters.totalOutput, null);
+  assert.equal(partialCounters.totalMs, 1800);
+  assert.equal(partialCounters.totalMsEstimated, false);
+  assert.equal(partialCounters.tokPerSec, 100);
 
   writeTurnState("sess-row-id", "prompt-submit");
   await current.generate("sess-row-id", "final", null, "generic-id");

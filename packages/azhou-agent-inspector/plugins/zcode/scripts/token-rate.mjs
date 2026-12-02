@@ -178,10 +178,10 @@ function tableColumns(db, table) {
 
 const TURN_TOTALS = ["output_tokens", "input_tokens", "cache_read_input_tokens", "reasoning_tokens"];
 
-function measuredGeneration(rows, rollup) {
+function requestsMatchTurn(rows, rollup) {
   const ids = new Set(rows.map(row => row.logical_request_id));
   if (!rows.length || rows.length !== rollup.model_request_count || ids.size !== rows.length ||
-      [...ids].some(id => typeof id !== "string" || !id)) return null;
+      [...ids].some(id => typeof id !== "string" || !id)) return false;
 
   let comparable = false;
   for (const field of TURN_TOTALS) {
@@ -189,19 +189,25 @@ function measuredGeneration(rows, rollup) {
     if (!Number.isSafeInteger(aggregate) || aggregate < 0) continue;
     const measured = recordedTotal(rows, field);
     if (measured !== null) {
-      if (measured !== aggregate) return null;
+      if (measured !== aggregate) return false;
       comparable = true;
     } else {
       const known = rows.filter(row => Number.isSafeInteger(row[field]) && row[field] >= 0);
       const subtotal = recordedTotal(known, field);
-      if (subtotal === null || subtotal > aggregate) return null;
+      if (subtotal === null || subtotal > aggregate) return false;
     }
   }
-  if (!comparable) return null;
+  return comparable;
+}
 
+function hasGenerationTokens(row) {
+  return recordedTotal([row], "output_tokens") !== null &&
+    recordedTotal([row], "reasoning_tokens") !== null;
+}
+
+function measuredGeneration(rows) {
   const measured = rows
-    .filter(row => recordedTotal([row], "output_tokens") !== null &&
-      recordedTotal([row], "reasoning_tokens") !== null)
+    .filter(hasGenerationTokens)
     .map(row => toItem(row, COMPOSER_MIN_GEN_MS))
     .filter(item => item.tokPerSec != null);
   const tokens = measured.reduce((sum, item) => sum + item.outputTokens + item.reasoningTokens, 0);
@@ -258,12 +264,13 @@ function queryWorkbenchTurn(db, sid, { windows = [], before }) {
     .all(...modelScope.args, rollup.turn_id) : [];
   const turn = { id: rollup.turn_id, completedAt: rollup.completed_at };
   const rowsBefore = before == null || rows.every(row => Number.isFinite(row.completed_at) && row.completed_at < before);
+  const matchedRequests = rowsBefore && requestsMatchTurn(rows, rollup);
   const durationMs = modelScope && windows.length ? measuredTurnDuration(db, sid, rollup, rows, windows) : null;
   const outputTokens = recordedTotal([rollup], "output_tokens");
-  return { turn, performance: {
+  return { turn, matchedRequests, reasoningTokens: recordedTotal([rollup], "reasoning_tokens"), performance: {
     durationMs,
     effectiveTps: performance({ output: outputTokens, turn_ms: durationMs }).effectiveTps,
-    generationTps: rowsBefore ? measuredGeneration(rows, rollup) : null,
+    generationTps: matchedRequests ? measuredGeneration(rows) : null,
     inputTokens: recordedTotal([rollup], "input_tokens"),
     cacheReadTokens: recordedTotal([rollup], "cache_read_input_tokens"),
     cacheHitPercent: turnCacheHit([rollup]),
@@ -307,19 +314,19 @@ function queryTurn(sessionId, opts = {}) {
         return { sessionId: sid, turnId, turn: null, noCurrentTurnData: true, session, ...composer };
       }
     }
+    const windows = timingWindows(state);
+    const completed = queryWorkbenchTurn(db, sid, { windows });
+    const native = completed.turn?.id === turnId ? completed.performance : null;
     const minGenMs = opts.composer ? COMPOSER_MIN_GEN_MS : MIN_GEN_MS;
     const items = turnRows.map((row) => toItem(row, minGenMs));
-    const rated = items.filter((i) => i.tokPerSec != null);
+    const segmentStats = !opts.composer || !native || completed.matchedRequests;
+    const rated = segmentStats ? items.filter((item, index) => item.tokPerSec != null &&
+      (!opts.composer || !native || hasGenerationTokens(turnRows[index]))) : [];
     const ratedTokens = rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0);
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
     const lastAtMs = items.at(-1).completedAt;
     const generationTps = performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps;
-    const windows = timingWindows(state);
-    const completed = windows.length ? queryWorkbenchTurn(db, sid, { windows }) : null;
-    const native = completed?.turn?.id === turnId ? completed.performance : null;
-    const completeRows = native && native.requests === items.length &&
-      (native.outputTokens === null || recordedTotal(turnRows, "output_tokens") === native.outputTokens);
-    const measuredMs = native && (!opts.composer || completeRows) ? native.durationMs : null;
+    const measuredMs = native && segmentStats ? native.durationMs : null;
     const totalMs = measuredMs ?? estimatedDuration(
       turnRows.map(requestStart).filter(Number.isFinite)
         .reduce((earliest, start) => Math.min(earliest, start), Infinity),
@@ -327,20 +334,20 @@ function queryTurn(sessionId, opts = {}) {
     );
     const sparkRates = rated.slice(-STATS_CFG.sparkMax).map((i) => i.tokPerSec);
     const turn = {
-      requests: items.length,
+      requests: native ? native.requests : items.length,
       rated: rated.length,
-      ttftMs: items[0].ttftMs,
+      ttftMs: native ? native.ttftMs : items[0].ttftMs,
       firstAt: items[0].completedAt,
       lastAt: lastAtMs,
-      genMs: opts.composer ? items.reduce((s, i) => s + (i.genMs ?? 0), 0) : ratedGenMs,
+      genMs: opts.composer && segmentStats ? items.reduce((s, i) => s + (i.genMs ?? 0), 0) : ratedGenMs,
       totalMs,
       totalMsEstimated: measuredMs === null && totalMs !== null,
-      totalOutput: items.reduce((s, i) => s + i.outputTokens, 0),
-      totalReasoning: items.reduce((s, i) => s + i.reasoningTokens, 0),
+      totalOutput: native ? native.outputTokens : items.reduce((s, i) => s + i.outputTokens, 0),
+      totalReasoning: native ? completed.reasoningTokens : items.reduce((s, i) => s + i.reasoningTokens, 0),
       tokPerSec: generationTps,
       peak: rated.length ? Math.max(...rated.map((i) => i.tokPerSec)) : null,
       spark: STATS_CFG.spark ? sparkBars(sparkRates) : "",
-      ...(opts.composer ? { cacheHitPercent: turnCacheHit(turnRows) } : {}),
+      ...(opts.composer ? { cacheHitPercent: native ? native.cacheHitPercent : turnCacheHit(turnRows) } : {}),
     };
     return { sessionId: sid, turnId, turn, session, ...composer };
   } finally {
@@ -583,7 +590,7 @@ function fmtCompact(n) {
 }
 
 function fmtNum(n) {
-  return n.toLocaleString("en-US");
+  return n == null ? "—" : n.toLocaleString("en-US");
 }
 
 function formatLine(r) {
@@ -684,7 +691,7 @@ function buildTurnCard(r) {
           <span class="viz-stat-value tabular-nums">${t.tokPerSec ?? "-"}</span>
           <span class="text-small text-muted">tok/s</span>
         </div>
-        <div class="text-small text-muted">${t.requests} 段${t.requests > 1 && t.peak != null ? ` · 峰 ${t.peak}` : ""}</div>
+        <div class="text-small text-muted">${fmtNum(t.requests)} 段${t.requests > 1 && t.peak != null ? ` · 峰 ${t.peak}` : ""}</div>
       </div>
     </div>
     <div style="display:flex;align-items:flex-end;gap:3px;height:40px" role="img" aria-label="本轮各段速率走势">${bars}</div>
