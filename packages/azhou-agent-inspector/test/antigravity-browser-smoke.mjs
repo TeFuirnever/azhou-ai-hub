@@ -40,8 +40,8 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     if (method === 'tools/call') {
       if (event.data.params?.name !== 'refresh_session' || event.data.params?.arguments?.token !== token) throw Error('refresh binding');
       refreshId = id;
-      if (respond === 'complete') {
-        send({id, result:{structuredContent:{state:'complete', durationMs:1500,
+      if (respond === 'complete' || respond === 'recovered') {
+        send({id, result:{structuredContent:{state:'complete', durationMs:respond === 'complete' ? 1500 : 2000,
           inputTokens:1024, cacheReadTokens:300, outputTokens:120, outputTokensPerSecond:42.5}}});
       } else if (respond === 'failed') {
         send({id, result:{isError:true, structuredContent:{state:'read-error'}}});
@@ -77,6 +77,10 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     element('#refresh').click();
     await wait(() => element('#feedback').textContent.includes('刷新失败'), 'refresh failure');
     if (element('#snapshot').hidden || metric('durationMs').textContent !== '1.5 秒') throw Error('failed refresh cleared timing');
+    respond = 'recovered';
+    element('#refresh').click();
+    await wait(() => metric('durationMs').textContent === '2.0 秒' &&
+      element('#feedback').textContent === '已刷新。', 'refresh did not recover after the read error');
     respond = 'hold';
     const previousId = refreshId;
     element('#refresh').click();
@@ -107,8 +111,10 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     await new Promise(resolve => setTimeout(resolve, 50));
     if (!element('#refresh').disabled || !element('#snapshot').hidden) throw Error('unbound result exposed data');
     token = 'b'.repeat(43);
-    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':token}}});
-    await wait(() => !element('#refresh').disabled, 'trusted result after expiry');
+    send({method:'ui/notifications/tool-result', params:{isError:true, structuredContent:{state:'read-error'},
+      _meta:{'azhou/refresh_token':token}}});
+    await wait(() => element('#state').dataset.state === 'read-error' &&
+      !element('#refresh').disabled, 'trusted initial read error did not allow retry');
     respond = 'complete';
     element('#refresh').click();
     await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'trusted refresh after expiry');

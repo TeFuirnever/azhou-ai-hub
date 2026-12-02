@@ -80,6 +80,8 @@ On 2026-12-02 the three native managers installed an earlier 0.12.14 candidate i
 
 Later on 2026-12-02, the three native managers updated the maintainer's existing user registrations to 0.12.14 from revision `43569760`. Codex and ZCode point to a durable local archive of the verified source revision. The private receipt preserves the 0.12.13 payloads and records source and installed file hashes. [User-profile verification](../evidence/azhou-agent-workbench-native-0.12.14-2026-12-02.md).
 
+Antigravity subsequently updated to revision `b56db44b` in the same profile. All 14 input and runtime files matched the source archive. [Antigravity user-profile verification](../evidence/azhou-agent-workbench-native-0.12.14-2026-12-02.md#antigravity-desktop-2360).
+
 On 2026-12-02 the Antigravity native CLI registered the experimental 0.12.13 Workbench plugin in one user profile; its seven installed files matched the Hub candidate and its timing hook remained disabled. The plugin manager owns that installation. [Installation observation](../evidence/workbench-antigravity-install-2026-12-02.md); the private receipt retains the local paths and file hashes. Installation does not establish Desktop invocation or production acceptance.
 
 Later the same day, the native CLI replaced that installation with the [default-enabled timing candidate](../evidence/workbench-antigravity-timing-2026-12-02.md). The private update receipt binds its source and installed files; the bounded synthetic CLI timing check does not establish Desktop invocation or Token metrics.

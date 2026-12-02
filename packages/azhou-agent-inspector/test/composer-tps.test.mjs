@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { activate } from "../plugins/zcode/extension.mjs";
-import { readSessionState, recordPrompt } from "../plugins/zcode/scripts/lib/session.mjs";
+import { readGlobalState, readSessionState, recordPrompt, recordStop } from "../plugins/zcode/scripts/lib/session.mjs";
 
 test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "tps-composer-test-"));
@@ -197,10 +197,27 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const panelRead = (sessionId) => panel.tools.session_performance.run(payload, { view: { sessionId } });
   assert.deepEqual(await panelRead(), { state: "unbound" });
   assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
+  addRequest.run("sess-history", 40, now - 7000, now - 6500, 100, "completed");
+  addTurnUsage.run("sess-history", "completed", 40, 100, 0, 100, 1, now - 6400);
+  addRequest.run("sess-history", 15, now - 3000, now - 2500, 100, "canceled");
+  db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'canceled', ?, ?, ?, ?, ?, 0, ?)")
+    .run("sess-history", "canceled", 15, 100, 0, 100, 1, now - 2400);
+  const historyReading = await panelRead("sess-history");
+  assert.equal(historyReading.state, "complete");
+  assert.equal(historyReading.outputTokens, 40);
+  assert.equal(historyReading.durationMs, null);
+  assert.equal(historyReading.requests, 1);
+  writeFileSync(join(root, "sessions", "sess-history.json"), JSON.stringify({
+    sessionId: "sess-history", source: "stop", promptTs: now - 3200, ts: now - 2000,
+  }));
+  assert.deepEqual(await panelRead("sess-history"), {
+    state: "unavailable",
+    lastCompleted: Object.fromEntries(Object.entries(historyReading).filter(([key]) => key !== "contextUsagePercent")),
+  });
   assert.deepEqual(await panelRead("sess-a"), {
     state: "complete", durationMs: null, effectiveTps: null, generationTps: null,
     ttftMs: 750, inputTokens: 200, cacheReadTokens: 50, cacheHitPercent: 25,
-    outputTokens: 98, responses: 2, contextUsagePercent: undefined,
+    outputTokens: 98, requests: 2, contextUsagePercent: undefined,
   });
   await panel.tools.open_dashboard.run(payload, { view: { sessionId: "sess-a" } });
   assert.deepEqual(current.opened.at(-1), { id: "dashboard", scope: { sessionId: "sess-a" } });
@@ -235,7 +252,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const aggregateFirst = await panelRead("sess-a");
   assert.equal(aggregateFirst.state, "complete");
   assert.equal(aggregateFirst.outputTokens, 1720);
-  assert.equal(aggregateFirst.responses, 2);
+  assert.equal(aggregateFirst.requests, 2);
   assert.equal(aggregateFirst.generationTps, null);
   addRequest.run("sess-a", 20, now - 550, now - 350, 100, "turn-2");
   setLogicalId.run("native-1", "sess-a", now - 350);
@@ -251,7 +268,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(measured.durationMs, 1700);
   assert.equal(measured.effectiveTps, 1011.8);
   assert.equal(measured.outputTokens, 1720);
-  assert.equal(measured.responses, 2);
+  assert.equal(measured.requests, 2);
   assert.equal(measured.generationTps, 4300);
   const sessionStart = fileURLToPath(new URL("../plugins/zcode/hooks/session-start.mjs", import.meta.url));
   execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
@@ -307,6 +324,36 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const previous = reopenedAfterPendingStop.views.get("session-performance").tools.session_performance;
   assert.deepEqual(await previous.run({}, { view: { sessionId: "sess-a" } }), running);
 
+  const raceFile = join(root, "sessions", "sess-race.json");
+  const earlierStop = {
+    sessionId: "sess-race", source: "stop", promptTs: now - 1000, ts: now - 400,
+    priorStop: { promptTs: now - 2000, ts: now - 1500 },
+  };
+  writeFileSync(raceFile, JSON.stringify(earlierStop));
+  const startRace = recordPrompt("sess-race", null, "session-start");
+  assert.equal(readGlobalState().sessionId, "sess-race");
+  const newerSession = recordPrompt("other-race-session", null, "prompt-submit");
+  await Promise.all([startRace, newerSession]);
+  assert.equal(readGlobalState().sessionId, "other-race-session");
+  assert.equal(readSessionState("sess-race").source, "session-start");
+  assert.deepEqual(readSessionState("sess-race").priorStop, earlierStop.priorStop);
+
+  addRequest.run("sess-race", 20, now - 950, now - 500, 100, "race-turn");
+  addTurnUsage.run("sess-race", "race-turn", 20, 100, 0, 100, 1, now - 450);
+  writeFileSync(raceFile, JSON.stringify(earlierStop));
+  const pendingStart = recordPrompt("sess-race", null, "session-start");
+  const currentPrompt = readSessionState("sess-race").promptTs;
+  assert.ok(currentPrompt > earlierStop.ts);
+  recordStop("sess-race", "/current-workspace");
+  await pendingStart;
+  assert.equal(readSessionState("sess-race").source, "stop");
+  assert.equal(readSessionState("sess-race").promptTs, currentPrompt);
+  assert.equal(readSessionState("sess-race").cwd, "/current-workspace");
+
+  writeFileSync(raceFile, JSON.stringify(earlierStop));
+  await recordPrompt("sess-race", null, "session-start");
+  assert.deepEqual(readSessionState("sess-race").priorStop, { promptTs: now - 1000, ts: now - 400 });
+
   addTurnUsage.run("sess-a", "turn-after-prompt", 999, 400, 0, 10, 1, nextPrompt + 700);
   addTurnUsage.run("sess-a", "turn-while-closed", 60, 120, 30, 200, 1, now - 150);
   const cold = await load("3.19.0", "sess-a");
@@ -318,7 +365,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const newerHistory = {
     state: "running", lastCompleted: {
       state: "complete", durationMs: null, effectiveTps: null, generationTps: null,
-      inputTokens: 120, cacheReadTokens: 30, cacheHitPercent: 25, ttftMs: 200, outputTokens: 60, responses: 1,
+      inputTokens: 120, cacheReadTokens: 30, cacheHitPercent: 25, ttftMs: 200, outputTokens: 60, requests: 1,
     },
   };
   assert.deepEqual(await panelRead("sess-a"), newerHistory);
@@ -390,7 +437,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addTurnUsage.run("sess-no-first", "turn-no-first", 50, 125, 25, 250, null, now - 250);
   const withoutFirst = {
     state: "complete", durationMs: null, effectiveTps: null, generationTps: null, outputTokens: 50,
-    inputTokens: 125, cacheReadTokens: 25, cacheHitPercent: 20, ttftMs: 250, responses: null,
+    inputTokens: 125, cacheReadTokens: 25, cacheHitPercent: 20, ttftMs: 250, requests: null,
     contextUsagePercent: undefined,
   };
   assert.deepEqual(await panelRead("sess-no-first"), withoutFirst);
@@ -405,7 +452,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   writeTurnState("sess-no-output", "stop", now - 2000);
   assert.deepEqual(await panelRead("sess-no-output"), {
     state: "complete", durationMs: 1800, effectiveTps: null, generationTps: 100, outputTokens: null,
-    inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: 0, ttftMs: 120, responses: 2,
+    inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: 0, ttftMs: 120, requests: 2,
     contextUsagePercent: undefined,
   });
 
@@ -419,7 +466,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const aggregate = await panelRead("sess-row-id");
   assert.equal(aggregate.state, "complete");
   assert.equal(aggregate.outputTokens, 80);
-  assert.equal(aggregate.responses, null);
+  assert.equal(aggregate.requests, null);
 
   db.exec("BEGIN EXCLUSIVE");
   try {

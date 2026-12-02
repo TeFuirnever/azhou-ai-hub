@@ -300,7 +300,8 @@ class AntigravityTimingTest(unittest.TestCase):
         (self.home / ".cache").symlink_to(outside, target_is_directory=True)
         self.start()
         self.assertEqual([], list(outside.iterdir()))
-        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+        with self.assertRaises(OSError):
+            metrics.snapshot(SESSION, home=self.home)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX FIFO")
     def test_nonregular_state_file_is_not_opened_as_a_blocking_stream(self):
@@ -308,7 +309,8 @@ class AntigravityTimingTest(unittest.TestCase):
         path = next((self.home / ".cache").rglob("*.json"))
         path.unlink()
         os.mkfifo(path, 0o600)
-        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+        with self.assertRaises(OSError):
+            metrics.snapshot(SESSION, home=self.home)
 
     def test_host_identity_is_required_and_subagent_binding_is_rejected(self):
         self.assertEqual({"state": "unbound"}, server.session_status({}))
@@ -418,6 +420,42 @@ class AntigravityTimingTest(unittest.TestCase):
                     self.assertEqual({"state": "read-error"}, failed["structuredContent"])
             state.write_bytes(intact)
             self.assertEqual(initial, server.dispatch("tools/call", refresh)["structuredContent"])
+
+    def test_unsafe_state_fails_initial_read_and_refresh_until_repaired(self):
+        self.start()
+        self.stop()
+        state = next((self.home / ".cache").rglob("*.json"))
+        launch = {"name": server.TOOL, "arguments": {}, "_meta": {
+            "antigravity.google/conversation_id": SESSION,
+            "antigravity.google/root_conversation_id": SESSION,
+        }}
+        missing_root = self.home / "missing"
+        with mock.patch.dict(os.environ, AZHOU_WORKBENCH_HOME=str(self.home)):
+            initial = server.dispatch("tools/call", launch)
+            expected = initial["structuredContent"]
+            self.assertEqual("complete", expected["state"])
+            refresh = {"name": "refresh_session", "arguments": {"token": initial["_meta"]["azhou/refresh_token"]}}
+
+            for path, mode in ((state.parent, 0o750), (state, 0o640), (self.home, 0o770)):
+                with self.subTest(path=path.name):
+                    original = path.stat().st_mode & 0o777
+                    path.chmod(mode)
+                    try:
+                        for call in (launch, refresh):
+                            result = server.dispatch("tools/call", call)
+                            self.assertIs(result["isError"], True)
+                            self.assertEqual({"state": "read-error"}, result["structuredContent"])
+                    finally:
+                        path.chmod(original)
+                    self.assertEqual(expected, server.dispatch("tools/call", refresh)["structuredContent"])
+
+            with mock.patch.dict(os.environ, AZHOU_WORKBENCH_HOME=str(missing_root)):
+                self.assertIs(server.dispatch("tools/call", refresh)["isError"], True)
+
+            state.unlink()
+            absent = server.dispatch("tools/call", refresh)
+            self.assertNotIn("isError", absent)
+            self.assertEqual({"state": "unavailable"}, absent["structuredContent"])
 
     def test_events_captured_before_a_new_turn_cannot_change_it(self):
         events = (

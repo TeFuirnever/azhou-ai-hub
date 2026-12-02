@@ -67,30 +67,24 @@ export async function recordPrompt(sid, cwd, source) {
   if (!sid) return;
   const now = Date.now();
   const fields = { sessionId: sid, cwd: cwd || null, ts: now, promptTs: now, source };
-  const matches = state => state?.sessionId === sid && (state.cwd ?? null) === fields.cwd;
-  let previous = readSessionState(sid);
-  let queryTurn;
-  if (matches(previous) && previous.source === "stop" && validStop(previous.priorStop, now)) {
-    try {
-      ({ queryTurn } = await import("../token-rate.mjs"));
-    } catch {}
-    previous = readSessionState(sid);
-  }
-  let stop = previous?.priorStop;
-  if (matches(previous) && previous.source === "stop" && validStop(previous, now)) {
-    if (!validStop(stop, now)) stop = previous;
-    else if (queryTurn) {
-      try {
-        const verified = queryTurn(sid, { workbench: { prompt: previous, before: now } });
-        if (verified.performance?.durationMs != null) stop = previous;
-      } catch {}
-    }
-  }
-  const local = matches(previous) && validStop(stop, now)
-    ? { ...fields, priorStop: { promptTs: stop.promptTs, ts: stop.ts } }
-    : fields;
-  writeJson(sessionStateFile(sid), local);
   writeJson(globalStateFile(), fields);
+  const previous = readSessionState(sid);
+  const matching = previous?.sessionId === sid && (previous.cwd ?? null) === fields.cwd;
+  const prior = matching && validStop(previous.priorStop, now) ? previous.priorStop : null;
+  const stopped = matching && previous.source === "stop" && validStop(previous, now);
+  const preceding = prior ?? (stopped ? previous : null);
+  const retained = preceding ? { ...fields, priorStop: { promptTs: preceding.promptTs, ts: preceding.ts } } : fields;
+  const file = sessionStateFile(sid);
+  writeJson(file, retained);
+  if (!stopped || !prior) return;
+  try {
+    const { queryTurn } = await import("../token-rate.mjs");
+    const verified = queryTurn(sid, { workbench: { prompt: previous, before: now } });
+    if (verified.performance?.durationMs != null &&
+        JSON.stringify(readSessionState(sid)) === JSON.stringify(retained)) {
+      writeJson(file, { ...fields, priorStop: { promptTs: previous.promptTs, ts: previous.ts } });
+    }
+  } catch {}
 }
 
 export function recordStop(sid, cwd) {

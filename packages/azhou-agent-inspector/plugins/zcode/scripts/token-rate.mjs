@@ -223,10 +223,10 @@ function queryWorkbenchTurn(db, sid, { prompt, before }) {
   if (prompt && (prompt.sessionId !== sid || prompt.source !== "stop" ||
       !Number.isFinite(start) || !Number.isFinite(stop) || stop <= start)) return { turn: null };
 
-  const latest = modelScope && (prompt || before == null) ?
+  const latest = modelScope && prompt ?
     db.prepare("SELECT turn_id, completed_at FROM (" + modelScope.scopeSql + ") WHERE turn_id IS NOT NULL" +
-    (prompt ? " AND completed_at > ? AND completed_at <= ?" : "") + " ORDER BY completed_at DESC LIMIT 1")
-    .get(...(prompt ? [...modelScope.args, start, stop] : modelScope.args)) : null;
+    " AND completed_at > ? AND completed_at <= ? ORDER BY completed_at DESC LIMIT 1")
+    .get(...modelScope.args, start, stop) : null;
 
   const turnColumns = tableColumns(db, "turn_usage");
   if (!["session_id", "turn_id", "status"].every(column => turnColumns.has(column))) {
@@ -279,7 +279,7 @@ function queryWorkbenchTurn(db, sid, { prompt, before }) {
     cacheHitPercent: turnCacheHit([rollup]),
     ttftMs: recordedTotal([rollup], "time_to_first_token_ms"),
     outputTokens,
-    responses: recordedTotal([rollup], "model_request_count"),
+    requests: recordedTotal([rollup], "model_request_count"),
   } };
 }
 

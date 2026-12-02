@@ -173,6 +173,7 @@
           <div><dt data-copy="contextUsagePercent">Context 占用</dt><dd data-metric="contextUsagePercent"></dd></div>
           <div><dt data-copy="outputTokens">输出 tokens</dt><dd data-metric="outputTokens"></dd></div>
           <div><dt data-copy="responses">模型响应数</dt><dd data-metric="responses"></dd></div>
+          <div><dt data-copy="requests">模型请求数</dt><dd data-metric="requests"></dd></div>
         </dl>
       </details>
     </section>
@@ -212,7 +213,7 @@
       outputTokensPerSecond: "Model invocation rate (including wait)",
       generationTps: "Generation rate", inputTokens: "Input tokens (host reported)",
       cacheReadTokens: "Cache-read tokens", cacheHitPercent: "Cache hit rate", contextUsagePercent: "Context usage",
-      outputTokens: "Output tokens", responses: "Model responses",
+      outputTokens: "Output tokens", responses: "Model responses", requests: "Model requests",
     };
     const translatable = Array.from(document.querySelectorAll("[data-copy], [data-copy-aria]"), node => ({
       node, text: node.textContent, label: node.getAttribute("aria-label"),
@@ -259,6 +260,7 @@
       contextUsagePercent: value => number.format(value) + "%",
       outputTokens: value => number.format(value),
       responses: value => number.format(value),
+      requests: value => number.format(value),
     };
     const metrics = document.querySelectorAll("[data-metric]");
 

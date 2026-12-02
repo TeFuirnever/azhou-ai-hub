@@ -118,7 +118,7 @@ const codexPage = `<!doctype html><body>${harness}<script>
     legacy.remove();
     await until(() => text("[data-metric=cacheHitPercent]") === "75%", "Codex did not render cache hit rate");
     const performance = panel("#performance");
-    for (const expected of ["首个 token 等待 0.2 秒", "缓存命中 75%", "Context 占用 40.5%"]) {
+    for (const expected of ["首个 token 等待 0.2 秒", "缓存命中 75%", "Context 占用 40.5%", "模型响应数 2"]) {
       if (!performance.title.includes(expected)) throw new Error("Codex performance hover omitted " + expected);
     }
     if (performance.title.includes("Memory") || performance.title.includes("42.5 tok/s")) {
@@ -504,6 +504,7 @@ const performanceHost = `<script>
   let finishOld;
   let delayNext = false;
   let failPerformance = false;
+  let running = false;
   let dashboardOpened = false;
   let reads = 0;
   window.zcode = {
@@ -520,9 +521,9 @@ const performanceHost = `<script>
       }
       reads++;
       if (failPerformance) throw Error("session database unavailable");
-      const snapshot = session === "A"
-        ? { state: "complete", durationMs: 2000, effectiveTps: 42.5, inputTokens: 0 }
-        : { state: "empty" };
+      const completed = { state: "complete", durationMs: 2000, effectiveTps: 42.5, inputTokens: 0, requests: 3 };
+      const snapshot = session !== "A" ? { state: "empty" }
+        : running ? { state: "running", lastCompleted: completed } : completed;
       if (delayNext) {
         delayNext = false;
         await new Promise(resolve => { finishOld = resolve; });
@@ -534,6 +535,7 @@ const performanceHost = `<script>
     reads: () => reads,
     locale: value => { window.zcode.locale = value; onSwitch(); },
     fail: value => { failPerformance = value; },
+    running: value => { running = value; },
     hold: () => { delayNext = true; },
     readyToSwitch: () => Boolean(finishOld),
     switchSession: () => { session = "B"; onSwitch(); },
@@ -556,13 +558,20 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
       throw Error("The shared panel did not distinguish zero from unavailable");
     }
     const fixture = frame.contentWindow.fixture;
+    const requestCount = select('[data-metric="requests"]');
+    const responseRow = select('[data-metric="responses"]').parentElement;
     if (frame.contentDocument.documentElement.lang !== "zh-CN") throw Error("Missing locale changed the Chinese fallback");
+    if (requestCount.textContent !== "3" || requestCount.previousElementSibling.textContent !== "模型请求数" ||
+        requestCount.parentElement.hidden || !responseRow.hidden) {
+      throw Error("ZCode did not distinguish model requests from responses");
+    }
     const details = select("#performance").parentElement;
     details.open = true;
     fixture.locale("en-GB");
     if (frame.contentDocument.documentElement.lang !== "en-US" ||
         select("#refresh").textContent !== "Refresh" || select("#open-dashboard").textContent !== "Session dashboard" ||
         select("#duration-label").textContent !== "Turn duration (submit to finish)" ||
+        requestCount.previousElementSibling.textContent !== "Model requests" ||
         select('[data-metric="durationMs"]').textContent !== "2.0 s" ||
         select(".rate").textContent !== "42.5 tok/s" || !details.open) {
       throw Error("ZCode live locale change did not translate or retain the current reading");
@@ -588,12 +597,19 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     }
     fixture.resolveOld();
     await until(() => !refresh.hasAttribute("aria-disabled"), "Refresh stayed unavailable after polling finished");
+    fixture.running(true);
     refresh.click();
-    await until(() => select("#feedback").textContent === "Refreshed.", "Manual refresh did not resume after polling");
+    await until(() => select("#state").dataset.state === "running" &&
+      select("#feedback").textContent === "Refreshed.", "Manual refresh did not show the previous completed turn");
+    if (requestCount.textContent !== "3" || requestCount.parentElement.hidden || !responseRow.hidden) {
+      throw Error("The previous ZCode turn did not show its request count");
+    }
     fixture.locale("zh-TW");
-    if (frame.contentDocument.documentElement.lang !== "zh-CN" || select("#feedback").textContent !== "已刷新。") {
+    if (frame.contentDocument.documentElement.lang !== "zh-CN" || select("#feedback").textContent !== "已刷新。" ||
+        requestCount.previousElementSibling.textContent !== "模型请求数") {
       throw Error("ZCode did not relocalize its existing feedback");
     }
+    fixture.running(false);
     fixture.hold();
     refresh.click();
     await until(fixture.readyToSwitch, "ZCode did not call the native performance tool");

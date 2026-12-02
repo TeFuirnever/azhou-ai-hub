@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ctypes
-import errno
 import hashlib
 import json
 import os
@@ -343,14 +342,12 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
         if prior is not None:
             result["lastCompleted"] = prior
         return result
-    except (ValueError, TypeError, NotImplementedError, RecursionError):
-        pass
-    except OSError as error:
-        if error.errno not in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
-            raise
+    except FileNotFoundError:
+        return {"state": "unavailable"}
+    except (ValueError, TypeError, NotImplementedError, RecursionError) as error:
+        raise OSError("could not read timing state") from error
     finally:
         if descriptor is not None:
             os.close(descriptor)
         if directory is not None:
             os.close(directory)
-    return {"state": "unavailable"}
