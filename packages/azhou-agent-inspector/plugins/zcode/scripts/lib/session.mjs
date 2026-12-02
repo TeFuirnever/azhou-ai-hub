@@ -201,9 +201,14 @@ async function reconcilePublishedTiming(file, retained, previous, before) {
         (!validStop(current.priorStop, cutoff) || current.priorStop.ts < prior.ts);
       const priorStop = promote ? prior : current.priorStop;
       const ownsPending = samePublication || directStop;
-      const replacePending = ownsPending && sameWindow(current.pendingStop, retained.pendingStop);
+      const inherited = current.pendingStop;
+      const replacePending = sameWindow(inherited, retained.pendingStop) && (ownsPending || (
+        inherited && !sameWindow(inherited, windows.pendingStop) &&
+        validStop(windows.pendingStop, cutoff) && windows.pendingStop.ts < cutoff &&
+        (sameWindow(inherited, prior) || sameWindow(inherited, current.priorStop))
+      ));
       let pendingStop = replacePending ? windows.pendingStop : current.pendingStop;
-      if (ownsPending && (promote || replacePending) && sameWindow(pendingStop, priorStop)) pendingStop = undefined;
+      if ((replacePending || (ownsPending && promote)) && sameWindow(pendingStop, priorStop)) pendingStop = undefined;
       if (!sameWindow(priorStop, current.priorStop) || !sameWindow(pendingStop, current.pendingStop)) {
         writeJson(file, { ...current, priorStop, pendingStop });
       }

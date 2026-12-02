@@ -725,6 +725,23 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
     .run(now - 8600, legacyCompletionSid, "verified-tie");
   assert.deepEqual((await legacyPanelCandidates(73)).map(ids => ids.length), [1, 1]);
+  const addLegacyTurn = db.prepare(
+    "INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, 100, 0, NULL, 1, 0, ?, ?)"
+  );
+  for (const reverse of [false, true]) {
+    const sid = `sess-legacy-completion-tie-${reverse}`;
+    const turns = [
+      ["ambiguous", 91, now - 10000, null],
+      ["attributed", 73, now - 10000, now - 13000],
+      ["attributed-peer", 51, now - 10000, now - 13000],
+      ["later-start", 42, now - 10500, now - 11000],
+    ];
+    if (reverse) turns.reverse();
+    for (const turn of turns) addLegacyTurn.run(sid, ...turn);
+    assert.equal((await panelRead(sid)).outputTokens, 73);
+    assert.equal(queryTurn(sid, { composer: true }).turn.totalOutput, 73);
+    assert.equal((await dashboard.tools.sessions.run({}, { view: { sessionId: sid } })).focusedSession.turn.totalOutput, 73);
+  }
 
   const lateRequestSid = "sess-prior-request-after-submit";
   const legacyCli = fileURLToPath(new URL("../plugins/zcode/scripts/token-rate.mjs", import.meta.url));
@@ -1346,16 +1363,21 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     ["prompt", false, "late"],
     ["stop", true, "late"],
     ["stop", false, "late"],
+    ["successor", true, "late"],
+    ["successor", false, "late"],
+    ["successor", true, "changed-pending"],
     ["recovered-stop", true, "ready"],
     ["recovered-stop", false, "ready"],
     ["stop", true, "changed-pending"],
   ];
   for (const [publication, olderFirst, timing] of interleavings) {
     const sid = `sess-reconcile-${publication}-${olderFirst ? "older" : "newer"}-${timing}`;
+    const newerIsLate = timing === "late" || publication === "successor";
     const older = { submittedAt: now - 9500, ts: now - 8500 };
     const newer = { submittedAt: now - 8000, ts: now - 7000 };
     const submit = now - 6500;
     const stop = now - 5500;
+    const successor = now - 6000;
     const olderResume = join(root, sid + "-older");
     const newerResume = join(root, sid + "-newer");
     const statePath = join(root, "sessions", sid + ".json");
@@ -1365,7 +1387,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     for (const [turnId, output, window] of [["older", 19, older], ["newer", 83, newer]]) {
       addRequest.run(sid, output, window.submittedAt + 200, window.ts - 200, 100, turnId);
       setLogicalId.run(turnId + "-request", sid, window.ts - 200);
-      if (turnId === "older" || timing !== "late") {
+      if (turnId === "older" || !newerIsLate) {
         addTurnUsage.run(sid, turnId, output, 100, 0, 100, 1, window.ts - 100);
       }
     }
@@ -1382,6 +1404,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       const newerWriter = pauseBeforeVerification(sid, recoverStop ? stop : submit, newerResume, recoverStop);
       assert.equal(String((await newerWriter.ready)[0]), "verifying");
       if (publication === "stop") runHookAt(stopHook, stop, sid);
+      if (publication === "successor") runHookAt(submitHook, successor, sid);
       assert.deepEqual(readSessionState(sid).pendingStop, older);
       const separatePending = { submittedAt: now - 11_000, ts: now - 10_000 };
       if (timing === "changed-pending") {
@@ -1393,14 +1416,22 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
         writeFileSync(resume, "");
         assert.equal((await writer.exit)[0], 0);
         const state = readSessionState(sid);
-        assert.deepEqual(state.priorStop, timing === "late" ? older : olderFirst ? expected : newer);
-        if (timing === "changed-pending") assert.deepEqual(state.pendingStop, separatePending);
-        else if (writer === olderWriter && olderFirst) assert.deepEqual(state.pendingStop, older);
+        assert.deepEqual(state.priorStop, newerIsLate ? older : olderFirst ? expected : newer);
+        if (timing === "changed-pending") {
+          assert.deepEqual(state.pendingStop, separatePending);
+        } else if (writer === olderWriter && olderFirst) {
+          assert.deepEqual(state.pendingStop, older);
+        }
       }
       const expectedPending = timing === "late" ? newer : timing === "changed-pending" ? separatePending : undefined;
       assert.deepEqual(readSessionState(sid).pendingStop, expectedPending);
+      if (publication === "successor") {
+        const { source, ts, promptTs } = readSessionState(sid);
+        assert.deepEqual({ source, ts, promptTs }, { source: "prompt-submit", ts: successor, promptTs: successor });
+        if (timing === "changed-pending") continue;
+      }
       if (timing === "late") addTurnUsage.run(sid, "newer", 83, 100, 0, 100, 1, newer.ts - 100);
-      if (publication === "prompt") {
+      if (publication === "prompt" || publication === "successor") {
         const running = await panelRead(sid);
         assert.equal(running.state, "running");
         assert.equal(running.lastCompleted.outputTokens, 83);
@@ -1409,11 +1440,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
         runHookAt(stopHook, stop, sid);
       }
       const stopped = readSessionState(sid);
-      assert.equal(stopped.submittedAt, submit);
+      const stoppedSubmit = publication === "successor" ? successor : submit;
+      assert.equal(stopped.submittedAt, stoppedSubmit);
       assert.equal(stopped.ts, stop);
       assert.deepEqual(stopped.pendingStop, expectedPending);
       db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, 'cancelled', ?, ?)")
-        .run(sid, "cancelled", submit + 100, stop - 100);
+        .run(sid, "cancelled", stoppedSubmit + 100, stop - 100);
       const interrupted = await panelRead(sid);
       assert.equal(interrupted.state, "interrupted");
       assert.equal(interrupted.lastCompleted.outputTokens, 83);

@@ -312,27 +312,39 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
     sql += " AND turn_id = ?";
     args.push(turnId);
   }
+  const newestFirst = " ORDER BY completed_at DESC";
+  if (!preferStarted || turnId != null) {
+    const rollup = db.prepare(sql + newestFirst + ", turn_id LIMIT 1").get(...args);
+    if (!rollup) return null;
+    return { rollup, startedAt: preferStarted ? attributedTurnStart(rollup, rowsForTurn) : rollup.started_at };
+  }
   let attributed;
   let ambiguous;
-  if (!preferStarted || since == null) {
-    const rollup = db.prepare(sql + " ORDER BY completed_at DESC LIMIT 1").get(...args);
-    if (!rollup) return null;
-    if (!preferStarted) return { rollup, startedAt: rollup.started_at };
-    const startedAt = attributedTurnStart(rollup, rowsForTurn);
-    if (turnId != null) return { rollup, startedAt };
+  function rank(rollup, startedAt) {
+    const candidate = { rollup, startedAt };
     if (startedAt == null) {
-      ambiguous = { rollup, startedAt };
-      sql += " AND completed_at = ?";
-      args.push(rollup.completed_at);
-    } else {
-      attributed = { rollup, startedAt };
-      sql += " AND completed_at >= ?";
-      args.push(startedAt);
+      if (!ambiguous || (rollup.completed_at === ambiguous.rollup.completed_at && rollup.turn_id < ambiguous.rollup.turn_id)) {
+        ambiguous = candidate;
+      }
+    } else if (!attributed || startedAt > attributed.startedAt ||
+        (startedAt === attributed.startedAt && rollup.completed_at === attributed.rollup.completed_at &&
+          rollup.turn_id < attributed.rollup.turn_id)) {
+      attributed = candidate;
     }
-    sql += " AND turn_id <> ?";
-    args.push(rollup.turn_id);
   }
-  for (const rollup of db.prepare(sql + " ORDER BY completed_at DESC").iterate(...args)) {
+  if (since == null) {
+    const newest = db.prepare(sql + newestFirst + " LIMIT 1").get(...args);
+    if (!newest) return null;
+    rank(newest, attributedTurnStart(newest, rowsForTurn));
+    const ties = db.prepare(sql + " AND completed_at = ? AND turn_id <> ?");
+    for (const rollup of ties.iterate(...args, newest.completed_at, newest.turn_id)) {
+      rank(rollup, attributedTurnStart(rollup, rowsForTurn));
+    }
+    if (ambiguous || attributed.startedAt === newest.completed_at) return attributed ?? ambiguous;
+    sql += " AND completed_at >= ? AND completed_at < ?";
+    args.push(attributed.startedAt, newest.completed_at);
+  }
+  for (const rollup of db.prepare(sql + newestFirst).iterate(...args)) {
     if (attributed && rollup.completed_at < attributed.startedAt) break;
     if (since == null && ambiguous && rollup.completed_at < ambiguous.rollup.completed_at &&
         (!attributed || attributed.rollup.completed_at < ambiguous.rollup.completed_at)) break;
@@ -341,12 +353,7 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
     if (submitted && startsBeforeSubmit(startedAt, since, rows)) continue;
     if (prior && rollup.turn_id !== prior.turnId &&
         (startedAt == null || startedAt < since || (prior.startedAt != null && startedAt <= prior.startedAt))) continue;
-    const candidate = { rollup, startedAt };
-    if (startedAt == null) {
-      ambiguous ??= candidate;
-    } else if (!attributed || startedAt > attributed.startedAt) {
-      attributed = candidate;
-    }
+    rank(rollup, startedAt);
   }
   if (since != null || !ambiguous || !attributed) return attributed ?? ambiguous ?? null;
   return attributed.rollup.completed_at >= ambiguous.rollup.completed_at ? attributed : ambiguous;
