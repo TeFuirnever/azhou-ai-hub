@@ -183,14 +183,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const scope = { kind: "session", sessionId: "sess-a" };
   await current.commands.get(statusCommand)({ scope });
   assert.deepEqual(current.opened.at(-1), { id: "session-performance", scope: { sessionId: "sess-a" } });
-  await current.commands.get("open-performance")({ scope });
-  assert.deepEqual(current.opened.at(-1), { id: "session-performance", scope: { sessionId: "sess-a" } });
   for (const otherScope of [{ kind: "app" }, { kind: "workspace", workspace: "/workspace" }]) {
     const destination = { id: "dashboard", scope: otherScope.workspace ? { workspace: otherScope.workspace } : "app" };
     const opened = current.opened.length;
     await current.commands.get(statusCommand)({ scope: otherScope });
-    assert.deepEqual(current.opened.slice(opened), [destination]);
-    await current.commands.get("open-performance")({ scope: otherScope });
     assert.deepEqual(current.opened.slice(opened), [destination]);
     await current.commands.get("open-dashboard")({ scope: otherScope });
     assert.deepEqual(current.opened.slice(opened), [destination, destination]);
@@ -260,7 +256,17 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const sessionStart = fileURLToPath(new URL("../plugins/zcode/hooks/session-start.mjs", import.meta.url));
   execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
   assert.deepEqual(await panelRead("sess-a"), measured);
-  recordPrompt("sess-a", null, "prompt-submit");
+  addTurnUsage.run("sess-a", "turn-without-stop", 80, 120, 30, 200, 1, now - 50);
+  execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
+  const startup = await load("3.19.0", "sess-a");
+  const startupTool = startup.views.get("session-performance").tools.session_performance;
+  const startupReading = await startupTool.run({}, { view: { sessionId: "sess-a" } });
+  assert.equal(startupReading.state, "complete");
+  assert.equal(startupReading.outputTokens, 80);
+  assert.equal(startupReading.durationMs, null);
+  assert.equal(startupReading.effectiveTps, null);
+  db.prepare("DELETE FROM turn_usage WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-without-stop");
+  await recordPrompt("sess-a", null, "prompt-submit");
   const nextPrompt = readSessionState("sess-a").promptTs;
   addRequest.run("sess-a", 7, nextPrompt + 100, nextPrompt + 400, 50, "turn-3");
   const running = {
@@ -287,7 +293,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(await panelRead("sess-a"), { ...running, state: "unavailable" });
   const laterClock = t.mock.method(Date, "now", () => nextPrompt + 600);
   try {
-    recordPrompt("sess-a", null, "prompt-submit");
+    await recordPrompt("sess-a", null, "prompt-submit");
   } finally {
     laterClock.mock.restore();
   }
@@ -296,6 +302,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
   await current.switchTo("sess-a");
   assert.deepEqual(await panelRead("sess-a"), running);
+
+  const reopenedAfterPendingStop = await load("3.19.0", "sess-a");
+  const previous = reopenedAfterPendingStop.views.get("session-performance").tools.session_performance;
+  assert.deepEqual(await previous.run({}, { view: { sessionId: "sess-a" } }), running);
 
   addTurnUsage.run("sess-a", "turn-after-prompt", 999, 400, 0, 10, 1, nextPrompt + 700);
   addTurnUsage.run("sess-a", "turn-while-closed", 60, 120, 30, 200, 1, now - 150);

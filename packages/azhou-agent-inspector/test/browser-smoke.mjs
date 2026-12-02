@@ -532,6 +532,7 @@ const performanceHost = `<script>
   };
   window.fixture = {
     reads: () => reads,
+    locale: value => { window.zcode.locale = value; onSwitch(); },
     fail: value => { failPerformance = value; },
     hold: () => { delayNext = true; },
     readyToSwitch: () => Boolean(finishOld),
@@ -554,12 +555,24 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
         !select('[data-metric="cacheReadTokens"]').parentElement.hidden) {
       throw Error("The shared panel did not distinguish zero from unavailable");
     }
-    select("#open-dashboard").click();
     const fixture = frame.contentWindow.fixture;
+    if (frame.contentDocument.documentElement.lang !== "zh-CN") throw Error("Missing locale changed the Chinese fallback");
+    const details = select("#performance").parentElement;
+    details.open = true;
+    fixture.locale("en-GB");
+    if (frame.contentDocument.documentElement.lang !== "en-US" ||
+        select("#refresh").textContent !== "Refresh" || select("#open-dashboard").textContent !== "Session dashboard" ||
+        select("#duration-label").textContent !== "Turn duration (submit to finish)" ||
+        select('[data-metric="durationMs"]').textContent !== "2.0 s" ||
+        select(".rate").textContent !== "42.5 tok/s" || !details.open) {
+      throw Error("ZCode live locale change did not translate or retain the current reading");
+    }
+    select("#open-dashboard").click();
     await until(fixture.dashboard, "ZCode did not open the dashboard from the shared panel");
     fixture.fail(true);
     select("#refresh").click();
-    await until(() => select("#feedback").textContent.includes("刷新失败"), "ZCode did not report the database failure");
+    await until(() => select("#feedback").textContent === "Refresh failed. Showing the last reading.",
+      "ZCode did not report the database failure in English");
     if (select("#snapshot").hidden || select(".rate").textContent !== "42.5 tok/s") {
       throw Error("A failed ZCode read cleared the last available sample");
     }
@@ -576,7 +589,11 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     fixture.resolveOld();
     await until(() => !refresh.hasAttribute("aria-disabled"), "Refresh stayed unavailable after polling finished");
     refresh.click();
-    await until(() => select("#feedback").textContent === "已刷新。", "Manual refresh did not resume after polling");
+    await until(() => select("#feedback").textContent === "Refreshed.", "Manual refresh did not resume after polling");
+    fixture.locale("zh-TW");
+    if (frame.contentDocument.documentElement.lang !== "zh-CN" || select("#feedback").textContent !== "已刷新。") {
+      throw Error("ZCode did not relocalize its existing feedback");
+    }
     fixture.hold();
     refresh.click();
     await until(fixture.readyToSwitch, "ZCode did not call the native performance tool");

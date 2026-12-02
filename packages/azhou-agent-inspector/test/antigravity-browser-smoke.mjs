@@ -22,11 +22,15 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   frame.width = '320'; frame.height = '480'; frame.src = '/panel'; document.body.append(frame);
   idle.src = '/panel'; idle.hidden = true; document.body.append(idle);
   const send = value => frame.contentWindow.postMessage({jsonrpc:'2.0', ...value}, '*');
-  const token = 'a'.repeat(43);
+  let token = 'a'.repeat(43);
+  let unexpectedCalls = 0;
   let refreshId;
   let respond = 'complete';
   window.addEventListener('message', event => {
     const {method, id} = event.data || {};
+    if (method && (event.source === frame.contentWindow || event.source === idle.contentWindow) &&
+        method !== 'ui/initialize' && method !== 'ui/notifications/initialized' &&
+        !(event.source === frame.contentWindow && method === 'tools/call')) unexpectedCalls++;
     if (event.source === idle.contentWindow && method === 'ui/initialize') {
       idle.contentWindow.postMessage({jsonrpc:'2.0', id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}}, '*');
     }
@@ -54,6 +58,12 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     const element = selector => frame.contentDocument?.querySelector(selector);
     const metric = key => element('[data-metric=' + key + ']');
     const details = () => element('#performance').parentElement;
+    const instruction = '从当前对话请求「打开阿舟 Agent 工作台」后即可刷新。';
+    await wait(() => idle.contentDocument?.querySelector('#state')?.textContent === instruction &&
+      !idle.contentDocument.querySelector('#refresh').hidden, 'manual sidebar initial instructions');
+    const idleRefresh = idle.contentDocument.querySelector('#refresh');
+    idleRefresh.click();
+    if (!idleRefresh.disabled || unexpectedCalls) throw Error('unbound manual sidebar sent a request');
     await wait(() => element('#state')?.textContent === '本轮进行中，完成后可刷新。', 'running state');
     if (element('#snapshot').hidden !== true) throw Error('running leaked a timing');
     element('#refresh').click();
@@ -89,19 +99,29 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     await wait(() => !details().hidden, 'final fixture usage');
     respond = 'expired';
     element('#refresh').click();
-    await wait(() => element('#state').textContent.includes('在当前对话中重新调用'), 'expired binding recovery');
+    await wait(() => element('#state').textContent === instruction, 'expired binding recovery');
     if (!element('#refresh').disabled || !element('#snapshot').hidden || element('#feedback').textContent) {
       throw Error('expired binding kept refresh or timing active');
     }
-    await wait(() => idle.contentDocument?.querySelector('#state')?.textContent.includes('在当前对话中重新调用'),
-      'embedded panel without data did not leave its loading state', 460);
+    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:999000}}});
+    await new Promise(resolve => setTimeout(resolve, 50));
+    if (!element('#refresh').disabled || !element('#snapshot').hidden) throw Error('unbound result exposed data');
+    token = 'b'.repeat(43);
+    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':token}}});
+    await wait(() => !element('#refresh').disabled, 'trusted result after expiry');
+    respond = 'complete';
+    element('#refresh').click();
+    await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'trusted refresh after expiry');
+    if (unexpectedCalls || !idle.contentDocument.querySelector('#snapshot').hidden) {
+      throw Error('binding leaked into the manual sidebar');
+    }
   }
   run().then(() => document.querySelector('#result').dataset.result='pass')
     .catch(error => {const result=document.querySelector('#result'); result.dataset.result='fail'; result.textContent=error.message;});
 </script>`;
 const standalone = panel.replace('</body>', `<output id="result" data-result="pending"></output>
 <script>
-  const openedInHost = document.querySelector('#state').textContent.includes('请在 Antigravity 中打开工作台');
+  const openedInHost = document.querySelector('#state').textContent.includes('请在 Antigravity 当前对话中请求');
   const privatePanel = document.querySelector('#snapshot').hidden && document.querySelector('#refresh').hidden;
   document.querySelector('#result').dataset.result = openedInHost && privatePanel ? 'pass' : 'fail';
 </script></body>`);

@@ -58,16 +58,35 @@ export function updateSessionState(sid, patch) {
   return next;
 }
 
-export function recordPrompt(sid, cwd, source) {
+function validStop(stop, before) {
+  return Number.isFinite(stop?.promptTs) && Number.isFinite(stop.ts) &&
+    stop.promptTs < stop.ts && stop.ts <= before;
+}
+
+export async function recordPrompt(sid, cwd, source) {
   if (!sid) return;
   const now = Date.now();
   const fields = { sessionId: sid, cwd: cwd || null, ts: now, promptTs: now, source };
-  const previous = readSessionState(sid);
-  const stop = previous?.source === "stop" ? previous : previous?.priorStop;
-  const sameWorkspace = previous?.sessionId === sid && (previous.cwd ?? null) === fields.cwd;
-  const validStop = Number.isFinite(stop?.promptTs) && Number.isFinite(stop.ts) &&
-    stop.promptTs < stop.ts && stop.ts <= now;
-  const local = sameWorkspace && validStop
+  const matches = state => state?.sessionId === sid && (state.cwd ?? null) === fields.cwd;
+  let previous = readSessionState(sid);
+  let queryTurn;
+  if (matches(previous) && previous.source === "stop" && validStop(previous.priorStop, now)) {
+    try {
+      ({ queryTurn } = await import("../token-rate.mjs"));
+    } catch {}
+    previous = readSessionState(sid);
+  }
+  let stop = previous?.priorStop;
+  if (matches(previous) && previous.source === "stop" && validStop(previous, now)) {
+    if (!validStop(stop, now)) stop = previous;
+    else if (queryTurn) {
+      try {
+        const verified = queryTurn(sid, { workbench: { prompt: previous, before: now } });
+        if (verified.performance?.durationMs != null) stop = previous;
+      } catch {}
+    }
+  }
+  const local = matches(previous) && validStop(stop, now)
     ? { ...fields, priorStop: { promptTs: stop.promptTs, ts: stop.ts } }
     : fields;
   writeJson(sessionStateFile(sid), local);

@@ -37,13 +37,6 @@
           }
         },
         {
-          "id": "open-performance",
-          "title": {
-            "zh-CN": "打开会话性能面板",
-            "en-US": "Open session performance"
-          }
-        },
-        {
           "id": "open-dashboard",
           "title": {
             "zh-CN": "打开 TPS 监控面板",

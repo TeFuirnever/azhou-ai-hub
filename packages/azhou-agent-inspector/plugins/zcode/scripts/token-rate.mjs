@@ -256,6 +256,7 @@ function queryWorkbenchTurn(db, sid, { prompt, before }) {
   const aggregateInWindow = Number.isFinite(rollup.completed_at) &&
     rollup.completed_at > start && rollup.completed_at <= stop;
   if (prompt && ((!rowsInWindow && !aggregateInWindow) ||
+    (Number.isFinite(rollup.completed_at) && rollup.completed_at <= start) ||
     (Number.isFinite(rollup.started_at) && rollup.started_at < start))) return { turn };
 
   let durationMs = null;

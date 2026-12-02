@@ -24,7 +24,6 @@ SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 BOOT_MARKER = re.compile(r"[0-9a-f]{64}")
 MAX_STATE = 4096
 MAX_DURATION_NS = 24 * 60 * 60 * 1_000_000_000
-MAX_CLOCK_DRIFT_NS = 5 * 1_000_000_000
 LOCK_WAIT_SECONDS = 1.0
 USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_read_tokens")
 
@@ -181,16 +180,6 @@ def _completed(value: object) -> dict[str, object] | None:
     return result
 
 
-def _clock_elapsed(state, now, wall_now):
-    mono, wall = state.get("started_mono_ns"), state.get("started_wall_ns")
-    if type(mono) is not int or type(wall) is not int:
-        return None
-    elapsed = now - mono
-    if abs(elapsed - (wall_now - wall)) > MAX_CLOCK_DRIFT_NS:
-        return None
-    return elapsed
-
-
 def _usage_window(previous, invocation, now):
     started = previous.get("invocation_started_ns")
     data = previous.get("usage", {"completed": 0, "model_ns": 0,
@@ -212,7 +201,7 @@ def _observe_usage(descriptor, payload, session, previous, invocation, now):
     observed = usage.invocation_usage(payload, session)
     _lock(descriptor, write=True)
     current = _read(descriptor)
-    identity = ("state", "workspace", "boot", "started_wall_ns", "started_mono_ns", "invocation", "invocation_started_ns")
+    identity = ("state", "workspace", "boot", "started_mono_ns", "invocation", "invocation_started_ns")
     if any(current.get(key) != previous.get(key) for key in identity):
         return None
     data = _usage_window(current, invocation, now)
@@ -238,7 +227,7 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
         return
     if event == "Stop" and (payload.get("fullyIdle") is not True or payload.get("continuationActive") is not False):
         return
-    now, wall_now = time.monotonic_ns(), time.time_ns()
+    now = time.monotonic_ns()
     boot = _boot_marker()
     opening = event == "PreInvocation" and invocation == 0
     directory = descriptor = None
@@ -261,7 +250,7 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
         if opening:
             result = {"state": "ambiguous", "workspace": workspace_hash}
             if boot is not None:
-                result.update(boot=boot, started_wall_ns=wall_now, started_mono_ns=now)
+                result.update(boot=boot, started_mono_ns=now)
                 if not active:
                     result.update(state="running", invocation=0, invocation_started_ns=now)
         elif not active or previous.get("workspace") != workspace_hash:
@@ -284,13 +273,13 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                     return
                 previous = result
         else:
-            elapsed = _clock_elapsed(previous, now, wall_now)
+            elapsed = now - started
             if previous.get("state") == "ambiguous":
-                result = {"state": "unavailable"}
+                result = {"state": "unavailable", "workspace": workspace_hash}
             elif payload.get("terminationReason") != "NO_TOOL_CALL":
                 result = {"state": "interrupted", "workspace": workspace_hash}
-            elif elapsed is None or elapsed > MAX_DURATION_NS:
-                result = {"state": "unavailable"}
+            elif elapsed > MAX_DURATION_NS:
+                result = {"state": "unavailable", "workspace": workspace_hash}
             else:
                 result = {"state": "complete", "workspace": workspace_hash,
                           "durationMs": round(elapsed / 1_000_000)}
@@ -306,7 +295,7 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                                    "outputTokensPerSecond": performance(
                                        output=data["output_tokens"], model_ns=data["model_ns"]
                                    )["outputTokensPerSecond"]})
-        if (result is not previous and result["state"] in {"running", "interrupted"}
+        if (result is not previous and result["state"] != "complete"
                 and previous.get("workspace") == workspace_hash):
             prior = _completed(previous if previous.get("state") == "complete" else previous.get("lastCompleted"))
             if prior is not None:
@@ -341,22 +330,19 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
             if completed is None:
                 raise OSError("invalid completed state")
             return completed
+        prior = _completed(value.get("lastCompleted"))
         if state == "running":
-            wall, mono = value.get("started_wall_ns"), value.get("started_mono_ns")
-            if type(wall) is not int or type(mono) is not int:
+            mono = value.get("started_mono_ns")
+            if type(mono) is not int and prior is None:
                 raise OSError("invalid running state")
             boot = _boot_marker()
-            if boot is None or value.get("boot") != boot:
-                return {"state": "unavailable"}
-            elapsed = _clock_elapsed(value, time.monotonic_ns(), time.time_ns())
-            if elapsed is None or not 0 <= elapsed <= MAX_DURATION_NS:
-                return {"state": "unavailable"}
-        if state in {"running", "interrupted"}:
-            result = {"state": state}
-            prior = _completed(value.get("lastCompleted"))
-            if prior is not None:
-                result["lastCompleted"] = prior
-            return result
+            if (boot is None or value.get("boot") != boot or type(mono) is not int
+                    or not 0 <= time.monotonic_ns() - mono <= MAX_DURATION_NS):
+                state = "unavailable"
+        result = {"state": "unavailable" if state == "ambiguous" else state}
+        if prior is not None:
+            result["lastCompleted"] = prior
+        return result
     except (ValueError, TypeError, NotImplementedError, RecursionError):
         pass
     except OSError as error:

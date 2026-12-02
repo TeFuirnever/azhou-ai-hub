@@ -205,15 +205,10 @@ class AntigravityTimingTest(unittest.TestCase):
         metrics.record(event, home=self.home)
         self.assertEqual({"state": "running"}, metrics.snapshot(SESSION, home=self.home))
 
-    def test_cancel_and_clock_discontinuity_do_not_report_completed_timing(self):
+    def test_cancel_does_not_report_completed_timing(self):
         self.start()
         self.stop(terminationReason="USER_CANCELED")
         self.assertEqual({"state": "interrupted"}, metrics.snapshot(SESSION, home=self.home))
-        with mock.patch.object(metrics.time, "time_ns", side_effect=[10_000_000_000, 60_000_000_000]), \
-             mock.patch.object(metrics.time, "monotonic_ns", side_effect=[20_000_000_000, 21_000_000_000]):
-            self.start()
-            self.stop()
-        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
 
     def test_new_boot_can_replace_running_and_ambiguous_state(self):
         for old_state in ("running", "ambiguous"):
@@ -234,7 +229,7 @@ class AntigravityTimingTest(unittest.TestCase):
                 self.boot_marker.return_value = "c" * 64
                 self.assertEqual({"state": "complete", "durationMs": 1500}, metrics.snapshot(SESSION, home=self.home))
 
-    def test_clock_steps_do_not_reset_overlap_or_complete_a_turn(self):
+    def test_same_boot_elapsed_ignores_clock_steps_but_rejects_overlap(self):
         second = 1_000_000_000
         for jump in (-60, 60):
             with self.subTest(jump=jump):
@@ -249,13 +244,29 @@ class AntigravityTimingTest(unittest.TestCase):
                         self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
                     self.stop()
                 self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
-                with mock.patch.object(metrics.time, "time_ns", side_effect=[103 * second, (104 + jump) * second]), \
-                     mock.patch.object(metrics.time, "monotonic_ns", side_effect=[13 * second, 14 * second]):
+                with mock.patch.object(metrics.time, "time_ns", side_effect=[103 * second, (105 + jump) * second]), \
+                     mock.patch.object(metrics.time, "monotonic_ns", side_effect=[13 * second, 15 * second]):
                     self.start()
                     self.stop()
-                with mock.patch.object(metrics.time, "time_ns", return_value=105 * second), \
-                     mock.patch.object(metrics.time, "monotonic_ns", return_value=15 * second):
-                    self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+                self.assertEqual({"state": "complete", "durationMs": 2000}, metrics.snapshot(SESSION, home=self.home))
+                path = next((self.home / ".cache").rglob("*.json"))
+                path.unlink()
+
+    def test_reboot_and_expired_timing_keep_the_verified_prior_turn(self):
+        self.start()
+        self.stop()
+        prior = metrics.snapshot(SESSION, home=self.home)
+        self.start()
+        self.boot_marker.return_value = "b" * 64
+        unavailable = {"state": "unavailable", "lastCompleted": prior}
+        self.assertEqual(unavailable, metrics.snapshot(SESSION, home=self.home))
+        self.start()
+        self.assertEqual({"state": "running", "lastCompleted": prior}, metrics.snapshot(SESSION, home=self.home))
+        with mock.patch.object(metrics.time, "monotonic_ns",
+                               return_value=metrics.time.monotonic_ns() + metrics.MAX_DURATION_NS + 1):
+            self.assertEqual(unavailable, metrics.snapshot(SESSION, home=self.home))
+            self.stop()
+        self.assertEqual(unavailable, metrics.snapshot(SESSION, home=self.home))
 
     def test_missing_boot_identity_and_legacy_records_fail_closed(self):
         self.start()

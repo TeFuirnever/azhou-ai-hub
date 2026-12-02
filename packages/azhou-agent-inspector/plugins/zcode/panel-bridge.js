@@ -1,6 +1,16 @@
-    document.querySelector("#duration-label").textContent = "整轮耗时（提交至结束）";
-    notices.unavailable = "本轮暂无完整的用量统计。";
     const host = window.zcode;
+    let hostLanguage;
+    function syncHostLanguage() {
+      const locale = host?.locale;
+      const next = !locale || /^zh(?:[-_]|$)/i.test(locale) ? "zh-CN" : "en-US";
+      if (next === hostLanguage) return false;
+      hostLanguage = next;
+      setPanelLanguage(next, next === "en-US"
+        ? { duration: "Turn duration (submit to finish)", unavailable: "Complete usage for this turn is unavailable." }
+        : { duration: "整轮耗时（提交至结束）", unavailable: "本轮暂无完整的用量统计。" });
+      return true;
+    }
+    syncHostLanguage();
     let ready = false;
     let nativePending = false;
     const canRefresh = () => ready && !nativePending;
@@ -28,7 +38,7 @@
         const result = await host.callTool("open_dashboard", {});
         if (!result?.structuredContent?.opened) throw Error("dashboard");
       } catch {
-        setFeedback("无法打开会话仪表盘，请重试。");
+        setFeedback("dashboardFailure");
       }
     });
     function scheduleRead() {
@@ -50,9 +60,14 @@
     if (host?.callTool) {
       host.ready().then(() => {
         ready = true;
+        syncHostLanguage();
         refresh.hidden = false;
         dashboard.hidden = false;
         host.subscribe?.(() => {
+          if (syncHostLanguage()) {
+            void read();
+            return;
+          }
           acceptSnapshot(null);
           refresh.disabled = nativePending;
           void read();

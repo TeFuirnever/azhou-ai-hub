@@ -28,7 +28,7 @@ async function main() {
     process.env.ZCODE_SESSION_ID ||
     process.env.CLAUDE_SESSION_ID ||
     "";
-  recordPrompt(sid, payload.cwd, "session-start");
+  await recordPrompt(sid, payload.cwd, "session-start");
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {

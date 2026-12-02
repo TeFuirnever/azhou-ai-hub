@@ -241,16 +241,16 @@ export async function activate(ctx) {
             }
             const stop = sameSession && prompt.source === "stop" ? prompt : null;
             const running = hasPrompt || (!stop && estimates.has(sessionId));
-            let state = running ? "running" : "unavailable";
-            if (!running) {
-              const summary = read(stop ?? priorStop);
-              if (summary.performance) {
-                return { state: "complete", ...summary.performance, contextUsagePercent: contextFor(sessionId) };
-              }
-              if (!summary.turn && !priorStop) state = "empty";
+            const current = !running && (stop || promptAt === undefined) ? read(stop) : null;
+            if (current?.performance) {
+              return { state: "complete", ...current.performance, contextUsagePercent: contextFor(sessionId) };
             }
-            if (priorStop && (running || stop)) read(priorStop, promptAt);
+            if (priorStop) read(priorStop, promptAt);
             if (promptAt !== undefined) read(null, promptAt);
+            if (!running && !stop && confirmed) {
+              return { ...confirmed.sample, contextUsagePercent: contextFor(sessionId) };
+            }
+            const state = running ? "running" : current?.turn || priorStop ? "unavailable" : "empty";
             return confirmed ? { state, lastCompleted: confirmed.sample } : { state };
           } catch (error) {
             ctx.log.warn("Could not read session performance", error);
@@ -298,19 +298,16 @@ export async function activate(ctx) {
       artwork: { run: readArtwork },
     },
   });
-  function openPerformance({ scope }) {
-    if (scope.kind === "session") return ctx.views.open("session-performance", { sessionId: scope.sessionId });
-  }
   function openDashboard({ scope }) {
     const target = scope.kind === "session" ? { sessionId: scope.sessionId }
       : scope.kind === "workspace" ? { workspace: scope.workspace }
         : "app";
     return ctx.views.open("dashboard", target);
   }
-  ctx.commands.register("open-performance", openPerformance);
   ctx.commands.register("open-dashboard", openDashboard);
   ctx.commands.register("open-workbench", input =>
-    input.scope.kind === "session" ? openPerformance(input) : openDashboard(input));
+    input.scope.kind === "session"
+      ? ctx.views.open("session-performance", { sessionId: input.scope.sessionId }) : openDashboard(input));
   ctx.workbench.onDidChange(({ sessions }) => {
     contextReadings.clear();
     return restoreVisible(sessions);
