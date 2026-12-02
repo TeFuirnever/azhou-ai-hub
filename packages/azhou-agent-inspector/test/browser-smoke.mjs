@@ -374,8 +374,9 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     await until(() => wallpaper.naturalWidth > 0, "ZCode wallpaper did not load");
     const root = doc().documentElement;
     const startTheme = root.dataset.theme;
+    const scrollbarWidth = 16;
     const scrollbar = doc().createElement("style");
-    scrollbar.textContent = "html { scrollbar-gutter: stable; } html::-webkit-scrollbar { width: 16px; }";
+    scrollbar.textContent = "html { scrollbar-gutter: stable; } html::-webkit-scrollbar { width: " + scrollbarWidth + "px; }";
     doc().head.append(scrollbar);
     for (const theme of ["light", "dark"]) {
       if (root.dataset.theme !== theme) doc().getElementById("themeBtn").click();
@@ -387,6 +388,9 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
         frame.style.width = width + "px";
         for (const fontSize of ["100%", "200%"]) {
           root.style.fontSize = fontSize;
+          if (frame.contentWindow.innerWidth - root.clientWidth < scrollbarWidth) {
+            throw new Error("ZCode dashboard did not reserve scrollbar width at " + width + "px / " + fontSize + " / " + theme);
+          }
           if (root.scrollWidth > root.clientWidth + 1) {
             throw new Error("ZCode dashboard overflow at " + width + "px / " + fontSize + " / " + theme);
           }
@@ -402,6 +406,16 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
               directory.scrollWidth > directory.clientWidth + 1 ||
               (width === 240 && pathRange.getClientRects().length < 2)) {
             throw new Error("ZCode clipped the focused session path");
+          }
+          for (const id of ["dDurationLabel", "dCap"]) {
+            const label = doc().getElementById(id);
+            const column = label.parentElement.getBoundingClientRect();
+            const labelRange = doc().createRange();
+            labelRange.selectNodeContents(label);
+            const fragments = [...labelRange.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+            if (!fragments.length || fragments.some(rect => rect.left < column.left - 1 || rect.right > column.right + 1)) {
+              throw new Error("ZCode metric label " + id + " escaped its column at " + width + "px / " + fontSize + " / " + theme);
+            }
           }
           const duration = doc().querySelector("#dDuration").getBoundingClientRect();
           const rate = doc().querySelector(".hero .rate").getBoundingClientRect();
