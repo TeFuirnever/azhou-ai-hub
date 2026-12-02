@@ -435,6 +435,15 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(timedHistory.turn.totalMsEstimated, false);
   assert.equal(timedHistory.turn.tokPerSec, null);
   assert.equal((await panelRead(timedAggregateSid)).durationMs, 1500);
+  addRequest.run(timedAggregateSid, 70, now - 1000, now - 600, 100, "timed-native-turn");
+  await current.switchTo(timedAggregateSid);
+  assert.match(current.tooltips.get(timedAggregateSid), /总用时 1\.5 秒/);
+  const timedAfterDetail = (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: timedAggregateSid },
+  })).focusedSession.turn;
+  assert.equal(timedAfterDetail.totalMs, 1500);
+  assert.equal(timedAfterDetail.totalMsEstimated, false);
+  assert.equal((await panelRead(timedAggregateSid)).durationMs, 1500);
   runHookAt(stopHook, now + 900, "sess-measured-submit");
   const actualSubmit = await panelRead("sess-measured-submit");
   assert.equal(actualSubmit.state, "complete");
@@ -1164,6 +1173,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       if (successor === "stop") {
         const { pendingStop, ...expected } = stopped;
         assert.deepEqual(readSessionState(sid), { ...expected, priorStop: verified });
+      } else if (successor === "changed-stop") {
+        assert.deepEqual(readSessionState(sid), { ...beforeReconciliation, priorStop: verified });
       } else if (successor === "newer-submit" || recoveredSubmit) {
         assert.equal(beforeReconciliation.promptTs, now - 4500);
         assert.deepEqual(readSessionState(sid), { ...beforeReconciliation, priorStop: verified });
@@ -1173,7 +1184,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     } finally {
       clock.mock.restore();
     }
-    if (successor === "stop") {
+    if (successor === "stop" || successor === "changed-stop") {
       const interrupted = await panelRead(sid);
       assert.equal(interrupted.state, "interrupted");
       assert.equal(interrupted.lastCompleted.outputTokens, 63);
@@ -1300,6 +1311,79 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   await recordPrompt("sess-race", null, "session-start");
   assert.deepEqual(readSessionState("sess-race").priorStop, { submittedAt: now - 1000, ts: now - 400 });
 
+  function pauseBeforeVerification(sid, timestamp, resume) {
+    return worker(`
+      import fs from "node:fs";
+      import { DatabaseSync } from "node:sqlite";
+      import { recordPrompt } from ${moduleURL};
+      const prepare = DatabaseSync.prototype.prepare;
+      let paused = false;
+      DatabaseSync.prototype.prepare = function (...args) {
+        if (!paused) {
+          paused = true;
+          fs.writeSync(1, "verifying");
+          const wait = new Int32Array(new SharedArrayBuffer(4));
+          const deadline = performance.now() + 5000;
+          while (!fs.existsSync(${JSON.stringify(resume)})) {
+            if (performance.now() >= deadline) throw Error("resume signal missing");
+            Atomics.wait(wait, 0, 0, 2);
+          }
+        }
+        return prepare.apply(this, args);
+      };
+      Date.now = () => ${timestamp};
+      await recordPrompt(${JSON.stringify(sid)}, ${JSON.stringify(root)}, "prompt-submit");
+    `);
+  }
+
+  for (const olderFirst of [true, false]) {
+    const sid = olderFirst ? "sess-older-first" : "sess-newer-first";
+    const older = { submittedAt: now - 9500, ts: now - 8500 };
+    const newer = { submittedAt: now - 8000, ts: now - 7000 };
+    const submit = now - 6500;
+    const stop = now - 5500;
+    const olderResume = join(root, sid + "-older");
+    const newerResume = join(root, sid + "-newer");
+    writeFileSync(join(root, "sessions", sid + ".json"), JSON.stringify({
+      sessionId: sid, cwd: root, source: "stop", ...older,
+    }));
+    for (const [turnId, output, window] of [["older", 19, older], ["newer", 83, newer]]) {
+      addRequest.run(sid, output, window.submittedAt + 200, window.ts - 200, 100, turnId);
+      setLogicalId.run(turnId + "-request", sid, window.ts - 200);
+      addTurnUsage.run(sid, turnId, output, 100, 0, 100, 1, window.ts - 100);
+    }
+    db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, 'cancelled', ?, ?)")
+      .run(sid, "cancelled", submit + 100, stop - 100);
+    const olderWriter = pauseBeforeVerification(sid, newer.submittedAt, olderResume);
+    try {
+      assert.equal(String((await olderWriter.ready)[0]), "verifying");
+      runHookAt(stopHook, newer.ts, sid);
+      const newerWriter = pauseBeforeVerification(sid, submit, newerResume);
+      assert.equal(String((await newerWriter.ready)[0]), "verifying");
+      runHookAt(stopHook, stop, sid);
+      assert.deepEqual(readSessionState(sid).pendingStop, older);
+      const writers = [[olderWriter, olderResume, older], [newerWriter, newerResume, newer]];
+      if (!olderFirst) writers.reverse();
+      for (const [writer, resume, expected] of writers) {
+        writeFileSync(resume, "");
+        assert.equal((await writer.exit)[0], 0);
+        assert.deepEqual(readSessionState(sid).priorStop, olderFirst ? expected : newer);
+      }
+      const stopped = readSessionState(sid);
+      assert.equal(stopped.submittedAt, submit);
+      assert.equal(stopped.ts, stop);
+      assert.equal(stopped.pendingStop, undefined);
+      const interrupted = await panelRead(sid);
+      assert.equal(interrupted.state, "interrupted");
+      assert.equal(interrupted.lastCompleted.outputTokens, 83);
+      assert.equal(interrupted.lastCompleted.durationMs, 1000);
+      assert.equal(interrupted.lastCompleted.effectiveTps, 83);
+    } finally {
+      writeFileSync(olderResume, "");
+      writeFileSync(newerResume, "");
+    }
+  }
+
   addTurnUsage.run("sess-a", "turn-after-prompt", 999, 400, 0, 10, 1, nextPrompt + 700);
   db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
     .run(nextPrompt + 599, "sess-a", "turn-after-prompt");
@@ -1410,6 +1494,13 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(partialCounters.totalMs, 1800);
   assert.equal(partialCounters.totalMsEstimated, false);
   assert.equal(partialCounters.tokPerSec, 100);
+  const partialRate = (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: "sess-no-output" },
+  })).focusedSession.turn;
+  assert.equal(partialRate.requests, 2);
+  assert.equal(partialRate.rated, 1);
+  assert.equal(partialRate.tokPerSec, 100);
+  assert.equal(partialRate.requestDerived, undefined);
   const cli = fileURLToPath(new URL("../plugins/zcode/scripts/token-rate.mjs", import.meta.url));
   const { turn: legacyCounters } = JSON.parse(execFileSync(process.execPath, [cli, "--turn", "--json"], {
     env: { ...process.env, ZCODE_SESSION_ID: "sess-no-output" },

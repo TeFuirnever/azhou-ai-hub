@@ -515,7 +515,7 @@ function queryTurn(sessionId, opts = {}) {
       generated: rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0),
       generation_ms: ratedGenMs,
     }).generationTps : null);
-    const measuredMs = native && (!composerTotals || completed.matchedRequests || !items.length) ? native.durationMs : null;
+    const measuredMs = native?.durationMs ?? null;
     const totalMs = measuredMs ?? estimatedDuration(
       turnRows.map(row => measuredRequestStart(row) ?? row.first_token_at).filter(Number.isFinite)
         .reduce((earliest, start) => Math.min(earliest, start), Infinity),

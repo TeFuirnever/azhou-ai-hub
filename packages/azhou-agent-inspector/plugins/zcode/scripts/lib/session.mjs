@@ -128,6 +128,10 @@ function windowOf(stop) {
   return { submittedAt: stop.submittedAt, ts: stop.ts };
 }
 
+function sameWindow(a, b) {
+  return a && b ? a.submittedAt === b.submittedAt && a.ts === b.ts : a === b;
+}
+
 function carriedWindows(previous, before, verify) {
   const prior = validStop(previous?.priorStop, before) ? previous.priorStop : null;
   const waiting = validStop(previous?.pendingStop, before) ? previous.pendingStop : null;
@@ -184,25 +188,25 @@ async function reconcilePublishedTiming(file, retained, previous, before) {
     if (JSON.stringify(verified) === published) return;
     withStateWriter(file, () => {
       const current = readSessionState(retained.sessionId);
-      if (JSON.stringify(current) === published) {
-        writeJson(file, verified);
-      } else if (retained.source === "prompt-submit" && current?.source === "stop" &&
-          current.sessionId === retained.sessionId && (current.cwd ?? null) === retained.cwd &&
-          current.submittedAt === retained.promptTs && current.ts > retained.ts &&
-          JSON.stringify(current.priorStop) === JSON.stringify(retained.priorStop) &&
-          JSON.stringify(current.pendingStop) === JSON.stringify(retained.pendingStop)) {
-        writeJson(file, { ...current, ...windows });
-      } else {
-        const submittedAt = verifiedSubmitAt(current);
-        const prior = windows.priorStop;
-        if (current?.sessionId === retained.sessionId && (current.cwd ?? null) === retained.cwd &&
-            current.ts > retained.ts && submittedAt != null && submittedAt <= current.ts &&
-            submittedAt > (verifiedSubmitAt(retained) ?? retained.ts) &&
-            validStop(prior, submittedAt) && prior.ts < submittedAt &&
-            (!validStop(current.priorStop, submittedAt) || current.priorStop.ts < prior.ts)) {
-          writeJson(file, { ...current, priorStop: prior });
-        }
-      }
+      if (current?.sessionId !== retained.sessionId || (current.cwd ?? null) !== retained.cwd) return;
+      const unchanged = JSON.stringify(current) === published;
+      const submittedAt = verifiedSubmitAt(current);
+      const directStop = retained.source === "prompt-submit" && current.source === "stop" &&
+        current.submittedAt === retained.promptTs;
+      if (!unchanged && (current.ts <= retained.ts || submittedAt == null || submittedAt > current.ts ||
+          (!directStop && submittedAt <= (verifiedSubmitAt(retained) ?? retained.ts)))) return;
+
+      const cutoff = unchanged ? before : submittedAt;
+      const prior = windows.priorStop;
+      const promote = validStop(prior, cutoff) && (unchanged || prior.ts < cutoff) &&
+        (!validStop(current.priorStop, cutoff) || current.priorStop.ts < prior.ts);
+      const replacePending = unchanged || (directStop && sameWindow(current.priorStop, retained.priorStop) &&
+        sameWindow(current.pendingStop, retained.pendingStop));
+      const next = { ...current };
+      if (promote) next.priorStop = prior;
+      if (replacePending) next.pendingStop = windows.pendingStop;
+      else if (promote && sameWindow(current.pendingStop, prior)) delete next.pendingStop;
+      if (JSON.stringify(next) !== JSON.stringify(current)) writeJson(file, next);
     });
   } catch {}
 }

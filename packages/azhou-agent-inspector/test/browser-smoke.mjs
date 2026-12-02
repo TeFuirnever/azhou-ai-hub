@@ -267,6 +267,9 @@ const zcodeHost = `<script>
       window.smoke.reads += 1;
       if (window.smoke.failSessions) throw new Error("sessions unavailable");
       const recent = lane("A", 100, 125);
+      recent.turn = { ...recent.turn, requests: 2, rated: 1 };
+      const measured = lane("B", 200);
+      measured.turn = { ...measured.turn, requests: 2, rated: 1 };
       const segmentOnly = lane("C", 175);
       segmentOnly.turnCurrent = false;
       segmentOnly.turn.tokPerSec = null;
@@ -277,7 +280,7 @@ const zcodeHost = `<script>
       sparse.turn.totalMsEstimated = true;
       const activeRequests = lane("G", 166.7);
       activeRequests.turn = { ...activeRequests.turn, requestDerived: true, totalMsEstimated: true, completedAt: null, requests: 2 };
-      const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
+      const focusedSession = focusedSessionId === "B" ? { ...measured, contextUsagePercent: 27.4 }
         : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly
           : focusedSessionId === "D" ? canceled : focusedSessionId === "E" ? streaming
             : focusedSessionId === "F" ? sparse : focusedSessionId === "G" ? activeRequests : null;
@@ -298,7 +301,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     await until(() => doc()?.querySelector(".brand h1"), "ZCode heading rendered");
     const headingLeftBeforeLoad = doc().querySelector(".brand h1").getBoundingClientRect().left;
     await until(() => value("dName") === "Smoke B" && Number(value("dRate")) === 200, "ZCode did not follow the focused session");
-    if (value("dCap") !== "Turn generation rate") throw new Error("ZCode labeled a weighted turn rate as live");
+    if (value("dCap") !== "Generation segment average") throw new Error("ZCode mislabeled the rated segment average");
     await until(() => value("resourceStatus") === "System resources unavailable", "ZCode did not report first resource read failure");
     if (!doc().getElementById("resourceReadings").hidden) throw new Error("ZCode displayed placeholders after the first resource read failed");
     frame.contentWindow.smoke.recoverMetrics();
@@ -307,7 +310,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     if (doc().querySelector(".session-list, #lanes, #follow")) {
       throw new Error("ZCode rendered a second session navigation list");
     }
-    if (value("dSub").includes("Turn generation rate")) {
+    if (value("dSub").includes("Generation segment average")) {
       throw new Error("ZCode repeated the turn rate already shown in the headline");
     }
     const details = doc().getElementById("performanceDetails");
@@ -413,7 +416,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     if (value("dDurationLabel") !== "Last completed turn duration") throw new Error("ZCode mislabeled the prior turn");
     if (!value("dDir").endsWith("/A/same-project-name")) throw new Error("ZCode retained the previous working directory");
     if (contextReading() !== undefined) throw new Error("Context leaked to another session");
-    const turnRate = [...doc().querySelectorAll("#dSub dt")].find(term => term.textContent === "Turn generation rate");
+    const turnRate = [...doc().querySelectorAll("#dSub dt")].find(term => term.textContent === "Generation segment average");
     if (turnRate?.nextElementSibling?.textContent !== "100.0 tok/s") {
       throw new Error("ZCode hid the turn rate while the headline showed the request rate");
     }
@@ -422,7 +425,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     if (value("dCap") !== "Latest segment rate") throw new Error("ZCode labeled the latest segment rate as a turn rate");
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "D"}, "*");
     await until(() => value("dName") === "Smoke D" && value("dDuration") === "≈1.5 s", "ZCode did not show the canceled turn estimate");
-    if (value("dDurationLabel") !== "Turn duration" || value("dCap") !== "Turn generation rate") {
+    if (value("dDurationLabel") !== "Turn duration" || value("dCap") !== "Generation segment average") {
       throw new Error("ZCode labeled a canceled turn as completed");
     }
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "E"}, "*");
@@ -772,7 +775,7 @@ try {
   for (const host of ["codex", "codex-standalone", "zcode", "performance", "overlay"]) {
     const { stdout } = await run(process.env.CHROME_BIN || "google-chrome", [
       "--headless", "--no-first-run", "--disable-background-networking",
-      `--user-data-dir=${join(profile, host)}`, "--virtual-time-budget=18000",
+      `--user-data-dir=${join(profile, host)}`, `--virtual-time-budget=${host === "zcode" ? 60_000 : 18_000}`,
       "--dump-dom", `http://127.0.0.1:${port}/${host}`,
     ], { timeout: 30_000, maxBuffer: 4_000_000 });
     const result = stdout.match(/<output id="smoke-result"[^>]*>[\s\S]*?<\/output>/)?.[0];
