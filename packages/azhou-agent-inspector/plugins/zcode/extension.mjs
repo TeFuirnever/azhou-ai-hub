@@ -56,6 +56,11 @@ const english = {
 
 const copyForLocale = (locale) => /^zh(?:[-_]|$)/i.test(locale) ? chinese : english;
 
+function observedAfterRecord(record, stream) {
+  return stream?.requestId && (!record || ((record.source === "session-start" || record.source === "stop") &&
+    stream.observedAt > record.ts));
+}
+
 function turnActivity(record, stream, observed) {
   const stopped = record?.source === "stop";
   const submitted = record?.source === "prompt-submit";
@@ -153,36 +158,45 @@ export async function activate(ctx) {
     ctx.slots.update("tps", { text, tooltip }, sessionId ? { sessionId } : "app");
   }
 
-  function sessionActivity(sessionId, record) {
+  function sessionActivity(queryObservedTerminal, sessionId, record) {
     const stream = estimates.get(sessionId);
     const observed = observedStarts.get(sessionId);
     if (observed != null && record?.source === "prompt-submit" && record.ts > observed) {
       observedStarts.delete(sessionId);
       return turnActivity(record, stream, null);
     }
+    const terminal = observed == null ? null : queryObservedTerminal(sessionId, observed);
+    if (terminal) {
+      const newestStream = stream ?? finalRefreshes.get(sessionId)?.stream;
+      if (observedAfterRecord(record, newestStream) && newestStream.observedAt > terminal.completedAt) {
+        observedStarts.set(sessionId, newestStream.observedAt);
+        return turnActivity(record, stream, newestStream.observedAt);
+      }
+      if (terminal.status === "completed" && !stream) observedStarts.delete(sessionId);
+      return { ...turnActivity(record, null, null), terminal };
+    }
     return turnActivity(record, stream, observed);
   }
 
-  function readSummary(queryTurn, sessionId) {
+  function readSummary(queryTurn, queryObservedTerminal, sessionId) {
     const record = readTurnState(sessionId);
     const pending = finalRefreshes.get(sessionId)?.stream;
-    const { stopped, submitted, observed, streaming, cutoff } = sessionActivity(sessionId, record);
+    const { stopped, submitted, observed, streaming, cutoff, terminal } =
+      sessionActivity(queryObservedTerminal, sessionId, record);
     const matchedStop = pending && stopped && Number.isFinite(record.submittedAt) &&
       record.submittedAt <= pending.observedAt && pending.observedAt <= record.ts;
     const legacyPrompt = pending && !record?.source && cutoff != null;
-    const current = submitted || streaming || observed != null || Boolean(matchedStop || legacyPrompt);
+    const current = terminal ? terminal.status === "completed" && Boolean(matchedStop)
+      : submitted || streaming || observed != null || Boolean(matchedStop || legacyPrompt);
     const summary = queryTurn(sessionId, { current, cutoff, composer: true });
-    if (!streaming && observed != null && summary.turn?.completedAt >= observed) {
-      observedStarts.delete(sessionId);
-    }
     return { ...summary, current };
   }
 
   async function refreshStats(sessionId, refresh) {
     try {
-      const { queryTurn } = await import("./scripts/token-rate.mjs");
+      const { queryTurn, queryObservedTerminal } = await import("./scripts/token-rate.mjs");
       if (refresh && finalRefreshes.get(sessionId) !== refresh) return;
-      const summary = readSummary(queryTurn, sessionId);
+      const summary = readSummary(queryTurn, queryObservedTerminal, sessionId);
       if (refresh?.stream && summary.current && summary.turn) {
         if (refresh.turnId && refresh.turnId !== summary.turnId) {
           finalRefreshes.delete(sessionId);
@@ -254,18 +268,25 @@ export async function activate(ctx) {
           const sessionId = view?.sessionId;
           if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
           try {
-            const { queryTurn } = await import("./scripts/token-rate.mjs");
+            const { queryTurn, queryObservedTerminal } = await import("./scripts/token-rate.mjs");
             const local = readSessionState(sessionId, { strict: true });
             const record = local?.sessionId === sessionId ? local : null;
-            const { stopped, submitted, observed, streaming, cutoff } = sessionActivity(sessionId, record);
-            const running = submitted || streaming;
-            const before = running ? (record?.source === "session-start" ? observed : cutoff) : null;
+            const { stopped, submitted, observed, streaming, cutoff, terminal } =
+              sessionActivity(queryObservedTerminal, sessionId, record);
+            const interrupted = terminal && terminal.status !== "completed";
+            const running = !terminal && (submitted || streaming);
+            const before = interrupted ? terminal.completedAt
+              : running ? (record?.source === "session-start" ? observed : cutoff) : null;
             if (running && before == null) return { state: "running" };
             const windows = timingWindows(record);
             const summary = queryTurn(sessionId, { workbench: { windows, before } });
+            if (interrupted) {
+              return summary.performance
+                ? { state: "interrupted", lastCompleted: { state: "complete", ...summary.performance } }
+                : { state: "interrupted" };
+            }
             const awaitingObserved = !running && observed != null &&
               (!summary.turn || summary.turn.completedAt < observed);
-            if (!running && observed != null && !awaitingObserved) observedStarts.delete(sessionId);
             const pendingRun = awaitingObserved && (!stopped || record.ts < observed);
             const awaitingCurrent = stopped && cutoff != null &&
               (!summary.turn || summary.turn.completedAt < cutoff);
@@ -298,11 +319,11 @@ export async function activate(ctx) {
     tools: {
       sessions: {
         async run(_input, { view }) {
-          const { querySessions, queryTurn } = await import("./scripts/token-rate.mjs");
+          const { querySessions, queryTurn, queryObservedTerminal } = await import("./scripts/token-rate.mjs");
           const focusedSessionId = view.sessionId;
           const data = querySessions({ focusedSessionId });
           const detailSessionId = focusedSessionId ?? data.sessions[0]?.sessionId;
-          const detailSummary = detailSessionId ? readSummary(queryTurn, detailSessionId) : null;
+          const detailSummary = detailSessionId ? readSummary(queryTurn, queryObservedTerminal, detailSessionId) : null;
           const withLiveRate = (session) => {
             const saved = session.sessionId === detailSessionId ? detailSummary : summaries.get(session.sessionId);
             const estimate = saved?.current === false ? null : estimates.get(session.sessionId)?.rate;
@@ -359,10 +380,9 @@ export async function activate(ctx) {
         rate: hasRate ? rate : newRequest ? undefined : previous.rate,
         observedAt: newRequest ? Date.now() : previous.observedAt,
       };
-      if (newRequest && requestId) {
+      if (newRequest && !observedStarts.has(sessionId)) {
         const record = readTurnState(sessionId);
-        if ((!record || ((record.source === "session-start" || record.source === "stop") &&
-            stream.observedAt > record.ts)) && stream.observedAt > (observedStarts.get(sessionId) ?? -Infinity)) {
+        if (observedAfterRecord(record, stream)) {
           observedStarts.set(sessionId, stream.observedAt);
         }
       }

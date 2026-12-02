@@ -248,6 +248,21 @@ function measuredTurnDuration(db, sid, rollup, rows, windows) {
   return prior == null || prior <= window.submittedAt ? window.ts - window.submittedAt : null;
 }
 
+function queryObservedTerminal(sessionId, observedAt) {
+  const db = openDb();
+  try {
+    const columns = tableColumns(db, "turn_usage");
+    if (!["session_id", "turn_id", "status", "completed_at"].every(column => columns.has(column))) return null;
+    return db.prepare(
+      "SELECT status, completed_at AS completedAt FROM turn_usage WHERE session_id = ?" +
+      " AND completed_at >= ? AND turn_id IS NOT NULL AND status IN ('completed', 'canceled', 'cancelled', 'error')" +
+      " ORDER BY completed_at DESC LIMIT 1"
+    ).get(sessionId, observedAt) ?? null;
+  } finally {
+    db.close();
+  }
+}
+
 function queryWorkbenchTurn(db, sid, { windows = [], before }) {
   const turnColumns = tableColumns(db, "turn_usage");
   if (!["session_id", "turn_id", "status", "completed_at"].every(column => turnColumns.has(column))) return { turn: null };
@@ -786,4 +801,4 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
   }
 }
 
-export { query, queryTurn, querySessions, formatLine, formatTurnLine, formatTurnTable, buildTurnCard, fmtCompact, fmtNum };
+export { query, queryTurn, queryObservedTerminal, querySessions, formatLine, formatTurnLine, formatTurnTable, buildTurnCard, fmtCompact, fmtNum };

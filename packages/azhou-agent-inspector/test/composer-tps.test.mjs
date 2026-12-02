@@ -349,6 +349,14 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       input: JSON.stringify({ session_id: sessionId, cwd: root }),
     });
   }
+  async function streamAt(ts, sessionId, requestId) {
+    const clock = t.mock.method(Date, "now", () => ts);
+    try {
+      await current.generate(sessionId, "streaming", 40, requestId);
+    } finally {
+      clock.mock.restore();
+    }
+  }
   for (const sessionId of ["sess-missing-submit", "sess-startup-final-only", "sess-measured-submit"]) {
     const hasSubmit = sessionId === "sess-measured-submit";
     if (!hasSubmit) {
@@ -478,6 +486,65 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(settledFinal.turnCurrent, false);
   assert.equal(settledFinal.turn.totalOutput, 100);
   assert.equal(settledFinal.turn.totalMsEstimated, true);
+
+  const multiSid = "sess-observed-multi";
+  runHookAt(sessionStart, now - 10_000, multiSid);
+  addTurnUsage.run(multiSid, "observed-prior", 25, 100, 0, 100, 1, now - 8500);
+  await streamAt(now - 8000, multiSid, "observed-segment-a");
+  addRequest.run(multiSid, 90, now - 7800, now - 7100, 100, "observed-multi-turn");
+  setLogicalId.run("native-segment-a", multiSid, now - 7100);
+  await current.generate(multiSid, "final", 40, "observed-segment-a");
+  await streamAt(now - 6500, multiSid, "observed-segment-b");
+  assert.match(current.tooltips.get(multiSid), /本轮 1 段/);
+  const multiHistory = async () =>
+    (await dashboard.tools.sessions.run({}, { view: { sessionId: multiSid } })).focusedSession;
+  const partialMulti = await multiHistory();
+  assert.equal(partialMulti.turnCurrent, true);
+  assert.equal(partialMulti.turn.totalOutput, 90);
+  const runningMulti = await panelRead(multiSid);
+  assert.equal(runningMulti.state, "running");
+  assert.equal(runningMulti.lastCompleted.outputTokens, 25);
+  addRequest.run(multiSid, 60, now - 6200, now - 5200, 100, "observed-multi-turn");
+  setLogicalId.run("native-segment-b", multiSid, now - 5200);
+  await current.generate(multiSid, "final", 60, "observed-segment-b");
+  addTurnUsage.run(multiSid, "observed-multi-turn", 150, 200, 0, 100, 2, now - 5000);
+  await streamAt(now - 4200, multiSid, "observed-next-request");
+  assert.match(current.tooltips.get(multiSid), /本轮等待请求完成/);
+  assert.equal((await multiHistory()).turn, null);
+  const runningNext = await panelRead(multiSid);
+  assert.equal(runningNext.state, "running");
+  assert.equal(runningNext.lastCompleted.outputTokens, 150);
+
+  for (const status of ["cancelled", "canceled"]) {
+    const canceledSid = `sess-observed-${status}`;
+    runHookAt(sessionStart, now - 10_000, canceledSid);
+    addTurnUsage.run(canceledSid, "cancel-prior", 25, 100, 0, 100, 1, now - 8500);
+    await streamAt(now - 8000, canceledSid, "cancel-request");
+    addRequest.run(canceledSid, 55, now - 7800, now - 7100, 100, "cancel-turn");
+    await current.generate(canceledSid, "final", 55, "cancel-request");
+    assert.equal((await panelRead(canceledSid)).state, "running");
+    db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, ?, ?, ?)")
+      .run(canceledSid, "cancel-turn", status, now - 8050, now - 6900);
+    await current.switchTo(canceledSid);
+    assert.match(current.tooltips.get(canceledSid), /最近一轮 1 段/);
+    const interruptedHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: canceledSid } })).focusedSession;
+    assert.equal(interruptedHistory.turnCurrent, false);
+    assert.equal(interruptedHistory.turn.completedAt, null);
+    assert.equal(interruptedHistory.turn.totalOutput, 55);
+    assert.equal(interruptedHistory.turn.totalMsEstimated, true);
+    if (status === "cancelled") {
+      const interrupted = await panelRead(canceledSid);
+      assert.equal(interrupted.state, "interrupted");
+      assert.equal(interrupted.lastCompleted.outputTokens, 25);
+      assert.deepEqual(await panelRead(canceledSid), interrupted);
+    }
+    await streamAt(now - 6300, canceledSid, "after-cancel-request");
+    assert.match(current.tooltips.get(canceledSid), /本轮等待请求完成/);
+    const afterCancellation = await panelRead(canceledSid);
+    assert.equal(afterCancellation.state, "running");
+    assert.equal(afterCancellation.lastCompleted.outputTokens, 25);
+    assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
+  }
 
   const newerSid = "sess-measured-submit";
   const earlierStreamClock = t.mock.method(Date, "now", () => now - 20);
