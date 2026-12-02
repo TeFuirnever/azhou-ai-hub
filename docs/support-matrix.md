@@ -142,7 +142,7 @@ Later on 2026-12-02, the three managers installed 0.12.14 from revision `4356976
 
 Antigravity Desktop 2.36.0 subsequently exercised two entry points with revision `b56db44b`. The manual side-pane Plugins entry showed instructions with Refresh disabled, and a model-initiated call from a separate conversation opened a bound panel. [Antigravity user-profile verification](../evidence/azhou-agent-workbench-native-0.12.14-2026-12-02.md#antigravity-desktop-2360).
 
-The Codex and ZCode plugins share the same release version starting with 0.12.5. Each host updates the plugin through its native manager. Version 0.12.7 updates the visible name to Azhou Agent Workbench. The ZCode dashboard shows the host-selected session when opened for a session. To inspect a different session, switch to it in ZCode and open the dashboard from its composer.
+The Codex and ZCode plugins share the same release version starting with 0.12.5. Each host updates the plugin through its native manager. Version 0.12.7 updates the visible name to Azhou Agent Workbench. See the [Workbench guide](../packages/azhou-agent-inspector/README.md) for opening the ZCode history dashboard for a session.
 
 On 2026-11-25, both native managers installed 0.12.7 on the maintainer Mac. Isolated Codex App Server checks verified MCP resources and A/B/A session binding. Browser tests cover the two views, including ZCode host-selected and empty sessions, light and dark artwork and the narrow layout. The standalone ZCode dashboard and overlay tests use a disposable usage database.
 
