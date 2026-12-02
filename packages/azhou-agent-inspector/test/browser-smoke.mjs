@@ -271,8 +271,10 @@ const zcodeHost = `<script>
       segmentOnly.turnCurrent = false;
       segmentOnly.turn.tokPerSec = null;
       const canceled = { ...lane("D", 150), turnCurrent: false };
+      const streaming = { ...lane("E", 50, 125), requestRateEstimated: true };
       const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
-        : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly : focusedSessionId === "D" ? canceled : null;
+        : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly
+          : focusedSessionId === "D" ? canceled : focusedSessionId === "E" ? streaming : null;
       const result = { structuredContent: { sessions: [recent], total: 2, focusedSessionId, focusedSession } };
       if (window.smoke.hold) {
         window.smoke.hold = false;
@@ -290,6 +292,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     await until(() => doc()?.querySelector(".brand h1"), "ZCode heading rendered");
     const headingLeftBeforeLoad = doc().querySelector(".brand h1").getBoundingClientRect().left;
     await until(() => value("dName") === "Smoke B" && Number(value("dRate")) === 200, "ZCode did not follow the focused session");
+    if (value("dCap") !== "Turn generation rate") throw new Error("ZCode labeled a weighted turn rate as live");
     await until(() => value("resourceStatus") === "System resources unavailable", "ZCode did not report first resource read failure");
     if (!doc().getElementById("resourceReadings").hidden) throw new Error("ZCode displayed placeholders after the first resource read failed");
     frame.contentWindow.smoke.recoverMetrics();
@@ -416,6 +419,9 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     if (value("dDurationLabel") !== "Turn duration" || value("dCap") !== "Turn generation rate") {
       throw new Error("ZCode labeled a canceled turn as completed");
     }
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "E"}, "*");
+    await until(() => value("dName") === "Smoke E" && Number(value("dRate")) === 125, "ZCode did not use the host streaming rate");
+    if (value("dCap") !== "Live estimate") throw new Error("ZCode mislabeled the host streaming rate");
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "no-usage"}, "*");
     await until(() => value("dName") === "No session data" && value("dRate") === "—" && value("dDuration") === "—" &&
       !value("dDir") && !value("dModel") && value("cCum") === "--", "An empty session displayed stats from a different session");

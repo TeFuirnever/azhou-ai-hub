@@ -248,7 +248,7 @@ function measuredTurnDuration(db, sid, rollup, rows, windows) {
   return prior == null || prior <= window.submittedAt ? window.ts - window.submittedAt : null;
 }
 
-function queryObservedTerminal(sessionId, since, { submitted = false, stoppedAt } = {}) {
+function queryObservedTerminal(sessionId, since, { submitted = false } = {}) {
   const db = openDb();
   try {
     const columns = tableColumns(db, "turn_usage");
@@ -259,21 +259,20 @@ function queryObservedTerminal(sessionId, since, { submitted = false, stoppedAt 
       bounds += " AND (started_at IS NULL OR started_at >= ?)";
       args.push(since);
     }
-    if (stoppedAt != null) {
-      bounds += " AND completed_at <= ?";
-      args.push(stoppedAt);
-    }
+    const started = columns.has("started_at") ? "started_at" : "NULL";
+    const order = columns.has("started_at")
+      ? (submitted ? "started_at IS NULL, " : "") + "COALESCE(started_at, completed_at) DESC, " : "";
     return db.prepare(
-      "SELECT turn_id AS turnId, status, completed_at AS completedAt FROM turn_usage WHERE session_id = ?" +
-      " AND completed_at >= ? AND turn_id IS NOT NULL AND status IN ('completed', 'canceled', 'cancelled', 'error')" +
-      bounds + " ORDER BY completed_at DESC LIMIT 1"
+      "SELECT turn_id AS turnId, status, " + started + " AS startedAt, completed_at AS completedAt FROM turn_usage WHERE session_id = ?" +
+      " AND completed_at >= ? AND turn_id IS NOT NULL AND status IN ('completed', 'cancelled', 'error')" +
+      bounds + " ORDER BY " + order + "completed_at DESC LIMIT 1"
     ).get(...args) ?? null;
   } finally {
     db.close();
   }
 }
 
-function queryWorkbenchTurn(db, sid, { windows = [], before, turnId }) {
+function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, preferStarted = false }) {
   const turnColumns = tableColumns(db, "turn_usage");
   if (!["session_id", "turn_id", "status", "completed_at"].every(column => turnColumns.has(column))) return { turn: null };
   const projection = optionalColumns(turnColumns,
@@ -290,7 +289,8 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId }) {
     bounds += " AND turn_id = ?";
     args.push(turnId);
   }
-  const rollup = db.prepare(aggregates + bounds + " ORDER BY completed_at DESC LIMIT 1").get(...args);
+  const order = preferStarted && turnColumns.has("started_at") ? "COALESCE(started_at, completed_at) DESC, " : "";
+  const rollup = db.prepare(aggregates + bounds + " ORDER BY " + order + "completed_at DESC LIMIT 1").get(...args);
   if (!rollup) return { turn: null };
 
   const modelColumns = tableColumns(db, "model_usage");
@@ -298,7 +298,7 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId }) {
     optionalColumns(modelColumns, ["logical_request_id", "started_at"])) : null;
   const rows = modelScope ? db.prepare(modelScope.scopeSql + " AND turn_id = ? ORDER BY completed_at ASC")
     .all(...modelScope.args, rollup.turn_id) : [];
-  const turn = { id: rollup.turn_id, completedAt: rollup.completed_at };
+  const turn = { id: rollup.turn_id, startedAt: rollup.started_at, completedAt: rollup.completed_at };
   const rowsBefore = before == null || rows.every(row => Number.isFinite(row.completed_at) && row.completed_at < before);
   const matchedRequests = rowsBefore && requestsMatchTurn(rows, rollup);
   const durationMs = modelScope && windows.length && (Number.isFinite(rollup.started_at) || matchedRequests)
@@ -332,17 +332,18 @@ function queryTurn(sessionId, opts = {}) {
       const winRows = db.prepare(scopeSql + " ORDER BY completed_at DESC LIMIT ?").all(...args, N);
       session = sessionAggregate(db, scopeSql, args, winRows.map((row) => toItem(row)).filter((i) => i.tokPerSec != null));
     }
-    let turnId;
+    let turnId = opts.composer ? opts.turnId : null;
     let turnRows = [];
+    const rowsForTurn = id => db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, id);
     try {
-      turnId = db.prepare("SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id IS NOT NULL" +
+      turnId ??= db.prepare("SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id IS NOT NULL" +
         " ORDER BY completed_at DESC LIMIT 1").get(sid)?.turn_id;
-      if (turnId) turnRows = db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, turnId);
+      if (turnId) turnRows = rowsForTurn(turnId);
     } catch {
       if (!opts.composer) return { sessionId: sid, turnId: null, turn: null, session };
     }
     const state = readTurnState(sid);
-    const cutoff = opts.current ? opts.cutoff ?? turnCutoff(state) : null;
+    const cutoff = opts.current && !(opts.composer && opts.turnId) ? opts.cutoff ?? turnCutoff(state) : null;
     const lastAt = turnRows.at(-1)?.completed_at;
     const staleRows = turnRows.length > 0 && cutoff && lastAt < cutoff;
     const windows = timingWindows(state);
@@ -350,12 +351,18 @@ function queryTurn(sessionId, opts = {}) {
       return { sessionId: sid, turnId: turnId ?? null, turn: null, session,
         ...(staleRows ? { noCurrentTurnData: true } : {}) };
     }
-    const completed = opts.composer || windows.length ? queryWorkbenchTurn(db, sid, { windows }) : null;
+    const completed = opts.composer || windows.length
+      ? queryWorkbenchTurn(db, sid, { windows, turnId: opts.composer ? opts.turnId : undefined, preferStarted: opts.composer })
+      : null;
     const nativeTurn = completed?.turn;
+    const rowStarts = opts.composer ? turnRows.map(measuredRequestStart).filter(Number.isFinite) : [];
+    const nativeIsNewer = nativeTurn && (Number.isFinite(nativeTurn.startedAt) && rowStarts.length
+      ? nativeTurn.startedAt >= rowStarts.reduce((first, start) => Math.min(first, start), Infinity)
+      : nativeTurn.completedAt >= lastAt);
     if (opts.composer && nativeTurn && (!cutoff || nativeTurn.completedAt >= cutoff) &&
-        (!turnRows.length || staleRows || nativeTurn.completedAt >= lastAt) && nativeTurn.id !== turnId) {
+        (!turnRows.length || staleRows || nativeIsNewer) && nativeTurn.id !== turnId) {
       turnId = nativeTurn.id;
-      turnRows = [];
+      turnRows = modelColumns.has("turn_id") ? rowsForTurn(turnId) : [];
     } else if (staleRows) {
       turnRows = [];
     }

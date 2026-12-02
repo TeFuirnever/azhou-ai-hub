@@ -203,9 +203,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
   addRequest.run("sess-history", 40, now - 7000, now - 6500, 100, "completed");
   addTurnUsage.run("sess-history", "completed", 40, 100, 0, 100, 1, now - 6400);
-  addRequest.run("sess-history", 15, now - 3000, now - 2500, 100, "canceled");
-  db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'canceled', ?, ?, ?, ?, ?, 0, ?, NULL)")
-    .run("sess-history", "canceled", 15, 100, 0, 100, 1, now - 2400);
+  addRequest.run("sess-history", 15, now - 3000, now - 2500, 100, "cancelled");
+  db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'cancelled', ?, ?, ?, ?, ?, 0, ?, NULL)")
+    .run("sess-history", "cancelled", 15, 100, 0, 100, 1, now - 2400);
   const historyReading = await panelRead("sess-history");
   assert.equal(historyReading.state, "complete");
   assert.equal(historyReading.outputTokens, 40);
@@ -525,7 +525,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal((await multiHistory()).turn, null);
   assert.equal((await panelRead(multiSid)).lastCompleted.outputTokens, 110);
 
-  for (const status of ["cancelled", "canceled"]) {
+  for (const status of ["cancelled", "error"]) {
     const canceledSid = `sess-observed-${status}`;
     runHookAt(sessionStart, now - 10_000, canceledSid);
     addTurnUsage.run(canceledSid, "cancel-prior", 25, 100, 0, 100, 1, now - 8500);
@@ -547,6 +547,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       assert.equal(interrupted.state, "interrupted");
       assert.equal(interrupted.lastCompleted.outputTokens, 25);
       assert.deepEqual(await panelRead(canceledSid), interrupted);
+      runHookAt(submitHook, now - 8200, canceledSid);
+      runHookAt(stopHook, now - 6700, canceledSid);
     }
     await streamAt(now - 6300, canceledSid, "after-cancel-request");
     assert.match(current.tooltips.get(canceledSid), /本轮等待请求完成/);
@@ -554,6 +556,20 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(afterCancellation.state, "running");
     assert.equal(afterCancellation.lastCompleted.outputTokens, 25);
     assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
+    if (status === "cancelled") {
+      addRequest.run(canceledSid, 64, now - 6000, now - 5600, 100, "after-cancel-turn");
+      setLogicalId.run("native-after-cancel", canceledSid, now - 5600);
+      addTurnUsage.run(canceledSid, "after-cancel-turn", 64, 100, 0, 100, 1, now - 5400);
+      await current.generate(canceledSid, "final", 60, "after-cancel-request");
+      for (let read = 0; read < 2; read++) {
+        const completed = await panelRead(canceledSid);
+        assert.equal(completed.state, "complete");
+        assert.equal(completed.outputTokens, 64);
+        const afterCancelHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: canceledSid } })).focusedSession;
+        assert.equal(afterCancelHistory.turn.totalOutput, 64);
+        assert.equal(afterCancelHistory.turn.completedAt, now - 5400);
+      }
+    }
   }
 
   for (const status of ["cancelled", "completed"]) {
@@ -567,6 +583,14 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     db.prepare("INSERT INTO turn_usage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(submittedSid, "submitted-turn", status, 55, 100, 0, 100, 1, 0, now - 5900, now - 6750);
     await current.generate(submittedSid, "final", 50, "submitted-request");
+    if (status === "completed") {
+      addRequest.run(submittedSid, 999, now - 7300, now - 5650, 100, "overlapping-prior");
+      addTurnUsage.run(submittedSid, "overlapping-prior", 999, 100, 0, 100, 1, now - 5600);
+      db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
+        .run(now - 7400, submittedSid, "overlapping-prior");
+      await current.switchTo(submittedSid);
+      assert.match(current.tooltips.get(submittedSid), /首字 0\.1 秒 · 总用时 ≈0\.6 秒/);
+    }
     const beforeStop = await panelRead(submittedSid);
     const terminalHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: submittedSid } })).focusedSession;
     assert.equal(terminalHistory.turnCurrent, false);
@@ -587,6 +611,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     } else {
       assert.equal(afterStop.outputTokens, 55);
       assert.equal(afterStop.durationMs, 1500);
+      const reopened = await load("3.19.0", submittedSid);
+      const reopenedPanel = reopened.views.get("session-performance").tools.session_performance;
+      assert.deepEqual(await reopenedPanel.run({}, { view: { sessionId: submittedSid } }), afterStop);
+      const stoppedHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: submittedSid } })).focusedSession;
+      assert.equal(stoppedHistory.turn.totalOutput, 55);
+      assert.equal(stoppedHistory.turn.totalMs, 1500);
     }
     runHookAt(submitHook, now - 5000, submittedSid);
     db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, ?, ?, ?)")

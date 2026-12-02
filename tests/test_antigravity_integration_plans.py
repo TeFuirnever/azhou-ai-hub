@@ -33,8 +33,10 @@ class AntigravityIntegrationPlanTest(unittest.TestCase):
         self.assertTrue((Path(result["plugin_root"]) / "plugin.json").is_file())
         self.assertEqual(64, len(result["source_lock_sha256"]))
         self.assertEqual("experimental", result["status"])
-        self.assertEqual(ROOT / "docs" / "support-matrix.md", Path(result["evidence"]))
-        self.assertTrue(Path(result["evidence"]).is_file())
+        self.assertTrue(Path(result["instructions"]).is_file())
+        self.assertIn("Controlled Desktop installation and invocation were observed for the recorded revision. "
+                      "Current installations and broader host coverage require separate verification.",
+                      result["limitations"])
         self.assertNotIn("observations", result)
 
 

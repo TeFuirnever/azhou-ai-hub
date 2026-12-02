@@ -234,7 +234,7 @@
             <dd id="dDuration">—</dd>
           </div>
           <div>
-            <dt id="dCap" data-i18n="turnRate">本轮即时速率</dt>
+            <dt id="dCap" data-i18n="turnGenerationRate">整轮生成均速</dt>
             <dd class="rate"><span class="big" id="dRate">—</span><span id="dRateUnit" hidden> tok/s</span></dd>
           </div>
         </dl>
@@ -307,8 +307,6 @@ const translations = {
     waiting: "等待数据…",
     active: "活跃",
     idle: "空闲",
-    turnRate: "本轮即时速率",
-    lastTurnRate: "最近完成轮次速率",
     turnGenerationRate: "整轮生成均速",
     segmentRate: "最近一段速率",
     liveRateEstimate: "流式估算",
@@ -361,8 +359,6 @@ const translations = {
     waiting: "Waiting for data…",
     active: "Active",
     idle: "Idle",
-    turnRate: "Current turn rate",
-    lastTurnRate: "Last completed turn rate",
     turnGenerationRate: "Turn generation rate",
     segmentRate: "Latest segment rate",
     liveRateEstimate: "Live estimate",
@@ -425,13 +421,12 @@ const hhmmss = (t) => new Date(t).toLocaleTimeString(language, { hourCycle: "h23
 const rate1 = (v) => (v == null ? "--" : Number(v).toFixed(1));
 const withUnit = (value, unit) => unit ? value + "<i>" + unit + "</i>" : String(value);
 
-function sessionRate(s, previousCompleted) {
+function sessionRate(s) {
   if (s.requestRate != null) {
     return { value: s.requestRate, label: s.requestRateEstimated ? "liveRateEstimate" : "segmentRate" };
   }
   if (s.turn?.tokPerSec != null) {
-    const label = previousCompleted ? "lastTurnRate" : s.turnCurrent === false ? "turnGenerationRate" : "turnRate";
-    return { value: s.turn.tokPerSec, label };
+    return { value: s.turn.tokPerSec, label: "turnGenerationRate" };
   }
   return { value: s.latest?.tokPerSec ?? null, label: "segmentRate" };
 }
@@ -511,7 +506,7 @@ function renderDetail(s) {
   st.className = "state " + (s.status === "generating" ? "gen" : s.status === "active" ? "act" : "idl");
   setText("dState", hasSession ? (copy[s.status] || s.status) : "");
   const previousCompleted = s.turnCurrent === false && Number.isFinite(s.turn?.completedAt);
-  const { value: r, label: rateLabel } = sessionRate(s, previousCompleted);
+  const { value: r, label: rateLabel } = sessionRate(s);
   const big = $("dRate");
   setText("dRate", r == null ? "—" : rate1(r));
   $("dRateUnit").hidden = r == null;

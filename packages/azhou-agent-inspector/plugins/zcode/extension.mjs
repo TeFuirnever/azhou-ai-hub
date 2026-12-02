@@ -160,27 +160,31 @@ export async function activate(ctx) {
 
   function sessionActivity(queryObservedTerminal, sessionId, record) {
     const stream = estimates.get(sessionId);
-    let observed = observedStarts.get(sessionId);
+    let window = observedStarts.get(sessionId);
+    let observed = window?.since;
     if (observed != null && record?.source === "prompt-submit" && record.ts > observed) {
       observedStarts.delete(sessionId);
+      window = null;
       observed = null;
     }
     const submittedAt = record?.source === "prompt-submit" ? record.promptTs
       : record?.source === "stop" && record.submittedAt < record.ts ? record.submittedAt : null;
     const since = observed ?? submittedAt;
-    const terminal = Number.isFinite(since) ? queryObservedTerminal(sessionId, since, {
+    const candidate = Number.isFinite(since) ? queryObservedTerminal(sessionId, since, {
       submitted: observed == null,
-      stoppedAt: observed == null && record.source === "stop" ? record.ts : null,
     }) : null;
+    const prior = window?.terminal;
+    const terminal = prior && candidate?.turnId !== prior.turnId &&
+      !(candidate?.startedAt > prior.completedAt) ? prior : candidate;
     if (terminal) {
       const newestStream = stream ?? finalRefreshes.get(sessionId)?.stream;
       if (observed != null && observedAfterRecord(record, newestStream) && newestStream.observedAt > terminal.completedAt) {
         const nextStart = terminal.completedAt + 1;
-        observedStarts.set(sessionId, nextStart);
+        observedStarts.set(sessionId, { since: nextStart });
         return turnActivity(record, stream, nextStart);
       }
-      if (terminal.status === "completed" && !stream) observedStarts.delete(sessionId);
-      return { ...turnActivity(record, null, null), terminal };
+      if (window) window.terminal = terminal;
+      return { ...turnActivity(record, null, observed), terminal };
     }
     return turnActivity(record, stream, observed);
   }
@@ -195,7 +199,7 @@ export async function activate(ctx) {
     const legacyPrompt = pending && !record?.source && cutoff != null;
     const current = terminal ? terminal.status === "completed" && Boolean(matchedStop)
       : submitted || streaming || observed != null || Boolean(matchedStop || legacyPrompt);
-    const summary = queryTurn(sessionId, { current, cutoff, composer: true });
+    const summary = queryTurn(sessionId, { current, cutoff, composer: true, turnId: terminal?.turnId });
     return { ...summary, current };
   }
 
@@ -282,12 +286,12 @@ export async function activate(ctx) {
               sessionActivity(queryObservedTerminal, sessionId, record);
             const interrupted = terminal && terminal.status !== "completed";
             const running = !terminal && (submitted || streaming);
-            const before = interrupted ? terminal.completedAt
+            const before = interrupted ? terminal.startedAt ?? (observed ?? turnCutoff(record) ?? terminal.completedAt)
               : running ? (record?.source === "session-start" ? observed : cutoff) : null;
             if (running && before == null) return { state: "running" };
             const windows = timingWindows(record);
-            const turnId = submitted && terminal?.status === "completed" ? terminal.turnId : undefined;
-            const summary = queryTurn(sessionId, { workbench: { windows, before, turnId } });
+            const turnId = terminal?.status === "completed" ? terminal.turnId : undefined;
+            const summary = queryTurn(sessionId, { workbench: { windows, before, turnId, preferStarted: true } });
             if (interrupted) {
               return summary.performance
                 ? { state: "interrupted", lastCompleted: { state: "complete", ...summary.performance } }
@@ -391,7 +395,7 @@ export async function activate(ctx) {
       if (newRequest && !observedStarts.has(sessionId)) {
         const record = readTurnState(sessionId);
         if (observedAfterRecord(record, stream)) {
-          observedStarts.set(sessionId, stream.observedAt);
+          observedStarts.set(sessionId, { since: stream.observedAt });
         }
       }
       estimates.set(sessionId, stream);
