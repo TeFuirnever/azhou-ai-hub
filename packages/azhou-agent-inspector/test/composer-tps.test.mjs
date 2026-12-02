@@ -688,10 +688,24 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   }
   addTurnUsage.run(legacyCompletionSid, "legacy-latest", 91, 100, 0, null, 1, now - 8500);
   const sqliteReads = t.mock.method(StatementSync.prototype, "all");
+  const rollupPlans = [];
+  const prepare = DatabaseSync.prototype.prepare;
+  const sqlitePlans = t.mock.method(DatabaseSync.prototype, "prepare", function (sql) {
+    const statement = prepare.call(this, sql);
+    const plan = prepare.call(this, "EXPLAIN QUERY PLAN " + sql);
+    if ([...plan.iterate()].some(step => /\b(?:SCAN|SEARCH) turn_usage\b/.test(step.detail))) {
+      const instructions = prepare.call(this, "EXPLAIN " + sql);
+      rollupPlans.push([...instructions.iterate()].map(step => step.opcode));
+    }
+    return statement;
+  });
   try {
     assert.equal((await panelRead(legacyCompletionSid)).outputTokens, 91);
     assert.ok(sqliteReads.mock.callCount() <= 6, "legacy refresh reads only the newest completion group");
+    assert.ok(rollupPlans.some(plan => plan.includes("Sort") && plan.includes("IdxLE")), "SQLite bounds the latest rollup sort");
+    assert.ok(rollupPlans.every(plan => !plan.includes("SorterSort")), "SQLite avoids sorting all legacy rollups");
   } finally {
+    sqlitePlans.mock.restore();
     sqliteReads.mock.restore();
   }
   const legacyCompletion = (await dashboard.tools.sessions.run({}, {
@@ -714,19 +728,54 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   })).focusedSession;
   runHookAt(submitHook, now - 7000, lateRequestSid);
   addRequest.run(lateRequestSid, 999, now - 6900, now - 5500, 100, "late-prior-request");
-  addTurnUsage.run(lateRequestSid, "late-prior-request", 999, 100, 0, 100, 1, now - 5400);
-  db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
-    .run(now - 7300, lateRequestSid, "late-prior-request");
+  addRequest.run(lateRequestSid, 777, now - 6950, now - 5700, 100, "other-prior-request");
+  const addRunning = db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at) VALUES (?, ?, 'running', ?)");
+  addRunning.run(lateRequestSid, "late-prior-request", now - 7300);
+  addRunning.run(lateRequestSid, "other-prior-request", now - 7500);
   await streamAt(now - 6800, lateRequestSid, "current-request");
   assert.match(current.tooltips.get(lateRequestSid), /本轮等待请求完成/);
   assert.equal((await readLateRequestHistory()).turn, null);
   assert.equal(readCurrentCli().noCurrentTurnData, true);
   assert.equal(queryTurn(lateRequestSid).turn.totalOutput, 999);
   addRequest.run(lateRequestSid, 42, now - 6700, now - 6000, 100, "current-request-turn");
+  setLogicalId.run("current-native-request", lateRequestSid, now - 6000);
   assert.equal((await readLateRequestHistory()).turn.totalOutput, 42);
   assert.equal(readCurrentCli().turn.totalOutput, 42);
   runHookAt(stopHook, now - 5300, lateRequestSid);
   assert.equal(readCurrentCli().turn.totalOutput, 42);
+  db.prepare("UPDATE turn_usage SET status = 'completed', completed_at = ?, output_tokens = ? WHERE session_id = ? AND turn_id = ?")
+    .run(now - 5400, 999, lateRequestSid, "late-prior-request");
+  const awaitingRollup = await panelRead(lateRequestSid);
+  assert.equal(awaitingRollup.state, "unavailable");
+  assert.equal(awaitingRollup.lastCompleted.outputTokens, 999);
+  addTurnUsage.run(lateRequestSid, "current-request-turn", 42, 100, 0, 100, 1, now - 5900);
+  const completedRequest = await panelRead(lateRequestSid);
+  assert.equal(completedRequest.state, "complete");
+  assert.equal(completedRequest.outputTokens, 42);
+  assert.equal(completedRequest.durationMs, 1700);
+  runHookAt(submitHook, now - 5200, lateRequestSid);
+  assert.deepEqual(readSessionState(lateRequestSid).priorStop, { submittedAt: now - 7000, ts: now - 5300 });
+
+  const observedStopSid = "sess-newer-stop-after-observed";
+  runHookAt(sessionStart, now - 10_000, observedStopSid);
+  await streamAt(now - 9000, observedStopSid, "observed-callback");
+  addTurnUsage.run(observedStopSid, "observed-turn", 21, 100, 0, 100, 1, now - 8000);
+  await current.generate(observedStopSid, "final", 30, "observed-callback");
+  assert.equal((await panelRead(observedStopSid)).outputTokens, 21);
+  runHookAt(submitHook, now - 7000, observedStopSid);
+  runHookAt(stopHook, now - 5000, observedStopSid);
+  addTurnUsage.run(observedStopSid, "newer-stopped-turn", 84, 100, 0, 300, 1, now - 5300);
+  await current.generate(observedStopSid, "final", 45, "newer-final-only");
+  assert.match(current.tooltips.get(observedStopSid), /首字 0\.3 秒/);
+  const newerStopped = await panelRead(observedStopSid);
+  assert.equal(newerStopped.state, "complete");
+  assert.equal(newerStopped.outputTokens, 84);
+  assert.equal(newerStopped.durationMs, null);
+  assert.deepEqual(await panelRead(observedStopSid), newerStopped);
+  const stoppedHistory = (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: observedStopSid },
+  })).focusedSession;
+  assert.equal(stoppedHistory.turn.totalOutput, 84);
 
   const newerSid = "sess-measured-submit";
   const earlierStreamClock = t.mock.method(Date, "now", () => now - 20);
@@ -845,10 +894,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     addTurnUsage.run(overlapSid, "earlier-start", 80, 100, 0, ttft, 1, now - 900);
     runHookAt(stopHook, now - 700, overlapSid);
     const overlapping = await panelRead(overlapSid);
-    assert.equal(overlapping.state, "complete");
-    assert.equal(overlapping.outputTokens, 80);
-    assert.equal(overlapping.durationMs, null);
-    assert.equal(overlapping.effectiveTps, null);
+    assert.equal(overlapping.state, ttft == null ? "complete" : "unavailable");
+    const sample = ttft == null ? overlapping : overlapping.lastCompleted;
+    assert.equal(sample.outputTokens, 80);
+    assert.equal(sample.durationMs, null);
+    assert.equal(sample.effectiveTps, null);
     for (const options of [{}, { composer: true }]) {
       const overlapEstimate = queryTurn(overlapSid, options).turn;
       assert.equal(overlapEstimate.totalMs, estimateMs);

@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { snapshot } from "./scripts/lib/collect-core.mjs";
-import { readSessionState, readTurnState, timingWindows, turnCutoff } from "./scripts/lib/session.mjs";
+import { readSessionState, readTurnState, timingWindows, turnCutoff, verifiedSubmitAt } from "./scripts/lib/session.mjs";
 import { performance } from "./workbench-performance.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
@@ -162,13 +162,12 @@ export async function activate(ctx) {
     const stream = estimates.get(sessionId);
     let window = observedStarts.get(sessionId);
     let observed = window?.since;
-    if (observed != null && record?.source === "prompt-submit" && record.ts > observed) {
+    const submittedAt = verifiedSubmitAt(record);
+    if (observed != null && submittedAt != null && submittedAt > observed) {
       observedStarts.delete(sessionId);
       window = null;
       observed = null;
     }
-    const submittedAt = record?.source === "prompt-submit" ? record.promptTs
-      : record?.source === "stop" && record.submittedAt < record.ts ? record.submittedAt : null;
     const since = observed ?? submittedAt;
     const prior = window?.terminal;
     const candidate = Number.isFinite(since) ? queryObservedTerminal(sessionId, since, {
@@ -301,7 +300,7 @@ export async function activate(ctx) {
               (!summary.turn || summary.turn.completedAt < observed);
             const pendingRun = awaitingObserved && (!stopped || record.ts < observed);
             const awaitingCurrent = stopped && cutoff != null &&
-              (!summary.turn || summary.turn.completedAt < cutoff);
+              (!summary.turn || summary.turn.completedAt < cutoff || (cutoff === verifiedSubmitAt(record) && !terminal));
             if (!summary.performance) {
               return { state: running || pendingRun ? "running" : awaitingCurrent || awaitingObserved || windows.length ? "unavailable" : "empty" };
             }

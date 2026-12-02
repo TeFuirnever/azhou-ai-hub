@@ -128,6 +128,12 @@ function windowOf(stop) {
   return { submittedAt: stop.submittedAt, ts: stop.ts };
 }
 
+export function verifiedSubmitAt(state) {
+  if (state?.source === "prompt-submit" && Number.isFinite(state.promptTs)) return state.promptTs;
+  if (state?.source === "stop" && Number.isFinite(state.submittedAt) && state.submittedAt < state.ts) return state.submittedAt;
+  return null;
+}
+
 export function turnCutoff(state) {
   if (!state) return null;
   if (state.source === "session-start") return state.ts;
@@ -181,7 +187,9 @@ export async function recordPrompt(sid, cwd, source) {
   try {
     const { queryTurn } = await import("../token-rate.mjs");
     const verified = [stopped, waiting].find(stop => stop &&
-      queryTurn(sid, { workbench: { windows: [stop], before: stop.ts + 1 } })
+      queryTurn(sid, { workbench: {
+        windows: [stop], since: stop.submittedAt, before: stop.ts + 1, submitted: true, preferStarted: true,
+      } })
         .performance?.durationMs != null);
     if (!verified) return;
     withStateWriter(file, () => {

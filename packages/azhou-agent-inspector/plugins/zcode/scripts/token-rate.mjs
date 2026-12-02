@@ -9,7 +9,7 @@ const { DatabaseSync } = await import("node:sqlite");
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
-import { readGlobalState, globalSessionIdMatchingCwd, resolveSessionIdByCwd, readTurnState, timingWindows, turnCutoff } from "./lib/session.mjs";
+import { readGlobalState, globalSessionIdMatchingCwd, resolveSessionIdByCwd, readTurnState, timingWindows, turnCutoff, verifiedSubmitAt } from "./lib/session.mjs";
 import { performance } from "../workbench-performance.mjs";
 
 function readStatsConfig() {
@@ -250,7 +250,9 @@ function measuredTurnDuration(db, sid, rollup, rows, windows) {
 
 function attributedTurnStart(rollup, rowsForTurn) {
   const { started_at, completed_at } = rollup;
-  if (Number.isFinite(started_at) && started_at >= 0 && started_at <= completed_at) return started_at;
+  if (Number.isFinite(started_at) && started_at >= 0 &&
+      (completed_at == null || started_at <= completed_at)) return started_at;
+  if (completed_at == null) return null;
   const rows = rowsForTurn?.(rollup.turn_id) ?? [];
   if (!requestsMatchTurn(rows, rollup)) return null;
   let earliest = Infinity;
@@ -276,14 +278,17 @@ function startsBeforeSubmit(startedAt, submittedAt) {
 }
 
 function selectNativeRollup(db, sid, columns, rowsForTurn, {
-  terminal = false, since, submitted = false, prior, before, turnId, preferStarted = false,
+  status = "completed", since, submitted = false, prior, before, turnId, preferStarted = false,
 } = {}) {
   if (!["session_id", "turn_id", "status", "completed_at"].every(column => columns.has(column))) return null;
   const projection = optionalColumns(columns,
     [...TURN_TOTALS, "time_to_first_token_ms", "model_request_count", "started_at", "completed_at"]);
   let sql = "SELECT turn_id, status, " + projection + " FROM turn_usage" +
-    " WHERE session_id = ? AND turn_id IS NOT NULL AND completed_at IS NOT NULL" +
-    (terminal ? " AND status IN ('completed', 'cancelled', 'error')" : " AND status = 'completed'");
+    " WHERE session_id = ? AND turn_id IS NOT NULL";
+  if (status != null) {
+    sql += " AND completed_at IS NOT NULL" + (status === "terminal"
+      ? " AND status IN ('completed', 'cancelled', 'error')" : " AND status = 'completed'");
+  }
   const args = [sid];
   if (since != null) {
     sql += " AND completed_at >= ?";
@@ -297,14 +302,27 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
     sql += " AND turn_id = ?";
     args.push(turnId);
   }
-  const query = db.prepare(sql + " ORDER BY completed_at DESC" + (preferStarted ? "" : " LIMIT 1"));
-  if (!preferStarted) {
-    const rollup = query.get(...args);
-    return rollup ? { rollup, startedAt: rollup.started_at } : null;
-  }
   let attributed;
   let ambiguous;
-  for (const rollup of query.iterate(...args)) {
+  if (!preferStarted || since == null) {
+    const rollup = db.prepare(sql + " ORDER BY completed_at DESC LIMIT 1").get(...args);
+    if (!rollup) return null;
+    if (!preferStarted) return { rollup, startedAt: rollup.started_at };
+    const startedAt = attributedTurnStart(rollup, rowsForTurn);
+    if (turnId != null) return { rollup, startedAt };
+    if (startedAt == null) {
+      ambiguous = { rollup, startedAt };
+      sql += " AND completed_at = ?";
+      args.push(rollup.completed_at);
+    } else {
+      attributed = { rollup, startedAt };
+      sql += " AND completed_at >= ?";
+      args.push(startedAt);
+    }
+    sql += " AND turn_id <> ?";
+    args.push(rollup.turn_id);
+  }
+  for (const rollup of db.prepare(sql + " ORDER BY completed_at DESC").iterate(...args)) {
     if (attributed && rollup.completed_at < attributed.startedAt) break;
     if (since == null && ambiguous && rollup.completed_at < ambiguous.rollup.completed_at &&
         (!attributed || attributed.rollup.completed_at < ambiguous.rollup.completed_at)) break;
@@ -330,7 +348,7 @@ function queryObservedTerminal(sessionId, since, { submitted = false, prior } = 
     if (!["session_id", "turn_id", "status", "completed_at"].every(column => columns.has(column))) return null;
     const rowsForTurn = nativeRequestRows(db, sessionId, tableColumns(db, "model_usage"));
     const selected = selectNativeRollup(db, sessionId, columns, rowsForTurn, {
-      terminal: true, since, submitted, prior, preferStarted: true,
+      status: "terminal", since, submitted, prior, preferStarted: true,
     });
     if (!selected) return null;
     const { rollup, startedAt } = selected;
@@ -395,15 +413,12 @@ function queryTurn(sessionId, opts = {}) {
     }
     const state = readTurnState(sid);
     const cutoff = opts.current && !(opts.composer && opts.turnId) ? opts.cutoff ?? turnCutoff(state) : null;
-    const submitted = cutoff != null && (
-      (state?.source === "prompt-submit" && cutoff === state.promptTs) ||
-      (state?.source === "stop" && cutoff === state.submittedAt && cutoff < state.ts)
-    );
+    const submitted = cutoff != null && cutoff === verifiedSubmitAt(state);
     let staleRows = turnRows.length > 0 && cutoff != null && turnRows.at(-1).completed_at < cutoff;
     let turnColumns;
     const rollupForRequest = (id, rows) => selectNativeRollup(
       db, sid, turnColumns ??= tableColumns(db, "turn_usage"), () => rows,
-      { terminal: true, turnId: id, preferStarted: true }
+      { status: null, turnId: id, preferStarted: true }
     );
     let requestRollup;
     if (submitted && turnRows.length && !staleRows) {
