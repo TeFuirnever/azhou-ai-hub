@@ -17,11 +17,15 @@ from scripts.check_repository import (
     check_command_surface,
     check_fidelity_axis, check_azhou_description_brand,
     check_internal_skill_metadata,
+    check_skill_effect_artwork,
+    check_skill_frontmatter_name,
     check_skill_frontmatter_yaml,
     parse_skill_frontmatter,
     SkillFrontmatterError,
     check_integration_provenance_versions,
     check_invocation_axis,
+    check_invocation_composition_law,
+    check_skill_setup_contract,
     check_legacy_broadcast_delimiter,
     check_markdown_links,
     check_memory_credit_contract,
@@ -1190,6 +1194,175 @@ class PublicFilesWorktreeTest(unittest.TestCase):
             result = mock.Mock(stdout=b"present.md\0deleted.md\0")
             with mock.patch("scripts.check_repository.subprocess.run", return_value=result):
                 self.assertEqual([present], public_files(root))
+
+
+class SkillFrontmatterNameTest(unittest.TestCase):
+    def _seed_canonical_skills(self, root: Path, overrides: dict[str, str] | None = None) -> None:
+        from scripts.check_repository import INSTALLABLE_SKILL_PATHS, REPOSITORY_EXTENSION_SKILL_PATHS
+
+        overrides = overrides or {}
+        for rel in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            name = path.parent.name
+            text = overrides.get(
+                rel,
+                f"---\nname: {name}\ndescription: Azhou skill.\ninvocation: both\n---\n",
+            )
+            path.write_text(text, encoding="utf-8")
+
+    def test_live_repository_passes_frontmatter_name_parity(self) -> None:
+        self.assertEqual([], check_skill_frontmatter_name(ROOT))
+
+    def test_missing_and_mismatched_frontmatter_name_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._seed_canonical_skills(
+                root,
+                overrides={
+                    "skills/super-ask-azhou/SKILL.md": "---\ndescription: Azhou skill.\ninvocation: user-invoked orchestrator\n---\n",
+                    "skills/super-azhou-info/SKILL.md": "---\nname: super-wrong-name\ndescription: Azhou skill.\ninvocation: user-invoked orchestrator\n---\n",
+                },
+            )
+            errors = check_skill_frontmatter_name(root)
+            self.assertIn("skill frontmatter name missing: skills/super-ask-azhou/SKILL.md", errors)
+            self.assertIn(
+                "skill frontmatter name mismatch: skills/super-azhou-info/SKILL.md: super-wrong-name != super-azhou-info",
+                errors,
+            )
+
+
+class SkillEffectArtworkTest(unittest.TestCase):
+    def _seed_artwork(self, root: Path) -> None:
+        from scripts.check_repository import (
+            DEFERRED_EFFECT_ARTWORK_SKILLS,
+            FOUNDATION_SHARED_EFFECT_ARTWORK,
+            FOUNDATION_SKILL_NAMES,
+            INSTALLABLE_SKILL_PATHS,
+            REPOSITORY_EXTENSION_SKILL_PATHS,
+        )
+
+        shared = root / FOUNDATION_SHARED_EFFECT_ARTWORK
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        shared.write_bytes(b"png")
+        skills_assets = root / "assets" / "skills"
+        skills_assets.mkdir(parents=True, exist_ok=True)
+        for rel in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
+            name = Path(rel).parent.name
+            if name in FOUNDATION_SKILL_NAMES or name in DEFERRED_EFFECT_ARTWORK_SKILLS:
+                continue
+            (skills_assets / f"{name}-effect.png").write_bytes(b"png")
+
+    def test_live_repository_passes_effect_artwork_gate(self) -> None:
+        self.assertEqual([], check_skill_effect_artwork(ROOT))
+
+    def test_missing_effect_artwork_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._seed_artwork(root)
+            (root / "assets" / "skills" / "super-eli5-effect.png").unlink()
+            errors = check_skill_effect_artwork(root)
+            self.assertIn("skill effect artwork missing: assets/skills/super-eli5-effect.png", errors)
+
+    def test_deferred_skill_with_present_artwork_fails_self_cleaning_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._seed_artwork(root)
+            (root / "assets" / "skills" / "super-diagram-design-effect.png").write_bytes(b"png")
+            errors = check_skill_effect_artwork(root)
+            self.assertIn(
+                "deferred skill effect artwork now exists; remove from allowlist: super-diagram-design",
+                errors,
+            )
+
+
+class InvocationCompositionLawTest(unittest.TestCase):
+    def _write_skill(self, root: Path, rel: str, invocation: str, body: str, description: str = "Azhou skill.") -> None:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f"---\nname: {path.parent.name}\ndescription: {description}\ninvocation: {invocation}\n---\n{body}",
+            encoding="utf-8",
+        )
+
+    def test_live_repository_passes_invocation_composition_law(self) -> None:
+        self.assertEqual([], check_invocation_composition_law(ROOT))
+
+    def test_orchestrator_chaining_and_discipline_to_orchestrator_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_skill(root, "skills/super-azhou-info/SKILL.md", "user-invoked orchestrator", "# Info\n")
+            self._write_skill(
+                root,
+                "skills/super-ask-azhou/SKILL.md",
+                "user-invoked orchestrator",
+                "Routes users to super-azhou-info and super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-eli5/SKILL.md",
+                "user-invoked orchestrator",
+                "Call super-azhou-info next.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-brainstorming/SKILL.md",
+                "model-invoked discipline",
+                "Run super-eli5 to explain.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-diagram-design/SKILL.md",
+                "model-invoked discipline",
+                "Keep drawing standalone.\n",
+                description="Azhou skill. Non-overlapping contrast with super-eli5.",
+            )
+            errors = check_invocation_composition_law(root)
+            self.assertIn(
+                "invocation composition violation (user-invoked orchestrator -> user-invoked orchestrator): skills/super-eli5/SKILL.md: super-azhou-info",
+                errors,
+            )
+            self.assertIn(
+                "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
+                errors,
+            )
+            self.assertFalse(any("super-ask-azhou" in err for err in errors), errors)
+            self.assertFalse(any("super-diagram-design" in err for err in errors), errors)
+
+
+class SkillSetupContractTest(unittest.TestCase):
+    def test_live_repository_passes_setup_contract(self) -> None:
+        self.assertEqual([], check_skill_setup_contract(ROOT))
+
+    def test_missing_floor_missing_verify_and_missing_setup_for_js_script_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            no_floor = root / "skills" / "super-ask-azhou"
+            (no_floor / "references").mkdir(parents=True)
+            (no_floor / "references" / "setup.md").write_text("# Setup\nRun checks later.\n", encoding="utf-8")
+
+            no_verify = root / "skills" / "super-azhou-info"
+            (no_verify / "references").mkdir(parents=True)
+            (no_verify / "references" / "setup.md").write_text("# Setup\nRequires Python 3.11 or newer.\n", encoding="utf-8")
+
+            missing_setup = root / "skills" / "super-archify"
+            (missing_setup / "scripts").mkdir(parents=True)
+            (missing_setup / "SKILL.md").write_text("---\nname: super-archify\n---\n", encoding="utf-8")
+            (missing_setup / "scripts" / "render.mjs").write_text("console.log('ok');\n", encoding="utf-8")
+
+            errors = check_skill_setup_contract(root)
+            self.assertIn(
+                "skill setup reference missing runtime floor or dependency statement: skills/super-ask-azhou/references/setup.md",
+                errors,
+            )
+            self.assertIn(
+                "skill setup reference missing verification or smoke check guidance: skills/super-azhou-info/references/setup.md",
+                errors,
+            )
+            self.assertIn(
+                "skill with non-Python runtime scripts requires references/setup.md: skills/super-archify/SKILL.md",
+                errors,
+            )
 
 
 if __name__ == "__main__":

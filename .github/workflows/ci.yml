@@ -228,6 +228,8 @@ jobs:
         run: python benchmarks/super-excalidraw-diagram/ordinary-model-floor/benchmark.py check
       - name: Session Insights
         run: python benchmarks/super-session-insights/benchmark.py check
+      - name: Super Arch Doc
+        run: python benchmarks/super-arch-doc/run_case.py
 
   policy:
     name: Repository policy
