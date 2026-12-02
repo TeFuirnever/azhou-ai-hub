@@ -58,11 +58,16 @@ const copyForLocale = (locale) => /^zh(?:[-_]|$)/i.test(locale) ? chinese : engl
 
 function turnActivity(record, stream) {
   const stopped = record?.source === "stop";
-  const newer = stream?.requestId && (!record || (stopped && stream.observedAt > record.ts));
+  const submitted = record?.source === "prompt-submit";
+  const observed = stream?.requestId && (!record ||
+    ((stopped || record.source === "session-start") && stream.observedAt > record.ts))
+    ? stream.observedAt : null;
   return {
     stopped,
-    streaming: Boolean(stream && (!stopped || newer)),
-    cutoff: newer ? stream.observedAt : turnCutoff(record),
+    submitted,
+    observed,
+    streaming: Boolean(stream && (!stopped || observed != null)),
+    cutoff: observed ?? turnCutoff(record),
   };
 }
 
@@ -150,15 +155,20 @@ export async function activate(ctx) {
     ctx.slots.update("tps", { text, tooltip }, sessionId ? { sessionId } : "app");
   }
 
-  async function refreshStats(sessionId, current = false, refresh) {
+  async function refreshStats(sessionId, refresh) {
     try {
       const { queryTurn } = await import("./scripts/token-rate.mjs");
       if (refresh && finalRefreshes.get(sessionId) !== refresh) return;
       const stream = estimates.get(sessionId);
-      const activity = turnActivity(readTurnState(sessionId), stream ?? refresh?.stream);
-      if (stream) current = activity.streaming;
-      const summary = { ...queryTurn(sessionId, { current, cutoff: activity.cutoff, composer: true }), current };
-      if (refresh && summary.current && summary.turn) {
+      const pending = (refresh ?? finalRefreshes.get(sessionId))?.stream;
+      const record = readTurnState(sessionId);
+      const { stopped, submitted, observed, streaming, cutoff } = turnActivity(record, stream ?? pending);
+      const matchedStop = pending && stopped && Number.isFinite(record.submittedAt) &&
+        record.submittedAt <= pending.observedAt && pending.observedAt <= record.ts;
+      const legacyPrompt = pending && !record?.source && cutoff != null;
+      const current = submitted || (stream ? streaming : observed != null || Boolean(matchedStop || legacyPrompt));
+      const summary = { ...queryTurn(sessionId, { current, cutoff, composer: true }), current };
+      if (refresh?.stream && summary.current && summary.turn) {
         if (refresh.turnId && refresh.turnId !== summary.turnId) {
           finalRefreshes.delete(sessionId);
           return;
@@ -175,9 +185,9 @@ export async function activate(ctx) {
 
   const retryDelays = [200, 600, 1500];
   async function reconcileFinalStats(sessionId, refresh, attempt = 0) {
-    const summary = await refreshStats(sessionId, Boolean(refresh.stream), refresh);
+    const summary = await refreshStats(sessionId, refresh);
     if (finalRefreshes.get(sessionId) !== refresh) return;
-    const verified = summary?.current && summary.turn?.totalMs != null && !summary.turn.totalMsEstimated;
+    const verified = refresh.stream && summary?.current && summary.turn?.totalMs != null && !summary.turn.totalMsEstimated;
     if (verified || attempt === retryDelays.length) {
       finalRefreshes.delete(sessionId);
       return;
@@ -232,20 +242,24 @@ export async function activate(ctx) {
             const { queryTurn } = await import("./scripts/token-rate.mjs");
             const local = readSessionState(sessionId, { strict: true });
             const record = local?.sessionId === sessionId ? local : null;
-            const { stopped, streaming, cutoff } = turnActivity(record, estimates.get(sessionId));
-            const running = record?.source === "prompt-submit" || streaming;
-            const before = running ? cutoff : null;
+            const stream = estimates.get(sessionId);
+            const pending = finalRefreshes.get(sessionId)?.stream;
+            const { stopped, submitted, observed, streaming, cutoff } = turnActivity(record, stream ?? pending);
+            const running = submitted || Boolean(stream && streaming);
+            const before = running ? (record?.source === "session-start" ? observed : cutoff) : null;
             if (running && before == null) return { state: "running" };
             const windows = timingWindows(record);
             const summary = queryTurn(sessionId, { workbench: { windows, before } });
+            const awaitingObserved = !stream && observed != null &&
+              (!summary.turn || summary.turn.completedAt < observed);
             const awaitingCurrent = stopped && cutoff != null &&
               (!summary.turn || summary.turn.completedAt < cutoff);
             if (!summary.performance) {
-              return { state: running ? "running" : awaitingCurrent || windows.length ? "unavailable" : "empty" };
+              return { state: running || awaitingObserved ? "running" : awaitingCurrent || windows.length ? "unavailable" : "empty" };
             }
             const sample = { state: "complete", ...summary.performance };
-            if (running || awaitingCurrent) {
-              return { state: running ? "running" : "unavailable", lastCompleted: sample };
+            if (running || awaitingObserved || awaitingCurrent) {
+              return { state: running || awaitingObserved ? "running" : "unavailable", lastCompleted: sample };
             }
             return { ...sample, contextUsagePercent: contextFor(sessionId) };
           } catch (error) {
@@ -326,7 +340,7 @@ export async function activate(ctx) {
         observedAt: newRequest ? Date.now() : previous.observedAt,
       });
       show(sessionId);
-      return newRequest || (hasRate && previous.rate == null) ? refreshStats(sessionId, true) : undefined;
+      return newRequest || (hasRate && previous.rate == null) ? refreshStats(sessionId) : undefined;
     }
     estimates.delete(sessionId);
     if (!previous) summaries.delete(sessionId);

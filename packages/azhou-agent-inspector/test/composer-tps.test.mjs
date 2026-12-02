@@ -223,6 +223,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     ttftMs: 750, inputTokens: 200, cacheReadTokens: 50, cacheHitPercent: 25,
     outputTokens: 98, requests: 2, contextUsagePercent: undefined,
   });
+  const shortNativeTurn = queryTurn("sess-a", { composer: true }).turn;
+  assert.equal(shortNativeTurn.totalOutput, 98);
+  assert.equal(shortNativeTurn.tokPerSec, null);
   await panel.tools.open_dashboard.run(payload, { view: { sessionId: "sess-a" } });
   assert.deepEqual(current.opened.at(-1), { id: "dashboard", scope: { sessionId: "sess-a" } });
   const stateFile = join(root, "sessions", "sess-a.json");
@@ -346,13 +349,19 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     setLogicalId.run("idle-request", sessionId, now - 1000);
     addTurnUsage.run(sessionId, "idle-turn", 80, 100, 0, 200, 1, now - 600);
     if (sessionId === "sess-missing-submit") {
-      await current.generate(sessionId, "streaming", null, "idle-request");
+      const observed = t.mock.method(Date, "now", () => now - 500);
+      try {
+        await current.generate(sessionId, "streaming", null, "new-after-startup");
+      } finally {
+        observed.mock.restore();
+      }
       const runningAfterStartup = await panelRead(sessionId);
       assert.equal(runningAfterStartup.state, "running");
-      assert.equal(runningAfterStartup.lastCompleted.outputTokens, 25);
-    }
-    if (!hasSubmit) {
-      await current.generate(sessionId, "final", null, sessionId === "sess-missing-submit" ? "idle-request" : "callback-idle");
+      assert.equal(runningAfterStartup.lastCompleted.outputTokens, 80);
+      await current.generate(sessionId, "final", null, "new-after-startup");
+      assert.deepEqual(await panelRead(sessionId), runningAfterStartup);
+    } else if (!hasSubmit) {
+      await current.generate(sessionId, "final", null, "callback-idle");
       const warmAfterFinal = await panelRead(sessionId);
       assert.equal(warmAfterFinal.state, "complete");
       assert.equal(warmAfterFinal.outputTokens, 80);
@@ -458,15 +467,24 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(awaitingHistory.focusedSession.requestRateEstimated, false);
   await current.generate(newerSid, "streaming", 40, "newer-request");
   assert.match(current.tooltips.get(newerSid), /40\.0 tok\/s · 流式估算.*\n.*本轮等待请求完成/);
+  await current.generate(newerSid, "final", 60, "newer-request");
+  assert.deepEqual(await panelRead(newerSid), newerRunning);
+  await current.switchTo(newerSid);
+  const restoredPending = (await dashboard.tools.sessions.run({}, { view: { sessionId: newerSid } })).focusedSession;
+  assert.equal(restoredPending.turnCurrent, true);
+  assert.equal(restoredPending.turn, null);
+  assert.deepEqual(await panelRead(newerSid), newerRunning);
+  assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
   addRequest.run(newerSid, 120, now + 2000, now + 4000, 200, "newer-turn");
   addTurnUsage.run(newerSid, "newer-turn", 120, 100, 0, 200, 1, now + 4500);
-  await current.generate(newerSid, "final", 60, "newer-request");
-  runHookAt(stopHook, now + 5000, newerSid);
   const newer = await panelRead(newerSid);
   assert.equal(newer.state, "complete");
   assert.equal(newer.outputTokens, 120);
   assert.equal(newer.durationMs, null);
   assert.equal(newer.effectiveTps, null);
+  for (let attempt = 0; attempt < 100 && !current.tooltips.get(newerSid).includes("≈2.2 秒"); attempt++) {
+    await delay(25);
+  }
   assert.match(current.tooltips.get(newerSid), /本轮 1 段.*\n.*总用时 ≈2\.2 秒/);
   const newerHistoryView = await dashboard.tools.sessions.run({}, { view: { sessionId: newerSid } });
   assert.equal(newerHistoryView.focusedSession.turn.totalOutput, 120);
@@ -477,6 +495,30 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(turn.totalMs, 2200);
     assert.equal(turn.totalMsEstimated, true);
   }
+  runHookAt(stopHook, now + 5000, newerSid);
+  assert.deepEqual(await panelRead(newerSid), newer);
+
+  const activeSid = "sess-final-segment-active";
+  addRequest.run(activeSid, 40, now - 3600, now - 3300, 100, "before-submit");
+  runHookAt(submitHook, now - 3000, activeSid);
+  await current.generate(activeSid, "final", 50, "unobserved-request");
+  const activeHistory = async () =>
+    (await dashboard.tools.sessions.run({}, { view: { sessionId: activeSid } })).focusedSession;
+  assert.equal((await activeHistory()).turn, null);
+  addRequest.run(activeSid, 60, now - 2600, now - 2100, 100, "active-multi-request");
+  await current.switchTo(activeSid);
+  assert.match(current.tooltips.get(activeSid), /本轮 1 段/);
+  assert.equal((await activeHistory()).turnCurrent, true);
+  assert.equal((await panelRead(activeSid)).state, "running");
+  addRequest.run(activeSid, 140, now - 1200, now - 500, 100, "active-multi-request");
+  for (let attempt = 0; attempt < 100 && !current.tooltips.get(activeSid).includes("本轮 2 段"); attempt++) {
+    await delay(25);
+  }
+  assert.match(current.tooltips.get(activeSid), /本轮 2 段/);
+  const activeTurn = (await activeHistory()).turn;
+  assert.equal(activeTurn.totalOutput, 200);
+  assert.equal(activeTurn.totalMsEstimated, true);
+  assert.equal((await panelRead(activeSid)).state, "running");
 
   const legacySid = "sess-legacy-stop";
   const legacyWindow = { promptTs: now - 1_205_000, ts: now - 1000 };

@@ -326,10 +326,12 @@ function queryTurn(sessionId, opts = {}) {
     const segmentStats = !composerTotals || completed.matchedRequests;
     const rated = segmentStats ? items.filter((item, index) => item.tokPerSec != null &&
       (!composerTotals || hasGenerationTokens(turnRows[index]))) : [];
-    const ratedTokens = rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0);
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
     const lastAtMs = items.at(-1).completedAt;
-    const generationTps = performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps;
+    const generationTps = composerTotals ? composerTotals.generationTps : performance({
+      generated: rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0),
+      generation_ms: ratedGenMs,
+    }).generationTps;
     const measuredMs = native && segmentStats ? native.durationMs : null;
     const totalMs = measuredMs ?? estimatedDuration(
       turnRows.map(row => measuredRequestStart(row) ?? row.first_token_at).filter(Number.isFinite)
