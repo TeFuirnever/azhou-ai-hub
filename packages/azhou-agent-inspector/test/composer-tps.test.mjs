@@ -687,33 +687,25 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     addTurnUsage.run(legacyCompletionSid, `legacy-earlier-${i}`, 23, 100, 0, null, 1, now - 9000 - i);
   }
   addTurnUsage.run(legacyCompletionSid, "legacy-latest", 91, 100, 0, null, 1, now - 8500);
-  const { all, get, iterate } = StatementSync.prototype;
-  let deliveredRows = 0;
-  const sqliteReads = [
-    t.mock.method(StatementSync.prototype, "all", function (...args) {
-      const rows = all.apply(this, args);
-      deliveredRows += rows.length;
-      return rows;
-    }),
-    t.mock.method(StatementSync.prototype, "get", function (...args) {
-      const row = get.apply(this, args);
-      if (row) deliveredRows++;
-      return row;
-    }),
-    t.mock.method(StatementSync.prototype, "iterate", function* (...args) {
-      for (const row of iterate.apply(this, args)) {
-        deliveredRows++;
-        yield row;
-      }
-    }),
-  ];
-  try {
-    assert.equal((await panelRead(legacyCompletionSid)).outputTokens, 91);
-    assert.ok(sqliteReads.reduce((sum, read) => sum + read.mock.callCount(), 0) <= 12);
-    assert.ok(deliveredRows <= 64, "legacy refresh does not read the 128 older rollups");
-  } finally {
-    for (const read of sqliteReads) read.mock.restore();
+  async function legacyPanelCandidates(expectedOutput) {
+    const queries = [];
+    const reads = ["all", "get", "iterate"].map(method => {
+      const execute = StatementSync.prototype[method];
+      return t.mock.method(StatementSync.prototype, method, function (...args) {
+        if (/\bFROM turn_usage\b/i.test(this.sourceSQL)) queries.push([this.sourceSQL, args]);
+        return execute.apply(this, args);
+      });
+    });
+    try {
+      assert.equal((await panelRead(legacyCompletionSid)).outputTokens, expectedOutput);
+    } finally {
+      for (const read of reads) read.mock.restore();
+    }
+    return queries.map(([sql, args]) => db.prepare(sql).all(...args).map(row => row.turn_id));
   }
+  assert.deepEqual(await legacyPanelCandidates(91), [["legacy-latest"], []]);
+  const unbounded = db.prepare("SELECT turn_id FROM turn_usage WHERE session_id = ? ORDER BY completed_at DESC");
+  assert.equal(unbounded.all(legacyCompletionSid).length, 129);
   const legacyCompletion = (await dashboard.tools.sessions.run({}, {
     view: { sessionId: legacyCompletionSid },
   })).focusedSession;
@@ -722,7 +714,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addTurnUsage.run(legacyCompletionSid, "verified-tie", 73, 100, 0, null, 1, now - 8500);
   db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
     .run(now - 8600, legacyCompletionSid, "verified-tie");
-  assert.equal((await panelRead(legacyCompletionSid)).outputTokens, 73);
+  assert.deepEqual((await legacyPanelCandidates(73)).map(ids => ids.length), [1, 1]);
 
   const lateRequestSid = "sess-prior-request-after-submit";
   const legacyCli = fileURLToPath(new URL("../plugins/zcode/scripts/token-rate.mjs", import.meta.url));
@@ -733,8 +725,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     view: { sessionId: lateRequestSid },
   })).focusedSession;
   runHookAt(submitHook, now - 7000, lateRequestSid);
-  addRequest.run(lateRequestSid, 999, now - 6900, now - 5500, 300, "late-prior-request");
+  addRequest.run(lateRequestSid, 12, null, now - 7100, null, "late-prior-request");
+  addRequest.run(lateRequestSid, 987, null, now - 5500, null, "late-prior-request");
+  setLogicalId.run("early-native-request", lateRequestSid, now - 7100);
   setLogicalId.run("late-native-request", lateRequestSid, now - 5500);
+  addRequest.run(lateRequestSid, 1, null, now - 7200, null, "prior-by-completion");
+  addRequest.run(lateRequestSid, 10, null, now - 5550, null, "prior-by-completion");
   addRequest.run(lateRequestSid, 555, now - 6900, now - 5600, 400, "prior-without-rollup");
   addRequest.run(lateRequestSid, 777, now - 6950, now - 5700, null, "other-prior-request");
   const addRunning = db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at) VALUES (?, ?, 'running', ?)");
@@ -750,7 +746,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(readCurrentCli().turn.totalOutput, 42);
   runHookAt(stopHook, now - 5300, lateRequestSid);
   assert.equal(readCurrentCli().turn.totalOutput, 42);
-  addTurnUsage.run(lateRequestSid, "late-prior-request", 999, 200, 0, 300, 2, now - 5400);
+  addTurnUsage.run(lateRequestSid, "late-prior-request", 999, 200, 0, null, 2, now - 5400);
   const awaitingRollup = await panelRead(lateRequestSid);
   assert.equal(awaitingRollup.state, "unavailable");
   assert.equal(awaitingRollup.lastCompleted.outputTokens, 999);

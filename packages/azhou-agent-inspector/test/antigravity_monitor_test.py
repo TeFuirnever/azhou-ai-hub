@@ -433,23 +433,37 @@ class AntigravityTimingTest(unittest.TestCase):
             stopped.result(timeout=2)
         self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])
 
-    def test_refresh_rejects_corrupt_state_and_recovers_after_repair(self):
-        self.start()
-        self.stop()
+    def test_open_and_refresh_accept_legacy_empty_state_but_reject_corruption(self):
+        directory, descriptor = metrics._file(self.home, SESSION, write=True, create=True)
+        os.close(descriptor)
+        os.close(directory)
         state = next((self.home / ".cache").rglob("*.json"))
-        intact = state.read_bytes()
-        token = server.issue_refresh_token(SESSION)
-        self.addCleanup(server.refresh_tokens.pop, token, None)
-        refresh = {"name": "refresh_session", "arguments": {"token": token}}
+        launch = {"name": server.TOOL, "arguments": {}, "_meta": {
+            "antigravity.google/conversation_id": SESSION,
+            "antigravity.google/root_conversation_id": SESSION,
+        }}
         with mock.patch.object(metrics, "_state_home", return_value=self.home):
+            empty = server.dispatch("tools/call", launch)
+            self.assertNotIn("isError", empty)
+            self.assertEqual({"state": "unavailable"}, empty["structuredContent"])
+            token = empty["_meta"]["azhou/refresh_token"]
+            self.addCleanup(server.refresh_tokens.pop, token, None)
+            refresh = {"name": "refresh_session", "arguments": {"token": token}}
+            refreshed = server.dispatch("tools/call", refresh)
+            self.assertNotIn("isError", refreshed)
+            self.assertEqual({"state": "unavailable"}, refreshed["structuredContent"])
+            self.start()
+            self.stop()
             initial = server.dispatch("tools/call", refresh)["structuredContent"]
             self.assertEqual("complete", initial["state"])
-            for malformed in (b"", b'{"state":', b"[]", b'{"state":"complete"}'):
+            intact = state.read_bytes()
+            for malformed in (b" \n", b'{"state":', b"[]", b'{"state":"complete"}'):
                 with self.subTest(malformed=malformed):
                     state.write_bytes(malformed)
-                    failed = server.dispatch("tools/call", refresh)
-                    self.assertTrue(failed["isError"])
-                    self.assertEqual({"state": "read-error"}, failed["structuredContent"])
+                    for call in (launch, refresh):
+                        failed = server.dispatch("tools/call", call)
+                        self.assertTrue(failed["isError"])
+                        self.assertEqual({"state": "read-error"}, failed["structuredContent"])
             state.write_bytes(intact)
             self.assertEqual(initial, server.dispatch("tools/call", refresh)["structuredContent"])
 

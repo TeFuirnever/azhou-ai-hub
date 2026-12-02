@@ -280,6 +280,8 @@ function nativeRequestRows(db, sid, columns) {
 
 function startsBeforeSubmit(startedAt, submittedAt, rows) {
   return (startedAt != null && startedAt < submittedAt) || rows.some(row => {
+    const completedAt = row.completed_at;
+    if (Number.isFinite(completedAt) && completedAt >= 0 && completedAt < submittedAt) return true;
     const start = attributableRequestStart(row);
     return start != null && start < submittedAt;
   });

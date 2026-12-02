@@ -329,8 +329,8 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
     directory = descriptor = None
     try:
         directory, descriptor = _file(home or _state_home(), session.lower(), write=False)
-        value = _read(descriptor)
-        state = value.get("state")
+        value = _read(descriptor, allow_empty=True)
+        state = value.get("state", "unavailable")
         if state == "complete":
             completed = _completed(value)
             if completed is None:
