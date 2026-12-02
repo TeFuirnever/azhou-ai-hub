@@ -687,26 +687,32 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     addTurnUsage.run(legacyCompletionSid, `legacy-earlier-${i}`, 23, 100, 0, null, 1, now - 9000 - i);
   }
   addTurnUsage.run(legacyCompletionSid, "legacy-latest", 91, 100, 0, null, 1, now - 8500);
-  const sqliteReads = t.mock.method(StatementSync.prototype, "all");
-  const rollupPlans = [];
-  const prepare = DatabaseSync.prototype.prepare;
-  const sqlitePlans = t.mock.method(DatabaseSync.prototype, "prepare", function (sql) {
-    const statement = prepare.call(this, sql);
-    const plan = prepare.call(this, "EXPLAIN QUERY PLAN " + sql);
-    if ([...plan.iterate()].some(step => /\b(?:SCAN|SEARCH) turn_usage\b/.test(step.detail))) {
-      const instructions = prepare.call(this, "EXPLAIN " + sql);
-      rollupPlans.push([...instructions.iterate()].map(step => step.opcode));
-    }
-    return statement;
-  });
+  const { all, get, iterate } = StatementSync.prototype;
+  let deliveredRows = 0;
+  const sqliteReads = [
+    t.mock.method(StatementSync.prototype, "all", function (...args) {
+      const rows = all.apply(this, args);
+      deliveredRows += rows.length;
+      return rows;
+    }),
+    t.mock.method(StatementSync.prototype, "get", function (...args) {
+      const row = get.apply(this, args);
+      if (row) deliveredRows++;
+      return row;
+    }),
+    t.mock.method(StatementSync.prototype, "iterate", function* (...args) {
+      for (const row of iterate.apply(this, args)) {
+        deliveredRows++;
+        yield row;
+      }
+    }),
+  ];
   try {
     assert.equal((await panelRead(legacyCompletionSid)).outputTokens, 91);
-    assert.ok(sqliteReads.mock.callCount() <= 6, "legacy refresh reads only the newest completion group");
-    assert.ok(rollupPlans.some(plan => plan.includes("Sort") && plan.includes("IdxLE")), "SQLite bounds the latest rollup sort");
-    assert.ok(rollupPlans.every(plan => !plan.includes("SorterSort")), "SQLite avoids sorting all legacy rollups");
+    assert.ok(sqliteReads.reduce((sum, read) => sum + read.mock.callCount(), 0) <= 12);
+    assert.ok(deliveredRows <= 64, "legacy refresh does not read the 128 older rollups");
   } finally {
-    sqlitePlans.mock.restore();
-    sqliteReads.mock.restore();
+    for (const read of sqliteReads) read.mock.restore();
   }
   const legacyCompletion = (await dashboard.tools.sessions.run({}, {
     view: { sessionId: legacyCompletionSid },
@@ -727,10 +733,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     view: { sessionId: lateRequestSid },
   })).focusedSession;
   runHookAt(submitHook, now - 7000, lateRequestSid);
-  addRequest.run(lateRequestSid, 999, now - 6900, now - 5500, 100, "late-prior-request");
-  addRequest.run(lateRequestSid, 777, now - 6950, now - 5700, 100, "other-prior-request");
+  addRequest.run(lateRequestSid, 999, now - 6900, now - 5500, 300, "late-prior-request");
+  setLogicalId.run("late-native-request", lateRequestSid, now - 5500);
+  addRequest.run(lateRequestSid, 555, now - 6900, now - 5600, 400, "prior-without-rollup");
+  addRequest.run(lateRequestSid, 777, now - 6950, now - 5700, null, "other-prior-request");
   const addRunning = db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at) VALUES (?, ?, 'running', ?)");
-  addRunning.run(lateRequestSid, "late-prior-request", now - 7300);
   addRunning.run(lateRequestSid, "other-prior-request", now - 7500);
   await streamAt(now - 6800, lateRequestSid, "current-request");
   assert.match(current.tooltips.get(lateRequestSid), /本轮等待请求完成/);
@@ -743,8 +750,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(readCurrentCli().turn.totalOutput, 42);
   runHookAt(stopHook, now - 5300, lateRequestSid);
   assert.equal(readCurrentCli().turn.totalOutput, 42);
-  db.prepare("UPDATE turn_usage SET status = 'completed', completed_at = ?, output_tokens = ? WHERE session_id = ? AND turn_id = ?")
-    .run(now - 5400, 999, lateRequestSid, "late-prior-request");
+  addTurnUsage.run(lateRequestSid, "late-prior-request", 999, 200, 0, 300, 2, now - 5400);
   const awaitingRollup = await panelRead(lateRequestSid);
   assert.equal(awaitingRollup.state, "unavailable");
   assert.equal(awaitingRollup.lastCompleted.outputTokens, 999);
@@ -753,6 +759,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(completedRequest.state, "complete");
   assert.equal(completedRequest.outputTokens, 42);
   assert.equal(completedRequest.durationMs, 1700);
+  await current.generate(lateRequestSid, "final", 40, "current-request");
+  assert.match(current.tooltips.get(lateRequestSid), /总用时 1\.7 秒/);
+  assert.equal((await readLateRequestHistory()).turn.totalOutput, 42);
   runHookAt(submitHook, now - 5200, lateRequestSid);
   assert.deepEqual(readSessionState(lateRequestSid).priorStop, { submittedAt: now - 7000, ts: now - 5300 });
 

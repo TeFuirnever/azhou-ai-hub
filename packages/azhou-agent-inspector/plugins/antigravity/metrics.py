@@ -127,12 +127,14 @@ def _lock(descriptor: int, *, write: bool) -> None:
             time.sleep(min(0.01, remaining))
 
 
-def _file(home: Path, session: str, *, write: bool) -> tuple[int, int]:
-    directory = _open_directory(home, create=write)
+def _file(home: Path, session: str, *, write: bool, create: bool = False) -> tuple[int, int]:
+    directory = _open_directory(home, create=create)
     descriptor = None
     try:
         name = hashlib.sha256(session.encode("ascii")).hexdigest() + ".json"
-        flags = (os.O_RDWR | os.O_CREAT if write else os.O_RDONLY) | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+        flags = (os.O_RDWR if write else os.O_RDONLY) | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+        if create:
+            flags |= os.O_CREAT
         descriptor = os.open(name, flags, 0o600, dir_fd=directory)
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & 0o077:
@@ -231,8 +233,8 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
     opening = event == "PreInvocation" and invocation == 0
     directory = descriptor = None
     try:
-        directory, descriptor = _file(home or _state_home(), session, write=True)
-        previous = _read(descriptor, allow_empty=True)
+        directory, descriptor = _file(home or _state_home(), session, write=True, create=opening)
+        previous = _read(descriptor, allow_empty=opening)
         active = previous.get("state") in {"running", "ambiguous"}
         previous_boot = previous.get("boot")
         known_boots = (boot is not None and isinstance(previous_boot, str)

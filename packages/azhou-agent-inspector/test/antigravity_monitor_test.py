@@ -74,6 +74,33 @@ class AntigravityTimingTest(unittest.TestCase):
         event.update(fields)
         metrics.record(self.event("Stop", session, **event), home=self.home)
 
+    def test_enabling_during_invocation_leaves_unmatched_session_unavailable(self):
+        launch = {"name": server.TOOL, "arguments": {}, "_meta": {
+            "antigravity.google/conversation_id": SESSION,
+            "antigravity.google/root_conversation_id": SESSION,
+        }}
+        with mock.patch.dict(os.environ, AZHOU_WORKBENCH_HOME=str(self.home)):
+            self.stop()
+            initial = server.dispatch("tools/call", launch)
+            self.assertNotIn("isError", initial)
+            self.assertEqual({"state": "unavailable"}, initial["structuredContent"])
+            token = initial["_meta"]["azhou/refresh_token"]
+            self.addCleanup(server.refresh_tokens.pop, token, None)
+            refresh = {"name": "refresh_session", "arguments": {"token": token}}
+            self.start("00000000-0000-4000-8000-000000000004")
+            existing = set((self.home / ".cache").rglob("*.json"))
+            self.assertEqual(1, len(existing))
+            metrics.record(self.event("PreInvocation", invocationNum=1), home=self.home)
+            metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
+            self.stop()
+            self.assertEqual(existing, set((self.home / ".cache").rglob("*.json")))
+            pending = server.dispatch("tools/call", refresh)
+            self.assertNotIn("isError", pending)
+            self.assertEqual({"state": "unavailable"}, pending["structuredContent"])
+            self.start()
+            self.stop()
+            self.assertEqual("complete", server.dispatch("tools/call", refresh)["structuredContent"]["state"])
+
     def test_timing_is_scoped_to_session_and_reports_only_duration(self):
         with mock.patch.object(metrics.time, "time_ns", side_effect=[10_000_000_000, 11_500_000_000]), \
              mock.patch.object(metrics.time, "monotonic_ns", side_effect=[20_000_000_000, 21_500_000_000]):
@@ -475,11 +502,11 @@ class AntigravityTimingTest(unittest.TestCase):
             with self.subTest(event=event["hookEventName"], invocation=event.get("invocationNum")):
                 self.start()
 
-                def after_wait(home, session, *, write):
+                def after_wait(home, session, *, write, create=False):
                     with mock.patch.object(metrics, "_file", open_state):
                         self.stop()
                         self.start()
-                    return open_state(home, session, write=write)
+                    return open_state(home, session, write=write, create=create)
 
                 with mock.patch.object(metrics, "_file", side_effect=after_wait), \
                      mock.patch.object(metrics.usage, "invocation_usage") as usage_read:
@@ -500,11 +527,11 @@ class AntigravityTimingTest(unittest.TestCase):
             ({"state": "unavailable"}, "NO_TOOL_CALL", 12 * second + metrics.MAX_DURATION_NS),
         ):
             with self.subTest(state=expected["state"]):
-                def after_wait(home, session, *, write):
+                def after_wait(home, session, *, write, create=False):
                     with mock.patch.object(metrics, "_file", open_state):
                         self.start()
                         self.stop(terminationReason=reason)
-                    return open_state(home, session, write=write)
+                    return open_state(home, session, write=write, create=create)
 
                 with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[
                     10 * second, 11 * second, ended, ended + second, ended + 3 * second,

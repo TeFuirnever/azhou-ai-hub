@@ -226,6 +226,12 @@ function measuredRequestStart(row) {
   return Number.isFinite(ttft) && ttft >= 0 ? row.first_token_at - ttft : null;
 }
 
+function attributableRequestStart(row) {
+  const start = measuredRequestStart(row);
+  return Number.isFinite(start) && start >= 0 && Number.isFinite(row.completed_at) &&
+    start <= row.completed_at && !(row.first_token_at > row.completed_at) ? start : null;
+}
+
 function estimatedDuration(start, end) {
   return Number.isFinite(start) && Number.isFinite(end) && start < end ? end - start : null;
 }
@@ -257,9 +263,8 @@ function attributedTurnStart(rollup, rowsForTurn) {
   if (!requestsMatchTurn(rows, rollup)) return null;
   let earliest = Infinity;
   for (const row of rows) {
-    const start = measuredRequestStart(row);
-    if (!Number.isFinite(start) || start < 0 || row.first_token_at > row.completed_at ||
-        !(start <= row.completed_at && row.completed_at <= completed_at)) return null;
+    const start = attributableRequestStart(row);
+    if (start == null || row.completed_at > completed_at) return null;
     earliest = Math.min(earliest, start);
   }
   return earliest;
@@ -273,8 +278,11 @@ function nativeRequestRows(db, sid, columns) {
   return id => query.all(...scope.args, id);
 }
 
-function startsBeforeSubmit(startedAt, submittedAt) {
-  return startedAt != null && submittedAt != null && startedAt < submittedAt;
+function startsBeforeSubmit(startedAt, submittedAt, rows) {
+  return (startedAt != null && startedAt < submittedAt) || rows.some(row => {
+    const start = attributableRequestStart(row);
+    return start != null && start < submittedAt;
+  });
 }
 
 function selectNativeRollup(db, sid, columns, rowsForTurn, {
@@ -326,8 +334,9 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
     if (attributed && rollup.completed_at < attributed.startedAt) break;
     if (since == null && ambiguous && rollup.completed_at < ambiguous.rollup.completed_at &&
         (!attributed || attributed.rollup.completed_at < ambiguous.rollup.completed_at)) break;
-    const startedAt = attributedTurnStart(rollup, rowsForTurn);
-    if (submitted && startsBeforeSubmit(startedAt, since)) continue;
+    const rows = submitted ? rowsForTurn?.(rollup.turn_id) ?? [] : null;
+    const startedAt = attributedTurnStart(rollup, rows ? () => rows : rowsForTurn);
+    if (submitted && startsBeforeSubmit(startedAt, since, rows)) continue;
     if (prior && rollup.turn_id !== prior.turnId &&
         (startedAt == null || startedAt < since || (prior.startedAt != null && startedAt <= prior.startedAt))) continue;
     const candidate = { rollup, startedAt };
@@ -423,7 +432,7 @@ function queryTurn(sessionId, opts = {}) {
     let requestRollup;
     if (submitted && turnRows.length && !staleRows) {
       requestRollup = rollupForRequest(turnId, turnRows);
-      if (startsBeforeSubmit(requestRollup?.startedAt, cutoff)) {
+      if (startsBeforeSubmit(requestRollup?.startedAt, cutoff, turnRows)) {
         staleRows = true;
         const alternatives = db.prepare(
           "SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id <> ? AND completed_at >= ?" +
@@ -433,7 +442,7 @@ function queryTurn(sessionId, opts = {}) {
           const rows = rowsForTurn(candidate.turn_id);
           if (!(rows.at(-1)?.completed_at >= cutoff)) continue;
           const rollup = rollupForRequest(candidate.turn_id, rows);
-          if (startsBeforeSubmit(rollup?.startedAt, cutoff)) continue;
+          if (startsBeforeSubmit(rollup?.startedAt, cutoff, rows)) continue;
           turnId = candidate.turn_id;
           turnRows = rows;
           requestRollup = rollup;
