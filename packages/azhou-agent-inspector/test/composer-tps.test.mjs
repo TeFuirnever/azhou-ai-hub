@@ -746,6 +746,52 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const lateRequestSid = "sess-prior-request-after-submit";
   const legacyCli = fileURLToPath(new URL("../plugins/zcode/scripts/token-rate.mjs", import.meta.url));
+  const firstTokenSid = "sess-prior-by-first-token";
+  runHookAt(submitHook, now - 9500, firstTokenSid);
+  addRequest.run(firstTokenSid, 23, now - 9200, now - 9000, 100, "previous-complete");
+  addLegacyTurn.run(firstTokenSid, "previous-complete", 23, now - 8900, now - 9300);
+  runHookAt(stopHook, now - 8750, firstTokenSid);
+  runHookAt(submitHook, now - 7000, firstTokenSid);
+  addRequest.run(firstTokenSid, 99, now - 7600, now - 5500, null, "prior-late-rollup");
+  addTurnUsage.run(firstTokenSid, "prior-late-rollup", 99, 100, 0, null, 1, now - 5300);
+  addRequest.run(firstTokenSid, 88, now - 7300, now - 5700, null, "prior-late-request");
+  const firstTokenCurrent = () => JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--current", "--json"], {
+    env: { ...process.env, ZCODE_SESSION_ID: firstTokenSid },
+  }));
+  const firstTokenHistory = async () => (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: firstTokenSid },
+  })).focusedSession;
+  await streamAt(now - 6800, firstTokenSid, "first-token-current-stream");
+  assert.match(current.tooltips.get(firstTokenSid), /本轮等待请求完成/);
+  assert.equal((await firstTokenHistory()).turn, null);
+  assert.equal(firstTokenCurrent().noCurrentTurnData, true);
+  const firstTokenRunning = await panelRead(firstTokenSid);
+  assert.equal(firstTokenRunning.state, "running");
+  assert.equal(firstTokenRunning.lastCompleted.outputTokens, 23);
+  assert.equal(firstTokenRunning.lastCompleted.durationMs, 750);
+  addRequest.run(firstTokenSid, 42, now - 6600, now - 6100, 100, "actual-current");
+  assert.equal(firstTokenCurrent().turnId, "actual-current");
+  addLegacyTurn.run(firstTokenSid, "actual-current", 42, now - 5900, now - 6700);
+  runHookAt(stopHook, now - 5000, firstTokenSid);
+  const firstTokenComplete = await panelRead(firstTokenSid);
+  assert.equal(firstTokenComplete.outputTokens, 42);
+  assert.equal(firstTokenComplete.durationMs, 2000);
+  assert.equal((await firstTokenHistory()).turn.totalOutput, 42);
+  assert.equal(firstTokenCurrent().turn.totalMs, 2000);
+  const addRunning = db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at) VALUES (?, ?, 'running', ?)");
+  const requestOnlyPriorSid = "sess-request-only-prior";
+  addRequest.run(requestOnlyPriorSid, 98, now - 9700, now - 9200, null, "prior-request-group");
+  addRequest.run(requestOnlyPriorSid, 42, now - 9500, now - 9310, 100, "newer-native");
+  addLegacyTurn.run(requestOnlyPriorSid, "newer-native", 42, now - 9300, now - 9600);
+  for (const runningRollup of [false, true]) {
+    if (runningRollup) addRunning.run(requestOnlyPriorSid, "prior-request-group", null);
+    assert.equal((await panelRead(requestOnlyPriorSid)).outputTokens, 42);
+    assert.equal(queryTurn(requestOnlyPriorSid, { composer: true }).turnId, "newer-native");
+    const requestOnlyHistory = (await dashboard.tools.sessions.run({}, {
+      view: { sessionId: requestOnlyPriorSid },
+    })).focusedSession;
+    assert.equal(requestOnlyHistory.turn.totalOutput, 42);
+  }
   const lateRollupSid = "sess-late-incomplete-rollup";
   addRequest.run(lateRollupSid, 30, null, now - 9700, null, "earlier-turn");
   addTurnUsage.run(lateRollupSid, "earlier-turn", 91, 200, 0, null, 2, now - 8800);
@@ -816,7 +862,6 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addRequest.run(lateRequestSid, 10, null, now - 5550, null, "prior-by-completion");
   addRequest.run(lateRequestSid, 555, now - 6900, now - 5600, 400, "prior-without-rollup");
   addRequest.run(lateRequestSid, 777, now - 6950, now - 5700, null, "other-prior-request");
-  const addRunning = db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at) VALUES (?, ?, 'running', ?)");
   addRunning.run(lateRequestSid, "other-prior-request", now - 7500);
   await streamAt(now - 6800, lateRequestSid, "current-request");
   assert.match(current.tooltips.get(lateRequestSid), /本轮等待请求完成/);

@@ -232,13 +232,14 @@ function attributableRequestStart(row) {
     start <= row.completed_at && !(row.first_token_at > row.completed_at) ? start : null;
 }
 function requestStartUpperBound(rows, completedAt) {
-  if (!Number.isFinite(completedAt)) return null;
+  if (completedAt != null && !Number.isFinite(completedAt)) return null;
   let bound = null;
   for (const row of rows) {
     const ended = row.completed_at;
     const first = row.first_token_at;
-    if (!Number.isFinite(ended) || ended < 0 || ended > completedAt || first > ended) continue;
-    const time = attributableRequestStart(row) ?? (Number.isFinite(first) && first >= 0 ? first : ended);
+    if (!Number.isFinite(ended) || ended < 0 || ended > (completedAt ?? Infinity)) continue;
+    const tokenTime = Number.isFinite(first) && first >= 0 && first <= ended ? first : ended;
+    const time = Math.min(attributableRequestStart(row) ?? ended, tokenTime);
     bound = bound == null ? time : Math.min(bound, time);
   }
   return bound;
@@ -291,12 +292,9 @@ function nativeRequestScope(db, sid, columns) {
 }
 
 function startsBeforeSubmit(startedAt, submittedAt, rows) {
-  return (startedAt != null && startedAt < submittedAt) || rows.some(row => {
-    const completedAt = row.completed_at;
-    if (Number.isFinite(completedAt) && completedAt >= 0 && completedAt < submittedAt) return true;
-    const start = attributableRequestStart(row);
-    return start != null && start < submittedAt;
-  });
+  if (startedAt != null && startedAt < submittedAt) return true;
+  const requestBound = requestStartUpperBound(rows);
+  return requestBound != null && requestBound < submittedAt;
 }
 
 function selectNativeRollup(db, sid, columns, rowsForTurn, {
@@ -507,12 +505,13 @@ function queryTurn(sessionId, opts = {}) {
       } else if (cutoff == null && requestRollup?.startedAt != null && completed.startUpperBound != null &&
           requestRollup.startedAt > completed.startUpperBound) {
         nativeIsNewer = false;
-      } else if (cutoff == null && nativeTurn.startedAt != null && requestRollup) {
-        const requestBound = requestStartUpperBound(turnRows, requestRollup.rollup.completed_at);
+      } else if (nativeTurn.startedAt != null) {
+        const requestBound = requestStartUpperBound(turnRows, requestRollup?.rollup.completed_at);
         if (requestBound != null && nativeTurn.startedAt > requestBound) nativeIsNewer = true;
-      } else if (cutoff != null && nativeTurn.startedAt != null) {
-        nativeIsNewer = Boolean(requestRollup) ||
-          !turnRows.some(row => measuredRequestStart(row) > nativeTurn.completedAt);
+        else if (cutoff != null) {
+          nativeIsNewer = Boolean(requestRollup) ||
+            !turnRows.some(row => measuredRequestStart(row) > nativeTurn.completedAt);
+        }
       }
     }
     if (opts.composer && nativeTurn && (!cutoff || nativeTurn.completedAt >= cutoff) &&
