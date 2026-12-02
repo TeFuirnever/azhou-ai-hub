@@ -823,6 +823,11 @@ html.has-js #library-search[hidden] {
   visibility: hidden;
   pointer-events: none;
 }
+html.has-js #skill-filter[hidden] {
+  display: block !important;
+  visibility: hidden;
+  pointer-events: none;
+}
 .library-search {
   display: grid;
   gap: .6rem;
@@ -1175,6 +1180,7 @@ details > summary:active,
 }
 @media print {
   .edition-feature, .home-scene {
+    --az-text: #000;
     --az-text-2: #333;
     --az-accent: #000;
     --az-btn-bg: #fff;
