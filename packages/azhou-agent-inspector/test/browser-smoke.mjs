@@ -374,6 +374,9 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     await until(() => wallpaper.naturalWidth > 0, "ZCode wallpaper did not load");
     const root = doc().documentElement;
     const startTheme = root.dataset.theme;
+    const scrollbar = doc().createElement("style");
+    scrollbar.textContent = "html { scrollbar-gutter: stable; } html::-webkit-scrollbar { width: 16px; }";
+    doc().head.append(scrollbar);
     for (const theme of ["light", "dark"]) {
       if (root.dataset.theme !== theme) doc().getElementById("themeBtn").click();
       const backdrop = frame.contentWindow.getComputedStyle(doc().body, "::before").backgroundImage;
@@ -386,6 +389,11 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
           root.style.fontSize = fontSize;
           if (root.scrollWidth > root.clientWidth + 1) {
             throw new Error("ZCode dashboard overflow at " + width + "px / " + fontSize + " / " + theme);
+          }
+          const header = doc().querySelector(".top").getBoundingClientRect();
+          const themeButton = doc().getElementById("themeBtn").getBoundingClientRect();
+          if (themeButton.left < header.left - 1 || themeButton.right > header.right + 1) {
+            throw new Error("ZCode theme button overflow at " + width + "px / " + fontSize + " / " + theme);
           }
           const directory = doc().getElementById("dDir");
           const pathRange = doc().createRange();
@@ -408,6 +416,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
       }
     }
     root.style.removeProperty("font-size");
+    scrollbar.remove();
     if (root.dataset.theme !== startTheme) doc().getElementById("themeBtn").click();
     await until(() => value("cpu") === "—" && value("mem") === "4.0 / 8 GB", "ZCode did not render memory when CPU was unavailable");
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "A"}, "*");
