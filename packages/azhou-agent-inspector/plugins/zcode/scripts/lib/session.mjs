@@ -131,7 +131,8 @@ function windowOf(stop) {
 export async function recordPrompt(sid, cwd, source) {
   if (!sid) return;
   const now = Date.now();
-  const fields = { sessionId: sid, cwd: cwd || null, ts: now, promptTs: now, source };
+  const fields = { sessionId: sid, cwd: cwd || null, ts: now, source };
+  if (source === "prompt-submit") fields.promptTs = now;
   const file = sessionStateFile(sid);
   const global = globalStateFile();
   try {
@@ -187,13 +188,16 @@ export function recordStop(sid, cwd) {
       if (prev?.ts > now) return;
       const workspace = cwd || prev?.cwd || null;
       const matching = prev?.sessionId === sid && (prev.cwd ?? null) === workspace;
-      const next = {
-        sessionId: sid, cwd: workspace, ts: now, source: "stop",
-        promptTs: matching && Number.isFinite(prev.promptTs) ? prev.promptTs : now,
-      };
+      if (matching && prev.source === "stop" && validStop(prev, now)) return;
+      const next = { sessionId: sid, cwd: workspace, ts: now, source: "stop" };
       if (matching) {
-        if (validStop(prev.priorStop, next.promptTs)) next.priorStop = windowOf(prev.priorStop);
-        if (validStop(prev.pendingStop, next.promptTs)) next.pendingStop = windowOf(prev.pendingStop);
+        if (prev.source === "prompt-submit" && Number.isFinite(prev.promptTs) &&
+            prev.promptTs <= prev.ts && prev.promptTs < now) {
+          next.promptTs = prev.promptTs;
+        }
+        const before = next.promptTs ?? now;
+        if (validStop(prev.priorStop, before)) next.priorStop = windowOf(prev.priorStop);
+        if (validStop(prev.pendingStop, before)) next.pendingStop = windowOf(prev.pendingStop);
       }
       writeJson(file, next);
     });
@@ -228,16 +232,11 @@ export function resolveSessionIdByCwd(db, cwd) {
   }
 }
 
-export function lastPromptTs(sid) {
-  const per = readSessionState(sid);
-  if (per) {
-    const t = Number.isFinite(per.promptTs) ? per.promptTs : per.ts;
-    if (Number.isFinite(t)) return t;
-  }
-  const g = readGlobalState();
-  if (g) {
-    const t = Number.isFinite(g.promptTs) ? g.promptTs : g.ts;
-    if (Number.isFinite(t)) return t;
-  }
-  return null;
+export function lastPromptTs(sid, { exact = false } = {}) {
+  const state = readSessionState(sid) ?? readGlobalState();
+  if (!state) return null;
+  if (state.source === "session-start") return exact ? null : state.ts;
+  if (state.source === "stop" && !(Number.isFinite(state.promptTs) && state.promptTs < state.ts)) return null;
+  if (exact && (state.sessionId !== sid || !["prompt-submit", "stop"].includes(state.source))) return null;
+  return Number.isFinite(state.promptTs) ? state.promptTs : exact ? null : state.ts;
 }

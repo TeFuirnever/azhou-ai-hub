@@ -321,7 +321,7 @@ function queryTurn(sessionId, opts = {}) {
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
     const lastAtMs = items.at(-1).completedAt;
     const generationTps = performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps;
-    const pTs = lastPromptTs(sid);
+    const pTs = lastPromptTs(sid, { exact: true });
     let startTs = pTs && pTs < lastAtMs && lastAtMs - pTs < 6 * 3600_000 ? pTs : null;
     if (startTs == null) {
       const r0 = turnRows[0];

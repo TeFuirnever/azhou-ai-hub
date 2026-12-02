@@ -161,7 +161,8 @@ test("session-start 钩子:同样写分文件+全局,输出严格 JSON", () => {
   const st = JSON.parse(fs.readFileSync(path.join(sessionsDir, "sB.json"), "utf8"));
   assert.equal(st.sessionId, "sB");
   assert.equal(st.source, "session-start");
-  assert.ok(Number.isFinite(st.promptTs));
+  assert.ok(Number.isFinite(st.ts));
+  assert.equal(st.promptTs, undefined);
   assert.deepEqual(st.pendingStop, window);
   assert.equal(JSON.parse(fs.readFileSync(globalStateFile, "utf8")).sessionId, "sB");
 });
@@ -185,6 +186,25 @@ test("Stop 钩子:只更新本会话分文件,绝不覆写全局状态文件", (
   assert.equal(st.source, "stop");
   assert.equal(st.promptTs, PROMPT_AT);
   assert.ok(st.ts >= PROMPT_AT);
+  assert.equal(runHook("stop.mjs", { session_id: "sA", cwd: DIR_A }).status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(sessionsDir, "sA.json"), "utf8")), st);
+});
+
+test("Stop preserves earlier windows without treating a legacy startup as a submit", () => {
+  const sid = "startup-only";
+  const startup = Date.now() - 20 * 60_000;
+  const priorStop = { promptTs: startup - 5000, ts: startup - 4000 };
+  const pendingStop = { promptTs: startup - 3000, ts: startup - 2000 };
+  writeSessionState(sid, {
+    sessionId: sid, cwd: DIR_A, source: "session-start", ts: startup, promptTs: startup, priorStop, pendingStop,
+  });
+  const res = runHook("stop.mjs", { session_id: sid, cwd: DIR_A });
+  assert.equal(res.status, 0, res.stderr);
+  const stopped = JSON.parse(fs.readFileSync(path.join(sessionsDir, sid + ".json"), "utf8"));
+  assert.equal(stopped.source, "stop");
+  assert.equal(stopped.promptTs, undefined);
+  assert.deepEqual(stopped.priorStop, priorStop);
+  assert.deepEqual(stopped.pendingStop, pendingStop);
 });
 
 test("--current 守卫:提问时刻取本会话分文件,其他会话覆写全局文件不影响判定", () => {

@@ -213,13 +213,16 @@ export async function activate(ctx) {
             const prompt = readSessionState(sessionId, { strict: true });
             const sameSession = prompt?.sessionId === sessionId;
             const hasPrompt = sameSession && prompt.source === "prompt-submit";
+            const stop = sameSession && prompt.source === "stop" ? prompt : null;
+            const timedStop = stop && Number.isFinite(stop.promptTs) && stop.promptTs < stop.ts ? stop : null;
             const workspace = sameSession ? prompt.cwd ?? null : null;
-            const promptAt = sameSession && Number.isFinite(prompt.promptTs) ? prompt.promptTs : undefined;
+            const before = (hasPrompt || timedStop) && Number.isFinite(prompt.promptTs)
+              ? prompt.promptTs : sameSession ? prompt.ts : undefined;
             const previousStops = sameSession
-              ? [prompt.priorStop, prompt.pendingStop].filter(stop => validStop(stop, promptAt))
+              ? [prompt.priorStop, prompt.pendingStop].filter(stop => validStop(stop, before))
               : [];
             const cached = sessionPerformance.get(sessionId);
-            let confirmed = cached?.workspace === workspace && cached.completedAt < promptAt
+            let confirmed = cached?.workspace === workspace && cached.completedAt < before
               ? cached : null;
             function read(stop, before) {
               const summary = queryTurn(sessionId, { workbench: { prompt: stop, before } });
@@ -237,15 +240,15 @@ export async function activate(ctx) {
               }
               return summary;
             }
-            const stop = sameSession && prompt.source === "stop" ? prompt : null;
             const running = hasPrompt || (!stop && estimates.has(sessionId));
-            const current = !running && (stop || promptAt === undefined) ? read(stop) : null;
+            const current = !running && (timedStop || before === undefined) ? read(timedStop) : null;
             if (current?.performance) {
               return { state: "complete", ...current.performance, contextUsagePercent: contextFor(sessionId) };
             }
-            for (const previous of previousStops) read({ ...previous, sessionId, source: "stop" }, promptAt);
-            if (promptAt !== undefined) read(null, promptAt);
-            if (!running && !stop && confirmed) {
+            for (const previous of previousStops) read({ ...previous, sessionId, source: "stop" }, before);
+            if (stop && !timedStop) read(null);
+            else if (before !== undefined) read(null, before);
+            if (!running && !timedStop && confirmed) {
               return { ...confirmed.sample, contextUsagePercent: contextFor(sessionId) };
             }
             const state = running ? "running" : current?.turn || previousStops.length ? "unavailable" : "empty";

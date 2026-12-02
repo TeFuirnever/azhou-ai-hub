@@ -284,6 +284,38 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(startupReading.durationMs, null);
   assert.equal(startupReading.effectiveTps, null);
   db.prepare("DELETE FROM turn_usage WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-without-stop");
+
+  const stopHook = fileURLToPath(new URL("../plugins/zcode/hooks/stop.mjs", import.meta.url));
+  const submitHook = fileURLToPath(new URL("../plugins/zcode/hooks/prompt-submit.mjs", import.meta.url));
+  function runHookAt(hook, ts, sessionId) {
+    const clock = "data:text/javascript," + encodeURIComponent("Date.now = () => " + ts);
+    execFileSync(process.execPath, ["--import", clock, hook], {
+      input: JSON.stringify({ session_id: sessionId, cwd: root }),
+    });
+  }
+  const { queryTurn } = await import("../plugins/zcode/scripts/token-rate.mjs");
+  for (const sessionId of ["sess-missing-submit", "sess-measured-submit"]) {
+    runHookAt(sessionStart, now - 1_205_000, sessionId);
+    if (sessionId === "sess-measured-submit") runHookAt(submitHook, now - 5000, sessionId);
+    addRequest.run(sessionId, 80, now - 4000, now - 1000, 200, "idle-turn");
+    setLogicalId.run("idle-request", sessionId, now - 1000);
+    addTurnUsage.run(sessionId, "idle-turn", 80, 100, 0, 200, 1, now - 600);
+    runHookAt(stopHook, now, sessionId);
+  }
+  assert.equal(queryTurn("sess-missing-submit", { current: true }).turn.totalMs, 3200);
+  const noSubmit = await panelRead("sess-missing-submit");
+  assert.equal(noSubmit.state, "complete");
+  assert.equal(noSubmit.outputTokens, 80);
+  assert.equal(noSubmit.requests, 1);
+  assert.equal(noSubmit.durationMs, null);
+  assert.equal(noSubmit.effectiveTps, null);
+  runHookAt(stopHook, now + 900, "sess-measured-submit");
+  const actualSubmit = await panelRead("sess-measured-submit");
+  assert.equal(actualSubmit.state, "complete");
+  assert.equal(actualSubmit.outputTokens, 80);
+  assert.equal(actualSubmit.durationMs, 5000);
+  assert.equal(actualSubmit.effectiveTps, 16);
+
   await recordPrompt("sess-a", null, "prompt-submit");
   const nextPrompt = readSessionState("sess-a").promptTs;
   addRequest.run("sess-a", 7, nextPrompt + 100, nextPrompt + 400, 50, "turn-3");
@@ -422,7 +454,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       }
       return value;
     };
-    await recordPrompt("sess-race", null, "session-start");
+    await recordPrompt("sess-race", null, "prompt-submit");
   `);
   assert.equal(String((await opening.ready)[0]), "compared");
   const currentPrompt = readSessionState("sess-race").promptTs;
@@ -465,7 +497,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       recordStop("sess-race");
     `);
     assert.equal(String((await stopping.ready)[0]), "lock contended");
-    assert.equal(readSessionState("sess-race").source, "session-start");
+    assert.equal(readSessionState("sess-race").source, "prompt-submit");
   } finally {
     writeFileSync(resumeFile, "");
   }
