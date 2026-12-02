@@ -37,7 +37,7 @@ const english = {
   live: "Live estimate",
   last: "Last segment",
   turns: (count) => englishCount(count, "turn"),
-  segments: (count, current, recorded) => `${englishCount(count, "segment")}${recorded ? " recorded" : ""} ${current ? "this" : "last"} turn`,
+  segments: (count, current, recorded) => `${englishCount(count, recorded ? "recorded segment" : "segment")} ${current ? "this" : "last"} turn`,
   waiting: "Waiting for request to finish",
   empty: "No request stats",
   output: "Output",
@@ -339,7 +339,7 @@ export async function activate(ctx) {
             const estimate = saved?.current === false ? null : estimates.get(session.sessionId)?.rate;
             const requestRate = estimate ?? completed.get(session.sessionId)?.rate;
             const turn = saved ? saved.turn : session.turn;
-            return { ...session, turn, composerTurn: Boolean(saved), turnCurrent: saved?.current,
+            return { ...session, turn, turnCurrent: saved?.current,
               requestRate, requestRateEstimated: estimate != null };
           };
           const focused = data.focusedSession ?? (focusedSessionId && detailSummary?.turn && {

@@ -275,10 +275,12 @@ const zcodeHost = `<script>
       const sparse = lane("F", 125);
       sparse.turn.requestDerived = true;
       sparse.turn.totalMsEstimated = true;
+      const activeRequests = lane("G", 166.7);
+      activeRequests.turn = { ...activeRequests.turn, requestDerived: true, totalMsEstimated: true, completedAt: null, requests: 2 };
       const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
         : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly
           : focusedSessionId === "D" ? canceled : focusedSessionId === "E" ? streaming
-            : focusedSessionId === "F" ? sparse : null;
+            : focusedSessionId === "F" ? sparse : focusedSessionId === "G" ? activeRequests : null;
       const result = { structuredContent: { sessions: [recent], total: 2, focusedSessionId, focusedSession } };
       if (window.smoke.hold) {
         window.smoke.hold = false;
@@ -430,6 +432,11 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     await until(() => value("dName") === "Smoke F" && Number(value("dRate")) === 125, "ZCode hid the recorded segment average");
     if (value("dCap") !== "Mean recorded segment rate" || !value("dDuration").startsWith("≈")) {
       throw new Error("ZCode mislabeled request-derived performance");
+    }
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "G"}, "*");
+    await until(() => value("dName") === "Smoke G" && Number(value("dRate")) === 166.7, "ZCode hid the active request rate");
+    if (value("dCap") !== "Mean recorded segment rate" || !value("dSub").includes("Recorded request segments")) {
+      throw new Error("ZCode mislabeled active request segments");
     }
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "no-usage"}, "*");
     await until(() => value("dName") === "No session data" && value("dRate") === "—" && value("dDuration") === "—" &&

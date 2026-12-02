@@ -260,8 +260,11 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                 result.update(boot=boot, started_mono_ns=now)
                 if not active:
                     result.update(state="running", invocation=0, invocation_started_ns=now)
-            elif has_terminal_fence:
-                result.update(boot=previous_boot, finished_mono_ns=finished)
+            elif known_previous_boot:
+                if has_terminal_fence:
+                    result.update(boot=previous_boot, finished_mono_ns=finished)
+                if same_workspace and (active or has_terminal_fence):
+                    result.update(boot=previous_boot, started_mono_ns=now)
         elif not active or not (same_workspace or (
                 event == "Stop" and previous.get("state") == "ambiguous" and previous.get("workspace") is None)):
             return

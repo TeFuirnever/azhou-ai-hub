@@ -504,9 +504,7 @@ function queryTurn(sessionId, opts = {}) {
     const items = turnRows.map((row) => toItem(row, minGenMs));
     const legacyRequestStats = Boolean(composerTotals && !completed.matchedRequests && items.length &&
       turnRows.every(row => row.logical_request_id == null) &&
-      (composerTotals.requests == null || composerTotals.requests === items.length) &&
-      [composerTotals.requests, composerTotals.ttftMs, composerTotals.outputTokens,
-        completed.reasoningTokens, composerTotals.cacheHitPercent].some(value => value == null));
+      (composerTotals.requests == null || composerTotals.requests === items.length));
     const requestFallback = !composerTotals || legacyRequestStats;
     const segmentStats = requestFallback || completed.matchedRequests;
     const rated = segmentStats ? items.filter((item, index) => item.tokPerSec != null &&
@@ -543,7 +541,7 @@ function queryTurn(sessionId, opts = {}) {
       ...(opts.composer ? {
         completedAt: composerTotals ? nativeTurn.completedAt : null,
         cacheHitPercent: composerTotals?.cacheHitPercent ?? (requestFallback ? turnCacheHit(turnRows) : null),
-        ...(legacyRequestStats ? { requestDerived: true } : {}),
+        ...(requestFallback ? { requestDerived: true } : {}),
       } : {}),
     };
     return { sessionId: sid, turnId, turn, session, ...composer };
@@ -628,6 +626,7 @@ function turnView(st) {
     totalReasoning: t.totalReasoning,
     tokPerSec: performance({ generated: t.ratedTokens, generation_ms: t.ratedGenMs }).generationTps,
     peak: t.peak,
+    requestDerived: true,
   };
 }
 

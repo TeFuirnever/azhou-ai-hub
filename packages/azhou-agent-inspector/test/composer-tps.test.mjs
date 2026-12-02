@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { activate } from "../plugins/zcode/extension.mjs";
-import { readGlobalState, readSessionState, recordPrompt } from "../plugins/zcode/scripts/lib/session.mjs";
+import { readGlobalState, readSessionState, recordPrompt, recordStop } from "../plugins/zcode/scripts/lib/session.mjs";
 
 test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "tps-composer-test-"));
@@ -524,12 +524,13 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   setLogicalId.run("native-segment-a", multiSid, now - 7100);
   await current.generate(multiSid, "final", 40, "observed-segment-a");
   await streamAt(now - 6500, multiSid, "observed-segment-b");
-  assert.match(current.tooltips.get(multiSid), /本轮 1 段/);
+  assert.match(current.tooltips.get(multiSid), /本轮已记录 1 段/);
   const multiHistory = async () =>
     (await dashboard.tools.sessions.run({}, { view: { sessionId: multiSid } })).focusedSession;
   const partialMulti = await multiHistory();
   assert.equal(partialMulti.turnCurrent, true);
   assert.equal(partialMulti.turn.totalOutput, 90);
+  assert.equal(partialMulti.turn.requestDerived, true);
   const runningMulti = await panelRead(multiSid);
   assert.equal(runningMulti.state, "running");
   assert.equal(runningMulti.lastCompleted.outputTokens, 25);
@@ -542,7 +543,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   await current.generate(multiSid, "final", 60, "observed-next-request");
   addTurnUsage.run(multiSid, "observed-multi-turn", 150, 200, 0, 100, 2, now - 5000);
   await streamAt(now - 4200, multiSid, "observed-next-segment-b");
-  assert.match(current.tooltips.get(multiSid), /本轮 1 段/);
+  assert.match(current.tooltips.get(multiSid), /本轮已记录 1 段/);
   assert.equal((await multiHistory()).turn.totalOutput, 110);
   const runningNext = await panelRead(multiSid);
   assert.equal(runningNext.state, "running");
@@ -565,7 +566,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, ?, ?, ?)")
       .run(canceledSid, "cancel-turn", status, now - 8050, now - 6900);
     await current.switchTo(canceledSid);
-    assert.match(current.tooltips.get(canceledSid), /最近一轮 1 段/);
+    assert.match(current.tooltips.get(canceledSid), /最近一轮已记录 1 段/);
     const interruptedHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: canceledSid } })).focusedSession;
     assert.equal(interruptedHistory.turnCurrent, false);
     assert.equal(interruptedHistory.turn.completedAt, null);
@@ -936,17 +937,19 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal((await activeHistory()).turn, null);
   addRequest.run(activeSid, 60, now - 2600, now - 2100, 100, "active-multi-request");
   await current.switchTo(activeSid);
-  assert.match(current.tooltips.get(activeSid), /本轮 1 段/);
+  assert.match(current.tooltips.get(activeSid), /本轮已记录 1 段/);
   assert.equal((await activeHistory()).turnCurrent, true);
   assert.equal((await panelRead(activeSid)).state, "running");
   addRequest.run(activeSid, 140, now - 1200, now - 500, 100, "active-multi-request");
-  for (let attempt = 0; attempt < 100 && !current.tooltips.get(activeSid).includes("本轮 2 段"); attempt++) {
+  for (let attempt = 0; attempt < 100 && !current.tooltips.get(activeSid).includes("本轮已记录 2 段"); attempt++) {
     await delay(25);
   }
-  assert.match(current.tooltips.get(activeSid), /本轮 2 段/);
+  assert.match(current.tooltips.get(activeSid), /本轮已记录 2 段/);
   const activeTurn = (await activeHistory()).turn;
   assert.equal(activeTurn.totalOutput, 200);
   assert.equal(activeTurn.totalMsEstimated, true);
+  assert.equal(activeTurn.requestDerived, true);
+  assert.equal(activeTurn.tokPerSec, 166.7);
   assert.equal((await panelRead(activeSid)).state, "running");
 
   const legacySid = "sess-legacy-stop";
@@ -1117,7 +1120,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(recovered.lastCompleted.durationMs, 1000);
   assert.equal(recovered.lastCompleted.effectiveTps, 70);
 
-  for (const successor of ["stop", "changed-stop", "newer-submit"]) {
+  for (const successor of ["stop", "changed-stop", "newer-submit", "recovered-submit",
+    "newer-prior", "different-workspace", "different-session"]) {
     const sid = `sess-verified-timing-${successor}`;
     const older = { submittedAt: now - 8500, ts: now - 8000 };
     const verified = { submittedAt: now - 7500, ts: now - 6500 };
@@ -1132,22 +1136,37 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     addTurnUsage.run(sid, "verified-a", 63, 100, 0, 100, 1, now - 6700);
     db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, 'cancelled', ?, ?)")
       .run(sid, "cancelled-c", now - 5800, now - 5200);
-    const clock = t.mock.method(Date, "now", () => submitAt);
+    const recoveredSubmit = successor === "recovered-submit";
+    if (recoveredSubmit) {
+      writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify({
+        sessionId: sid, cwd: root, source: "prompt-submit", ts: submitAt, promptTs: submitAt,
+      }));
+    }
+    const clock = t.mock.method(Date, "now", () => recoveredSubmit ? stopAt : submitAt);
     try {
-      const reconciliation = recordPrompt(sid, root, "prompt-submit");
-      runHookAt(stopHook, stopAt, sid);
+      const reconciliation = recoveredSubmit ? recordStop(sid, root) : recordPrompt(sid, root, "prompt-submit");
+      if (!recoveredSubmit) runHookAt(stopHook, stopAt, sid);
       const stopped = readSessionState(sid);
       assert.equal(stopped.submittedAt, submitAt);
       assert.deepEqual(stopped.pendingStop, older);
-      if (successor === "newer-submit") runHookAt(submitHook, now - 4500, sid);
+      if (successor !== "stop" && successor !== "changed-stop") runHookAt(submitHook, now - 4500, sid);
       if (successor === "changed-stop") {
         writeFileSync(statePath, JSON.stringify({ ...stopped, pendingStop: { ...older, ts: older.ts + 1 } }));
       }
+      const newer = readSessionState(sid);
+      if (successor === "newer-prior") {
+        writeFileSync(statePath, JSON.stringify({ ...newer, priorStop: { submittedAt: submitAt, ts: stopAt } }));
+      }
+      if (successor === "different-workspace") writeFileSync(statePath, JSON.stringify({ ...newer, cwd: app }));
+      if (successor === "different-session") writeFileSync(statePath, JSON.stringify({ ...newer, sessionId: "unrelated" }));
       const beforeReconciliation = readSessionState(sid);
       await reconciliation;
       if (successor === "stop") {
         const { pendingStop, ...expected } = stopped;
         assert.deepEqual(readSessionState(sid), { ...expected, priorStop: verified });
+      } else if (successor === "newer-submit" || recoveredSubmit) {
+        assert.equal(beforeReconciliation.promptTs, now - 4500);
+        assert.deepEqual(readSessionState(sid), { ...beforeReconciliation, priorStop: verified });
       } else {
         assert.deepEqual(readSessionState(sid), beforeReconciliation);
       }
@@ -1160,6 +1179,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       assert.equal(interrupted.lastCompleted.outputTokens, 63);
       assert.equal(interrupted.lastCompleted.durationMs, 1000);
       assert.equal(interrupted.lastCompleted.effectiveTps, 63);
+    } else if (successor === "newer-submit" || recoveredSubmit) {
+      const running = await panelRead(sid);
+      assert.equal(running.state, "running");
+      assert.equal(running.lastCompleted.outputTokens, 63);
+      assert.equal(running.lastCompleted.durationMs, 1000);
+      assert.equal(running.lastCompleted.effectiveTps, 63);
     }
   }
 
@@ -1322,7 +1347,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const localized = await load("3.19.0", "sess-large", "en-US");
   const english = localized.tooltips.get("sess-large");
-  assert.match(english, /^2\.5B tok\/s · Last segment\n1 turn · 1 segment last turn/);
+  assert.match(english, /^2\.5B tok\/s · Last segment\n1 turn · 1 recorded segment last turn/);
   assert.ok(english.length <= 200);
 
   const late = await load("4.0.0", "sess-late", "en-US");
@@ -1335,10 +1360,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.match(late.tooltips.get("sess-late"), /^40\.0 tok\/s · Last segment/);
   assert.doesNotMatch(late.tooltips.get("sess-late"), /Waiting for request to finish/);
   addRequest.run("sess-late", 8, now - 650, now - 450, 30, "late-turn");
-  for (let attempt = 0; attempt < 50 && !late.tooltips.get("sess-late").includes("1 segment this turn"); attempt++) {
+  for (let attempt = 0; attempt < 50 && !late.tooltips.get("sess-late").includes("1 recorded segment this turn"); attempt++) {
     await delay(25);
   }
-  assert.match(late.tooltips.get("sess-late"), /1 segment this turn/);
+  assert.match(late.tooltips.get("sess-late"), /1 recorded segment this turn/);
 
   writeFileSync(lateState, JSON.stringify({ ts: now, promptTs: now - 200 }));
   await late.generate("sess-late", "streaming", 35, "request-2");
@@ -1419,8 +1444,17 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(sparsePanel.requests, null);
   assert.equal(sparsePanel.generationTps, null);
   assert.equal(sparsePanel.durationMs, null);
-  db.prepare("UPDATE turn_usage SET output_tokens = 140 WHERE session_id = ?").run(sparseSid);
-  assert.equal(queryTurn(sparseSid, { composer: true }).turn.totalOutput, 140);
+  db.prepare("UPDATE turn_usage SET output_tokens = 140, reasoning_tokens = 0, input_tokens = 200," +
+    " cache_read_input_tokens = 60, time_to_first_token_ms = 200, model_request_count = 2 WHERE session_id = ?").run(sparseSid);
+  const completeLegacyHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: sparseSid } })).focusedSession.turn;
+  assert.equal(completeLegacyHistory.totalOutput, 140);
+  assert.equal(completeLegacyHistory.ttftMs, 200);
+  assert.equal(completeLegacyHistory.cacheHitPercent, 30);
+  assert.equal(completeLegacyHistory.tokPerSec, 125);
+  assert.equal(completeLegacyHistory.peak, 150);
+  assert.equal(completeLegacyHistory.spark, sparseHistory.spark);
+  assert.equal(completeLegacyHistory.requestDerived, true);
+  assert.equal((await panelRead(sparseSid)).generationTps, null);
 
   const modernSid = "sess-sparse-modern-rollup";
   addRequest.run(modernSid, 40, now - 3000, now - 2600, 100, "modern-sparse");

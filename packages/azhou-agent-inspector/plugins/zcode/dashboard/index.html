@@ -537,8 +537,7 @@ function renderDetail(s) {
     addMetric(segments, t.requests, fmtNum);
     if (t.rated) addMetric(copy.peak, t.peak, rate);
     if (s.requestRate != null) {
-      const label = t.requestDerived ? copy.ratedSegmentRate
-        : s.composerTurn ? (zh ? "有效段均速" : "Mean rated segment speed") : copy.turnGenerationRate;
+      const label = t.requestDerived ? copy.ratedSegmentRate : copy.turnGenerationRate;
       addMetric(label, t.tokPerSec, rate);
     }
   } else if (s.latest) {

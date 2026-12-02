@@ -367,6 +367,25 @@ class AntigravityTimingTest(unittest.TestCase):
             self.stop()
         self.assertEqual({"state": "complete", "durationMs": 3000}, metrics.snapshot(SESSION, home=self.home))
 
+    def test_markerless_opening_does_not_let_a_delayed_stop_retire_it(self):
+        second = 1_000_000_000
+        with mock.patch.object(metrics.time, "monotonic_ns", return_value=10 * second):
+            self.start()
+        self.boot_marker.return_value = None
+        with mock.patch.object(metrics.time, "monotonic_ns", return_value=13 * second):
+            self.start()
+        self.boot_marker.return_value = "a" * 64
+        with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[12 * second, 14 * second]):
+            self.stop()
+            self.stop()
+        with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[13_500_000_000, 14 * second]):
+            self.start()
+            self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+        with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[15 * second, 17 * second]):
+            self.start()
+            self.stop()
+        self.assertEqual({"state": "complete", "durationMs": 2000}, metrics.snapshot(SESSION, home=self.home))
+
     def test_transient_missing_marker_does_not_erase_active_timing(self):
         second = 1_000_000_000
         with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[10 * second, 11 * second, 12 * second]):

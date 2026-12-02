@@ -192,6 +192,16 @@ async function reconcilePublishedTiming(file, retained, previous, before) {
           JSON.stringify(current.priorStop) === JSON.stringify(retained.priorStop) &&
           JSON.stringify(current.pendingStop) === JSON.stringify(retained.pendingStop)) {
         writeJson(file, { ...current, ...windows });
+      } else {
+        const submittedAt = verifiedSubmitAt(current);
+        const prior = windows.priorStop;
+        if (current?.sessionId === retained.sessionId && (current.cwd ?? null) === retained.cwd &&
+            current.ts > retained.ts && submittedAt != null && submittedAt <= current.ts &&
+            submittedAt > (verifiedSubmitAt(retained) ?? retained.ts) &&
+            validStop(prior, submittedAt) && prior.ts < submittedAt &&
+            (!validStop(current.priorStop, submittedAt) || current.priorStop.ts < prior.ts)) {
+          writeJson(file, { ...current, priorStop: prior });
+        }
       }
     });
   } catch {}
