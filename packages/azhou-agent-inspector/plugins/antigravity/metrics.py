@@ -154,6 +154,16 @@ def _completed(value: object) -> dict[str, object] | None:
     return result
 
 
+def _clock_elapsed(state, now, wall_now):
+    mono, wall = state.get("started_mono_ns"), state.get("started_wall_ns")
+    if type(mono) is not int or type(wall) is not int:
+        return None
+    elapsed = now - mono
+    if abs(elapsed - (wall_now - wall)) > MAX_CLOCK_DRIFT_NS:
+        return None
+    return elapsed
+
+
 def _usage_window(previous, invocation, now):
     started = previous.get("invocation_started_ns")
     data = previous.get("usage", {"completed": 0, "model_ns": 0,
@@ -175,7 +185,7 @@ def _observe_usage(descriptor, payload, session, previous, invocation, now):
     observed = usage.invocation_usage(payload, session)
     _lock(descriptor, write=True)
     current = _read(descriptor)
-    identity = ("state", "workspace", "started_mono_ns", "invocation", "invocation_started_ns")
+    identity = ("state", "workspace", "started_wall_ns", "started_mono_ns", "invocation", "invocation_started_ns")
     if any(current.get(key) != previous.get(key) for key in identity):
         return None
     data = _usage_window(current, invocation, now)
@@ -201,18 +211,25 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
         return
     if event == "Stop" and (payload.get("fullyIdle") is not True or payload.get("continuationActive") is not False):
         return
-    now = time.monotonic_ns()
-    wall_now = time.time_ns() if event == "Stop" or (event == "PreInvocation" and invocation == 0) else None
+    now, wall_now = time.monotonic_ns(), time.time_ns()
+    opening = event == "PreInvocation" and invocation == 0
     directory = descriptor = None
     try:
         directory, descriptor = _file(home or _state_home(), session, write=True)
         previous = _read(descriptor, allow_empty=True)
-        if any(type(stamp) is int and now < stamp
-               for stamp in (previous.get("started_mono_ns"), previous.get("invocation_started_ns"))):
+        active = previous.get("state") in {"running", "ambiguous"}
+        elapsed = _clock_elapsed(previous, now, wall_now) if active else None
+        if active and elapsed is None:
+            wall = previous.get("started_wall_ns")
+            if not opening or (type(wall) is int and wall_now < wall):
+                return
+            active = False
+        invocation_start = previous.get("invocation_started_ns")
+        if active and (elapsed < 0 or (type(invocation_start) is int and now < invocation_start)):
             return
-        if event == "PreInvocation" and invocation == 0:
-            if previous.get("state") in {"running", "ambiguous"}:
-                result = {"state": "ambiguous", "started_mono_ns": now}
+        if opening:
+            if active:
+                result = {"state": "ambiguous", "started_wall_ns": wall_now, "started_mono_ns": now}
             else:
                 result = {"state": "running", "workspace": workspace_hash,
                           "started_wall_ns": wall_now, "started_mono_ns": now,
@@ -239,30 +256,23 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                 return
             elif payload.get("terminationReason") != "NO_TOOL_CALL":
                 result = {"state": "interrupted", "workspace": workspace_hash}
+            elif elapsed > MAX_DURATION_NS:
+                result = {"state": "unavailable"}
             else:
-                wall, mono = previous.get("started_wall_ns"), previous.get("started_mono_ns")
-                if type(wall) is not int or type(mono) is not int:
-                    result = {"state": "unavailable"}
-                else:
-                    elapsed = now - mono
-                    wall_elapsed = wall_now - wall
-                    if elapsed < 0 or elapsed > MAX_DURATION_NS or abs(elapsed - wall_elapsed) > MAX_CLOCK_DRIFT_NS:
-                        result = {"state": "unavailable"}
-                    else:
-                        result = {"state": "complete", "workspace": workspace_hash,
-                                  "durationMs": round(elapsed / 1_000_000)}
-                        data = previous.get("usage")
-                        invocation = previous.get("invocation")
-                        if (type(invocation) is int and invocation >= 0 and isinstance(data, dict)
-                                and data.get("completed") == invocation + 1 and type(data.get("model_ns")) is int
-                                and 0 < data["model_ns"] <= MAX_DURATION_NS
-                                and all(type(data.get(k)) is int and 0 <= data[k] <= usage.MAX_TOKENS
-                                        for k in USAGE_FIELDS)):
-                            result.update({"inputTokens": data["input_tokens"], "outputTokens": data["output_tokens"],
-                                           "cacheReadTokens": data["cache_read_tokens"],
-                                           "outputTokensPerSecond": performance(
-                                               output=data["output_tokens"], model_ns=data["model_ns"]
-                                           )["outputTokensPerSecond"]})
+                result = {"state": "complete", "workspace": workspace_hash,
+                          "durationMs": round(elapsed / 1_000_000)}
+                data = previous.get("usage")
+                invocation = previous.get("invocation")
+                if (type(invocation) is int and invocation >= 0 and isinstance(data, dict)
+                        and data.get("completed") == invocation + 1 and type(data.get("model_ns")) is int
+                        and 0 < data["model_ns"] <= MAX_DURATION_NS
+                        and all(type(data.get(k)) is int and 0 <= data[k] <= usage.MAX_TOKENS
+                                for k in USAGE_FIELDS)):
+                    result.update({"inputTokens": data["input_tokens"], "outputTokens": data["output_tokens"],
+                                   "cacheReadTokens": data["cache_read_tokens"],
+                                   "outputTokensPerSecond": performance(
+                                       output=data["output_tokens"], model_ns=data["model_ns"]
+                                   )["outputTokensPerSecond"]})
         if (result is not previous and result["state"] in {"running", "interrupted"}
                 and previous.get("workspace") == workspace_hash):
             prior = _completed(previous if previous.get("state") == "complete" else previous.get("lastCompleted"))
@@ -302,8 +312,8 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
             wall, mono = value.get("started_wall_ns"), value.get("started_mono_ns")
             if type(wall) is not int or type(mono) is not int:
                 raise OSError("invalid running state")
-            elapsed = time.monotonic_ns() - mono
-            if not 0 <= elapsed <= MAX_DURATION_NS or abs(elapsed - (time.time_ns() - wall)) > MAX_CLOCK_DRIFT_NS:
+            elapsed = _clock_elapsed(value, time.monotonic_ns(), time.time_ns())
+            if elapsed is None or not 0 <= elapsed <= MAX_DURATION_NS:
                 return {"state": "unavailable"}
         if state in {"running", "interrupted"}:
             result = {"state": state}

@@ -108,7 +108,8 @@ class AntigravityTimingTest(unittest.TestCase):
 
         read_usage = metrics.usage.invocation_usage
         with mock.patch.object(metrics.usage, "invocation_usage", side_effect=lambda p, s: read_usage(p, s, home=self.home)), \
-             mock.patch.object(metrics.time, "time_ns", side_effect=[10_000_000_000, 15_000_000_000]), \
+             mock.patch.object(metrics.time, "time_ns",
+                               side_effect=[10_000_000_000, 11_000_000_000, 14_000_000_000, 15_000_000_000, 15_000_000_000]), \
              mock.patch.object(metrics.time, "monotonic_ns",
                                side_effect=[20_000_000_000, 21_000_000_000, 24_000_000_000, 25_000_000_000, 25_000_000_000]):
             self.start()
@@ -210,6 +211,27 @@ class AntigravityTimingTest(unittest.TestCase):
             self.start()
             self.stop()
         self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+
+    def test_new_boot_can_replace_running_and_ambiguous_state(self):
+        for old_state in ("running", "ambiguous", "legacy ambiguous"):
+            with self.subTest(old_state=old_state):
+                with mock.patch.object(metrics.time, "time_ns", return_value=30_000_000_000_000), \
+                     mock.patch.object(metrics.time, "monotonic_ns", return_value=14_400_000_000_000):
+                    self.start()
+                    if old_state != "running":
+                        self.start()
+                if old_state == "legacy ambiguous":
+                    path = next((self.home / ".cache").rglob("*.json"))
+                    state = json.loads(path.read_text())
+                    del state["started_wall_ns"]
+                    path.write_text(json.dumps(state))
+
+                with mock.patch.object(metrics.time, "time_ns", side_effect=[31_000_000_000_000, 31_001_500_000_000]), \
+                     mock.patch.object(metrics.time, "monotonic_ns", side_effect=[2_000_000_000, 3_500_000_000]):
+                    self.start()
+                    self.stop()
+                self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])
+                self.assertEqual(1500, metrics.snapshot(SESSION, home=self.home)["durationMs"])
 
     def test_symlinked_state_root_is_not_followed(self):
         outside = self.home / "outside"

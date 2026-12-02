@@ -183,14 +183,17 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const scope = { kind: "session", sessionId: "sess-a" };
   await current.commands.get(statusCommand)({ scope });
   assert.deepEqual(current.opened.at(-1), { id: "session-performance", scope: { sessionId: "sess-a" } });
+  await current.commands.get("open-performance")({ scope });
+  assert.deepEqual(current.opened.at(-1), { id: "session-performance", scope: { sessionId: "sess-a" } });
   for (const otherScope of [{ kind: "app" }, { kind: "workspace", workspace: "/workspace" }]) {
+    const destination = { id: "dashboard", scope: otherScope.workspace ? { workspace: otherScope.workspace } : "app" };
     const opened = current.opened.length;
     await current.commands.get(statusCommand)({ scope: otherScope });
-    assert.equal(current.opened.length, opened);
+    assert.deepEqual(current.opened.slice(opened), [destination]);
+    await current.commands.get("open-performance")({ scope: otherScope });
+    assert.deepEqual(current.opened.slice(opened), [destination]);
     await current.commands.get("open-dashboard")({ scope: otherScope });
-    assert.deepEqual(current.opened.at(-1), {
-      id: "dashboard", scope: otherScope.workspace ? { workspace: otherScope.workspace } : "app",
-    });
+    assert.deepEqual(current.opened.slice(opened), [destination, destination]);
   }
   const panel = current.views.get("session-performance");
   assert.equal(panel.entry, "./dashboard/performance.html");
@@ -293,6 +296,20 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
   await current.switchTo("sess-a");
   assert.deepEqual(await panelRead("sess-a"), running);
+
+  addTurnUsage.run("sess-a", "turn-after-prompt", 999, 400, 0, 10, 1, nextPrompt + 700);
+  const cold = await load("3.19.0", "sess-a");
+  const coldTool = cold.views.get("session-performance").tools.session_performance;
+  const coldRead = sessionId => coldTool.run({}, { view: { sessionId } });
+  const historical = {
+    state: "running", lastCompleted: { ...running.lastCompleted, durationMs: null, effectiveTps: null },
+  };
+  assert.deepEqual(await coldRead("sess-a"), historical);
+  await cold.switchTo("sess-b");
+  assert.deepEqual(await coldRead("sess-b"), { state: "empty" });
+  await cold.switchTo("sess-a");
+  assert.deepEqual(await coldRead("sess-a"), historical);
+  db.prepare("DELETE FROM turn_usage WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-after-prompt");
 
   for (const [rate, text] of [[999.9, "999.9"], [1000, "1k"], [999950, "1M"], [1e9, "1B"]]) {
     await current.generate("sess-large", "streaming", rate);
@@ -397,5 +414,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   db.exec("ALTER TABLE model_usage RENAME COLUMN turn_id TO invalid_turn_id");
   const legacy = (await load("3.18.2", "sess-b")).views.get("session-performance").tools.session_performance;
   assert.deepEqual(await legacy.run({}, { view: { sessionId: "sess-b" } }), { state: "empty" });
-  assert.deepEqual(await legacy.run({}, { view: { sessionId: "sess-a" } }), { state: "running" });
+  assert.deepEqual(await legacy.run({}, { view: { sessionId: "sess-no-first" } }), withoutFirst);
+  assert.deepEqual(await legacy.run({}, { view: { sessionId: "sess-row-id" } }), {
+    ...aggregate, durationMs: null, effectiveTps: null,
+  });
+  assert.deepEqual(await legacy.run({}, { view: { sessionId: "sess-a" } }), {
+    ...historical, lastCompleted: { ...historical.lastCompleted, generationTps: null },
+  });
 });
