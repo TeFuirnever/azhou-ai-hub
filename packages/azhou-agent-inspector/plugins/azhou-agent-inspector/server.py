@@ -58,6 +58,13 @@ def rollout_path(home, sid):
     return None
 
 
+def read_event(raw):
+    event = json.loads(raw)
+    if not isinstance(event, dict):
+        raise ValueError("Invalid rollout event")
+    return event
+
+
 def snapshot(home, sid):
     if sid is None:
         return {"state": "unbound"}
@@ -71,13 +78,18 @@ def snapshot(home, sid):
     cumulative_tokens = turn_context = None
     result = {"state": "empty"}
     with path.open("rb") as events:
-        first = json.loads(events.readline())
-        if first.get("type") != "session_meta" or first.get("payload", {}).get("id") != sid:
+        first = read_event(events.readline())
+        header = first.get("payload")
+        if first.get("type") != "session_meta":
+            return {"state": "unavailable"}
+        if not isinstance(header, dict) or not isinstance(header.get("id"), str):
+            raise ValueError("Invalid rollout header")
+        if header["id"] != sid:
             return {"state": "unavailable"}
         for line in events:
             if not line.endswith(b"\n"):
                 break
-            item = json.loads(line)
+            item = read_event(line)
             p = item.get("payload")
             if not isinstance(p, dict):
                 continue
@@ -164,10 +176,8 @@ def dispatch(method, params, home):
             raise ValueError("No arguments accepted")
         try:
             data = snapshot(home, thread_id(params.get("_meta", {})))
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
             data = {"state": "read-error"}
-        except ValueError:
-            data = {"state": "unavailable"}
         result = {"structuredContent": data, "content": [{"type": "text", "text": json.dumps(data)}]}
         if data["state"] == "read-error":
             result["isError"] = True

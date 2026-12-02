@@ -137,14 +137,6 @@ function query(sessionId) {
   }
 }
 
-function latestTurnId(db, { sql, args }, through) {
-  const row = db
-    .prepare(sql + (through == null ? "" : " AND completed_at <= ?") + " ORDER BY completed_at DESC LIMIT 1")
-    .get(...(through == null ? args : [...args, through]));
-  return row ? row.turn_id : null;
-}
-
-
 function countSessionTurns(db, sid) {
   try {
     return db.prepare(
@@ -184,49 +176,105 @@ function tableColumns(db, table) {
   return new Set(db.prepare("SELECT name FROM pragma_table_info(?)").all(table).map(row => row.name));
 }
 
-function completedTurnUsage(db, sid, turnId) {
-  const columns = tableColumns(db, "turn_usage");
-  if (!["session_id", "turn_id", "status"].every(column => columns.has(column))) return null;
-  const fields = ["output_tokens", "input_tokens", "cache_read_input_tokens", "time_to_first_token_ms"];
-  const projection = fields.map(field => columns.has(field) ? field : "NULL AS " + field).join(", ");
-  return db.prepare("SELECT " + projection + " FROM turn_usage WHERE session_id = ? AND turn_id = ? AND status = 'completed'")
-    .get(sid, turnId) ?? null;
+const TURN_TOTALS = ["output_tokens", "input_tokens", "cache_read_input_tokens", "reasoning_tokens"];
+
+function measuredGeneration(rows, rollup) {
+  const ids = new Set(rows.map(row => row.logical_request_id));
+  if (!rows.length || rows.length !== rollup.model_request_count || ids.size !== rows.length ||
+      [...ids].some(id => typeof id !== "string" || !id)) return null;
+
+  let comparable = false;
+  for (const field of TURN_TOTALS) {
+    const aggregate = rollup[field];
+    if (!Number.isSafeInteger(aggregate) || aggregate < 0) continue;
+    const measured = recordedTotal(rows, field);
+    if (measured !== null) {
+      if (measured !== aggregate) return null;
+      comparable = true;
+    } else {
+      const known = rows.filter(row => Number.isSafeInteger(row[field]) && row[field] >= 0);
+      const subtotal = recordedTotal(known, field);
+      if (subtotal === null || subtotal > aggregate) return null;
+    }
+  }
+  if (!comparable) return null;
+
+  const measured = rows
+    .filter(row => recordedTotal([row], "output_tokens") !== null &&
+      recordedTotal([row], "reasoning_tokens") !== null)
+    .map(row => toItem(row, COMPOSER_MIN_GEN_MS))
+    .filter(item => item.tokPerSec != null);
+  const tokens = measured.reduce((sum, item) => sum + item.outputTokens + item.reasoningTokens, 0);
+  const duration = measured.reduce((sum, item) => sum + item.genMs, 0);
+  return performance({ generated: tokens, generation_ms: duration }).generationTps;
 }
 
-function workbenchTurn(db, sid, turnId, rows, turn, { prompt, requestIds }) {
+function optionalColumns(columns, names) {
+  return names.map(name => columns.has(name) ? name : "NULL AS " + name).join(", ");
+}
+
+function queryWorkbenchTurn(db, sid, prompt) {
+  db.exec("BEGIN");
+  const modelColumns = tableColumns(db, "model_usage");
+  if (modelColumns.size && !modelColumns.has("turn_id")) return { turn: null };
+  const { scopeSql, args } = scopeFor(db, sid, ", turn_id, " +
+    optionalColumns(modelColumns, ["logical_request_id", "started_at"]));
   const start = prompt?.promptTs;
-  if (prompt && (prompt.sessionId !== sid || prompt.source !== "stop" || !Number.isFinite(start) ||
-      !Number.isFinite(prompt.ts) || rows.some(row =>
-        !Number.isFinite(row.completed_at) || row.completed_at <= start || row.completed_at > prompt.ts ||
-        [row.started_at, row.first_token_at].some(time => Number.isFinite(time) && time < start)))) return null;
-  const recordedRequests = new Set(rows.map(row => row.request_id));
-  const matchedRequests = prompt && requestIds?.size === rows.length && recordedRequests.size === rows.length &&
-    [...recordedRequests].every(id => requestIds.has(id));
-  const rollup = matchedRequests ? null : completedTurnUsage(db, sid, turnId);
-  if (!matchedRequests && !rollup) return null;
+  const stop = prompt?.ts;
+  if (prompt && (prompt.sessionId !== sid || prompt.source !== "stop" ||
+      !Number.isFinite(start) || !Number.isFinite(stop) || stop <= start)) return { turn: null };
+
+  const latest = db.prepare("SELECT turn_id, completed_at FROM (" + scopeSql + ") WHERE turn_id IS NOT NULL" +
+    (prompt ? " AND completed_at > ? AND completed_at <= ?" : "") + " ORDER BY completed_at DESC LIMIT 1")
+    .get(...(prompt ? [...args, start, stop] : args));
+
+  const turnColumns = tableColumns(db, "turn_usage");
+  if (!["session_id", "turn_id", "status"].every(column => turnColumns.has(column))) {
+    return { turn: latest ?? null };
+  }
+  const projection = optionalColumns(turnColumns,
+    [...TURN_TOTALS, "time_to_first_token_ms", "model_request_count", "started_at", "completed_at"]);
+  const aggregates = "SELECT turn_id, " + projection +
+    " FROM turn_usage WHERE session_id = ? AND status = 'completed' AND turn_id IS NOT NULL";
+  const newest = turnColumns.has("completed_at") ? db.prepare(aggregates + " AND completed_at IS NOT NULL" +
+    (prompt ? " AND completed_at > ? AND completed_at <= ?" : "") + " ORDER BY completed_at DESC LIMIT 1")
+    .get(...(prompt ? [sid, start, stop] : [sid])) : null;
+  const rollup = newest && (!latest || newest.completed_at > latest.completed_at || newest.turn_id === latest.turn_id)
+    ? newest : latest && db.prepare(aggregates + " AND turn_id = ?").get(sid, latest.turn_id);
+  if (!rollup) return { turn: latest ?? null };
+
+  const rows = db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, rollup.turn_id);
+  const turn = { lastAt: rollup.completed_at ?? rows.at(-1)?.completed_at };
+  const rowsInWindow = !prompt || (rows.length > 0 && rows.every(row =>
+    Number.isFinite(row.completed_at) && row.completed_at > start && row.completed_at <= stop &&
+    ![row.started_at, row.first_token_at].some(time => Number.isFinite(time) && time < start)));
+  const aggregateInWindow = Number.isFinite(rollup.completed_at) &&
+    rollup.completed_at > start && rollup.completed_at <= stop;
+  if (prompt && ((!rowsInWindow && !aggregateInWindow) ||
+    (Number.isFinite(rollup.started_at) && rollup.started_at < start))) return { turn };
 
   let durationMs = null;
-  const first = [rows[0].started_at, rows[0].first_token_at]
-    .find(time => Number.isFinite(time) && time <= rows[0].completed_at);
-  if (prompt && Number.isFinite(first) && prompt.ts - start < 6 * 3600_000) {
+  const firstRow = rowsInWindow ? rows[0] : undefined;
+  const first = [rollup.started_at, firstRow?.started_at, firstRow?.first_token_at]
+    .find(time => Number.isFinite(time) && time <= turn.lastAt);
+  if (prompt && Number.isFinite(first) && stop - start < 6 * 3600_000) {
     const prior = db.prepare(
       "SELECT max(completed_at) AS ended FROM model_usage WHERE session_id = ? AND turn_id <> ? AND completed_at < ?"
-    ).get(sid, turnId, first).ended;
-    if (prior == null || prior <= start) durationMs = prompt.ts - start;
+    ).get(sid, rollup.turn_id, first).ended;
+    if (prior == null || prior <= start) durationMs = stop - start;
   }
-  const totals = matchedRequests ? rows : [rollup];
-  const outputTokens = recordedTotal(totals, "output_tokens");
-  return {
+  const outputTokens = recordedTotal([rollup], "output_tokens");
+  return { turn, performance: {
     durationMs,
     effectiveTps: performance({ output: outputTokens, turn_ms: durationMs }).effectiveTps,
-    generationTps: matchedRequests && outputTokens !== null ? turn.tokPerSec : null,
-    inputTokens: recordedTotal(totals, "input_tokens"),
-    cacheReadTokens: recordedTotal(totals, "cache_read_input_tokens"),
-    cacheHitPercent: turnCacheHit(totals),
-    ttftMs: recordedTotal([totals[0]], "time_to_first_token_ms"),
+    generationTps: rowsInWindow ? measuredGeneration(rows, rollup) : null,
+    inputTokens: recordedTotal([rollup], "input_tokens"),
+    cacheReadTokens: recordedTotal([rollup], "cache_read_input_tokens"),
+    cacheHitPercent: turnCacheHit([rollup]),
+    ttftMs: recordedTotal([rollup], "time_to_first_token_ms"),
     outputTokens,
-    responses: matchedRequests ? turn.requests : null,
-  };
+    responses: recordedTotal([rollup], "model_request_count"),
+  } };
 }
 
 function queryTurn(sessionId, opts = {}) {
@@ -234,36 +282,25 @@ function queryTurn(sessionId, opts = {}) {
   try {
     const sid = sessionId || fallbackSessionId(db);
     if (!sid) return { sessionId: null, turnId: null, turn: null, session: null };
+    if (opts.workbench) return queryWorkbenchTurn(db, sid, opts.workbench.prompt);
     const composer = opts.composer ? { sessionTurns: countSessionTurns(db, sid) } : {};
-    const columns = opts.workbench ? tableColumns(db, "model_usage") : null;
-    if (columns?.size && !columns.has("turn_id")) return { turn: null };
-    const workbenchColumns = columns
-      ? ", turn_id, " + ["request_id", "started_at"].map(column => columns.has(column) ? column : "NULL AS " + column).join(", ")
-      : "";
-    const { scopeSql, args } = scopeFor(db, sid, workbenchColumns);
+    const { scopeSql, args } = scopeFor(db, sid);
     let session = null;
-    if (!opts.composer && !opts.workbench) {
+    if (!opts.composer) {
       const winRows = db.prepare(scopeSql + " ORDER BY completed_at DESC LIMIT ?").all(...args, N);
       session = sessionAggregate(db, scopeSql, args, winRows.map((row) => toItem(row)).filter((i) => i.tokPerSec != null));
     }
-    const through = opts.workbench?.through;
     let turnId;
     let turnRows;
     try {
-      const source = opts.workbench
-        ? { sql: "SELECT turn_id FROM (" + scopeSql + ") WHERE turn_id IS NOT NULL", args }
-        : { sql: "SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id IS NOT NULL", args: [sid] };
-      turnId = latestTurnId(db, source, through);
+      turnId = db.prepare("SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id IS NOT NULL" +
+        " ORDER BY completed_at DESC LIMIT 1").get(sid)?.turn_id;
       if (turnId) turnRows = db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, turnId);
-    } catch (error) {
-      if (opts.workbench) throw error;
+    } catch {
       return { sessionId: sid, turnId: null, turn: null, session, ...composer };
     }
     if (!turnId) return { sessionId: sid, turnId: null, turn: null, session, ...composer };
     if (!turnRows.length) return { sessionId: sid, turnId, turn: null, session, ...composer };
-    if (through != null && turnRows.at(-1).completed_at > through) {
-      return { sessionId: sid, turnId, turn: null, session, ...composer };
-    }
     if (opts.current) {
       const ts = lastPromptTs(sid);
       const lastAt = Math.max(...turnRows.map((r) => r.completed_at ?? 0));
@@ -271,17 +308,13 @@ function queryTurn(sessionId, opts = {}) {
         return { sessionId: sid, turnId, turn: null, noCurrentTurnData: true, session, ...composer };
       }
     }
-    const minGenMs = opts.composer || opts.workbench ? COMPOSER_MIN_GEN_MS : MIN_GEN_MS;
+    const minGenMs = opts.composer ? COMPOSER_MIN_GEN_MS : MIN_GEN_MS;
     const items = turnRows.map((row) => toItem(row, minGenMs));
     const rated = items.filter((i) => i.tokPerSec != null);
     const ratedTokens = rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0);
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
     const lastAtMs = items.at(-1).completedAt;
     const generationTps = performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps;
-    if (opts.workbench) {
-      const turn = { requests: items.length, lastAt: lastAtMs, tokPerSec: generationTps };
-      return { turn, performance: workbenchTurn(db, sid, turnId, turnRows, turn, opts.workbench) };
-    }
     const pTs = lastPromptTs(sid);
     let startTs = pTs && pTs < lastAtMs && lastAtMs - pTs < 6 * 3600_000 ? pTs : null;
     if (startTs == null) {

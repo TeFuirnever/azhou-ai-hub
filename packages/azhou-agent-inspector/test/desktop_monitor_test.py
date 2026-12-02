@@ -238,7 +238,7 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual(result["effectiveTps"], speed)
                     self.assertEqual(result["cacheHitPercent"], hit)
 
-    def test_malformed_rollout_is_unavailable_and_a_repaired_file_recovers(self):
+    def test_malformed_rollout_reports_read_error_and_a_repaired_file_recovers(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()
             (home / "sessions").mkdir()
@@ -246,8 +246,17 @@ class PanelTests(unittest.TestCase):
             path = home / "sessions" / f"rollout-fixture-{sid}.jsonl"
             meta = {"name": monitor.TOOL, "_meta": {"threadId": sid}}
             path.write_text('{"broken":\n', encoding="utf8")
-            self.assertEqual(monitor.dispatch("tools/call", meta, home)["structuredContent"],
-                             {"state": "unavailable"})
-            path.write_text(json.dumps({"type": "session_meta", "payload": {"id": sid}}) + "\n",
-                            encoding="utf8")
+            failed = monitor.dispatch("tools/call", meta, home)
+            self.assertTrue(failed["isError"])
+            self.assertEqual(failed["structuredContent"], {"state": "read-error"})
+            header = json.dumps({"type": "session_meta", "payload": {"id": sid}}) + "\n"
+            path.write_text(header + '{"partial":', encoding="utf8")
+            self.assertEqual(monitor.dispatch("tools/call", meta, home)["structuredContent"], {"state": "empty"})
+            for record in ['{"broken":\n', '[]\n']:
+                with self.subTest(record=record):
+                    path.write_text(header + record, encoding="utf8")
+                    failed = monitor.dispatch("tools/call", meta, home)
+                    self.assertTrue(failed["isError"])
+                    self.assertEqual(failed["structuredContent"], {"state": "read-error"})
+            path.write_text(header, encoding="utf8")
             self.assertEqual(monitor.dispatch("tools/call", meta, home)["structuredContent"], {"state": "empty"})

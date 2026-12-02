@@ -218,25 +218,21 @@ export async function activate(ctx) {
               Number.isFinite(prompt.promptTs) && prior.promptTs < prior.ts && prior.ts <= prompt.promptTs
               ? { ...prior, sessionId, source: "stop" }
               : null;
-            const readings = sessionPerformance.get(sessionId) ?? {};
+            let confirmed = sessionPerformance.get(sessionId);
             const workspace = sameSession ? prompt.cwd ?? null : null;
             function read(stop) {
-              const observed = readings.current?.promptTs === stop?.promptTs ? readings.current : readings.previous;
-              const requestIds = stop && observed?.promptTs === stop.promptTs && observed.workspace === workspace
-                ? observed.requestIds : undefined;
-              const summary = queryTurn(sessionId, { workbench: { prompt: stop, requestIds, through: stop?.ts } });
+              const summary = queryTurn(sessionId, { workbench: { prompt: stop } });
               if (summary.performance) {
                 const endedAt = stop?.ts ?? summary.turn.lastAt;
-                const previous = readings.confirmed;
-                if (Number.isFinite(endedAt) && (previous?.workspace !== workspace || endedAt >= previous.endedAt)) {
-                  readings.confirmed = { endedAt, workspace, sample: { state: "complete", ...summary.performance } };
-                  sessionPerformance.set(sessionId, readings);
+                if (Number.isFinite(endedAt) && (confirmed?.workspace !== workspace || endedAt >= confirmed.endedAt)) {
+                  confirmed = { endedAt, workspace, sample: { state: "complete", ...summary.performance } };
+                  sessionPerformance.set(sessionId, confirmed);
                 }
               }
               return summary;
             }
-            const running = hasPrompt || estimates.has(sessionId);
             const stop = sameSession && prompt.source === "stop" ? prompt : null;
+            const running = hasPrompt || (!stop && estimates.has(sessionId));
             let state = running ? "running" : "unavailable";
             if (!running) {
               const summary = read(stop ?? priorStop);
@@ -246,7 +242,6 @@ export async function activate(ctx) {
               if (!summary.turn && !priorStop) state = "empty";
             }
             if (priorStop && (running || stop)) read(priorStop);
-            const confirmed = readings.confirmed;
             return sameSession && confirmed?.workspace === workspace && confirmed.endedAt <= prompt.promptTs
               ? { state, lastCompleted: confirmed.sample } : { state };
           } catch (error) {
@@ -311,21 +306,6 @@ export async function activate(ctx) {
   ctx.models.onDidGenerate(({ sessionId, requestId, phase, outputTokensPerSecond: rate }) => {
     const hasRate = Number.isFinite(rate) && rate > 0;
     const previous = estimates.get(sessionId);
-    const readings = sessionPerformance.get(sessionId) ?? {};
-    if ((phase === "streaming" || phase === "final") && typeof requestId === "string" && requestId &&
-        !readings.current?.requestIds.has(requestId) && !readings.previous?.requestIds.has(requestId)) {
-      const prompt = readSessionState(sessionId);
-      if (prompt?.sessionId === sessionId && Number.isFinite(prompt.promptTs) &&
-          ["prompt-submit", "stop"].includes(prompt.source)) {
-        const workspace = prompt.cwd ?? null;
-        if (readings.current?.promptTs !== prompt.promptTs || readings.current.workspace !== workspace) {
-          readings.previous = readings.current;
-          readings.current = { promptTs: prompt.promptTs, workspace, requestIds: new Set() };
-        }
-        readings.current.requestIds.add(requestId);
-        sessionPerformance.set(sessionId, readings);
-      }
-    }
     if (phase !== "streaming" && previous && previous.requestId !== requestId) return;
     if (phase === "streaming") {
       finalRefreshes.delete(sessionId);

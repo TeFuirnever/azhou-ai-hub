@@ -121,16 +121,20 @@ def _file(home: Path, session: str, *, write: bool) -> tuple[int, int]:
         raise
 
 
-def _read(descriptor: int) -> dict[str, object]:
+def _read(descriptor: int, *, allow_empty: bool = False) -> dict[str, object]:
     os.lseek(descriptor, 0, os.SEEK_SET)
     raw = os.read(descriptor, MAX_STATE + 1)
-    if not raw:
+    if not raw and allow_empty:
         return {}
     if len(raw) > MAX_STATE:
-        raise ValueError("oversized state")
-    value = json.loads(raw)
-    if not isinstance(value, dict):
-        raise ValueError("invalid state")
+        raise OSError("oversized state")
+    try:
+        value = json.loads(raw)
+    except (ValueError, RecursionError) as error:
+        raise OSError("invalid state") from error
+    if not isinstance(value, dict) or value.get("state") not in (
+            "running", "complete", "ambiguous", "interrupted", "unavailable"):
+        raise OSError("invalid state")
     return value
 
 
@@ -202,10 +206,13 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
     directory = descriptor = None
     try:
         directory, descriptor = _file(home or _state_home(), session, write=True)
-        previous = _read(descriptor)
+        previous = _read(descriptor, allow_empty=True)
+        if any(type(stamp) is int and now < stamp
+               for stamp in (previous.get("started_mono_ns"), previous.get("invocation_started_ns"))):
+            return
         if event == "PreInvocation" and invocation == 0:
             if previous.get("state") in {"running", "ambiguous"}:
-                result = {"state": "ambiguous"}
+                result = {"state": "ambiguous", "started_mono_ns": now}
             else:
                 result = {"state": "running", "workspace": workspace_hash,
                           "started_wall_ns": wall_now, "started_mono_ns": now,
@@ -287,11 +294,14 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
         value = _read(descriptor)
         state = value.get("state")
         if state == "complete":
-            return _completed(value) or {"state": "unavailable"}
+            completed = _completed(value)
+            if completed is None:
+                raise OSError("invalid completed state")
+            return completed
         if state == "running":
             wall, mono = value.get("started_wall_ns"), value.get("started_mono_ns")
             if type(wall) is not int or type(mono) is not int:
-                return {"state": "unavailable"}
+                raise OSError("invalid running state")
             elapsed = time.monotonic_ns() - mono
             if not 0 <= elapsed <= MAX_DURATION_NS or abs(elapsed - (time.time_ns() - wall)) > MAX_CLOCK_DRIFT_NS:
                 return {"state": "unavailable"}

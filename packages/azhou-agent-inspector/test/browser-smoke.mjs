@@ -580,11 +580,19 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     fixture.hold();
     refresh.click();
     await until(fixture.readyToSwitch, "ZCode did not call the native performance tool");
+    const timedOutCallCount = fixture.reads();
+    await until(() => select("#feedback").textContent.includes("刷新失败"), "ZCode did not show a request timeout", 380);
+    if (!refresh.disabled) throw Error("ZCode enabled refresh while the timed-out native request was in flight");
+    refresh.click();
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    if (fixture.reads() !== timedOutCallCount) throw Error("ZCode sent overlapping native performance requests");
     fixture.switchSession();
-    await until(() => select("#state").dataset.state === "empty", "ZCode did not accept the new session");
+    if (!select("#snapshot").hidden || fixture.reads() !== timedOutCallCount) {
+      throw Error("ZCode retained the old sample or overlapped the native call on session switch");
+    }
     fixture.resolveOld();
-    await new Promise(resolve => setTimeout(resolve, 60));
-    if (!select("#snapshot").hidden || select("#state").dataset.state !== "empty") {
+    await until(() => select("#state").dataset.state === "empty", "ZCode did not resume polling the new session");
+    if (!select("#snapshot").hidden || refresh.disabled) {
       throw Error("An old ZCode response overwrote the new session");
     }
   });

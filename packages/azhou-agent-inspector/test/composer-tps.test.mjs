@@ -25,26 +25,27 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
              session_id TEXT, status TEXT, query_source TEXT, model_id TEXT,
              output_tokens INTEGER, reasoning_tokens INTEGER, input_tokens INTEGER,
              cache_read_input_tokens INTEGER, first_token_at INTEGER, completed_at INTEGER,
-             time_to_first_token_ms INTEGER, turn_id TEXT, request_id TEXT
+             time_to_first_token_ms INTEGER, turn_id TEXT, logical_request_id TEXT, id TEXT
            );
            CREATE TABLE turn_usage (
              session_id TEXT, turn_id TEXT, status TEXT, output_tokens INTEGER,
-             input_tokens INTEGER, cache_read_input_tokens INTEGER, time_to_first_token_ms INTEGER
+             input_tokens INTEGER, cache_read_input_tokens INTEGER, time_to_first_token_ms INTEGER,
+             model_request_count INTEGER, reasoning_tokens INTEGER, completed_at INTEGER
            );`);
   const addMessage = db.prepare("INSERT INTO message VALUES (?, ?)");
   for (const data of [{ role: "user" }, { role: "user", synthetic: true }, { role: "assistant" }]) {
     addMessage.run("sess-a", JSON.stringify(data));
   }
   const addRequest = db.prepare(
-    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'fixture', ?, 0, 100, 0, ?, ?, ?, ?, NULL)"
+    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'fixture', ?, 0, 100, 0, ?, ?, ?, ?, NULL, NULL)"
   );
-  const setRequestId = db.prepare("UPDATE model_usage SET request_id = ? WHERE session_id = ? AND completed_at = ?");
-  const addTurnUsage = db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, ?, ?, ?)");
+  const setLogicalId = db.prepare("UPDATE model_usage SET logical_request_id = ? WHERE session_id = ? AND completed_at = ?");
+  const addTurnUsage = db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, 0, ?)");
   const now = Date.now();
   addRequest.run("sess-a", 83, now - 6000, now - 5968, 750, "turn-1");
   db.prepare("UPDATE model_usage SET cache_read_input_tokens = 50 WHERE session_id = ?").run("sess-a");
   addRequest.run("sess-a", 15, now - 5000, now - 4974, 350, "turn-1");
-  addTurnUsage.run("sess-a", "turn-1", 98, 200, 50, 750);
+  addTurnUsage.run("sess-a", "turn-1", 98, 200, 50, 750, 2, now - 4900);
 
   Object.defineProperty(process, "resourcesPath", { value: root, configurable: true });
   t.after(() => {
@@ -200,7 +201,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(await panelRead("sess-a"), {
     state: "complete", durationMs: null, effectiveTps: null, generationTps: null,
     ttftMs: 750, inputTokens: 200, cacheReadTokens: 50, cacheHitPercent: 25,
-    outputTokens: 98, responses: null, contextUsagePercent: undefined,
+    outputTokens: 98, responses: 2, contextUsagePercent: undefined,
   });
   await panel.tools.open_dashboard.run(payload, { view: { sessionId: "sess-a" } });
   assert.deepEqual(current.opened.at(-1), { id: "dashboard", scope: { sessionId: "sess-a" } });
@@ -211,17 +212,15 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     priorStop: { promptTs: now - 6200, ts: now - 4800 },
   }));
   addMessage.run("sess-a", JSON.stringify({ role: "user" }));
-  await current.generate("sess-a", "streaming", 42.1, "request-2");
+  await current.generate("sess-a", "streaming", 42.1, "request-1");
   assert.equal((await panelRead("sess-a")).state, "running");
   assert.equal(current.display.get("sess-a"), "42.1 tok/s");
   assert.match(current.tooltips.get("sess-a"), /^42\.1 tok\/s · 流式估算/);
   assert.match(current.tooltips.get("sess-a"), /会话 2 轮 · 本轮等待请求完成/);
   assert.doesNotMatch(current.tooltips.get("sess-a"), /输出 98 tok/);
-  await current.generate("sess-a", "final", 50, "request-1");
-  assert.equal(current.display.get("sess-a"), "42.1 tok/s");
-  await current.generate("sess-a", "final", 39.8, "request-2");
-  addRequest.run("sess-a", 20, now - 550, now - 349, 100, "turn-2");
-  setRequestId.run("request-2", "sess-a", now - 349);
+  addRequest.run("sess-a", 1700, now - 1600, now - 1400, 200, "turn-2");
+  setLogicalId.run("native-1", "sess-a", now - 1400);
+  await current.generate("sess-a", "final", 39.8, "request-1");
   writeFileSync(stateFile, JSON.stringify({
     ...readSessionState("sess-a"), ts: now - 100, source: "stop",
   }));
@@ -231,14 +230,30 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(pending.effectiveTps, undefined);
   assert.equal(pending.lastCompleted.outputTokens, 98);
   assert.equal(pending.lastCompleted.durationMs, 1400);
-  addRequest.run("sess-a", 1700, now - 1600, now - 1400, 200, "turn-2");
-  setRequestId.run("request-1", "sess-a", now - 1400);
+  await current.generate("sess-a", "final", 39.8, "request-2");
+  assert.equal((await panelRead("sess-a")).lastCompleted.outputTokens, 98);
+  addTurnUsage.run("sess-a", "turn-2", 1720, 200, 0, 200, 2, now - 200);
+  const aggregateFirst = await panelRead("sess-a");
+  assert.equal(aggregateFirst.state, "complete");
+  assert.equal(aggregateFirst.outputTokens, 1720);
+  assert.equal(aggregateFirst.responses, 2);
+  assert.equal(aggregateFirst.generationTps, null);
+  addRequest.run("sess-a", 20, now - 550, now - 350, 100, "turn-2");
+  setLogicalId.run("native-1", "sess-a", now - 350);
+  assert.equal((await panelRead("sess-a")).generationTps, null);
+  setLogicalId.run("native-2", "sess-a", now - 350);
+  db.prepare("UPDATE turn_usage SET output_tokens = 1721 WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-2");
+  const inconsistent = await panelRead("sess-a");
+  assert.equal(inconsistent.outputTokens, 1721);
+  assert.equal(inconsistent.generationTps, null);
+  db.prepare("UPDATE turn_usage SET output_tokens = 1720 WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-2");
   const measured = await panelRead("sess-a");
   assert.equal(measured.state, "complete");
   assert.equal(measured.durationMs, 1700);
   assert.equal(measured.effectiveTps, 1011.8);
   assert.equal(measured.outputTokens, 1720);
   assert.equal(measured.responses, 2);
+  assert.equal(measured.generationTps, 4300);
   const sessionStart = fileURLToPath(new URL("../plugins/zcode/hooks/session-start.mjs", import.meta.url));
   execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
   assert.deepEqual(await panelRead("sess-a"), measured);
@@ -258,11 +273,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const restarted = await load("3.19.0", "sess-b");
   const reopenedPanel = restarted.views.get("session-performance").tools.session_performance;
-  assert.deepEqual(await reopenedPanel.run({}, { view: { sessionId: "sess-a" } }), { state: "running" });
-  addTurnUsage.run("sess-a", "turn-2", 1720, 200, 0, 200);
-  assert.deepEqual(await reopenedPanel.run({}, { view: { sessionId: "sess-a" } }), {
-    state: "running", lastCompleted: { ...running.lastCompleted, generationTps: null, responses: null },
-  });
+  assert.deepEqual(await reopenedPanel.run({}, { view: { sessionId: "sess-a" } }), running);
   assert.equal(restarted.display.get("sess-b"), "112.6 tok/s");
   await restarted.switchTo("sess-a");
   assert.equal(restarted.display.get("sess-a"), "39.8 tok/s");
@@ -334,29 +345,31 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const system = await load("3.18.2", "sess-b", null);
   assert.equal(system.display.get("sess-b"), "112.6 tok/s");
 
-  function writeTurnState(sessionId, source) {
-    const promptTs = now - 1000;
+  function writeTurnState(sessionId, source, promptTs = now - 1000) {
     const ts = source === "stop" ? now - 200 : promptTs;
     writeFileSync(join(root, "sessions", sessionId + ".json"), JSON.stringify({ sessionId, promptTs, ts, source }));
   }
 
   writeTurnState("sess-no-first", "stop");
-  addRequest.run("sess-no-first", 50, null, now - 300, 250, "turn-no-first");
-  addTurnUsage.run("sess-no-first", "turn-no-first", 50, 125, 25, 250);
-  assert.deepEqual(await panelRead("sess-no-first"), {
+  addTurnUsage.run("sess-no-first", "turn-no-first", 50, 125, 25, 250, null, now - 250);
+  const withoutFirst = {
     state: "complete", durationMs: null, effectiveTps: null, generationTps: null, outputTokens: 50,
     inputTokens: 125, cacheReadTokens: 25, cacheHitPercent: 20, ttftMs: 250, responses: null,
     contextUsagePercent: undefined,
-  });
+  };
+  assert.deepEqual(await panelRead("sess-no-first"), withoutFirst);
+  addRequest.run("sess-no-first", 50, null, now - 300, 250, "turn-no-first");
+  assert.deepEqual(await panelRead("sess-no-first"), withoutFirst);
 
-  writeTurnState("sess-no-output", "prompt-submit");
-  await current.generate("sess-no-output", "final", null, "request-no-output");
-  addRequest.run("sess-no-output", null, now - 800, now - 300, 120, "turn-no-output");
-  setRequestId.run("request-no-output", "sess-no-output", now - 300);
-  writeTurnState("sess-no-output", "stop");
+  addRequest.run("sess-no-output", 100, now - 1600, now - 600, 120, "turn-no-output");
+  addRequest.run("sess-no-output", null, null, now - 300, null, "turn-no-output");
+  setLogicalId.run("native-measured", "sess-no-output", now - 600);
+  setLogicalId.run("native-uncounted", "sess-no-output", now - 300);
+  addTurnUsage.run("sess-no-output", "turn-no-output", null, 200, 0, 120, 2, now - 250);
+  writeTurnState("sess-no-output", "stop", now - 2000);
   assert.deepEqual(await panelRead("sess-no-output"), {
-    state: "complete", durationMs: 800, effectiveTps: null, generationTps: null, outputTokens: null,
-    inputTokens: 100, cacheReadTokens: 0, cacheHitPercent: 0, ttftMs: 120, responses: 1,
+    state: "complete", durationMs: 1800, effectiveTps: null, generationTps: 100, outputTokens: null,
+    inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: 0, ttftMs: 120, responses: 2,
     contextUsagePercent: undefined,
   });
 
@@ -364,10 +377,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   await current.generate("sess-row-id", "final", null, "generic-id");
   addRequest.run("sess-row-id", 10, now - 800, now - 300, 120, "turn-row-id");
   writeTurnState("sess-row-id", "stop");
-  db.exec("ALTER TABLE model_usage RENAME COLUMN request_id TO id");
   db.prepare("UPDATE model_usage SET id = ? WHERE session_id = ?").run("generic-id", "sess-row-id");
   assert.deepEqual(await panelRead("sess-row-id"), { state: "unavailable" });
-  addTurnUsage.run("sess-row-id", "turn-row-id", 80, 100, 0, 120);
+  addTurnUsage.run("sess-row-id", "turn-row-id", 80, 100, 0, 120, null, now - 250);
   const aggregate = await panelRead("sess-row-id");
   assert.equal(aggregate.state, "complete");
   assert.equal(aggregate.outputTokens, 80);

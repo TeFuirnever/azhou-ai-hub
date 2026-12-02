@@ -316,6 +316,55 @@ class AntigravityTimingTest(unittest.TestCase):
             stopped.result(timeout=2)
         self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])
 
+    def test_refresh_rejects_corrupt_state_and_recovers_after_repair(self):
+        self.start()
+        self.stop()
+        state = next((self.home / ".cache").rglob("*.json"))
+        intact = state.read_bytes()
+        token = server.issue_refresh_token(SESSION)
+        self.addCleanup(server.refresh_tokens.pop, token, None)
+        refresh = {"name": "refresh_session", "arguments": {"token": token}}
+        with mock.patch.object(metrics, "_state_home", return_value=self.home):
+            initial = server.dispatch("tools/call", refresh)["structuredContent"]
+            self.assertEqual("complete", initial["state"])
+            for malformed in (b"", b'{"state":', b"[]", b'{"state":"complete"}'):
+                with self.subTest(malformed=malformed):
+                    state.write_bytes(malformed)
+                    failed = server.dispatch("tools/call", refresh)
+                    self.assertTrue(failed["isError"])
+                    self.assertEqual({"state": "read-error"}, failed["structuredContent"])
+            state.write_bytes(intact)
+            self.assertEqual(initial, server.dispatch("tools/call", refresh)["structuredContent"])
+
+    def test_events_captured_before_a_new_turn_cannot_change_it(self):
+        events = (
+            self.event("PreInvocation", invocationNum=0),
+            self.event("PreInvocation", invocationNum=1),
+            self.event("PostInvocation", invocationNum=0),
+            self.event("Stop", fullyIdle=True, continuationActive=False, terminationReason="USER_CANCELED"),
+        )
+        open_state = metrics._file
+        counts = {"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}
+        for event in events:
+            with self.subTest(event=event["hookEventName"], invocation=event.get("invocationNum")):
+                self.start()
+
+                def after_wait(home, session, *, write):
+                    with mock.patch.object(metrics, "_file", open_state):
+                        self.stop()
+                        self.start()
+                    return open_state(home, session, write=write)
+
+                with mock.patch.object(metrics, "_file", side_effect=after_wait), \
+                     mock.patch.object(metrics.usage, "invocation_usage") as usage_read:
+                    metrics.record(event, home=self.home, observe_usage=event["hookEventName"] == "PostInvocation")
+                    usage_read.assert_not_called()
+                self.assertEqual("running", metrics.snapshot(SESSION, home=self.home)["state"])
+                with mock.patch.object(metrics.usage, "invocation_usage", return_value=counts):
+                    metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
+                self.stop()
+                self.assertEqual(5, metrics.snapshot(SESSION, home=self.home)["outputTokens"])
+
     def test_transcript_read_does_not_lock_panel_or_write_into_next_turn(self):
         self.start()
 

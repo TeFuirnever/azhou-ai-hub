@@ -2,16 +2,24 @@
     notices.unavailable = "本轮暂无完整的用量统计。";
     const host = window.zcode;
     let ready = false;
-    const canRefresh = () => ready;
+    let nativePending = false;
+    const canRefresh = () => ready && !nativePending;
     const requestSnapshot = async () => {
+      nativePending = true;
+      const pending = Promise.resolve().then(() => host.callTool("session_performance", {})).finally(() => {
+        nativePending = false;
+        refresh.disabled = false;
+        scheduleRead();
+      });
       let timer;
       try {
         return await Promise.race([
-          host.callTool("session_performance", {}),
+          pending,
           new Promise((_, reject) => { timer = setTimeout(() => reject(Error("timeout")), 8000); }),
         ]);
       } finally {
         clearTimeout(timer);
+        refresh.disabled = nativePending;
       }
     };
     const dashboard = document.querySelector("#open-dashboard");
@@ -25,7 +33,7 @@
     });
     function scheduleRead() {
       clearTimeout(readTimer);
-      if (!document.hidden) readTimer = setTimeout(read, 1000);
+      if (!document.hidden && !nativePending) readTimer = setTimeout(read, 1000);
     }
 
     let readTimer;
@@ -46,6 +54,7 @@
         dashboard.hidden = false;
         host.subscribe?.(() => {
           acceptSnapshot(null);
+          refresh.disabled = nativePending;
           void read();
         });
         void read();

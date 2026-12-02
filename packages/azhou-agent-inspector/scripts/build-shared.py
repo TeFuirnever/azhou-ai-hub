@@ -13,10 +13,12 @@ def artifacts():
         for name in ("performance.sql", loader):
             yield PLUGINS / host / name, (SHARED / name).read_bytes()
     panel = (SHARED / "panel.html").read_text(encoding="utf-8")
+    mcp = (SHARED / "panel-mcp.js").read_text(encoding="utf-8").rstrip() + "\n\n"
     for host in (*PYTHON_HOSTS, "zcode"):
         root = PLUGINS / host
         bridge = (root / "panel-bridge.js").read_text(encoding="utf-8")
-        html = panel.replace("__WORKBENCH_BRIDGE__", bridge.rstrip())
+        html = panel.replace("__WORKBENCH_MCP__\n", mcp if host in PYTHON_HOSTS else "")
+        html = html.replace("__WORKBENCH_BRIDGE__", bridge.rstrip())
         if host == "zcode":
             html = html.replace('src="data:image/webp;base64,__ART__"', "")
             html = html.replace('url("data:image/webp;base64,__WALLPAPER__")', "none")

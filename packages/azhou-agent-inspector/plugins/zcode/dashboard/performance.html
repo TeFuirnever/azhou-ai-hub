@@ -282,41 +282,6 @@
       return true;
     }
 
-    let sequence = 0;
-    const mcpObservers = [];
-    const subscribeMcp = observer => mcpObservers.push(observer);
-    const pending = new Map();
-    function rpc(method, params) {
-      const id = ++sequence;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(Error("timeout"));
-        }, 8000);
-        pending.set(id, { resolve, reject, timer });
-        parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
-      });
-    }
-
-    window.addEventListener("message", event => {
-      if (event.source !== parent || event.data?.jsonrpc !== "2.0") return;
-      const message = event.data;
-      for (const observer of mcpObservers) observer(message);
-      const request = pending.get(message.id);
-      if (!request) return;
-      clearTimeout(request.timer);
-      pending.delete(message.id);
-      if (message.error) request.reject(Error("host"));
-      else request.resolve(message.result);
-    });
-
-    async function initializeMcp(appInfo) {
-      await rpc("ui/initialize", {
-        appInfo, protocolVersion: "2026-01-26", appCapabilities: {},
-      });
-      parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
-    }
-
     async function update(manual = true) {
       if (!canRefresh() || activeRefresh) return;
       const current = Symbol();
@@ -359,16 +324,24 @@
     notices.unavailable = "本轮暂无完整的用量统计。";
     const host = window.zcode;
     let ready = false;
-    const canRefresh = () => ready;
+    let nativePending = false;
+    const canRefresh = () => ready && !nativePending;
     const requestSnapshot = async () => {
+      nativePending = true;
+      const pending = Promise.resolve().then(() => host.callTool("session_performance", {})).finally(() => {
+        nativePending = false;
+        refresh.disabled = false;
+        scheduleRead();
+      });
       let timer;
       try {
         return await Promise.race([
-          host.callTool("session_performance", {}),
+          pending,
           new Promise((_, reject) => { timer = setTimeout(() => reject(Error("timeout")), 8000); }),
         ]);
       } finally {
         clearTimeout(timer);
+        refresh.disabled = nativePending;
       }
     };
     const dashboard = document.querySelector("#open-dashboard");
@@ -382,7 +355,7 @@
     });
     function scheduleRead() {
       clearTimeout(readTimer);
-      if (!document.hidden) readTimer = setTimeout(read, 1000);
+      if (!document.hidden && !nativePending) readTimer = setTimeout(read, 1000);
     }
 
     let readTimer;
@@ -403,6 +376,7 @@
         dashboard.hidden = false;
         host.subscribe?.(() => {
           acceptSnapshot(null);
+          refresh.disabled = nativePending;
           void read();
         });
         void read();
