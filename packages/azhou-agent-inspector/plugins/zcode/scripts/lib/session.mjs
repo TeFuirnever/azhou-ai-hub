@@ -183,30 +183,30 @@ async function reconcilePublishedTiming(file, retained, previous, before) {
   try {
     const { verifyStopTiming } = await import("../token-rate.mjs");
     const windows = carriedWindows(previous, before, stop => verifyStopTiming(retained.sessionId, stop));
-    const verified = { ...retained, ...windows };
-    const published = JSON.stringify(retained);
-    if (JSON.stringify(verified) === published) return;
+    if (sameWindow(windows.priorStop, retained.priorStop) && sameWindow(windows.pendingStop, retained.pendingStop)) return;
     withStateWriter(file, () => {
       const current = readSessionState(retained.sessionId);
       if (current?.sessionId !== retained.sessionId || (current.cwd ?? null) !== retained.cwd) return;
-      const unchanged = JSON.stringify(current) === published;
       const submittedAt = verifiedSubmitAt(current);
+      const retainedSubmit = verifiedSubmitAt(retained);
+      const samePublication = current.source === retained.source && current.ts === retained.ts && submittedAt === retainedSubmit;
       const directStop = retained.source === "prompt-submit" && current.source === "stop" &&
-        current.submittedAt === retained.promptTs;
-      if (!unchanged && (current.ts <= retained.ts || submittedAt == null || submittedAt > current.ts ||
-          (!directStop && submittedAt <= (verifiedSubmitAt(retained) ?? retained.ts)))) return;
+        submittedAt != null && submittedAt === retainedSubmit;
+      if (!samePublication && (current.ts <= retained.ts || submittedAt == null || submittedAt > current.ts ||
+          (!directStop && submittedAt <= (retainedSubmit ?? retained.ts)))) return;
 
-      const cutoff = unchanged ? before : submittedAt;
+      const cutoff = samePublication ? before : submittedAt;
       const prior = windows.priorStop;
-      const promote = validStop(prior, cutoff) && (unchanged || prior.ts < cutoff) &&
+      const promote = validStop(prior, cutoff) && (samePublication || prior.ts < cutoff) &&
         (!validStop(current.priorStop, cutoff) || current.priorStop.ts < prior.ts);
-      const replacePending = unchanged || (directStop && sameWindow(current.priorStop, retained.priorStop) &&
-        sameWindow(current.pendingStop, retained.pendingStop));
-      const next = { ...current };
-      if (promote) next.priorStop = prior;
-      if (replacePending) next.pendingStop = windows.pendingStop;
-      else if (promote && sameWindow(current.pendingStop, prior)) delete next.pendingStop;
-      if (JSON.stringify(next) !== JSON.stringify(current)) writeJson(file, next);
+      const priorStop = promote ? prior : current.priorStop;
+      const ownsPending = samePublication || directStop;
+      const replacePending = ownsPending && sameWindow(current.pendingStop, retained.pendingStop);
+      let pendingStop = replacePending ? windows.pendingStop : current.pendingStop;
+      if (ownsPending && (promote || replacePending) && sameWindow(pendingStop, priorStop)) pendingStop = undefined;
+      if (!sameWindow(priorStop, current.priorStop) || !sameWindow(pendingStop, current.pendingStop)) {
+        writeJson(file, { ...current, priorStop, pendingStop });
+      }
     });
   } catch {}
 }

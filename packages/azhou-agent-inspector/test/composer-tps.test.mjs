@@ -1311,11 +1311,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   await recordPrompt("sess-race", null, "session-start");
   assert.deepEqual(readSessionState("sess-race").priorStop, { submittedAt: now - 1000, ts: now - 400 });
 
-  function pauseBeforeVerification(sid, timestamp, resume) {
+  function pauseBeforeVerification(sid, timestamp, resume, recoverStop = false) {
     return worker(`
       import fs from "node:fs";
       import { DatabaseSync } from "node:sqlite";
-      import { recordPrompt } from ${moduleURL};
+      import { recordPrompt, recordStop } from ${moduleURL};
       const prepare = DatabaseSync.prototype.prepare;
       let paused = false;
       DatabaseSync.prototype.prepare = function (...args) {
@@ -1332,47 +1332,88 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
         return prepare.apply(this, args);
       };
       Date.now = () => ${timestamp};
-      await recordPrompt(${JSON.stringify(sid)}, ${JSON.stringify(root)}, "prompt-submit");
+      if (${recoverStop}) await recordStop(${JSON.stringify(sid)}, ${JSON.stringify(root)});
+      else await recordPrompt(${JSON.stringify(sid)}, ${JSON.stringify(root)}, "prompt-submit");
     `);
   }
 
-  for (const olderFirst of [true, false]) {
-    const sid = olderFirst ? "sess-older-first" : "sess-newer-first";
+  const interleavings = [
+    ["prompt", true, "ready"],
+    ["prompt", false, "ready"],
+    ["stop", true, "ready"],
+    ["stop", false, "ready"],
+    ["prompt", true, "late"],
+    ["prompt", false, "late"],
+    ["stop", true, "late"],
+    ["stop", false, "late"],
+    ["recovered-stop", true, "ready"],
+    ["recovered-stop", false, "ready"],
+    ["stop", true, "changed-pending"],
+  ];
+  for (const [publication, olderFirst, timing] of interleavings) {
+    const sid = `sess-reconcile-${publication}-${olderFirst ? "older" : "newer"}-${timing}`;
     const older = { submittedAt: now - 9500, ts: now - 8500 };
     const newer = { submittedAt: now - 8000, ts: now - 7000 };
     const submit = now - 6500;
     const stop = now - 5500;
     const olderResume = join(root, sid + "-older");
     const newerResume = join(root, sid + "-newer");
-    writeFileSync(join(root, "sessions", sid + ".json"), JSON.stringify({
+    const statePath = join(root, "sessions", sid + ".json");
+    writeFileSync(statePath, JSON.stringify({
       sessionId: sid, cwd: root, source: "stop", ...older,
     }));
     for (const [turnId, output, window] of [["older", 19, older], ["newer", 83, newer]]) {
       addRequest.run(sid, output, window.submittedAt + 200, window.ts - 200, 100, turnId);
       setLogicalId.run(turnId + "-request", sid, window.ts - 200);
-      addTurnUsage.run(sid, turnId, output, 100, 0, 100, 1, window.ts - 100);
+      if (turnId === "older" || timing !== "late") {
+        addTurnUsage.run(sid, turnId, output, 100, 0, 100, 1, window.ts - 100);
+      }
     }
-    db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, 'cancelled', ?, ?)")
-      .run(sid, "cancelled", submit + 100, stop - 100);
     const olderWriter = pauseBeforeVerification(sid, newer.submittedAt, olderResume);
     try {
       assert.equal(String((await olderWriter.ready)[0]), "verifying");
       runHookAt(stopHook, newer.ts, sid);
-      const newerWriter = pauseBeforeVerification(sid, submit, newerResume);
+      const recoverStop = publication === "recovered-stop";
+      if (recoverStop) {
+        writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify({
+          sessionId: sid, cwd: root, source: "prompt-submit", ts: submit, promptTs: submit,
+        }));
+      }
+      const newerWriter = pauseBeforeVerification(sid, recoverStop ? stop : submit, newerResume, recoverStop);
       assert.equal(String((await newerWriter.ready)[0]), "verifying");
-      runHookAt(stopHook, stop, sid);
+      if (publication === "stop") runHookAt(stopHook, stop, sid);
       assert.deepEqual(readSessionState(sid).pendingStop, older);
+      const separatePending = { submittedAt: now - 11_000, ts: now - 10_000 };
+      if (timing === "changed-pending") {
+        writeFileSync(statePath, JSON.stringify({ ...readSessionState(sid), pendingStop: separatePending }));
+      }
       const writers = [[olderWriter, olderResume, older], [newerWriter, newerResume, newer]];
       if (!olderFirst) writers.reverse();
       for (const [writer, resume, expected] of writers) {
         writeFileSync(resume, "");
         assert.equal((await writer.exit)[0], 0);
-        assert.deepEqual(readSessionState(sid).priorStop, olderFirst ? expected : newer);
+        const state = readSessionState(sid);
+        assert.deepEqual(state.priorStop, timing === "late" ? older : olderFirst ? expected : newer);
+        if (timing === "changed-pending") assert.deepEqual(state.pendingStop, separatePending);
+        else if (writer === olderWriter && olderFirst) assert.deepEqual(state.pendingStop, older);
+      }
+      const expectedPending = timing === "late" ? newer : timing === "changed-pending" ? separatePending : undefined;
+      assert.deepEqual(readSessionState(sid).pendingStop, expectedPending);
+      if (timing === "late") addTurnUsage.run(sid, "newer", 83, 100, 0, 100, 1, newer.ts - 100);
+      if (publication === "prompt") {
+        const running = await panelRead(sid);
+        assert.equal(running.state, "running");
+        assert.equal(running.lastCompleted.outputTokens, 83);
+        assert.equal(running.lastCompleted.durationMs, 1000);
+        assert.equal(running.lastCompleted.effectiveTps, 83);
+        runHookAt(stopHook, stop, sid);
       }
       const stopped = readSessionState(sid);
       assert.equal(stopped.submittedAt, submit);
       assert.equal(stopped.ts, stop);
-      assert.equal(stopped.pendingStop, undefined);
+      assert.deepEqual(stopped.pendingStop, expectedPending);
+      db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, 'cancelled', ?, ?)")
+        .run(sid, "cancelled", submit + 100, stop - 100);
       const interrupted = await panelRead(sid);
       assert.equal(interrupted.state, "interrupted");
       assert.equal(interrupted.lastCompleted.outputTokens, 83);
