@@ -22,9 +22,15 @@ GATE_COUNT = len(commands(sys.executable))
 class FakeRunner:
     """Return a configured exit code per gate command without launching anything."""
 
-    def __init__(self, codes: dict[str, int] | None = None, raise_on: str | None = None):
+    def __init__(
+        self,
+        codes: dict[str, int] | None = None,
+        raise_on: str | None = None,
+        stderrs: dict[str, str] | None = None,
+    ):
         self.codes = codes or {}
         self.raise_on = raise_on
+        self.stderrs = stderrs or {}
         self.calls: list[list[str]] = []
 
     def __call__(self, command: list[str], **kwargs):
@@ -36,7 +42,15 @@ class FakeRunner:
         for needle, value in self.codes.items():
             if needle in joined:
                 code = value
-        return subprocess.CompletedProcess(command, code)
+        stderr = None
+        stdout = None
+        if kwargs.get("capture_output"):
+            stdout = ""
+            stderr = ""
+            for needle, value in self.stderrs.items():
+                if needle in joined:
+                    stderr = value
+        return subprocess.CompletedProcess(command, code, stdout=stdout, stderr=stderr)
 
 
 def run_main(argv: list[str], runner: FakeRunner) -> tuple[int, str, str]:
@@ -71,6 +85,15 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             (
                 "package manifests and POSIX lifecycle suites",
                 [sys.executable, "scripts/verify_packages.py"],
+            ),
+            commands(sys.executable),
+        )
+
+    def test_super_arch_doc_benchmark_is_registered_as_a_gate(self) -> None:
+        self.assertIn(
+            (
+                "super-arch-doc benchmark",
+                [sys.executable, "benchmarks/super-arch-doc/run_case.py"],
             ),
             commands(sys.executable),
         )
@@ -226,6 +249,43 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("verdict: red", result.stdout)
         self.assertIn("failure verdict line: FAILED (failures=1)", result.stdout)
+
+    def test_skipped_unit_tests_are_surfaced_in_summary_and_note(self) -> None:
+        runner = FakeRunner(stderrs={"unittest": "Ran 10 tests in 0.1s\n\nOK (skipped=2)\n"})
+        code, out, err = run_main(["--print-summary"], runner)
+        self.assertEqual(0, code)
+        payload, verdict = split_summary(out)
+        self.assertEqual("verification passed", verdict)
+        self.assertEqual(2, payload["skipped_tests"])
+        unit_gate = next(gate for gate in payload["gates"] if gate["label"] == "unit tests")
+        self.assertEqual(2, unit_gate["skipped"])
+        note_line = f"NOTE: 2 test(s) skipped on {sys.platform}"
+        lines = out.strip().splitlines()
+        self.assertIn(note_line, lines)
+        self.assertEqual("verification passed", lines[-1])
+        plain_code, plain_out, _ = run_main([], FakeRunner(stderrs={"unittest": "Ran 10 tests in 0.1s\n\nOK (skipped=2)\n"}))
+        self.assertEqual(0, plain_code)
+        self.assertEqual([note_line, "verification passed"], plain_out.strip().splitlines()[-2:])
+        result = subprocess.run(
+            [sys.executable, str(VALIDATOR), "--exit-code", str(code)],
+            input=err + out,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertIn("verdict: green", result.stdout)
+        self.assertIn(f"skipped: {note_line}", result.stdout)
+
+    def test_zero_skipped_unit_tests_emit_no_skip_note(self) -> None:
+        runner = FakeRunner(stderrs={"unittest": "Ran 10 tests in 0.1s\n\nOK\n"})
+        code, out, _ = run_main(["--print-summary"], runner)
+        self.assertEqual(0, code)
+        payload, verdict = split_summary(out)
+        self.assertEqual("verification passed", verdict)
+        self.assertEqual(0, payload["skipped_tests"])
+        self.assertNotIn("test(s) skipped", out)
 
 
 if __name__ == "__main__":

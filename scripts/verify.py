@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -21,6 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SUMMARY_SCHEMA = "azhou-hub.verify-summary.v1"
 SUCCESS_LINE = "verification passed"
 LAUNCH_FAILURE_EXIT = 127
+UNITTEST_SKIPPED_PATTERN = re.compile(r"\bskipped=(\d+)\b")
+
+
+def _parse_skipped_count(text: str) -> int:
+    matches = UNITTEST_SKIPPED_PATTERN.findall(text)
+    return int(matches[-1]) if matches else 0
 
 
 def commands(python: str) -> list[tuple[str, list[str]]]:
@@ -42,6 +49,10 @@ def commands(python: str) -> list[tuple[str, list[str]]]:
             "super-session-insights benchmark wiring",
             [python, "benchmarks/super-session-insights/benchmark.py", "check"],
         ),
+        (
+            "super-arch-doc benchmark",
+            [python, "benchmarks/super-arch-doc/run_case.py"],
+        ),
         ("working-tree whitespace", ["git", "diff", "--check"]),
         ("staged whitespace", ["git", "diff", "--cached", "--check"]),
     ]
@@ -51,12 +62,39 @@ def run_gates(python: str, *, environment: dict[str, str]) -> list[dict[str, obj
     results: list[dict[str, object]] = []
     for label, command in commands(python):
         print(f"==> {label}", flush=True)
+        skipped = 0
         try:
-            result = subprocess.run(command, cwd=ROOT, env=environment, check=False)
+            if label == "unit tests":
+                result = subprocess.run(
+                    command,
+                    cwd=ROOT,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                )
+                if result.stdout:
+                    sys.stdout.write(result.stdout)
+                    sys.stdout.flush()
+                if result.stderr:
+                    sys.stderr.write(result.stderr)
+                    sys.stderr.flush()
+                skipped = _parse_skipped_count(f"{result.stdout or ''}\n{result.stderr or ''}")
+            else:
+                result = subprocess.run(command, cwd=ROOT, env=environment, check=False)
             exit_code = result.returncode
         except OSError:
             exit_code = LAUNCH_FAILURE_EXIT
-        results.append({"label": label, "command": " ".join(command), "exit_code": exit_code})
+        results.append(
+            {
+                "label": label,
+                "command": " ".join(command),
+                "exit_code": exit_code,
+                "skipped": skipped,
+            }
+        )
         if exit_code:
             print(f"FAILED: {label} (exit {exit_code})", file=sys.stderr, flush=True)
     return results
@@ -64,16 +102,19 @@ def run_gates(python: str, *, environment: dict[str, str]) -> list[dict[str, obj
 
 def summary_payload(results: list[dict[str, object]]) -> dict[str, object]:
     failed = [result for result in results if result["exit_code"]]
+    skipped_tests = sum(int(result.get("skipped", 0)) for result in results)
     return {
         "schema": SUMMARY_SCHEMA,
         "verdict": "failed" if failed else "passed",
         "exit_code": failed[0]["exit_code"] if failed else 0,
+        "skipped_tests": skipped_tests,
         "gates": [
             {
                 "label": result["label"],
                 "command": result["command"],
                 "exit_code": result["exit_code"],
                 "status": "failed" if result["exit_code"] else "passed",
+                "skipped": int(result.get("skipped", 0)),
             }
             for result in results
         ],
@@ -104,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     results = run_gates(args.python, environment=environment)
     payload = summary_payload(results)
+    if payload["verdict"] == "passed" and payload["skipped_tests"] > 0:
+        print(f"NOTE: {payload['skipped_tests']} test(s) skipped on {sys.platform}", flush=True)
     if args.print_summary:
         print(json.dumps(payload, indent=2), flush=True)
     print(verdict_line(payload), flush=True)
