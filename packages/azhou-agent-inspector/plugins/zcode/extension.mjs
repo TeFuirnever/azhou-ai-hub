@@ -170,14 +170,12 @@ export async function activate(ctx) {
     const submittedAt = record?.source === "prompt-submit" ? record.promptTs
       : record?.source === "stop" && record.submittedAt < record.ts ? record.submittedAt : null;
     const since = observed ?? submittedAt;
+    const prior = window?.terminal;
     const candidate = Number.isFinite(since) ? queryObservedTerminal(sessionId, since, {
       submitted: observed == null,
+      prior,
     }) : null;
-    const prior = window?.terminal;
-    const newer = Number.isFinite(candidate?.startedAt) && candidate.startedAt >= since &&
-      candidate.startedAt > (prior?.startedAt ?? prior?.completedAt);
-    const terminal = prior && candidate?.turnId !== prior.turnId &&
-      !newer ? prior : candidate;
+    const terminal = candidate ?? prior;
     if (terminal) {
       const newestStream = stream ?? finalRefreshes.get(sessionId)?.stream;
       if (observed != null && observedAfterRecord(record, newestStream) && newestStream.observedAt > terminal.completedAt) {

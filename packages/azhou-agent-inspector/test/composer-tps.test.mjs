@@ -503,6 +503,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addRequest.run(overlappingObservedSid, 77, now - 6100, now - 5300, 100, "overlapping-native-b");
   setLogicalId.run("overlapping-request-b", overlappingObservedSid, now - 5300);
   addTurnUsage.run(overlappingObservedSid, "overlapping-native-b", 77, 100, 0, 100, 1, now - 5200);
+  addTurnUsage.run(overlappingObservedSid, "ambiguous-late-turn", 99, 100, 0, 100, 1, now - 3800);
   await current.generate(overlappingObservedSid, "final", 96, "overlapping-observed-b");
   assert.match(current.tooltips.get(overlappingObservedSid), /总用时 ≈0\.9 秒/);
   for (let read = 0; read < 2; read++) {
@@ -655,6 +656,42 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(nextPanel.lastCompleted.outputTokens, status === "cancelled" ? 25 : 55);
   }
 
+  const attributedSid = "sess-attributed-submit";
+  runHookAt(submitHook, now - 7000, attributedSid);
+  await streamAt(now - 6700, attributedSid, "submitted-request");
+  addRequest.run(attributedSid, 55, now - 6600, now - 6100, 100, "submitted-turn");
+  setLogicalId.run("native-submitted-request", attributedSid, now - 6100);
+  db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(attributedSid, "submitted-turn", 55, 100, 0, 100, 1, 0, now - 5900, now - 6750);
+  addRequest.run(attributedSid, 10, now - 6100, now - 5800, 100, "partial-late-segment");
+  setLogicalId.run("partial-late-request", attributedSid, now - 5800);
+  addTurnUsage.run(attributedSid, "partial-late-segment", 300, 200, 0, 100, 2, now - 5700);
+  assert.equal((await panelRead(attributedSid)).outputTokens, 55);
+  addRequest.run(attributedSid, 95, null, now - 5580, null, "unattributed-prior");
+  setLogicalId.run("unattributed-prior-request", attributedSid, now - 5580);
+  addTurnUsage.run(attributedSid, "unattributed-prior", 95, 100, 0, null, 1, now - 5550);
+  assert.equal(queryTurn(attributedSid, { composer: true, current: true }).turn.totalOutput, 55);
+  runHookAt(stopHook, now - 5500, attributedSid);
+  await current.generate(attributedSid, "final", 50, "submitted-request");
+  assert.match(current.tooltips.get(attributedSid), /首字 0\.1 秒 · 总用时 1\.5 秒/);
+  const attributedPanel = await panelRead(attributedSid);
+  assert.equal(attributedPanel.outputTokens, 55);
+  assert.equal(attributedPanel.durationMs, 1500);
+  const attributedHistory = (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: attributedSid },
+  })).focusedSession;
+  assert.equal(attributedHistory.turn.totalOutput, 55);
+
+  const legacyCompletionSid = "sess-legacy-completion-order";
+  addTurnUsage.run(legacyCompletionSid, "legacy-earlier", 23, 100, 0, null, 1, now - 9000);
+  addTurnUsage.run(legacyCompletionSid, "legacy-latest", 91, 100, 0, null, 1, now - 8500);
+  assert.equal((await panelRead(legacyCompletionSid)).outputTokens, 91);
+  const legacyCompletion = (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: legacyCompletionSid },
+  })).focusedSession;
+  assert.equal(legacyCompletion.turn.totalOutput, 91);
+  assert.equal(legacyCompletion.turn.totalMs, null);
+
   const newerSid = "sess-measured-submit";
   const earlierStreamClock = t.mock.method(Date, "now", () => now - 20);
   try {
@@ -698,6 +735,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(await panelRead(newerSid), newerRunning);
   assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
   addRequest.run(newerSid, 120, now + 2000, now + 4000, 200, "newer-turn");
+  setLogicalId.run("native-newer-request", newerSid, now + 4000);
   addTurnUsage.run(newerSid, "newer-turn", 120, 100, 0, 200, 1, now + 4500);
   const newer = await panelRead(newerSid);
   assert.equal(newer.state, "complete");

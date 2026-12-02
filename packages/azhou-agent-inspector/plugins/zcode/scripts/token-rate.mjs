@@ -248,81 +248,104 @@ function measuredTurnDuration(db, sid, rollup, rows, windows) {
   return prior == null || prior <= window.submittedAt ? window.ts - window.submittedAt : null;
 }
 
-function attributedTurnStart(turnColumns, requestColumns) {
-  const rollupStart = turnColumns.has("started_at")
-    ? "CASE WHEN typeof(t.started_at) IN ('integer', 'real') AND t.started_at BETWEEN 0 AND t.completed_at THEN t.started_at END"
-    : "NULL";
-  if (!["session_id", "turn_id", "status", "completed_at"].every(column => requestColumns.has(column))) return rollupStart;
-  const requestStarts = [];
-  if (requestColumns.has("started_at")) {
-    requestStarts.push("WHEN typeof(r.started_at) IN ('integer', 'real') AND r.started_at BETWEEN 0 AND r.completed_at THEN r.started_at");
+function attributedTurnStart(rollup, rowsForTurn) {
+  const { started_at, completed_at } = rollup;
+  if (Number.isFinite(started_at) && started_at >= 0 && started_at <= completed_at) return started_at;
+  const rows = rowsForTurn?.(rollup.turn_id) ?? [];
+  if (!requestsMatchTurn(rows, rollup)) return null;
+  let earliest = Infinity;
+  for (const row of rows) {
+    const start = measuredRequestStart(row);
+    if (!Number.isFinite(start) || start < 0 || row.first_token_at > row.completed_at ||
+        !(start <= row.completed_at && row.completed_at <= completed_at)) return null;
+    earliest = Math.min(earliest, start);
   }
-  if (requestColumns.has("first_token_at") && requestColumns.has("time_to_first_token_ms")) {
-    requestStarts.push(
-      "WHEN typeof(r.first_token_at) IN ('integer', 'real') AND typeof(r.time_to_first_token_ms) IN ('integer', 'real')" +
-      " AND r.first_token_at <= r.completed_at AND r.time_to_first_token_ms BETWEEN 0 AND r.first_token_at" +
-      " THEN r.first_token_at - r.time_to_first_token_ms"
-    );
-  }
-  if (!requestStarts.length) return rollupStart;
-  const scope = requestColumns.has("query_source")
-    ? " AND (r.query_source = 'main_turn' OR NOT EXISTS (SELECT 1 FROM model_usage m" +
-      " WHERE m.session_id = t.session_id AND m.status = 'completed' AND m.query_source = 'main_turn'))"
-    : "";
-  return "COALESCE(" + rollupStart + ", (SELECT MIN(CASE " + requestStarts.join(" ") +
-    " END) FROM model_usage r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id" +
-    " AND r.status = 'completed' AND r.completed_at <= t.completed_at" + scope + "))";
+  return earliest;
 }
 
-function queryObservedTerminal(sessionId, since, { submitted = false } = {}) {
+function nativeRequestRows(db, sid, columns) {
+  if (!["session_id", "turn_id", "status", "query_source", "model_id", "first_token_at", "completed_at",
+    "time_to_first_token_ms", ...TURN_TOTALS].every(column => columns.has(column))) return null;
+  const scope = scopeFor(db, sid, ", turn_id, " + optionalColumns(columns, ["logical_request_id", "started_at"]));
+  const query = db.prepare(scope.scopeSql + " AND turn_id = ? ORDER BY completed_at ASC");
+  return id => query.all(...scope.args, id);
+}
+
+function selectNativeRollup(db, sid, columns, rowsForTurn, {
+  terminal = false, since, submitted = false, prior, before, turnId, preferStarted = false,
+} = {}) {
+  const projection = optionalColumns(columns,
+    [...TURN_TOTALS, "time_to_first_token_ms", "model_request_count", "started_at", "completed_at"]);
+  let sql = "SELECT turn_id, status, " + projection + " FROM turn_usage" +
+    " WHERE session_id = ? AND turn_id IS NOT NULL AND completed_at IS NOT NULL" +
+    (terminal ? " AND status IN ('completed', 'cancelled', 'error')" : " AND status = 'completed'");
+  const args = [sid];
+  if (since != null) {
+    sql += " AND completed_at >= ?";
+    args.push(since);
+  }
+  if (before != null) {
+    sql += " AND completed_at < ?";
+    args.push(before);
+  }
+  if (turnId != null) {
+    sql += " AND turn_id = ?";
+    args.push(turnId);
+  }
+  const query = db.prepare(sql + " ORDER BY completed_at DESC" + (preferStarted ? "" : " LIMIT 1"));
+  if (!preferStarted) {
+    const rollup = query.get(...args);
+    return rollup ? { rollup, startedAt: rollup.started_at } : null;
+  }
+  let attributed;
+  let ambiguous;
+  for (const rollup of query.iterate(...args)) {
+    if (attributed && rollup.completed_at < attributed.startedAt) break;
+    const startedAt = attributedTurnStart(rollup, rowsForTurn);
+    if (submitted && startedAt != null && startedAt < since) continue;
+    if (prior && rollup.turn_id !== prior.turnId &&
+        (startedAt == null || startedAt < since || (prior.startedAt != null && startedAt <= prior.startedAt))) continue;
+    const candidate = { rollup, startedAt };
+    if (startedAt == null) {
+      ambiguous ??= candidate;
+    } else if (!attributed || startedAt > attributed.startedAt) {
+      attributed = candidate;
+    }
+  }
+  if (since != null || !ambiguous || !attributed) return attributed ?? ambiguous ?? null;
+  return attributed.rollup.completed_at >= ambiguous.rollup.completed_at ? attributed : ambiguous;
+}
+
+function queryObservedTerminal(sessionId, since, { submitted = false, prior } = {}) {
   const db = openDb();
   try {
     const columns = tableColumns(db, "turn_usage");
     if (!["session_id", "turn_id", "status", "completed_at"].every(column => columns.has(column))) return null;
-    const started = attributedTurnStart(columns, tableColumns(db, "model_usage"));
-    return db.prepare(
-      "WITH eligible AS (SELECT turn_id AS turnId, status, " + started +
-      " AS startedAt, completed_at AS completedAt FROM turn_usage t WHERE session_id = ?" +
-      " AND completed_at >= ? AND turn_id IS NOT NULL AND status IN ('completed', 'cancelled', 'error')" +
-      ") SELECT * FROM eligible" + (submitted ? " WHERE startedAt IS NULL OR startedAt >= ?" : "") +
-      " ORDER BY COALESCE(startedAt, completedAt) DESC, completedAt DESC LIMIT 1"
-    ).get(sessionId, since, ...(submitted ? [since] : [])) ?? null;
+    const rowsForTurn = nativeRequestRows(db, sessionId, tableColumns(db, "model_usage"));
+    const selected = selectNativeRollup(db, sessionId, columns, rowsForTurn, {
+      terminal: true, since, submitted, prior, preferStarted: true,
+    });
+    if (!selected) return null;
+    const { rollup, startedAt } = selected;
+    return { turnId: rollup.turn_id, status: rollup.status, startedAt, completedAt: rollup.completed_at };
   } finally {
     db.close();
   }
 }
 
-function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, preferStarted = false }) {
+function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, since, submitted, preferStarted = false }) {
   const turnColumns = tableColumns(db, "turn_usage");
   if (!["session_id", "turn_id", "status", "completed_at"].every(column => turnColumns.has(column))) return { turn: null };
-  const projection = optionalColumns(turnColumns,
-    [...TURN_TOTALS, "time_to_first_token_ms", "model_request_count", "started_at", "completed_at"]);
   const modelColumns = tableColumns(db, "model_usage");
-  const attributed = preferStarted ? ", " + attributedTurnStart(turnColumns, modelColumns) + " AS attributed_start" : "";
-  const aggregates = "SELECT turn_id, " + projection + attributed +
-    " FROM turn_usage t WHERE session_id = ? AND status = 'completed' AND turn_id IS NOT NULL AND completed_at IS NOT NULL";
-  const args = [sid];
-  let bounds = "";
-  if (before != null) {
-    bounds += " AND completed_at < ?";
-    args.push(before);
-  }
-  if (turnId != null) {
-    bounds += " AND turn_id = ?";
-    args.push(turnId);
-  }
-  const order = preferStarted ? "COALESCE(attributed_start, completed_at) DESC, " : "";
-  const rollup = db.prepare(aggregates + bounds + " ORDER BY " + order + "completed_at DESC LIMIT 1").get(...args);
-  if (!rollup) return { turn: null };
-
-  const modelScope = modelColumns.has("turn_id") ? scopeFor(db, sid, ", turn_id, " +
-    optionalColumns(modelColumns, ["logical_request_id", "started_at"])) : null;
-  const rows = modelScope ? db.prepare(modelScope.scopeSql + " AND turn_id = ? ORDER BY completed_at ASC")
-    .all(...modelScope.args, rollup.turn_id) : [];
-  const turn = { id: rollup.turn_id, startedAt: preferStarted ? rollup.attributed_start : rollup.started_at, completedAt: rollup.completed_at };
+  const rowsForTurn = nativeRequestRows(db, sid, modelColumns);
+  const selected = selectNativeRollup(db, sid, turnColumns, rowsForTurn, { before, turnId, since, submitted, preferStarted });
+  if (!selected) return { turn: null };
+  const { rollup, startedAt } = selected;
+  const rows = rowsForTurn?.(rollup.turn_id) ?? [];
+  const turn = { id: rollup.turn_id, startedAt, completedAt: rollup.completed_at };
   const rowsBefore = before == null || rows.every(row => Number.isFinite(row.completed_at) && row.completed_at < before);
   const matchedRequests = rowsBefore && requestsMatchTurn(rows, rollup);
-  const durationMs = modelScope && windows.length && (Number.isFinite(rollup.started_at) || matchedRequests)
+  const durationMs = rowsForTurn && windows.length && (Number.isFinite(rollup.started_at) || matchedRequests)
     ? measuredTurnDuration(db, sid, rollup, rows, windows) : null;
   const outputTokens = recordedTotal([rollup], "output_tokens");
   return { turn, matchedRequests, reasoningTokens: recordedTotal([rollup], "reasoning_tokens"), performance: {
@@ -373,13 +396,21 @@ function queryTurn(sessionId, opts = {}) {
         ...(staleRows ? { noCurrentTurnData: true } : {}) };
     }
     const completed = opts.composer || windows.length
-      ? queryWorkbenchTurn(db, sid, { windows, turnId: opts.composer ? opts.turnId : undefined, preferStarted: opts.composer })
+      ? queryWorkbenchTurn(db, sid, { windows, turnId: opts.composer ? opts.turnId : undefined, preferStarted: opts.composer,
+        since: opts.composer ? cutoff : undefined, submitted: state?.source === "prompt-submit" })
       : null;
     const nativeTurn = completed?.turn;
-    const rowStarts = opts.composer ? turnRows.map(measuredRequestStart).filter(Number.isFinite) : [];
-    const nativeIsNewer = nativeTurn && (Number.isFinite(nativeTurn.startedAt) && rowStarts.length
-      ? nativeTurn.startedAt >= rowStarts.reduce((first, start) => Math.min(first, start), Infinity)
-      : nativeTurn.completedAt >= lastAt);
+    let nativeIsNewer = nativeTurn && nativeTurn.completedAt >= lastAt;
+    if (opts.composer && nativeTurn && nativeTurn.id !== turnId && turnRows.length && !staleRows) {
+      const requestRollup = selectNativeRollup(db, sid, tableColumns(db, "turn_usage"),
+        nativeRequestRows(db, sid, modelColumns), { terminal: true, turnId, preferStarted: true });
+      if (nativeTurn.startedAt != null && requestRollup?.startedAt != null) {
+        nativeIsNewer = nativeTurn.startedAt >= requestRollup.startedAt;
+      } else if (cutoff != null && nativeTurn.startedAt != null) {
+        nativeIsNewer = Boolean(requestRollup) ||
+          !turnRows.some(row => measuredRequestStart(row) > nativeTurn.completedAt);
+      }
+    }
     if (opts.composer && nativeTurn && (!cutoff || nativeTurn.completedAt >= cutoff) &&
         (!turnRows.length || staleRows || nativeIsNewer) && nativeTurn.id !== turnId) {
       turnId = nativeTurn.id;
