@@ -577,7 +577,7 @@ const performanceHost = `<script>
       }
       reads++;
       if (failPerformance) throw Error("session database unavailable");
-      const completed = { state: "complete", durationMs: 2000, effectiveTps: 42.5, inputTokens: 0, requests: 3 };
+      const completed = { state: "complete", durationMs: 2000, effectiveTps: 42.5, generationTps: 100, inputTokens: 0, requests: 3 };
       const snapshot = session !== "A" ? { state: "empty" }
         : running ? { state: "running", lastCompleted: completed } : completed;
       if (delayNext) {
@@ -616,10 +616,15 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     const fixture = frame.contentWindow.fixture;
     const requestCount = select('[data-metric="requests"]');
     const responseRow = select('[data-metric="responses"]').parentElement;
+    const generationRate = select('[data-metric="generationTps"]');
     if (frame.contentDocument.documentElement.lang !== "zh-CN") throw Error("Missing locale changed the Chinese fallback");
     if (requestCount.textContent !== "3" || requestCount.previousElementSibling.textContent !== "模型请求数" ||
         requestCount.parentElement.hidden || !responseRow.hidden) {
       throw Error("ZCode did not distinguish model requests from responses");
+    }
+    if (generationRate.textContent !== "100 tok/s" || generationRate.parentElement.hidden ||
+        generationRate.previousElementSibling.textContent !== "生成区段均速") {
+      throw Error("ZCode did not show the measured generation segment average");
     }
     const details = select("#performance").parentElement;
     details.open = true;
@@ -628,6 +633,7 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
         select("#refresh").textContent !== "Refresh" || select("#open-dashboard").textContent !== "Session dashboard" ||
         select("#duration-label").textContent !== "Turn duration (submit to finish)" ||
         requestCount.previousElementSibling.textContent !== "Model requests" ||
+        generationRate.previousElementSibling.textContent !== "Generation segment average" ||
         select('[data-metric="durationMs"]').textContent !== "2.0 s" ||
         select(".rate").textContent !== "42.5 tok/s" || !details.open) {
       throw Error("ZCode live locale change did not translate or retain the current reading");

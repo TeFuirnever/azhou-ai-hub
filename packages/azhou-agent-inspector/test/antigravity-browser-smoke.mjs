@@ -74,7 +74,10 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     element('#refresh').click();
     await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'completed timing');
     if (element('#snapshot').hidden) throw Error('completed timing hidden');
-    if (details().hidden || metric('outputTokensPerSecond').textContent !== '42.5 tok/s') throw Error('usage missing');
+    const modelRate = metric('outputTokensPerSecond');
+    if (details().hidden || modelRate.textContent !== '42.5 tok/s' ||
+        modelRate.previousElementSibling.textContent !== '模型调用均速（含等待）' ||
+        !metric('generationTps').parentElement.hidden) throw Error('wrong model invocation reading');
     for (const id of ['#duration-label', '#throughput-label']) {
       if (!element(id).textContent.includes('首次模型调用至空闲')) throw Error('wrong timing window');
     }

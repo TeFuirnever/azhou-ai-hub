@@ -724,23 +724,23 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addTurnUsage.run(legacyCompletionSid, "verified-tie", 73, 100, 0, null, 1, now - 8500);
   db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
     .run(now - 8600, legacyCompletionSid, "verified-tie");
-  assert.deepEqual((await legacyPanelCandidates(73)).map(ids => ids.length), [1, 1]);
+  assert.deepEqual((await legacyPanelCandidates(73)).map(ids => ids.length), [1, 1, 0]);
   const addLegacyTurn = db.prepare(
     "INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, 100, 0, NULL, 1, 0, ?, ?)"
   );
-  for (const reverse of [false, true]) {
-    const sid = `sess-legacy-completion-tie-${reverse}`;
-    const turns = [
-      ["ambiguous", 91, now - 10000, null],
+  for (const order of ["without-peer", "peer-first", "peer-last"]) {
+    const sid = `sess-legacy-completion-tie-${order}`;
+    const verified = [
       ["attributed", 73, now - 10000, now - 13000],
-      ["attributed-peer", 51, now - 10000, now - 13000],
       ["later-start", 42, now - 10500, now - 11000],
     ];
-    if (reverse) turns.reverse();
+    const peer = ["ambiguous", 91, now - 10000, null];
+    const turns = order === "peer-first" ? [peer, ...verified]
+      : order === "peer-last" ? [...verified, peer] : verified;
     for (const turn of turns) addLegacyTurn.run(sid, ...turn);
-    assert.equal((await panelRead(sid)).outputTokens, 73);
-    assert.equal(queryTurn(sid, { composer: true }).turn.totalOutput, 73);
-    assert.equal((await dashboard.tools.sessions.run({}, { view: { sessionId: sid } })).focusedSession.turn.totalOutput, 73);
+    assert.equal((await panelRead(sid)).outputTokens, 42);
+    assert.equal(queryTurn(sid, { composer: true }).turn.totalOutput, 42);
+    assert.equal((await dashboard.tools.sessions.run({}, { view: { sessionId: sid } })).focusedSession.turn.totalOutput, 42);
   }
 
   const lateRequestSid = "sess-prior-request-after-submit";
@@ -809,48 +809,51 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   })).focusedSession;
   assert.equal(stoppedHistory.turn.totalOutput, 84);
 
-  const racedSubmitSid = "sess-global-submit-after-local-stop";
-  const oldSubmitAt = now - 8400;
-  const oldStopAt = now - 7600;
-  const newSubmitAt = now - 7000;
-  runHookAt(submitHook, oldSubmitAt, racedSubmitSid);
-  addRequest.run(racedSubmitSid, 37, now - 8200, now - 7900, 100, "old-local-turn");
-  setLogicalId.run("old-local-request", racedSubmitSid, now - 7900);
-  addTurnUsage.run(racedSubmitSid, "old-local-turn", 37, 100, 0, 100, 1, now - 7800);
-  runHookAt(stopHook, oldStopAt, racedSubmitSid);
-  const oldPanel = await panelRead(racedSubmitSid);
-  assert.equal(oldPanel.durationMs, 800);
-  const globalSubmit = { sessionId: racedSubmitSid, cwd: root, source: "prompt-submit", ts: newSubmitAt, promptTs: newSubmitAt };
-  for (const mismatched of [{ ...globalSubmit, cwd: app }, { ...globalSubmit, sessionId: "other-session" }]) {
-    writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify(mismatched));
-    assert.deepEqual(await panelRead(racedSubmitSid), oldPanel);
+  for (const localSource of ["stop", "prompt-submit", "session-start"]) {
+    const racedSubmitSid = `sess-global-submit-after-local-${localSource}`;
+    const oldSubmitAt = now - 8400;
+    const oldStopAt = now - 7600;
+    const newSubmitAt = now - 7000;
+    runHookAt(localSource === "session-start" ? sessionStart : submitHook, oldSubmitAt, racedSubmitSid);
+    addRequest.run(racedSubmitSid, 37, now - 8200, now - 7900, 100, "old-local-turn");
+    setLogicalId.run("old-local-request", racedSubmitSid, now - 7900);
+    addTurnUsage.run(racedSubmitSid, "old-local-turn", 37, 100, 0, 100, 1, now - 7800);
+    if (localSource === "stop") runHookAt(stopHook, oldStopAt, racedSubmitSid);
+    const oldPanel = await panelRead(racedSubmitSid);
+    assert.equal(oldPanel.outputTokens, 37);
+    assert.equal(oldPanel.durationMs, localSource === "stop" ? 800 : null);
+    const globalSubmit = { sessionId: racedSubmitSid, cwd: root, source: "prompt-submit", ts: newSubmitAt, promptTs: newSubmitAt };
+    for (const mismatched of [{ ...globalSubmit, cwd: app }, { ...globalSubmit, sessionId: "other-session" }]) {
+      writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify(mismatched));
+      assert.deepEqual(await panelRead(racedSubmitSid), oldPanel);
+    }
+    writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify(globalSubmit));
+    assert.equal((await panelRead(racedSubmitSid)).state, "running");
+    await streamAt(now - 6800, racedSubmitSid, "new-global-request");
+    assert.match(current.tooltips.get(racedSubmitSid), /本轮等待请求完成/);
+    const racedHistory = (await dashboard.tools.sessions.run({}, {
+      view: { sessionId: racedSubmitSid },
+    })).focusedSession;
+    assert.equal(racedHistory.turn, null);
+    const cliAfterRacedSubmit = JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--current", "--json"], {
+      env: { ...process.env, ZCODE_SESSION_ID: racedSubmitSid },
+    }));
+    assert.equal(cliAfterRacedSubmit.noCurrentTurnData, true);
+    const runningGlobal = await panelRead(racedSubmitSid);
+    assert.equal(runningGlobal.state, "running");
+    assert.equal(runningGlobal.lastCompleted.outputTokens, 37);
+    assert.equal(runningGlobal.lastCompleted.durationMs, localSource === "stop" ? 800 : null);
+    addRequest.run(racedSubmitSid, 75, now - 6700, now - 5900, 100, "new-global-turn");
+    setLogicalId.run("new-native-request", racedSubmitSid, now - 5900);
+    addTurnUsage.run(racedSubmitSid, "new-global-turn", 75, 100, 0, 100, 1, now - 5800);
+    runHookAt(stopHook, now - 5700, racedSubmitSid);
+    const recoveredStop = readSessionState(racedSubmitSid);
+    assert.equal(recoveredStop.submittedAt, newSubmitAt);
+    assert.deepEqual(recoveredStop.pendingStop, localSource === "stop" ? { submittedAt: oldSubmitAt, ts: oldStopAt } : undefined);
+    const recoveredPanel = await panelRead(racedSubmitSid);
+    assert.equal(recoveredPanel.outputTokens, 75);
+    assert.equal(recoveredPanel.durationMs, 1300);
   }
-  writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify(globalSubmit));
-  await streamAt(now - 6800, racedSubmitSid, "new-global-request");
-  assert.match(current.tooltips.get(racedSubmitSid), /本轮等待请求完成/);
-  const racedHistory = (await dashboard.tools.sessions.run({}, {
-    view: { sessionId: racedSubmitSid },
-  })).focusedSession;
-  assert.equal(racedHistory.turn, null);
-  const cliAfterRacedSubmit = JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--current", "--json"], {
-    env: { ...process.env, ZCODE_SESSION_ID: racedSubmitSid },
-  }));
-  assert.equal(cliAfterRacedSubmit.noCurrentTurnData, true);
-  const runningGlobal = await panelRead(racedSubmitSid);
-  assert.equal(runningGlobal.state, "running");
-  assert.equal(runningGlobal.lastCompleted.outputTokens, 37);
-  assert.equal(runningGlobal.lastCompleted.durationMs, 800);
-  addRequest.run(racedSubmitSid, 75, now - 6700, now - 5900, 100, "new-global-turn");
-  setLogicalId.run("new-native-request", racedSubmitSid, now - 5900);
-  addTurnUsage.run(racedSubmitSid, "new-global-turn", 75, 100, 0, 100, 1, now - 5800);
-  runHookAt(stopHook, now - 5700, racedSubmitSid);
-  const recoveredStop = readSessionState(racedSubmitSid);
-  assert.equal(recoveredStop.submittedAt, newSubmitAt);
-  assert.deepEqual(recoveredStop.pendingStop, { submittedAt: oldSubmitAt, ts: oldStopAt });
-  const recoveredPanel = await panelRead(racedSubmitSid);
-  assert.equal(recoveredPanel.outputTokens, 75);
-  assert.equal(recoveredPanel.durationMs, 1300);
-
   for (const busy of [false, true]) {
     const sid = busy ? "sess-recovered-pending-busy" : "sess-recovered-pending";
     const pending = { submittedAt: now - 10_000, ts: now - 9000 };

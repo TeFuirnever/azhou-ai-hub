@@ -340,7 +340,9 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
     for (const rollup of ties.iterate(...args, newest.completed_at, newest.turn_id)) {
       rank(rollup, attributedTurnStart(rollup, rowsForTurn));
     }
-    if (ambiguous || attributed.startedAt === newest.completed_at) return attributed ?? ambiguous;
+    if (!attributed) return ambiguous;
+    if (attributed.startedAt === newest.completed_at) return attributed;
+    ambiguous = undefined;
     sql += " AND completed_at >= ? AND completed_at < ?";
     args.push(attributed.startedAt, newest.completed_at);
   }
