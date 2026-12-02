@@ -7,7 +7,7 @@ import re
 import sqlite3
 import sys
 
-from workbench_performance import performance
+from workbench_performance import calculator
 
 ROOT = Path(__file__).resolve().parent
 VERSION = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text("utf8"))["version"]
@@ -77,7 +77,7 @@ def snapshot(home, sid):
     last_completed = None
     cumulative_tokens = turn_context = None
     result = {"state": "empty"}
-    with path.open("rb") as events:
+    with path.open("rb") as events, calculator() as performance:
         first = read_event(events.readline())
         header = first.get("payload")
         if first.get("type") != "session_meta":

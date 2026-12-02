@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 
@@ -15,11 +16,21 @@ def normalized(value):
     return None
 
 
-def performance(**facts):
-    params = {name: normalized(facts.get(name)) for name in FIELDS}
+@contextmanager
+def calculator():
     connection = sqlite3.connect(":memory:")
     try:
         connection.row_factory = sqlite3.Row
-        return dict(connection.execute(QUERY, params).fetchone())
+
+        def calculate(**facts):
+            params = {name: normalized(facts.get(name)) for name in FIELDS}
+            return dict(connection.execute(QUERY, params).fetchone())
+
+        yield calculate
     finally:
         connection.close()
+
+
+def performance(**facts):
+    with calculator() as calculate:
+        return calculate(**facts)

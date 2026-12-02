@@ -1,6 +1,7 @@
 """Private, session-scoped timing and usage for the experimental Antigravity panel."""
 from __future__ import annotations
 
+import ctypes
 import errno
 import hashlib
 import json
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import time
 
 import antigravity_usage as usage
@@ -19,11 +21,36 @@ except ImportError:
     fcntl = None
 
 SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
+BOOT_MARKER = re.compile(r"[0-9a-f]{64}")
 MAX_STATE = 4096
 MAX_DURATION_NS = 24 * 60 * 60 * 1_000_000_000
 MAX_CLOCK_DRIFT_NS = 5 * 1_000_000_000
 LOCK_WAIT_SECONDS = 1.0
 USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_read_tokens")
+
+
+def _boot_marker():
+    try:
+        if sys.platform == "darwin":
+            sysctl = ctypes.CDLL(None).sysctlbyname
+            sysctl.argtypes = (ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+                               ctypes.c_void_p, ctypes.c_size_t)
+            data = ctypes.create_string_buffer(38)
+            size = ctypes.c_size_t(len(data))
+            if sysctl(b"kern.bootsessionuuid", data, ctypes.byref(size), None, 0) != 0 or size.value > len(data):
+                return None
+            raw = data.value
+        elif sys.platform.startswith("linux"):
+            with open("/proc/sys/kernel/random/boot_id", "rb") as source:
+                raw = source.read(38).removesuffix(b"\n")
+        else:
+            return None
+        value = raw.decode("ascii").lower()
+        if SESSION.fullmatch(value) and value != "00000000-0000-0000-0000-000000000000":
+            return hashlib.sha256(b"azhou-workbench/antigravity/boot/v1\0" + value.encode("ascii")).hexdigest()
+    except (AttributeError, OSError, ValueError):
+        pass
+    return None
 
 
 def _state_home() -> Path:
@@ -185,7 +212,7 @@ def _observe_usage(descriptor, payload, session, previous, invocation, now):
     observed = usage.invocation_usage(payload, session)
     _lock(descriptor, write=True)
     current = _read(descriptor)
-    identity = ("state", "workspace", "started_wall_ns", "started_mono_ns", "invocation", "invocation_started_ns")
+    identity = ("state", "workspace", "boot", "started_wall_ns", "started_mono_ns", "invocation", "invocation_started_ns")
     if any(current.get(key) != previous.get(key) for key in identity):
         return None
     data = _usage_window(current, invocation, now)
@@ -212,30 +239,37 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
     if event == "Stop" and (payload.get("fullyIdle") is not True or payload.get("continuationActive") is not False):
         return
     now, wall_now = time.monotonic_ns(), time.time_ns()
+    boot = _boot_marker()
     opening = event == "PreInvocation" and invocation == 0
     directory = descriptor = None
     try:
         directory, descriptor = _file(home or _state_home(), session, write=True)
         previous = _read(descriptor, allow_empty=True)
         active = previous.get("state") in {"running", "ambiguous"}
-        elapsed = _clock_elapsed(previous, now, wall_now) if active else None
-        if active and elapsed is None:
-            wall = previous.get("started_wall_ns")
-            if not opening or (type(wall) is int and wall_now < wall):
+        previous_boot = previous.get("boot")
+        known_boots = (active and boot is not None and isinstance(previous_boot, str)
+                       and BOOT_MARKER.fullmatch(previous_boot))
+        if known_boots and previous_boot != boot:
+            if not opening:
                 return
             active = False
+        started = previous.get("started_mono_ns")
+        ordered = active and known_boots and type(started) is int
         invocation_start = previous.get("invocation_started_ns")
-        if active and (elapsed < 0 or (type(invocation_start) is int and now < invocation_start)):
+        if ordered and (now < started or (type(invocation_start) is int and now < invocation_start)):
             return
         if opening:
-            if active:
-                result = {"state": "ambiguous", "started_wall_ns": wall_now, "started_mono_ns": now}
-            else:
-                result = {"state": "running", "workspace": workspace_hash,
-                          "started_wall_ns": wall_now, "started_mono_ns": now,
-                          "invocation": 0, "invocation_started_ns": now}
+            result = {"state": "ambiguous", "workspace": workspace_hash}
+            if boot is not None:
+                result.update(boot=boot, started_wall_ns=wall_now, started_mono_ns=now)
+                if not active:
+                    result.update(state="running", invocation=0, invocation_started_ns=now)
+        elif not active or previous.get("workspace") != workspace_hash:
+            return
+        elif not ordered:
+            result = {"state": "ambiguous", "workspace": workspace_hash}
         elif event in {"PreInvocation", "PostInvocation"}:
-            if previous.get("state") != "running" or previous.get("workspace") != workspace_hash:
+            if previous.get("state") != "running":
                 return
             result = previous
             if event == "PreInvocation":
@@ -250,13 +284,12 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                     return
                 previous = result
         else:
+            elapsed = _clock_elapsed(previous, now, wall_now)
             if previous.get("state") == "ambiguous":
                 result = {"state": "unavailable"}
-            elif previous.get("state") != "running" or previous.get("workspace") != workspace_hash:
-                return
             elif payload.get("terminationReason") != "NO_TOOL_CALL":
                 result = {"state": "interrupted", "workspace": workspace_hash}
-            elif elapsed > MAX_DURATION_NS:
+            elif elapsed is None or elapsed > MAX_DURATION_NS:
                 result = {"state": "unavailable"}
             else:
                 result = {"state": "complete", "workspace": workspace_hash,
@@ -312,6 +345,9 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
             wall, mono = value.get("started_wall_ns"), value.get("started_mono_ns")
             if type(wall) is not int or type(mono) is not int:
                 raise OSError("invalid running state")
+            boot = _boot_marker()
+            if boot is None or value.get("boot") != boot:
+                return {"state": "unavailable"}
             elapsed = _clock_elapsed(value, time.monotonic_ns(), time.time_ns())
             if elapsed is None or not 0 <= elapsed <= MAX_DURATION_NS:
                 return {"state": "unavailable"}

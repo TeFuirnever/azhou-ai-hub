@@ -298,18 +298,27 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(await panelRead("sess-a"), running);
 
   addTurnUsage.run("sess-a", "turn-after-prompt", 999, 400, 0, 10, 1, nextPrompt + 700);
+  addTurnUsage.run("sess-a", "turn-while-closed", 60, 120, 30, 200, 1, now - 150);
   const cold = await load("3.19.0", "sess-a");
   const coldTool = cold.views.get("session-performance").tools.session_performance;
   const coldRead = sessionId => coldTool.run({}, { view: { sessionId } });
   const historical = {
     state: "running", lastCompleted: { ...running.lastCompleted, durationMs: null, effectiveTps: null },
   };
-  assert.deepEqual(await coldRead("sess-a"), historical);
+  const newerHistory = {
+    state: "running", lastCompleted: {
+      state: "complete", durationMs: null, effectiveTps: null, generationTps: null,
+      inputTokens: 120, cacheReadTokens: 30, cacheHitPercent: 25, ttftMs: 200, outputTokens: 60, responses: 1,
+    },
+  };
+  assert.deepEqual(await panelRead("sess-a"), newerHistory);
+  assert.deepEqual(await coldRead("sess-a"), newerHistory);
   await cold.switchTo("sess-b");
   assert.deepEqual(await coldRead("sess-b"), { state: "empty" });
   await cold.switchTo("sess-a");
-  assert.deepEqual(await coldRead("sess-a"), historical);
-  db.prepare("DELETE FROM turn_usage WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-after-prompt");
+  assert.deepEqual(await coldRead("sess-a"), newerHistory);
+  db.prepare("DELETE FROM turn_usage WHERE session_id = ? AND turn_id IN (?, ?)")
+    .run("sess-a", "turn-after-prompt", "turn-while-closed");
 
   for (const [rate, text] of [[999.9, "999.9"], [1000, "1k"], [999950, "1M"], [1e9, "1B"]]) {
     await current.generate("sess-large", "streaming", rate);

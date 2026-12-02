@@ -218,14 +218,22 @@ export async function activate(ctx) {
               Number.isFinite(prompt.promptTs) && prior.promptTs < prior.ts && prior.ts <= prompt.promptTs
               ? { ...prior, sessionId, source: "stop" }
               : null;
-            let confirmed = sessionPerformance.get(sessionId);
             const workspace = sameSession ? prompt.cwd ?? null : null;
+            const promptAt = sameSession && Number.isFinite(prompt.promptTs) ? prompt.promptTs : undefined;
+            const cached = sessionPerformance.get(sessionId);
+            let confirmed = cached?.workspace === workspace && cached.completedAt < promptAt
+              ? cached : null;
             function read(stop, before) {
               const summary = queryTurn(sessionId, { workbench: { prompt: stop, before } });
               if (summary.performance) {
-                const endedAt = stop?.ts ?? summary.turn.lastAt;
-                if (Number.isFinite(endedAt) && (confirmed?.workspace !== workspace || endedAt >= confirmed.endedAt)) {
-                  confirmed = { endedAt, workspace, sample: { state: "complete", ...summary.performance } };
+                const { id, completedAt } = summary.turn;
+                if (Number.isFinite(completedAt) && (!confirmed || completedAt >= confirmed.completedAt)) {
+                  const sample = { state: "complete", ...summary.performance };
+                  if (sample.durationMs === null && confirmed?.id === id && confirmed.completedAt === completedAt) {
+                    sample.durationMs = confirmed.sample.durationMs;
+                    sample.effectiveTps = performance({ output: sample.outputTokens, turn_ms: sample.durationMs }).effectiveTps;
+                  }
+                  confirmed = { id, completedAt, workspace, sample };
                   sessionPerformance.set(sessionId, confirmed);
                 }
               }
@@ -241,12 +249,9 @@ export async function activate(ctx) {
               }
               if (!summary.turn && !priorStop) state = "empty";
             }
-            if (priorStop && (running || stop)) read(priorStop);
-            if (sameSession && confirmed?.workspace === workspace && confirmed.endedAt <= prompt.promptTs) {
-              return { state, lastCompleted: confirmed.sample };
-            }
-            const earlier = sameSession && Number.isFinite(prompt.promptTs) && read(null, prompt.promptTs).performance;
-            return earlier ? { state, lastCompleted: { state: "complete", ...earlier } } : { state };
+            if (priorStop && (running || stop)) read(priorStop, promptAt);
+            if (promptAt !== undefined) read(null, promptAt);
+            return confirmed ? { state, lastCompleted: confirmed.sample } : { state };
           } catch (error) {
             ctx.log.warn("Could not read session performance", error);
             throw Error("Could not read session performance");

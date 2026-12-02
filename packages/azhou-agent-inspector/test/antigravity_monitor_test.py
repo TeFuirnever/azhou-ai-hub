@@ -54,6 +54,9 @@ class AntigravityTimingTest(unittest.TestCase):
         self.home = Path(self.temporary.name).resolve()
         self.workspace = self.home / "project"
         self.workspace.mkdir()
+        marker = mock.patch.object(metrics, "_boot_marker", return_value="a" * 64)
+        self.boot_marker = marker.start()
+        self.addCleanup(marker.stop)
 
     def event(self, name, session=SESSION, **fields):
         return {"hookEventName": name, "conversationId": session,
@@ -213,25 +216,72 @@ class AntigravityTimingTest(unittest.TestCase):
         self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
 
     def test_new_boot_can_replace_running_and_ambiguous_state(self):
-        for old_state in ("running", "ambiguous", "legacy ambiguous"):
+        for old_state in ("running", "ambiguous"):
             with self.subTest(old_state=old_state):
+                self.boot_marker.return_value = "a" * 64
                 with mock.patch.object(metrics.time, "time_ns", return_value=30_000_000_000_000), \
                      mock.patch.object(metrics.time, "monotonic_ns", return_value=14_400_000_000_000):
                     self.start()
                     if old_state != "running":
                         self.start()
-                if old_state == "legacy ambiguous":
-                    path = next((self.home / ".cache").rglob("*.json"))
-                    state = json.loads(path.read_text())
-                    del state["started_wall_ns"]
-                    path.write_text(json.dumps(state))
-
+                self.boot_marker.return_value = "b" * 64
                 with mock.patch.object(metrics.time, "time_ns", side_effect=[31_000_000_000_000, 31_001_500_000_000]), \
                      mock.patch.object(metrics.time, "monotonic_ns", side_effect=[2_000_000_000, 3_500_000_000]):
                     self.start()
                     self.stop()
                 self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])
                 self.assertEqual(1500, metrics.snapshot(SESSION, home=self.home)["durationMs"])
+                self.boot_marker.return_value = "c" * 64
+                self.assertEqual({"state": "complete", "durationMs": 1500}, metrics.snapshot(SESSION, home=self.home))
+
+    def test_clock_steps_do_not_reset_overlap_or_complete_a_turn(self):
+        second = 1_000_000_000
+        for jump in (-60, 60):
+            with self.subTest(jump=jump):
+                with mock.patch.object(metrics.time, "time_ns",
+                                       side_effect=[100 * second, (101 + jump) * second, (102 + jump) * second]), \
+                     mock.patch.object(metrics.time, "monotonic_ns",
+                                       side_effect=[10 * second, 11 * second, 12 * second]):
+                    self.start()
+                    self.start()
+                    with mock.patch.object(metrics.time, "time_ns", return_value=101 * second), \
+                         mock.patch.object(metrics.time, "monotonic_ns", return_value=11 * second):
+                        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+                    self.stop()
+                self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+                with mock.patch.object(metrics.time, "time_ns", side_effect=[103 * second, (104 + jump) * second]), \
+                     mock.patch.object(metrics.time, "monotonic_ns", side_effect=[13 * second, 14 * second]):
+                    self.start()
+                    self.stop()
+                with mock.patch.object(metrics.time, "time_ns", return_value=105 * second), \
+                     mock.patch.object(metrics.time, "monotonic_ns", return_value=15 * second):
+                    self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+
+    def test_missing_boot_identity_and_legacy_records_fail_closed(self):
+        self.start()
+        path = next((self.home / ".cache").rglob("*.json"))
+        legacy = json.loads(path.read_text())
+        del legacy["boot"]
+        path.write_text(json.dumps(legacy))
+        self.start()
+        self.stop()
+        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+
+        self.start()
+        self.boot_marker.return_value = None
+        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+        with mock.patch.object(metrics.usage, "invocation_usage") as observe:
+            metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
+            observe.assert_not_called()
+        self.stop()
+        self.boot_marker.return_value = "a" * 64
+        self.stop()
+        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+        self.start()
+        self.stop()
+        self.start()
+        self.stop()
+        self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])
 
     def test_symlinked_state_root_is_not_followed(self):
         outside = self.home / "outside"
@@ -363,7 +413,7 @@ class AntigravityTimingTest(unittest.TestCase):
             self.event("PreInvocation", invocationNum=0),
             self.event("PreInvocation", invocationNum=1),
             self.event("PostInvocation", invocationNum=0),
-            self.event("Stop", fullyIdle=True, continuationActive=False, terminationReason="USER_CANCELED"),
+            self.event("Stop", fullyIdle=True, continuationActive=False, terminationReason="NO_TOOL_CALL"),
         )
         open_state = metrics._file
         counts = {"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}
@@ -389,21 +439,34 @@ class AntigravityTimingTest(unittest.TestCase):
 
     def test_transcript_read_does_not_lock_panel_or_write_into_next_turn(self):
         self.start()
+        log = self.home / ".gemini" / "antigravity" / "brain" / SESSION / ".system_generated" / "logs" / "transcript.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text(json.dumps({"step_index": 0, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
+                                   "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}) + "\n")
+        post = self.event("PostInvocation", invocationNum=0, initialNumSteps=0, transcriptPath=str(log))
+        observe = metrics.usage.invocation_usage
 
-        def finish_during_read(_payload, _session):
+        def finish_during_read(payload, session):
             self.assertEqual("running", metrics.snapshot(SESSION, home=self.home)["state"])
+            counts = observe(payload, session, home=self.home)
+            self.assertEqual(5, counts["output_tokens"])
             self.stop()
+            finished = metrics.snapshot(SESSION, home=self.home)
+            self.assertEqual("complete", finished["state"])
             self.start()
-            return {"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}
+            self.assertEqual({"state": "running", "lastCompleted": finished},
+                             metrics.snapshot(SESSION, home=self.home))
+            return counts
 
-        with mock.patch.object(metrics.usage, "invocation_usage", side_effect=finish_during_read):
-            metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
+        with mock.patch.object(metrics.usage, "invocation_usage", side_effect=finish_during_read) as read:
+            metrics.record(post, home=self.home, observe_usage=True)
+            read.assert_called_once_with(post, SESSION)
         self.assertEqual("running", metrics.snapshot(SESSION, home=self.home)["state"])
         self.stop()
         self.assertEqual({"state", "durationMs"}, set(metrics.snapshot(SESSION, home=self.home)))
 
     def test_hook_and_mcp_use_only_bounded_numeric_state(self):
-        env = dict(os.environ, HOME=str(self.home), PYTHONDONTWRITEBYTECODE="1")
+        env = dict(os.environ, HOME=str(self.home), AZHOU_WORKBENCH_HOME=str(self.home), PYTHONDONTWRITEBYTECODE="1")
         log = self.home / ".gemini" / "antigravity" / "brain" / SESSION / ".system_generated" / "logs" / "transcript.jsonl"
         log.parent.mkdir(parents=True)
         log.write_text(json.dumps({"step_index": 0, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 from uuid import uuid4
 
 spec = importlib.util.spec_from_file_location("monitor", Path(__file__).resolve().parents[1] / "plugins/azhou-agent-inspector/server.py")
@@ -18,6 +19,38 @@ finally:
 
 
 class PanelTests(unittest.TestCase):
+    def test_snapshot_reuses_calculator_across_rollout_events(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            (home / "sessions").mkdir()
+            sid = str(uuid4())
+            rollout = home / "sessions" / f"rollout-fixture-{sid}.jsonl"
+
+            def event(payload):
+                return {"type": "event_msg", "payload": payload}
+
+            records = [{"type": "session_meta", "payload": {"id": sid}},
+                       event({"type": "task_started", "turn_id": "turn"})]
+            records.extend(event({"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": index},
+                "last_token_usage": {"total_tokens": 256},
+                "model_context_window": 1024,
+            }}) for index in range(1, 65))
+            records.extend([
+                {"type": "token_usage_record", "payload": {"turn_id": "turn", "turn_token_usage": {
+                    "output_tokens": 30, "input_tokens": 100, "cached_input_tokens": 25,
+                }}},
+                event({"type": "task_complete", "turn_id": "turn", "duration_ms": 2000}),
+            ])
+            rollout.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf-8")
+            with mock.patch.object(sqlite3, "connect", wraps=sqlite3.connect) as connect:
+                result = monitor.snapshot(home, sid)
+                connect.assert_called_once_with(":memory:")
+            self.assertEqual("complete", result["state"])
+            self.assertEqual(25, result["contextUsagePercent"])
+            self.assertEqual(25, result["cacheHitPercent"])
+            self.assertEqual(15, result["effectiveTps"])
+
     def test_two_interleaved_calls_do_not_cross_threads(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()

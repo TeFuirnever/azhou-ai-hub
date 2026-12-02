@@ -223,7 +223,7 @@ function queryWorkbenchTurn(db, sid, { prompt, before }) {
   if (prompt && (prompt.sessionId !== sid || prompt.source !== "stop" ||
       !Number.isFinite(start) || !Number.isFinite(stop) || stop <= start)) return { turn: null };
 
-  const latest = modelScope && before == null ?
+  const latest = modelScope && (prompt || before == null) ?
     db.prepare("SELECT turn_id, completed_at FROM (" + modelScope.scopeSql + ") WHERE turn_id IS NOT NULL" +
     (prompt ? " AND completed_at > ? AND completed_at <= ?" : "") + " ORDER BY completed_at DESC LIMIT 1")
     .get(...(prompt ? [...modelScope.args, start, stop] : modelScope.args)) : null;
@@ -244,10 +244,11 @@ function queryWorkbenchTurn(db, sid, { prompt, before }) {
   const rollup = newest && (!latest || newest.completed_at > latest.completed_at || newest.turn_id === latest.turn_id)
     ? newest : latest && db.prepare(aggregates + " AND turn_id = ?").get(sid, latest.turn_id);
   if (!rollup) return { turn: latest ?? null };
+  if (before != null && (!Number.isFinite(rollup.completed_at) || rollup.completed_at >= before)) return { turn: null };
 
   const rows = modelScope ? db.prepare(modelScope.scopeSql + " AND turn_id = ? ORDER BY completed_at ASC")
     .all(...modelScope.args, rollup.turn_id) : [];
-  const turn = { lastAt: rollup.completed_at ?? rows.at(-1)?.completed_at };
+  const turn = { id: rollup.turn_id, completedAt: rollup.completed_at, lastAt: rollup.completed_at ?? rows.at(-1)?.completed_at };
   const rowsInWindow = prompt ? rows.length > 0 && rows.every(row =>
     Number.isFinite(row.completed_at) && row.completed_at > start && row.completed_at <= stop &&
     ![row.started_at, row.first_token_at].some(time => Number.isFinite(time) && time < start))
