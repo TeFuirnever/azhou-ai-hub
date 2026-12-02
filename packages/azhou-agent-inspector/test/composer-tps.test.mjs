@@ -347,6 +347,27 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(afterCommit.lastCompleted.durationMs, 1000);
   assert.equal(afterCommit.lastCompleted.effectiveTps, 60);
 
+  const busySid = "sess-busy";
+  const pendingA = { promptTs: now - 5200, ts: now - 4200 };
+  addRequest.run(busySid, 70, now - 5000, now - 4500, 100, "busy-a");
+  addTurnUsage.run(busySid, "busy-a", 70, 100, 0, 100, 1, now - 4400);
+  addRequest.run(busySid, 90, now - 2900, now - 2300, 100, "busy-interrupted");
+  writeFileSync(join(root, "sessions", busySid + ".json"), JSON.stringify({
+    sessionId: busySid, source: "stop", promptTs: now - 3000, ts: now - 2000, pendingStop: pendingA,
+  }));
+  db.exec("BEGIN EXCLUSIVE");
+  try {
+    await recordPrompt(busySid, null, "prompt-submit");
+  } finally {
+    db.exec("ROLLBACK");
+  }
+  const busyCold = (await load("3.19.0", busySid)).views.get("session-performance").tools.session_performance;
+  const recovered = await busyCold.run({}, { view: { sessionId: busySid } });
+  assert.equal(recovered.state, "running");
+  assert.equal(recovered.lastCompleted.outputTokens, 70);
+  assert.equal(recovered.lastCompleted.durationMs, 1000);
+  assert.equal(recovered.lastCompleted.effectiveTps, 70);
+
   const raceFile = join(root, "sessions", "sess-race.json");
   const earlierStop = {
     sessionId: "sess-race", source: "stop", promptTs: now - 1000, ts: now - 400,
@@ -404,6 +425,21 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(String((await opening.ready)[0]), "compared");
   const currentPrompt = readSessionState("sess-race").promptTs;
   assert.ok(currentPrompt > earlierStop.ts);
+  const unrelatedPrompt = now - 1000;
+  writeFileSync(join(root, "sessions", "sess-unrelated.json"), JSON.stringify({
+    sessionId: "sess-unrelated", source: "prompt-submit", promptTs: unrelatedPrompt, ts: unrelatedPrompt,
+  }));
+  const unrelated = worker(`
+    import fs from "node:fs";
+    import { recordStop } from ${moduleURL};
+    recordStop("sess-unrelated");
+    fs.writeSync(1, "stopped");
+  `);
+  assert.equal(String((await unrelated.ready)[0]), "stopped");
+  assert.equal((await unrelated.exit)[0], 0);
+  assert.equal(readSessionState("sess-unrelated").source, "stop");
+  assert.equal(readSessionState("sess-unrelated").promptTs, unrelatedPrompt);
+
   const stopping = worker(`
     import fs from "node:fs";
     import { recordStop } from ${moduleURL};

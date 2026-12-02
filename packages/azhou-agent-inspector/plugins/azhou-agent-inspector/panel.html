@@ -381,15 +381,7 @@
     }
 
     async function update(manual = true) {
-      if (activeRefresh) {
-        if (manual && !activeRefresh.manual) {
-          activeRefresh.manual = true;
-          refresh.setAttribute("aria-disabled", "true");
-          setFeedback("loading");
-        }
-        return;
-      }
-      if (!canRefresh()) return;
+      if (activeRefresh || !canRefresh()) return;
       const current = { manual };
       activeRefresh = current;
       if (manual) {
@@ -404,7 +396,7 @@
           if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
             throw Error("snapshot unavailable");
           }
-          if (current.manual) {
+          if (manual) {
             if (data?.state === "unbound") {
               setFeedback("");
             } else {
@@ -427,7 +419,8 @@
       }
     }
 
-    refresh.addEventListener("click", () => void update());
+    let onRefresh = () => void update();
+    refresh.addEventListener("click", () => onRefresh());
     document.querySelector("#duration-label").textContent = "整轮耗时（Codex 记录）";
     let ready = false;
     let waitingForTool = false;

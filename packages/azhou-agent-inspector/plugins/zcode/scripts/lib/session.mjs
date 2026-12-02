@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 export const STATE_TTL_MS = 7 * 24 * 3600 * 1000;
 export const MAX_STOP_DURATION_MS = 6 * 3600_000;
@@ -57,15 +56,65 @@ function writeJson(file, fields) {
   }
 }
 
-function withStateWriter(write) {
-  const global = globalStateFile();
-  fs.mkdirSync(path.dirname(global), { recursive: true });
-  const lock = new DatabaseSync(global + ".lock");
+function releaseLock(lock, owner) {
   try {
-    lock.exec("PRAGMA busy_timeout = 250; BEGIN IMMEDIATE");
-    return write(global);
+    if (owner) fs.unlinkSync(path.join(lock, owner));
+    fs.rmdirSync(lock);
+  } catch (error) {
+    if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
+  }
+}
+
+function clearAbandonedLock(lock) {
+  let owner;
+  try {
+    [owner] = fs.readdirSync(lock);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return;
+  }
+  if (!owner) {
+    releaseLock(lock);
+    return;
+  }
+  const pid = Number(/^(\d+)-[0-9a-f-]{36}$/.exec(owner)?.[1]);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return;
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if (error.code === "ESRCH") releaseLock(lock, owner);
+    else if (error.code !== "EPERM") throw error;
+  }
+}
+
+function withStateWriter(file, write) {
+  const lock = file + ".writer";
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const candidate = fs.mkdtempSync(lock + "-");
+  const owner = `${process.pid}-${randomUUID()}`;
+  let acquired = false;
+  try {
+    fs.writeFileSync(path.join(candidate, owner), "", { flag: "wx", mode: 0o600 });
+    const waiting = new Int32Array(new SharedArrayBuffer(4));
+    const deadline = performance.now() + 750;
+    while (!acquired) {
+      try {
+        fs.renameSync(candidate, lock);
+        acquired = true;
+      } catch (error) {
+        const occupied = ["ENOTEMPTY", "EEXIST"].includes(error.code) ||
+          (["EPERM", "EACCES"].includes(error.code) && fs.existsSync(lock));
+        if (!occupied) throw error;
+        clearAbandonedLock(lock);
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) throw error;
+        Atomics.wait(waiting, 0, 0, Math.min(10, remaining));
+      }
+    }
+    return write();
   } finally {
-    lock.close();
+    if (acquired) releaseLock(lock, owner);
+    else fs.rmSync(candidate, { recursive: true, force: true });
   }
 }
 
@@ -84,33 +133,45 @@ export async function recordPrompt(sid, cwd, source) {
   const now = Date.now();
   const fields = { sessionId: sid, cwd: cwd || null, ts: now, promptTs: now, source };
   const file = sessionStateFile(sid);
+  const global = globalStateFile();
   try {
-    const publication = withStateWriter(global => {
-      const previous = readSessionState(sid);
-      if (previous?.ts > now) return null;
+    withStateWriter(global, () => {
       if (!(readGlobalState()?.ts > now)) writeJson(global, fields);
+    });
+  } catch {}
+  let publication;
+  try {
+    publication = withStateWriter(file, () => {
+      const previous = readSessionState(sid);
+      if (previous?.ts > now) return;
       const matching = previous?.sessionId === sid && (previous.cwd ?? null) === fields.cwd;
       const prior = matching && validStop(previous.priorStop, now) ? previous.priorStop : null;
       const waiting = matching && validStop(previous.pendingStop, now) ? previous.pendingStop : null;
-      const stopped = matching && previous.source === "stop" && validStop(previous, now);
+      const stopped = matching && previous.source === "stop" && validStop(previous, now) ? windowOf(previous) : null;
       const retained = { ...fields };
       if (prior) retained.priorStop = windowOf(prior);
-      if (stopped || waiting) retained.pendingStop = windowOf(stopped ? previous : waiting);
+      if (waiting || stopped) retained.pendingStop = windowOf(waiting ?? stopped);
       writeJson(file, retained);
-      return stopped ? { retained, waiting } : null;
+      return { retained, stopped, waiting };
     });
-    if (!publication) return;
-    const { retained, waiting } = publication;
+  } catch {
+    return;
+  }
+  if (!publication) return;
+  const { retained, stopped, waiting } = publication;
+  if (!stopped) return;
+  try {
     const { queryTurn } = await import("../token-rate.mjs");
-    const verified = [retained.pendingStop, waiting].find(stop => stop &&
+    const verified = [stopped, waiting].find(stop => stop &&
       queryTurn(sid, { workbench: { prompt: { ...stop, sessionId: sid, source: "stop" }, before: now } })
         .performance?.durationMs != null);
     if (!verified) return;
-    withStateWriter(() => {
+    withStateWriter(file, () => {
       const current = readSessionState(sid);
       if (JSON.stringify(current) !== JSON.stringify(retained)) return;
       current.priorStop = windowOf(verified);
-      if (verified === retained.pendingStop) delete current.pendingStop;
+      if (verified === stopped) delete current.pendingStop;
+      else current.pendingStop = stopped;
       writeJson(file, current);
     });
   } catch {}
@@ -119,8 +180,9 @@ export async function recordPrompt(sid, cwd, source) {
 export function recordStop(sid, cwd) {
   if (!sid) return;
   const now = Date.now();
+  const file = sessionStateFile(sid);
   try {
-    withStateWriter(() => {
+    withStateWriter(file, () => {
       const prev = readSessionState(sid);
       if (prev?.ts > now) return;
       const workspace = cwd || prev?.cwd || null;
@@ -133,7 +195,7 @@ export function recordStop(sid, cwd) {
         if (validStop(prev.priorStop, next.promptTs)) next.priorStop = windowOf(prev.priorStop);
         if (validStop(prev.pendingStop, next.promptTs)) next.pendingStop = windowOf(prev.pendingStop);
       }
-      writeJson(sessionStateFile(sid), next);
+      writeJson(file, next);
     });
   } catch {}
 }

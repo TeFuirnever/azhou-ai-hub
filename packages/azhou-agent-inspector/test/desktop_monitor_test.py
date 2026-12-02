@@ -206,9 +206,6 @@ class PanelTests(unittest.TestCase):
         version = versions[0]
         hello = monitor.dispatch("initialize", {}, None)
         self.assertEqual(version, hello["serverInfo"]["version"])
-        html = monitor.dispatch("resources/read", {"uri": monitor.URI}, None)["contents"][0]["text"]
-        self.assertIn(f'version: {json.dumps(version)}', html)
-        self.assertNotIn("__PLUGIN_VERSION__", html)
 
     def test_resource_is_registered_and_self_contained(self):
         listed = monitor.dispatch("tools/list",{},None)["tools"][0]

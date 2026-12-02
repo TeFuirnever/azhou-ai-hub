@@ -6,13 +6,11 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { readMcpPanel } from './mcp-panel-fixture.mjs';
 
 const plugin = new URL('../plugins/antigravity/', import.meta.url);
 const manifest = JSON.parse(await readFile(new URL('plugin.json', plugin), 'utf8'));
-const panel = (await readFile(new URL('panel.html', plugin), 'utf8'))
-  .replace('__PLUGIN_VERSION__', JSON.stringify(manifest.version))
-  .replace('__ART__', await readFile(new URL('azhou.webp', plugin), 'base64'))
-  .replace('__WALLPAPER__', await readFile(new URL('wallpaper.webp', plugin), 'base64'));
+const panel = readMcpPanel(plugin, 'ui://azhou/antigravity.html');
 const page = `<!doctype html><meta charset="utf-8"><output id="result" data-result="pending"></output>
 <script>
   const frame = document.createElement('iframe');
@@ -26,11 +24,15 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   let unexpectedCalls = 0;
   let refreshId;
   let respond = 'complete';
+  const versions = new Map();
   window.addEventListener('message', event => {
-    const {method, id} = event.data || {};
+    const {method, id, params} = event.data || {};
     if (method && (event.source === frame.contentWindow || event.source === idle.contentWindow) &&
         method !== 'ui/initialize' && method !== 'ui/notifications/initialized' &&
         !(event.source === frame.contentWindow && method === 'tools/call')) unexpectedCalls++;
+    if (method === 'ui/initialize' && (event.source === frame.contentWindow || event.source === idle.contentWindow)) {
+      versions.set(event.source, params?.appInfo?.version);
+    }
     if (event.source === idle.contentWindow && method === 'ui/initialize') {
       idle.contentWindow.postMessage({jsonrpc:'2.0', id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}}, '*');
     }
@@ -65,6 +67,9 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     idleRefresh.click();
     if (!idleRefresh.disabled || unexpectedCalls) throw Error('unbound manual sidebar sent a request');
     await wait(() => element('#state')?.textContent === '本轮进行中，完成后可刷新。', 'running state');
+    if (versions.size !== 2 || [...versions.values()].some(version => version !== ${JSON.stringify(manifest.version)})) {
+      throw Error('Antigravity handshake versions did not match the native manifest');
+    }
     if (element('#snapshot').hidden !== true) throw Error('running leaked a timing');
     element('#refresh').click();
     await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'completed timing');

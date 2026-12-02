@@ -346,15 +346,7 @@
     }
 
     async function update(manual = true) {
-      if (activeRefresh) {
-        if (manual && !activeRefresh.manual) {
-          activeRefresh.manual = true;
-          refresh.setAttribute("aria-disabled", "true");
-          setFeedback("loading");
-        }
-        return;
-      }
-      if (!canRefresh()) return;
+      if (activeRefresh || !canRefresh()) return;
       const current = { manual };
       activeRefresh = current;
       if (manual) {
@@ -369,7 +361,7 @@
           if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
             throw Error("snapshot unavailable");
           }
-          if (current.manual) {
+          if (manual) {
             if (data?.state === "unbound") {
               setFeedback("");
             } else {
@@ -392,7 +384,8 @@
       }
     }
 
-    refresh.addEventListener("click", () => void update());
+    let onRefresh = () => void update();
+    refresh.addEventListener("click", () => onRefresh());
     const host = window.zcode;
     let hostLanguage;
     function syncHostLanguage() {
@@ -408,23 +401,45 @@
     syncHostLanguage();
     let ready = false;
     let nativePending = false;
+    let manualQueued = false;
     const canRefresh = () => ready && !nativePending;
     const requestSnapshot = async () => {
+      const owner = activeRefresh;
       nativePending = true;
       const pending = Promise.resolve().then(() => host.callTool("session_performance", {})).finally(() => {
         nativePending = false;
         refresh.disabled = false;
+        if (manualQueued) {
+          manualQueued = false;
+          void update();
+        }
         scheduleRead();
       });
       let timer;
       try {
         return await Promise.race([
           pending,
-          new Promise((_, reject) => { timer = setTimeout(() => reject(Error("timeout")), 8000); }),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              if (manualQueued) setFeedback(snapshot.hidden ? "failure" : "stale");
+              reject(Error("timeout"));
+            }, 8000);
+          }),
         ]);
       } finally {
         clearTimeout(timer);
-        refresh.disabled = nativePending;
+        if (activeRefresh === owner) refresh.disabled = nativePending;
+      }
+    };
+    onRefresh = () => {
+      if (manualQueued || activeRefresh?.manual) return;
+      if (nativePending && activeRefresh) {
+        manualQueued = true;
+        activeRefresh = undefined;
+        refresh.setAttribute("aria-disabled", "true");
+        setFeedback("loading");
+      } else {
+        void update();
       }
     };
     const dashboard = document.querySelector("#open-dashboard");
@@ -459,7 +474,13 @@
         refresh.hidden = false;
         dashboard.hidden = false;
         host.subscribe?.(() => {
+          const wasQueued = manualQueued;
+          manualQueued = false;
           if (syncHostLanguage()) {
+            if (wasQueued) {
+              refresh.removeAttribute("aria-disabled");
+              setFeedback("");
+            }
             void read();
             return;
           }

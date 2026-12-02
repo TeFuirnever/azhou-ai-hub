@@ -6,12 +6,12 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { readMcpPanel } from "./mcp-panel-fixture.mjs";
 
 const run = promisify(execFile);
 const codex = new URL("../plugins/azhou-agent-inspector/", import.meta.url);
 const zcode = new URL("../plugins/zcode/dashboard/", import.meta.url);
-const [panel, panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest, overlay, zcodePerformance] = await Promise.all([
-  readFile(new URL("panel.html", codex), "utf8"),
+const [panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest, overlay, zcodePerformance] = await Promise.all([
   readFile(new URL("azhou.webp", codex), "base64"),
   readFile(new URL("wallpaper.webp", codex), "base64"),
   readFile(new URL("index.html", zcode), "utf8"),
@@ -21,6 +21,8 @@ const [panel, panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest,
   readFile(new URL("overlay/overlay.html", zcode), "utf8"),
   readFile(new URL("performance.html", zcode), "utf8"),
 ]);
+const codexVersion = JSON.parse(manifest).version;
+const codexPanel = readMcpPanel(codex, "ui://azhou/session.html");
 assert.equal(artwork.toString("base64"), panelArt, "The two dashboards use the same portrait");
 assert.equal(zcodeWallpaper.toString("base64"), wallpaper, "The two dashboards use the same wallpaper");
 
@@ -57,10 +59,12 @@ const codexPage = `<!doctype html><body>${harness}<script>
   let refreshMode = "interrupted";
   let previousRefresh;
   let nextRefresh;
+  let appVersion;
   window.addEventListener("message", event => {
     if (event.source !== frame.contentWindow || event.data?.jsonrpc !== "2.0") return;
     const { method, id, params } = event.data;
     if (method === "ui/initialize") {
+      appVersion = params?.appInfo?.version;
       send({ id, result: { protocolVersion: "2026-01-26", hostCapabilities: {} } });
     } else if (method === "ui/notifications/initialized") {
       push(usage(42.5));
@@ -84,6 +88,7 @@ const codexPage = `<!doctype html><body>${harness}<script>
   const text = (selector) => panel(selector)?.textContent;
   checkUi(async () => {
     await until(() => text(".rate") === "42.5 tok/s", "Codex did not render the initial tool result");
+    if (appVersion !== ${JSON.stringify(codexVersion)}) throw Error("Codex handshake reported " + appVersion);
     const legacy = document.createElement("iframe");
     legacy.src = "/codex-panel";
     document.body.append(legacy);
@@ -538,7 +543,7 @@ const performanceHost = `<script>
     running: value => { running = value; },
     hold: () => { delayNext = true; },
     readyToSwitch: () => Boolean(finishOld),
-    switchSession: () => { session = "B"; onSwitch(); },
+    switchSession: (next = "B") => { session = next; onSwitch(); },
     resolveOld: () => {
       finishOld();
       finishOld = undefined;
@@ -586,20 +591,43 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
       throw Error("A failed ZCode read cleared the last available sample");
     }
     fixture.fail(false);
+    fixture.running(true);
     fixture.hold();
-    await until(fixture.readyToSwitch, "ZCode did not start an automatic performance poll");
+    await until(fixture.readyToSwitch, "ZCode did not start a poll before the turn finished");
     const refresh = select("#refresh");
-    if (refresh.disabled || refresh.hasAttribute("aria-disabled")) throw Error("The user cannot join the automatic poll");
+    if (refresh.disabled || refresh.hasAttribute("aria-disabled")) throw Error("The user cannot queue a refresh during a poll");
     const reads = fixture.reads();
+    fixture.running(false);
+    fixture.hold();
+    refresh.click();
     refresh.click();
     if (fixture.reads() !== reads || refresh.getAttribute("aria-disabled") !== "true" ||
         select("#feedback").textContent !== "Refreshing…") {
-      throw Error("The click did not show that it joined the automatic poll");
+      throw Error("Repeated clicks did not queue one refresh behind the poll");
     }
     fixture.resolveOld();
+    await until(() => fixture.readyToSwitch() && fixture.reads() === reads + 1, "The queued click did not start a new native read");
+    if (select("#feedback").textContent !== "Refreshing…") throw Error("The earlier poll acknowledged the click");
+    fixture.resolveOld();
     await until(() => select("#feedback").textContent === "Refreshed." &&
-      !refresh.hasAttribute("aria-disabled"), "The click did not receive the automatic poll's result");
-    if (fixture.reads() !== reads) throw Error("The click started an extra native request");
+      select("#state").dataset.state === "complete" && !refresh.hasAttribute("aria-disabled"),
+      "The click did not display the turn that finished after polling started");
+    if (fixture.reads() !== reads + 1) throw Error("The click started extra native requests");
+
+    fixture.hold();
+    await until(fixture.readyToSwitch, "ZCode did not start the next automatic poll");
+    const beforeSwitch = fixture.reads();
+    refresh.click();
+    fixture.switchSession();
+    if (!select("#snapshot").hidden || select("#feedback").textContent) throw Error("A queued click survived a session switch");
+    fixture.resolveOld();
+    await until(() => select("#state").dataset.state === "empty", "ZCode did not read the new session");
+    if (fixture.reads() !== beforeSwitch + 1 || select("#feedback").textContent) {
+      throw Error("The queued click refreshed a different session");
+    }
+    fixture.switchSession("A");
+    await until(() => select("#state").dataset.state === "complete", "ZCode did not recover the first session");
+
     fixture.running(true);
     refresh.click();
     await until(() => select("#state").dataset.state === "running" &&
@@ -639,8 +667,6 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
   });
 </script>`;
 
-const codexPanel = panel.replace("__ART__", panelArt).replace("__WALLPAPER__", wallpaper)
-  .replace("__PLUGIN_VERSION__", JSON.stringify(JSON.parse(manifest).version));
 const codexStandalone = codexPanel.replace("</body>", `${harness}<script>
   checkUi(async () => {
     if (!document.querySelector("#state").textContent.includes("在 Codex 中打开工作台")) {

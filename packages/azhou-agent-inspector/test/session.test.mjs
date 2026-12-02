@@ -64,13 +64,13 @@ function writeGlobalState(fields) {
   fs.writeFileSync(globalStateFile, JSON.stringify(fields));
 }
 
-function runHook(script, payload) {
+function runHook(script, payload, args = []) {
   const env = { ...process.env };
   delete env.ZCODE_SESSION_ID;
   delete env.CLAUDE_SESSION_ID;
   env.HOME = tmp;
   env.USERPROFILE = tmp;
-  return spawnSync(process.execPath, [path.join(PLUGIN, "hooks", script)], {
+  return spawnSync(process.execPath, [...args, path.join(PLUGIN, "hooks", script)], {
     input: JSON.stringify(payload),
     encoding: "utf8",
     env,
@@ -134,7 +134,7 @@ test("无显式会话:再无状态文件 → 回退全局最新完成请求", ()
 });
 
 test("prompt-submit 钩子:写入本会话分文件与全局文件,输出严格 JSON", () => {
-  const res = runHook("prompt-submit.mjs", { session_id: "sA", cwd: DIR_A });
+  const res = runHook("prompt-submit.mjs", { session_id: "sA", cwd: DIR_A }, ["--no-experimental-sqlite"]);
   assert.equal(res.status, 0, res.stderr);
   const out = JSON.parse(res.stdout);
   assert.equal(out.hookSpecificOutput.hookEventName, "UserPromptSubmit");
@@ -150,7 +150,10 @@ test("prompt-submit 钩子:写入本会话分文件与全局文件,输出严格 
 });
 
 test("session-start 钩子:同样写分文件+全局,输出严格 JSON", () => {
-  const res = runHook("session-start.mjs", { session_id: "sB", cwd: DIR_B });
+  const stopped = Date.now() - 100;
+  const window = { promptTs: stopped - 1000, ts: stopped };
+  writeSessionState("sB", { sessionId: "sB", cwd: DIR_B, source: "stop", ...window });
+  const res = runHook("session-start.mjs", { session_id: "sB", cwd: DIR_B }, ["--no-experimental-sqlite"]);
   assert.equal(res.status, 0, res.stderr);
   const out = JSON.parse(res.stdout);
   assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
@@ -159,6 +162,7 @@ test("session-start 钩子:同样写分文件+全局,输出严格 JSON", () => {
   assert.equal(st.sessionId, "sB");
   assert.equal(st.source, "session-start");
   assert.ok(Number.isFinite(st.promptTs));
+  assert.deepEqual(st.pendingStop, window);
   assert.equal(JSON.parse(fs.readFileSync(globalStateFile, "utf8")).sessionId, "sB");
 });
 

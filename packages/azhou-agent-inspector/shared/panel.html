@@ -347,15 +347,7 @@
 
 __WORKBENCH_MCP__
     async function update(manual = true) {
-      if (activeRefresh) {
-        if (manual && !activeRefresh.manual) {
-          activeRefresh.manual = true;
-          refresh.setAttribute("aria-disabled", "true");
-          setFeedback("loading");
-        }
-        return;
-      }
-      if (!canRefresh()) return;
+      if (activeRefresh || !canRefresh()) return;
       const current = { manual };
       activeRefresh = current;
       if (manual) {
@@ -370,7 +362,7 @@ __WORKBENCH_MCP__
           if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
             throw Error("snapshot unavailable");
           }
-          if (current.manual) {
+          if (manual) {
             if (data?.state === "unbound") {
               setFeedback("");
             } else {
@@ -393,7 +385,8 @@ __WORKBENCH_MCP__
       }
     }
 
-    refresh.addEventListener("click", () => void update());
+    let onRefresh = () => void update();
+    refresh.addEventListener("click", () => onRefresh());
 __WORKBENCH_BRIDGE__
   </script>
 </body>

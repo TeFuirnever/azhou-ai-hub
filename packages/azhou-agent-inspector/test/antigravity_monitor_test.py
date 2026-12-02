@@ -37,6 +37,10 @@ HOOKS = json.loads((PLUGIN / "hooks.json").read_text())
 
 
 class AntigravityPluginDefaultsTest(unittest.TestCase):
+    def test_server_initialization_reports_native_release(self):
+        manifest = json.loads((PLUGIN / "plugin.json").read_text("utf8"))
+        self.assertEqual(manifest["version"], server.dispatch("initialize", {})["serverInfo"]["version"])
+
     def test_timing_hook_is_enabled_for_new_installations(self):
         default_events = {event for hook in HOOKS.values() if hook["enabled"]
                           for event in hook if event != "enabled"}
