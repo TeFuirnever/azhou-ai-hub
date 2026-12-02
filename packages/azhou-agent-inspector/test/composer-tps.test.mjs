@@ -211,17 +211,17 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     priorStop: { promptTs: now - 6200, ts: now - 4800 },
   }));
   addMessage.run("sess-a", JSON.stringify({ role: "user" }));
-  await current.generate("sess-a", "streaming", 42.1);
+  await current.generate("sess-a", "streaming", 42.1, "request-2");
   assert.equal((await panelRead("sess-a")).state, "running");
   assert.equal(current.display.get("sess-a"), "42.1 tok/s");
   assert.match(current.tooltips.get("sess-a"), /^42\.1 tok\/s · 流式估算/);
   assert.match(current.tooltips.get("sess-a"), /会话 2 轮 · 本轮等待请求完成/);
   assert.doesNotMatch(current.tooltips.get("sess-a"), /输出 98 tok/);
-  addRequest.run("sess-a", 1700, now - 1600, now - 1400, 200, "turn-2");
-  setRequestId.run("request-1", "sess-a", now - 1400);
-  await current.generate("sess-a", "final", 39.8);
-  await current.generate("sess-a", "streaming", 42.1, "request-2");
+  await current.generate("sess-a", "final", 50, "request-1");
+  assert.equal(current.display.get("sess-a"), "42.1 tok/s");
   await current.generate("sess-a", "final", 39.8, "request-2");
+  addRequest.run("sess-a", 20, now - 550, now - 349, 100, "turn-2");
+  setRequestId.run("request-2", "sess-a", now - 349);
   writeFileSync(stateFile, JSON.stringify({
     ...readSessionState("sess-a"), ts: now - 100, source: "stop",
   }));
@@ -231,8 +231,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(pending.effectiveTps, undefined);
   assert.equal(pending.lastCompleted.outputTokens, 98);
   assert.equal(pending.lastCompleted.durationMs, 1400);
-  addRequest.run("sess-a", 20, now - 550, now - 349, 100, "turn-2");
-  setRequestId.run("request-2", "sess-a", now - 349);
+  addRequest.run("sess-a", 1700, now - 1600, now - 1400, 200, "turn-2");
+  setRequestId.run("request-1", "sess-a", now - 1400);
   const measured = await panelRead("sess-a");
   assert.equal(measured.state, "complete");
   assert.equal(measured.durationMs, 1700);
@@ -266,6 +266,22 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(restarted.display.get("sess-b"), "112.6 tok/s");
   await restarted.switchTo("sess-a");
   assert.equal(restarted.display.get("sess-a"), "39.8 tok/s");
+
+  writeFileSync(stateFile, JSON.stringify({
+    ...readSessionState("sess-a"), ts: nextPrompt + 500, source: "stop",
+  }));
+  assert.deepEqual(await panelRead("sess-a"), { ...running, state: "unavailable" });
+  const laterClock = t.mock.method(Date, "now", () => nextPrompt + 600);
+  try {
+    recordPrompt("sess-a", null, "prompt-submit");
+  } finally {
+    laterClock.mock.restore();
+  }
+  assert.deepEqual(await panelRead("sess-a"), running);
+  await current.switchTo("sess-b");
+  assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
+  await current.switchTo("sess-a");
+  assert.deepEqual(await panelRead("sess-a"), running);
 
   for (const [rate, text] of [[999.9, "999.9"], [1000, "1k"], [999950, "1M"], [1e9, "1B"]]) {
     await current.generate("sess-large", "streaming", rate);
@@ -317,6 +333,46 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const system = await load("3.18.2", "sess-b", null);
   assert.equal(system.display.get("sess-b"), "112.6 tok/s");
+
+  function writeTurnState(sessionId, source) {
+    const promptTs = now - 1000;
+    const ts = source === "stop" ? now - 200 : promptTs;
+    writeFileSync(join(root, "sessions", sessionId + ".json"), JSON.stringify({ sessionId, promptTs, ts, source }));
+  }
+
+  writeTurnState("sess-no-first", "stop");
+  addRequest.run("sess-no-first", 50, null, now - 300, 250, "turn-no-first");
+  addTurnUsage.run("sess-no-first", "turn-no-first", 50, 125, 25, 250);
+  assert.deepEqual(await panelRead("sess-no-first"), {
+    state: "complete", durationMs: null, effectiveTps: null, generationTps: null, outputTokens: 50,
+    inputTokens: 125, cacheReadTokens: 25, cacheHitPercent: 20, ttftMs: 250, responses: null,
+    contextUsagePercent: undefined,
+  });
+
+  writeTurnState("sess-no-output", "prompt-submit");
+  await current.generate("sess-no-output", "final", null, "request-no-output");
+  addRequest.run("sess-no-output", null, now - 800, now - 300, 120, "turn-no-output");
+  setRequestId.run("request-no-output", "sess-no-output", now - 300);
+  writeTurnState("sess-no-output", "stop");
+  assert.deepEqual(await panelRead("sess-no-output"), {
+    state: "complete", durationMs: 800, effectiveTps: null, generationTps: null, outputTokens: null,
+    inputTokens: 100, cacheReadTokens: 0, cacheHitPercent: 0, ttftMs: 120, responses: 1,
+    contextUsagePercent: undefined,
+  });
+
+  writeTurnState("sess-row-id", "prompt-submit");
+  await current.generate("sess-row-id", "final", null, "generic-id");
+  addRequest.run("sess-row-id", 10, now - 800, now - 300, 120, "turn-row-id");
+  writeTurnState("sess-row-id", "stop");
+  db.exec("ALTER TABLE model_usage RENAME COLUMN request_id TO id");
+  db.prepare("UPDATE model_usage SET id = ? WHERE session_id = ?").run("generic-id", "sess-row-id");
+  assert.deepEqual(await panelRead("sess-row-id"), { state: "unavailable" });
+  addTurnUsage.run("sess-row-id", "turn-row-id", 80, 100, 0, 120);
+  const aggregate = await panelRead("sess-row-id");
+  assert.equal(aggregate.state, "complete");
+  assert.equal(aggregate.outputTokens, 80);
+  assert.equal(aggregate.responses, null);
+
   db.exec("BEGIN EXCLUSIVE");
   try {
     for (const sessionId of ["sess-b", "sess-a"]) {
@@ -327,6 +383,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   }
   assert.equal((await reopenedPanel.run({}, { view: { sessionId: "sess-a" } })).lastCompleted.outputTokens, 1720);
   db.exec("ALTER TABLE model_usage RENAME COLUMN turn_id TO invalid_turn_id");
-  assert.deepEqual(await reopenedPanel.run({}, { view: { sessionId: "sess-b" } }), { state: "empty" });
-  assert.deepEqual(await reopenedPanel.run({}, { view: { sessionId: "sess-a" } }), { state: "running" });
+  const legacy = (await load("3.18.2", "sess-b")).views.get("session-performance").tools.session_performance;
+  assert.deepEqual(await legacy.run({}, { view: { sessionId: "sess-b" } }), { state: "empty" });
+  assert.deepEqual(await legacy.run({}, { view: { sessionId: "sess-a" } }), { state: "running" });
 });

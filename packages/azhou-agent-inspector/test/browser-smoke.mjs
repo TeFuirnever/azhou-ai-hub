@@ -505,6 +505,7 @@ const performanceHost = `<script>
   let delayNext = false;
   let failPerformance = false;
   let dashboardOpened = false;
+  let reads = 0;
   window.zcode = {
     async ready() {},
     subscribe(onChange) { onSwitch = onChange; },
@@ -517,6 +518,7 @@ const performanceHost = `<script>
         dashboardOpened = true;
         return { structuredContent: { opened: true } };
       }
+      reads++;
       if (failPerformance) throw Error("session database unavailable");
       const snapshot = session === "A"
         ? { state: "complete", durationMs: 2000, effectiveTps: 42.5, inputTokens: 0 }
@@ -529,11 +531,15 @@ const performanceHost = `<script>
     },
   };
   window.fixture = {
+    reads: () => reads,
     fail: value => { failPerformance = value; },
     hold: () => { delayNext = true; },
     readyToSwitch: () => Boolean(finishOld),
     switchSession: () => { session = "B"; onSwitch(); },
-    resolveOld: () => finishOld(),
+    resolveOld: () => {
+      finishOld();
+      finishOld = undefined;
+    },
     dashboard: () => dashboardOpened,
   };
 </script>`;
@@ -559,7 +565,20 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     }
     fixture.fail(false);
     fixture.hold();
-    select("#refresh").click();
+    await until(fixture.readyToSwitch, "ZCode did not start an automatic performance poll");
+    const refresh = select("#refresh");
+    if (refresh.getAttribute("aria-disabled") !== "true") throw Error("An automatic poll left refresh available");
+    const reads = fixture.reads();
+    refresh.click();
+    if (fixture.reads() !== reads || refresh.getAttribute("aria-disabled") !== "true") {
+      throw Error("A click competed with the automatic poll");
+    }
+    fixture.resolveOld();
+    await until(() => !refresh.hasAttribute("aria-disabled"), "Refresh stayed unavailable after polling finished");
+    refresh.click();
+    await until(() => select("#feedback").textContent === "已刷新。", "Manual refresh did not resume after polling");
+    fixture.hold();
+    refresh.click();
     await until(fixture.readyToSwitch, "ZCode did not call the native performance tool");
     fixture.switchSession();
     await until(() => select("#state").dataset.state === "empty", "ZCode did not accept the new session");

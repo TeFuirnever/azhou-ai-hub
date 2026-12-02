@@ -110,7 +110,7 @@ export async function activate(ctx) {
   const estimates = new Map();
   const summaries = new Map();
   const finalRefreshes = new Map();
-  const observedTurns = new Map();
+  const sessionPerformance = new Map();
   const contextReadings = new Map();
 
   function contextFor(sessionId) {
@@ -218,23 +218,37 @@ export async function activate(ctx) {
               Number.isFinite(prompt.promptTs) && prior.promptTs < prior.ts && prior.ts <= prompt.promptTs
               ? { ...prior, sessionId, source: "stop" }
               : null;
-            const seen = observedTurns.get(sessionId);
+            const readings = sessionPerformance.get(sessionId) ?? {};
+            const workspace = sameSession ? prompt.cwd ?? null : null;
             function read(stop) {
-              const observed = seen?.promptTs === stop?.promptTs ? seen : seen?.previous;
-              const requestIds = stop && observed?.promptTs === stop.promptTs ? observed.requestIds : undefined;
-              return queryTurn(sessionId, { workbench: { prompt: stop, requestIds, through: stop?.ts } });
+              const observed = readings.current?.promptTs === stop?.promptTs ? readings.current : readings.previous;
+              const requestIds = stop && observed?.promptTs === stop.promptTs && observed.workspace === workspace
+                ? observed.requestIds : undefined;
+              const summary = queryTurn(sessionId, { workbench: { prompt: stop, requestIds, through: stop?.ts } });
+              if (summary.performance) {
+                const endedAt = stop?.ts ?? summary.turn.lastAt;
+                const previous = readings.confirmed;
+                if (Number.isFinite(endedAt) && (previous?.workspace !== workspace || endedAt >= previous.endedAt)) {
+                  readings.confirmed = { endedAt, workspace, sample: { state: "complete", ...summary.performance } };
+                  sessionPerformance.set(sessionId, readings);
+                }
+              }
+              return summary;
             }
-            if (!hasPrompt && !estimates.has(sessionId)) {
-              const stop = sameSession && prompt.source === "stop" ? prompt : null;
+            const running = hasPrompt || estimates.has(sessionId);
+            const stop = sameSession && prompt.source === "stop" ? prompt : null;
+            let state = running ? "running" : "unavailable";
+            if (!running) {
               const summary = read(stop ?? priorStop);
               if (summary.performance) {
                 return { state: "complete", ...summary.performance, contextUsagePercent: contextFor(sessionId) };
               }
-              if (!summary.turn && !priorStop) return { state: "empty" };
+              if (!summary.turn && !priorStop) state = "empty";
             }
-            const state = hasPrompt || estimates.has(sessionId) ? "running" : "unavailable";
-            const sample = priorStop && read(priorStop).performance;
-            return sample ? { state, lastCompleted: { state: "complete", ...sample } } : { state };
+            if (priorStop && (running || stop)) read(priorStop);
+            const confirmed = readings.confirmed;
+            return sameSession && confirmed?.workspace === workspace && confirmed.endedAt <= prompt.promptTs
+              ? { state, lastCompleted: confirmed.sample } : { state };
           } catch (error) {
             ctx.log.warn("Could not read session performance", error);
             throw Error("Could not read session performance");
@@ -297,21 +311,22 @@ export async function activate(ctx) {
   ctx.models.onDidGenerate(({ sessionId, requestId, phase, outputTokensPerSecond: rate }) => {
     const hasRate = Number.isFinite(rate) && rate > 0;
     const previous = estimates.get(sessionId);
-    if (phase !== "streaming" && previous && previous.requestId !== requestId) return;
-    const observed = observedTurns.get(sessionId);
+    const readings = sessionPerformance.get(sessionId) ?? {};
     if ((phase === "streaming" || phase === "final") && typeof requestId === "string" && requestId &&
-        !observed?.requestIds.has(requestId)) {
+        !readings.current?.requestIds.has(requestId) && !readings.previous?.requestIds.has(requestId)) {
       const prompt = readSessionState(sessionId);
       if (prompt?.sessionId === sessionId && Number.isFinite(prompt.promptTs) &&
           ["prompt-submit", "stop"].includes(prompt.source)) {
-        if (observed?.promptTs === prompt.promptTs) {
-          observed.requestIds.add(requestId);
-        } else {
-          const previousTurn = observed && { promptTs: observed.promptTs, requestIds: observed.requestIds };
-          observedTurns.set(sessionId, { promptTs: prompt.promptTs, requestIds: new Set([requestId]), previous: previousTurn });
+        const workspace = prompt.cwd ?? null;
+        if (readings.current?.promptTs !== prompt.promptTs || readings.current.workspace !== workspace) {
+          readings.previous = readings.current;
+          readings.current = { promptTs: prompt.promptTs, workspace, requestIds: new Set() };
         }
+        readings.current.requestIds.add(requestId);
+        sessionPerformance.set(sessionId, readings);
       }
     }
+    if (phase !== "streaming" && previous && previous.requestId !== requestId) return;
     if (phase === "streaming") {
       finalRefreshes.delete(sessionId);
       if (!hasRate) return;

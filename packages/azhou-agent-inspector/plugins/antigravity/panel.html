@@ -321,10 +321,8 @@
       if (!canRefresh() || activeRefresh) return;
       const current = Symbol();
       activeRefresh = current;
-      if (manual) {
-        refresh.setAttribute("aria-disabled", "true");
-        setFeedback("正在刷新…");
-      }
+      refresh.setAttribute("aria-disabled", "true");
+      if (manual) setFeedback("正在刷新…");
       try {
         const result = await requestSnapshot();
 

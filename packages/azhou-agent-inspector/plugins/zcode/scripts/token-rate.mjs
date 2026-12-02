@@ -194,34 +194,36 @@ function completedTurnUsage(db, sid, turnId) {
 }
 
 function workbenchTurn(db, sid, turnId, rows, turn, { prompt, requestIds }) {
-  const first = rows[0].first_token_at;
   const start = prompt?.promptTs;
+  if (prompt && (prompt.sessionId !== sid || prompt.source !== "stop" || !Number.isFinite(start) ||
+      !Number.isFinite(prompt.ts) || rows.some(row =>
+        !Number.isFinite(row.completed_at) || row.completed_at <= start || row.completed_at > prompt.ts ||
+        [row.started_at, row.first_token_at].some(time => Number.isFinite(time) && time < start)))) return null;
+  const recordedRequests = new Set(rows.map(row => row.request_id));
+  const matchedRequests = prompt && requestIds?.size === rows.length && recordedRequests.size === rows.length &&
+    [...recordedRequests].every(id => requestIds.has(id));
+  const rollup = matchedRequests ? null : completedTurnUsage(db, sid, turnId);
+  if (!matchedRequests && !rollup) return null;
+
   let durationMs = null;
-  if (prompt?.sessionId === sid && prompt.source === "stop" &&
-      Number.isFinite(first) && Number.isFinite(start) && start <= first &&
-      prompt.ts >= turn.lastAt && turn.lastAt > start && prompt.ts - start < 6 * 3600_000) {
+  const first = [rows[0].started_at, rows[0].first_token_at]
+    .find(time => Number.isFinite(time) && time <= rows[0].completed_at);
+  if (prompt && Number.isFinite(first) && prompt.ts - start < 6 * 3600_000) {
     const prior = db.prepare(
       "SELECT max(completed_at) AS ended FROM model_usage WHERE session_id = ? AND turn_id <> ? AND completed_at < ?"
     ).get(sid, turnId, first).ended;
     if (prior == null || prior <= start) durationMs = prompt.ts - start;
   }
-  const matchedStop = durationMs !== null;
-  if (prompt && !matchedStop) return null;
-  const recordedRequests = new Set(rows.map(row => row.request_id));
-  const matchedRequests = matchedStop && requestIds?.size && [...requestIds].every(id => recordedRequests.has(id));
-  const rollup = matchedRequests ? null : completedTurnUsage(db, sid, turnId);
-  if (!matchedRequests && !rollup) return null;
   const totals = matchedRequests ? rows : [rollup];
   const outputTokens = recordedTotal(totals, "output_tokens");
-  if (outputTokens === null) return null;
   return {
     durationMs,
     effectiveTps: performance({ output: outputTokens, turn_ms: durationMs }).effectiveTps,
-    generationTps: matchedRequests ? turn.tokPerSec : null,
+    generationTps: matchedRequests && outputTokens !== null ? turn.tokPerSec : null,
     inputTokens: recordedTotal(totals, "input_tokens"),
     cacheReadTokens: recordedTotal(totals, "cache_read_input_tokens"),
     cacheHitPercent: turnCacheHit(totals),
-    ttftMs: matchedRequests ? turn.ttftMs : recordedTotal(totals, "time_to_first_token_ms"),
+    ttftMs: recordedTotal([totals[0]], "time_to_first_token_ms"),
     outputTokens,
     responses: matchedRequests ? turn.requests : null,
   };
@@ -235,8 +237,9 @@ function queryTurn(sessionId, opts = {}) {
     const composer = opts.composer ? { sessionTurns: countSessionTurns(db, sid) } : {};
     const columns = opts.workbench ? tableColumns(db, "model_usage") : null;
     if (columns?.size && !columns.has("turn_id")) return { turn: null };
-    const requestColumn = columns?.has("request_id") ? "request_id" : columns?.has("id") ? "id" : null;
-    const workbenchColumns = opts.workbench ? ", turn_id, " + (requestColumn ?? "NULL") + " AS request_id" : "";
+    const workbenchColumns = columns
+      ? ", turn_id, " + ["request_id", "started_at"].map(column => columns.has(column) ? column : "NULL AS " + column).join(", ")
+      : "";
     const { scopeSql, args } = scopeFor(db, sid, workbenchColumns);
     let session = null;
     if (!opts.composer && !opts.workbench) {
@@ -276,7 +279,7 @@ function queryTurn(sessionId, opts = {}) {
     const lastAtMs = items.at(-1).completedAt;
     const generationTps = performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps;
     if (opts.workbench) {
-      const turn = { requests: items.length, lastAt: lastAtMs, ttftMs: items[0].ttftMs, tokPerSec: generationTps };
+      const turn = { requests: items.length, lastAt: lastAtMs, tokPerSec: generationTps };
       return { turn, performance: workbenchTurn(db, sid, turnId, turnRows, turn, opts.workbench) };
     }
     const pTs = lastPromptTs(sid);
