@@ -459,6 +459,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addRequest.run(finalOnlySid, 40, now - 5600, now - 5000, 100, "final-a");
   setLogicalId.run("native-final-a", finalOnlySid, now - 5000);
   addTurnUsage.run(finalOnlySid, "final-a", 40, 100, 0, 100, 1, now - 4800);
+  db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
+    .run(now - 5900, finalOnlySid, "final-a");
   runHookAt(stopHook, now - 4500, finalOnlySid);
   const completedA = await panelRead(finalOnlySid);
   assert.equal(completedA.durationMs, 1500);
@@ -486,6 +488,32 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(settledFinal.turnCurrent, false);
   assert.equal(settledFinal.turn.totalOutput, 100);
   assert.equal(settledFinal.turn.totalMsEstimated, true);
+
+  const overlappingObservedSid = "sess-overlapping-observed";
+  runHookAt(sessionStart, now - 10_000, overlappingObservedSid);
+  await streamAt(now - 8000, overlappingObservedSid, "overlapping-observed-a");
+  addRequest.run(overlappingObservedSid, 20, now - 7800, now - 4100, 100, "overlapping-native-a");
+  setLogicalId.run("overlapping-request-a", overlappingObservedSid, now - 4100);
+  addTurnUsage.run(overlappingObservedSid, "overlapping-native-a", 20, 100, 0, 100, 1, now - 4000);
+  db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
+    .run(now - 8100, overlappingObservedSid, "overlapping-native-a");
+  await current.generate(overlappingObservedSid, "final", 5, "overlapping-observed-a");
+  assert.equal((await panelRead(overlappingObservedSid)).outputTokens, 20);
+  await streamAt(now - 6200, overlappingObservedSid, "overlapping-observed-b");
+  addRequest.run(overlappingObservedSid, 77, now - 6100, now - 5300, 100, "overlapping-native-b");
+  setLogicalId.run("overlapping-request-b", overlappingObservedSid, now - 5300);
+  addTurnUsage.run(overlappingObservedSid, "overlapping-native-b", 77, 100, 0, 100, 1, now - 5200);
+  await current.generate(overlappingObservedSid, "final", 96, "overlapping-observed-b");
+  assert.match(current.tooltips.get(overlappingObservedSid), /总用时 ≈0\.9 秒/);
+  for (let read = 0; read < 2; read++) {
+    const completed = await panelRead(overlappingObservedSid);
+    assert.equal(completed.state, "complete");
+    assert.equal(completed.outputTokens, 77);
+    assert.equal(completed.durationMs, null);
+    const history = (await dashboard.tools.sessions.run({}, { view: { sessionId: overlappingObservedSid } })).focusedSession;
+    assert.equal(history.turn.totalOutput, 77);
+    assert.equal(history.turn.completedAt, now - 5200);
+  }
 
   const multiSid = "sess-observed-multi";
   runHookAt(sessionStart, now - 10_000, multiSid);

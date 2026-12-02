@@ -174,8 +174,10 @@ export async function activate(ctx) {
       submitted: observed == null,
     }) : null;
     const prior = window?.terminal;
+    const newer = Number.isFinite(candidate?.startedAt) && candidate.startedAt >= since &&
+      candidate.startedAt > (prior?.startedAt ?? prior?.completedAt);
     const terminal = prior && candidate?.turnId !== prior.turnId &&
-      !(candidate?.startedAt > prior.completedAt) ? prior : candidate;
+      !newer ? prior : candidate;
     if (terminal) {
       const newestStream = stream ?? finalRefreshes.get(sessionId)?.stream;
       if (observed != null && observedAfterRecord(record, newestStream) && newestStream.observedAt > terminal.completedAt) {

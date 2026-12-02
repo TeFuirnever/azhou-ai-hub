@@ -248,25 +248,45 @@ function measuredTurnDuration(db, sid, rollup, rows, windows) {
   return prior == null || prior <= window.submittedAt ? window.ts - window.submittedAt : null;
 }
 
+function attributedTurnStart(turnColumns, requestColumns) {
+  const rollupStart = turnColumns.has("started_at")
+    ? "CASE WHEN typeof(t.started_at) IN ('integer', 'real') AND t.started_at BETWEEN 0 AND t.completed_at THEN t.started_at END"
+    : "NULL";
+  if (!["session_id", "turn_id", "status", "completed_at"].every(column => requestColumns.has(column))) return rollupStart;
+  const requestStarts = [];
+  if (requestColumns.has("started_at")) {
+    requestStarts.push("WHEN typeof(r.started_at) IN ('integer', 'real') AND r.started_at BETWEEN 0 AND r.completed_at THEN r.started_at");
+  }
+  if (requestColumns.has("first_token_at") && requestColumns.has("time_to_first_token_ms")) {
+    requestStarts.push(
+      "WHEN typeof(r.first_token_at) IN ('integer', 'real') AND typeof(r.time_to_first_token_ms) IN ('integer', 'real')" +
+      " AND r.first_token_at <= r.completed_at AND r.time_to_first_token_ms BETWEEN 0 AND r.first_token_at" +
+      " THEN r.first_token_at - r.time_to_first_token_ms"
+    );
+  }
+  if (!requestStarts.length) return rollupStart;
+  const scope = requestColumns.has("query_source")
+    ? " AND (r.query_source = 'main_turn' OR NOT EXISTS (SELECT 1 FROM model_usage m" +
+      " WHERE m.session_id = t.session_id AND m.status = 'completed' AND m.query_source = 'main_turn'))"
+    : "";
+  return "COALESCE(" + rollupStart + ", (SELECT MIN(CASE " + requestStarts.join(" ") +
+    " END) FROM model_usage r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id" +
+    " AND r.status = 'completed' AND r.completed_at <= t.completed_at" + scope + "))";
+}
+
 function queryObservedTerminal(sessionId, since, { submitted = false } = {}) {
   const db = openDb();
   try {
     const columns = tableColumns(db, "turn_usage");
     if (!["session_id", "turn_id", "status", "completed_at"].every(column => columns.has(column))) return null;
-    const args = [sessionId, since];
-    let bounds = "";
-    if (submitted && columns.has("started_at")) {
-      bounds += " AND (started_at IS NULL OR started_at >= ?)";
-      args.push(since);
-    }
-    const started = columns.has("started_at") ? "started_at" : "NULL";
-    const order = columns.has("started_at")
-      ? (submitted ? "started_at IS NULL, " : "") + "COALESCE(started_at, completed_at) DESC, " : "";
+    const started = attributedTurnStart(columns, tableColumns(db, "model_usage"));
     return db.prepare(
-      "SELECT turn_id AS turnId, status, " + started + " AS startedAt, completed_at AS completedAt FROM turn_usage WHERE session_id = ?" +
+      "WITH eligible AS (SELECT turn_id AS turnId, status, " + started +
+      " AS startedAt, completed_at AS completedAt FROM turn_usage t WHERE session_id = ?" +
       " AND completed_at >= ? AND turn_id IS NOT NULL AND status IN ('completed', 'cancelled', 'error')" +
-      bounds + " ORDER BY " + order + "completed_at DESC LIMIT 1"
-    ).get(...args) ?? null;
+      ") SELECT * FROM eligible" + (submitted ? " WHERE startedAt IS NULL OR startedAt >= ?" : "") +
+      " ORDER BY COALESCE(startedAt, completedAt) DESC, completedAt DESC LIMIT 1"
+    ).get(sessionId, since, ...(submitted ? [since] : [])) ?? null;
   } finally {
     db.close();
   }
@@ -277,8 +297,10 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, preferStart
   if (!["session_id", "turn_id", "status", "completed_at"].every(column => turnColumns.has(column))) return { turn: null };
   const projection = optionalColumns(turnColumns,
     [...TURN_TOTALS, "time_to_first_token_ms", "model_request_count", "started_at", "completed_at"]);
-  const aggregates = "SELECT turn_id, " + projection +
-    " FROM turn_usage WHERE session_id = ? AND status = 'completed' AND turn_id IS NOT NULL AND completed_at IS NOT NULL";
+  const modelColumns = tableColumns(db, "model_usage");
+  const attributed = preferStarted ? ", " + attributedTurnStart(turnColumns, modelColumns) + " AS attributed_start" : "";
+  const aggregates = "SELECT turn_id, " + projection + attributed +
+    " FROM turn_usage t WHERE session_id = ? AND status = 'completed' AND turn_id IS NOT NULL AND completed_at IS NOT NULL";
   const args = [sid];
   let bounds = "";
   if (before != null) {
@@ -289,16 +311,15 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, preferStart
     bounds += " AND turn_id = ?";
     args.push(turnId);
   }
-  const order = preferStarted && turnColumns.has("started_at") ? "COALESCE(started_at, completed_at) DESC, " : "";
+  const order = preferStarted ? "COALESCE(attributed_start, completed_at) DESC, " : "";
   const rollup = db.prepare(aggregates + bounds + " ORDER BY " + order + "completed_at DESC LIMIT 1").get(...args);
   if (!rollup) return { turn: null };
 
-  const modelColumns = tableColumns(db, "model_usage");
   const modelScope = modelColumns.has("turn_id") ? scopeFor(db, sid, ", turn_id, " +
     optionalColumns(modelColumns, ["logical_request_id", "started_at"])) : null;
   const rows = modelScope ? db.prepare(modelScope.scopeSql + " AND turn_id = ? ORDER BY completed_at ASC")
     .all(...modelScope.args, rollup.turn_id) : [];
-  const turn = { id: rollup.turn_id, startedAt: rollup.started_at, completedAt: rollup.completed_at };
+  const turn = { id: rollup.turn_id, startedAt: preferStarted ? rollup.attributed_start : rollup.started_at, completedAt: rollup.completed_at };
   const rowsBefore = before == null || rows.every(row => Number.isFinite(row.completed_at) && row.completed_at < before);
   const matchedRequests = rowsBefore && requestsMatchTurn(rows, rollup);
   const durationMs = modelScope && windows.length && (Number.isFinite(rollup.started_at) || matchedRequests)
