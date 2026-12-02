@@ -54,6 +54,57 @@ class PanelTests(unittest.TestCase):
                     path.unlink()
             self.assertEqual({"state": "unavailable"}, monitor.dispatch("tools/call", call, home)["structuredContent"])
 
+    def test_bound_index_resolves_rollout_despite_unrelated_denial(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            sessions = home / "sessions"
+            denied_directory = sessions / "unrelated"
+            denied_directory.mkdir(parents=True)
+            sid = str(uuid4())
+            path = sessions / f"rollout-indexed-{sid}.jsonl"
+            records = [
+                {"type": "session_meta", "payload": {"id": sid}},
+                {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "t"}},
+                {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "t", "duration_ms": 2000}},
+            ]
+            path.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf8")
+            outside = home / path.name
+            outside.write_bytes(path.read_bytes())
+            link = sessions / f"rollout-linked-{sid}.jsonl"
+            link.symlink_to(outside)
+            damaged = sessions / f"rollout-damaged-{sid}.jsonl"
+            damaged.write_text("{", encoding="utf8")
+            mismatch = sessions / f"rollout-mismatch-{sid}.jsonl"
+            mismatch.write_text(json.dumps({"type": "session_meta", "payload": {"id": str(uuid4())}}), encoding="utf8")
+            wrong_name = sessions / "other.jsonl"
+            wrong_name.write_bytes(path.read_bytes())
+            scandir = os.scandir
+
+            def denied(target):
+                if Path(target) == denied_directory:
+                    raise PermissionError(13, "Permission denied", target)
+                return scandir(target)
+
+            def read():
+                return monitor.dispatch("tools/call", {"name": monitor.TOOL, "_meta": {"threadId": sid}}, home)
+
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db:
+                db.execute("CREATE TABLE threads (id TEXT, rollout_path TEXT)")
+                db.execute("INSERT INTO threads VALUES (?, ?)", (sid, str(path)))
+                db.commit()
+                with mock.patch.object(os, "scandir", side_effect=denied):
+                    resolved = read()["structuredContent"]
+                    self.assertEqual("complete", resolved["state"])
+                    self.assertEqual(2000, resolved["durationMs"])
+                    for candidates in ([], [path, path], [outside], [link], [wrong_name], [damaged], [mismatch]):
+                        with self.subTest(candidates=candidates):
+                            db.execute("DELETE FROM threads")
+                            db.executemany("INSERT INTO threads VALUES (?, ?)", [(sid, str(candidate)) for candidate in candidates])
+                            db.commit()
+                            failed = read()
+                            self.assertTrue(failed["isError"])
+                            self.assertEqual({"state": "read-error"}, failed["structuredContent"])
+
     def test_snapshot_reuses_calculator_across_rollout_events(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()

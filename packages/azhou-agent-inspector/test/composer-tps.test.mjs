@@ -507,13 +507,23 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addRequest.run(multiSid, 60, now - 6200, now - 5200, 100, "observed-multi-turn");
   setLogicalId.run("native-segment-b", multiSid, now - 5200);
   await current.generate(multiSid, "final", 60, "observed-segment-b");
+  await streamAt(now - 4800, multiSid, "observed-next-request");
+  addRequest.run(multiSid, 110, now - 4650, now - 4350, 100, "observed-next-turn");
+  setLogicalId.run("native-next-segment-a", multiSid, now - 4350);
+  await current.generate(multiSid, "final", 60, "observed-next-request");
   addTurnUsage.run(multiSid, "observed-multi-turn", 150, 200, 0, 100, 2, now - 5000);
-  await streamAt(now - 4200, multiSid, "observed-next-request");
-  assert.match(current.tooltips.get(multiSid), /本轮等待请求完成/);
-  assert.equal((await multiHistory()).turn, null);
+  await streamAt(now - 4200, multiSid, "observed-next-segment-b");
+  assert.match(current.tooltips.get(multiSid), /本轮 1 段/);
+  assert.equal((await multiHistory()).turn.totalOutput, 110);
   const runningNext = await panelRead(multiSid);
   assert.equal(runningNext.state, "running");
   assert.equal(runningNext.lastCompleted.outputTokens, 150);
+  await current.generate(multiSid, "final", 60, "observed-next-segment-b");
+  addTurnUsage.run(multiSid, "observed-next-turn", 110, 100, 0, 100, 1, now - 3500);
+  await streamAt(now - 3000, multiSid, "observed-third-request");
+  assert.match(current.tooltips.get(multiSid), /本轮等待请求完成/);
+  assert.equal((await multiHistory()).turn, null);
+  assert.equal((await panelRead(multiSid)).lastCompleted.outputTokens, 110);
 
   for (const status of ["cancelled", "canceled"]) {
     const canceledSid = `sess-observed-${status}`;
@@ -544,6 +554,47 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(afterCancellation.state, "running");
     assert.equal(afterCancellation.lastCompleted.outputTokens, 25);
     assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
+  }
+
+  for (const status of ["cancelled", "completed"]) {
+    const submittedSid = `sess-submitted-${status}`;
+    addTurnUsage.run(submittedSid, "submitted-prior", 25, 100, 0, 100, 1, now - 8000);
+    runHookAt(submitHook, now - 7000, submittedSid);
+    await streamAt(now - 6700, submittedSid, "submitted-request");
+    assert.equal((await panelRead(submittedSid)).state, "running");
+    addRequest.run(submittedSid, 55, now - 6600, now - 6100, 100, "submitted-turn");
+    setLogicalId.run("native-submitted-request", submittedSid, now - 6100);
+    db.prepare("INSERT INTO turn_usage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(submittedSid, "submitted-turn", status, 55, 100, 0, 100, 1, 0, now - 5900, now - 6750);
+    await current.generate(submittedSid, "final", 50, "submitted-request");
+    const beforeStop = await panelRead(submittedSid);
+    const terminalHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: submittedSid } })).focusedSession;
+    assert.equal(terminalHistory.turnCurrent, false);
+    if (status === "cancelled") {
+      assert.equal(beforeStop.state, "interrupted");
+      assert.equal(beforeStop.lastCompleted.outputTokens, 25);
+      assert.equal(terminalHistory.turn.completedAt, null);
+    } else {
+      assert.equal(beforeStop.state, "complete");
+      assert.equal(beforeStop.outputTokens, 55);
+      assert.equal(beforeStop.durationMs, null);
+      assert.equal(terminalHistory.turn.completedAt, now - 5900);
+    }
+    runHookAt(stopHook, now - 5500, submittedSid);
+    const afterStop = await panelRead(submittedSid);
+    if (status === "cancelled") {
+      assert.deepEqual(afterStop, beforeStop);
+    } else {
+      assert.equal(afterStop.outputTokens, 55);
+      assert.equal(afterStop.durationMs, 1500);
+    }
+    runHookAt(submitHook, now - 5000, submittedSid);
+    db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, ?, ?, ?)")
+      .run(submittedSid, "late-prior", "cancelled", now - 5200, now - 4900);
+    await streamAt(now - 4800, submittedSid, "submitted-next-request");
+    const nextPanel = await panelRead(submittedSid);
+    assert.equal(nextPanel.state, "running");
+    assert.equal(nextPanel.lastCompleted.outputTokens, status === "cancelled" ? 25 : 55);
   }
 
   const newerSid = "sess-measured-submit";
@@ -913,6 +964,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(readSessionState("sess-race").priorStop, { submittedAt: now - 1000, ts: now - 400 });
 
   addTurnUsage.run("sess-a", "turn-after-prompt", 999, 400, 0, 10, 1, nextPrompt + 700);
+  db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
+    .run(nextPrompt + 599, "sess-a", "turn-after-prompt");
   addTurnUsage.run("sess-a", "turn-while-closed", 60, 120, 30, 200, 1, now - 150);
   const cold = await load("3.19.0", "sess-a");
   const coldTool = cold.views.get("session-performance").tools.session_performance;

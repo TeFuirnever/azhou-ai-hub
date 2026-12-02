@@ -68,19 +68,40 @@ def rollout_path(home, sid):
     roots = (home / "sessions", home / "archived_sessions")
     suffix = re.compile(rf"-{re.escape(sid)}(?:_{ID.pattern})?\.jsonl$", re.I)
     pattern = f"rollout-*-{sid}*.jsonl"
-    paths = [candidate for root in roots for candidate in matching_rollouts(root, pattern, suffix)]
+    try:
+        paths = [candidate for root in roots for candidate in matching_rollouts(root, pattern, suffix)]
+    except OSError:
+        try:
+            candidate = indexed_rollout(home, sid)
+            if (candidate is not None and candidate.is_absolute()
+                    and any(candidate.is_relative_to(root) for root in roots)
+                    and fnmatchcase(candidate.name, pattern) and suffix.search(candidate.name)
+                    and candidate.resolve(strict=True) == candidate and stat.S_ISREG(file_mode(candidate))):
+                with candidate.open("rb") as events:
+                    if matching_header(events, sid):
+                        return candidate
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
+            pass
+        raise
     if len(paths) == 1:
         return paths[0]
     if paths:
-        db = home / "state_5.sqlite"
-        if stat.S_ISREG(file_mode(db)):
-            connection = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)
-            try:
-                row = connection.execute("SELECT rollout_path FROM threads WHERE id = ?", (sid,)).fetchone()
-            finally:
-                connection.close()
-            if row and isinstance(row[0], str) and Path(row[0]) in paths:
-                return Path(row[0])
+        candidate = indexed_rollout(home, sid)
+        if candidate in paths:
+            return candidate
+    return None
+
+
+def indexed_rollout(home, sid):
+    db = home / "state_5.sqlite"
+    if stat.S_ISREG(file_mode(db)):
+        connection = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)
+        try:
+            rows = connection.execute("SELECT rollout_path FROM threads WHERE id = ? LIMIT 2", (sid,)).fetchall()
+        finally:
+            connection.close()
+        if len(rows) == 1 and isinstance(rows[0][0], str):
+            return Path(rows[0][0])
     return None
 
 
@@ -89,6 +110,16 @@ def read_event(raw):
     if not isinstance(event, dict):
         raise ValueError("Invalid rollout event")
     return event
+
+
+def matching_header(events, sid):
+    first = read_event(events.readline())
+    if first.get("type") != "session_meta":
+        return False
+    header = first.get("payload")
+    if not isinstance(header, dict) or not isinstance(header.get("id"), str):
+        raise ValueError("Invalid rollout header")
+    return header["id"] == sid
 
 
 def snapshot(home, sid):
@@ -104,13 +135,7 @@ def snapshot(home, sid):
     cumulative_tokens = turn_context = None
     result = {"state": "empty"}
     with path.open("rb") as events, calculator() as performance:
-        first = read_event(events.readline())
-        header = first.get("payload")
-        if first.get("type") != "session_meta":
-            return {"state": "unavailable"}
-        if not isinstance(header, dict) or not isinstance(header.get("id"), str):
-            raise ValueError("Invalid rollout header")
-        if header["id"] != sid:
+        if not matching_header(events, sid):
             return {"state": "unavailable"}
         for line in events:
             if not line.endswith(b"\n"):

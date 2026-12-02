@@ -248,30 +248,49 @@ function measuredTurnDuration(db, sid, rollup, rows, windows) {
   return prior == null || prior <= window.submittedAt ? window.ts - window.submittedAt : null;
 }
 
-function queryObservedTerminal(sessionId, observedAt) {
+function queryObservedTerminal(sessionId, since, { submitted = false, stoppedAt } = {}) {
   const db = openDb();
   try {
     const columns = tableColumns(db, "turn_usage");
     if (!["session_id", "turn_id", "status", "completed_at"].every(column => columns.has(column))) return null;
+    const args = [sessionId, since];
+    let bounds = "";
+    if (submitted && columns.has("started_at")) {
+      bounds += " AND (started_at IS NULL OR started_at >= ?)";
+      args.push(since);
+    }
+    if (stoppedAt != null) {
+      bounds += " AND completed_at <= ?";
+      args.push(stoppedAt);
+    }
     return db.prepare(
-      "SELECT status, completed_at AS completedAt FROM turn_usage WHERE session_id = ?" +
+      "SELECT turn_id AS turnId, status, completed_at AS completedAt FROM turn_usage WHERE session_id = ?" +
       " AND completed_at >= ? AND turn_id IS NOT NULL AND status IN ('completed', 'canceled', 'cancelled', 'error')" +
-      " ORDER BY completed_at DESC LIMIT 1"
-    ).get(sessionId, observedAt) ?? null;
+      bounds + " ORDER BY completed_at DESC LIMIT 1"
+    ).get(...args) ?? null;
   } finally {
     db.close();
   }
 }
 
-function queryWorkbenchTurn(db, sid, { windows = [], before }) {
+function queryWorkbenchTurn(db, sid, { windows = [], before, turnId }) {
   const turnColumns = tableColumns(db, "turn_usage");
   if (!["session_id", "turn_id", "status", "completed_at"].every(column => turnColumns.has(column))) return { turn: null };
   const projection = optionalColumns(turnColumns,
     [...TURN_TOTALS, "time_to_first_token_ms", "model_request_count", "started_at", "completed_at"]);
   const aggregates = "SELECT turn_id, " + projection +
     " FROM turn_usage WHERE session_id = ? AND status = 'completed' AND turn_id IS NOT NULL AND completed_at IS NOT NULL";
-  const rollup = db.prepare(aggregates + (before != null ? " AND completed_at < ?" : "") +
-    " ORDER BY completed_at DESC LIMIT 1").get(...(before != null ? [sid, before] : [sid]));
+  const args = [sid];
+  let bounds = "";
+  if (before != null) {
+    bounds += " AND completed_at < ?";
+    args.push(before);
+  }
+  if (turnId != null) {
+    bounds += " AND turn_id = ?";
+    args.push(turnId);
+  }
+  const rollup = db.prepare(aggregates + bounds + " ORDER BY completed_at DESC LIMIT 1").get(...args);
   if (!rollup) return { turn: null };
 
   const modelColumns = tableColumns(db, "model_usage");

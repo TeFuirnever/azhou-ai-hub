@@ -160,17 +160,24 @@ export async function activate(ctx) {
 
   function sessionActivity(queryObservedTerminal, sessionId, record) {
     const stream = estimates.get(sessionId);
-    const observed = observedStarts.get(sessionId);
+    let observed = observedStarts.get(sessionId);
     if (observed != null && record?.source === "prompt-submit" && record.ts > observed) {
       observedStarts.delete(sessionId);
-      return turnActivity(record, stream, null);
+      observed = null;
     }
-    const terminal = observed == null ? null : queryObservedTerminal(sessionId, observed);
+    const submittedAt = record?.source === "prompt-submit" ? record.promptTs
+      : record?.source === "stop" && record.submittedAt < record.ts ? record.submittedAt : null;
+    const since = observed ?? submittedAt;
+    const terminal = Number.isFinite(since) ? queryObservedTerminal(sessionId, since, {
+      submitted: observed == null,
+      stoppedAt: observed == null && record.source === "stop" ? record.ts : null,
+    }) : null;
     if (terminal) {
       const newestStream = stream ?? finalRefreshes.get(sessionId)?.stream;
-      if (observedAfterRecord(record, newestStream) && newestStream.observedAt > terminal.completedAt) {
-        observedStarts.set(sessionId, newestStream.observedAt);
-        return turnActivity(record, stream, newestStream.observedAt);
+      if (observed != null && observedAfterRecord(record, newestStream) && newestStream.observedAt > terminal.completedAt) {
+        const nextStart = terminal.completedAt + 1;
+        observedStarts.set(sessionId, nextStart);
+        return turnActivity(record, stream, nextStart);
       }
       if (terminal.status === "completed" && !stream) observedStarts.delete(sessionId);
       return { ...turnActivity(record, null, null), terminal };
@@ -279,7 +286,8 @@ export async function activate(ctx) {
               : running ? (record?.source === "session-start" ? observed : cutoff) : null;
             if (running && before == null) return { state: "running" };
             const windows = timingWindows(record);
-            const summary = queryTurn(sessionId, { workbench: { windows, before } });
+            const turnId = submitted && terminal?.status === "completed" ? terminal.turnId : undefined;
+            const summary = queryTurn(sessionId, { workbench: { windows, before, turnId } });
             if (interrupted) {
               return summary.performance
                 ? { state: "interrupted", lastCompleted: { state: "complete", ...summary.performance } }
