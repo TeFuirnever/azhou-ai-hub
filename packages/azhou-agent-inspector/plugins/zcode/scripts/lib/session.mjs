@@ -146,14 +146,13 @@ function carriedWindows(previous, before, verify) {
   return { priorStop: prior ? windowOf(prior) : undefined, pendingStop: pending ? windowOf(pending) : undefined };
 }
 
-function effectiveTurnState(local, sid, cwd, verify) {
-  if (local?.sessionId !== sid || !cwd || local.cwd !== cwd ||
-      !["stop", "prompt-submit", "session-start"].includes(local.source)) return local;
-  const global = readGlobalState();
+function effectiveTurnState(local, global, sid, cwd, verify) {
+  if (typeof cwd !== "string" || !cwd || (local && (local.sessionId !== sid || local.cwd !== cwd ||
+      !["stop", "prompt-submit", "session-start"].includes(local.source)))) return local;
   if (global?.source !== "prompt-submit" || global.sessionId !== sid || global.cwd !== cwd ||
-      !Number.isFinite(global.promptTs) || global.promptTs <= local.ts || global.promptTs > global.ts) return local;
+      !Number.isFinite(global.promptTs) || (local && global.promptTs <= local.ts) || global.promptTs > global.ts) return local;
   const before = global.promptTs;
-  return { ...global, ...carriedWindows(local, before, validStop(local.pendingStop, before) ? verify : undefined) };
+  return { ...global, ...carriedWindows(local, before, validStop(local?.pendingStop, before) ? verify : undefined) };
 }
 
 export function verifiedSubmitAt(state) {
@@ -254,7 +253,7 @@ export async function recordStop(sid, cwd) {
     publication = withStateWriter(file, () => {
       const local = readSessionState(sid);
       const workspace = cwd || local?.cwd || null;
-      const prev = effectiveTurnState(local, sid, workspace);
+      const prev = effectiveTurnState(local, readGlobalState(), sid, workspace);
       if (prev?.ts > now) return;
       const matching = prev?.sessionId === sid && (prev.cwd ?? null) === workspace;
       if (matching && prev.source === "stop" && validStop(prev, now)) return;
@@ -272,7 +271,7 @@ export async function recordStop(sid, cwd) {
         if (validStop(prev.pendingStop, before)) next.pendingStop = windowOf(prev.pendingStop);
       }
       writeJson(file, next);
-      if (prev !== local && local.source === "stop" && validStop(local.pendingStop, next.submittedAt)) return { next, local };
+      if (prev !== local && local?.source === "stop" && validStop(local.pendingStop, next.submittedAt)) return { next, local };
     });
   } catch {}
   if (publication) await reconcilePublishedTiming(file, publication.next, publication.local, publication.next.submittedAt);
@@ -309,10 +308,11 @@ export function resolveSessionIdByCwd(db, cwd) {
 export function readTurnState(sid, { strict = false, verifyStopTiming } = {}) {
   const local = readSessionState(sid, { strict });
   if (local && local.sessionId === sid) {
-    return effectiveTurnState(local, sid, local.cwd, verifyStopTiming && (stop => verifyStopTiming(sid, stop)));
+    return effectiveTurnState(local, readGlobalState(), sid, local.cwd, verifyStopTiming && (stop => verifyStopTiming(sid, stop)));
   }
-  if (strict) return null;
-  if (local && !local.sessionId) return local;
+  if (local && (strict || !local.sessionId)) return strict ? null : local;
   const global = readGlobalState();
+  if (!local && global?.source === "prompt-submit") return effectiveTurnState(null, global, sid, global.cwd);
+  if (strict) return null;
   return global?.sessionId === sid ? global : null;
 }

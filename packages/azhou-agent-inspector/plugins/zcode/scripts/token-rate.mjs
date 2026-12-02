@@ -231,12 +231,24 @@ function attributableRequestStart(row) {
   return Number.isFinite(start) && start >= 0 && Number.isFinite(row.completed_at) &&
     start <= row.completed_at && !(row.first_token_at > row.completed_at) ? start : null;
 }
+function requestStartUpperBound(rows, completedAt) {
+  if (!Number.isFinite(completedAt)) return null;
+  let bound = null;
+  for (const row of rows) {
+    const ended = row.completed_at;
+    const first = row.first_token_at;
+    if (!Number.isFinite(ended) || ended < 0 || ended > completedAt || first > ended) continue;
+    const time = attributableRequestStart(row) ?? (Number.isFinite(first) && first >= 0 ? first : ended);
+    bound = bound == null ? time : Math.min(bound, time);
+  }
+  return bound;
+}
 
 function estimatedDuration(start, end) {
   return Number.isFinite(start) && Number.isFinite(end) && start < end ? end - start : null;
 }
 
-function measuredTurnDuration(db, sid, rollup, rows, windows) {
+function measuredTurnDuration(db, requestScope, rollup, rows, windows) {
   const requestStarts = rows.map(measuredRequestStart);
   if (!Number.isFinite(rollup.started_at) && !requestStarts.every(Number.isFinite)) return null;
   const starts = [rollup.started_at, ...requestStarts].filter(Number.isFinite);
@@ -249,8 +261,8 @@ function measuredTurnDuration(db, sid, rollup, rows, windows) {
     rows.every(row => row.completed_at > submittedAt && row.completed_at <= ts));
   if (!window) return null;
   const prior = db.prepare(
-    "SELECT max(completed_at) AS ended FROM model_usage WHERE session_id = ? AND turn_id <> ? AND completed_at < ?"
-  ).get(sid, rollup.turn_id, first).ended;
+    "SELECT max(completed_at) AS ended FROM (" + requestScope.scopeSql + " AND turn_id <> ? AND completed_at < ?)"
+  ).get(...requestScope.args, rollup.turn_id, first).ended;
   return prior == null || prior <= window.submittedAt ? window.ts - window.submittedAt : null;
 }
 
@@ -270,12 +282,12 @@ function attributedTurnStart(rollup, rowsForTurn) {
   return earliest;
 }
 
-function nativeRequestRows(db, sid, columns) {
+function nativeRequestScope(db, sid, columns) {
   if (!["session_id", "turn_id", "status", "query_source", "model_id", "first_token_at", "completed_at",
     "time_to_first_token_ms", ...TURN_TOTALS].every(column => columns.has(column))) return null;
   const scope = scopeFor(db, sid, ", turn_id, " + optionalColumns(columns, ["logical_request_id", "started_at"]));
   const query = db.prepare(scope.scopeSql + " AND turn_id = ? ORDER BY completed_at ASC");
-  return id => query.all(...scope.args, id);
+  return { ...scope, rowsForTurn: id => query.all(...scope.args, id) };
 }
 
 function startsBeforeSubmit(startedAt, submittedAt, rows) {
@@ -320,6 +332,7 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
   }
   let attributed;
   let ambiguous;
+  let fallbackStartBound;
   function rank(rollup, startedAt) {
     const candidate = { rollup, startedAt };
     if (startedAt == null) {
@@ -340,16 +353,19 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
     for (const rollup of ties.iterate(...args, newest.completed_at, newest.turn_id)) {
       rank(rollup, attributedTurnStart(rollup, rowsForTurn));
     }
-    if (!attributed) return ambiguous;
-    if (attributed.startedAt === newest.completed_at) return attributed;
+    if (!attributed) {
+      fallbackStartBound = requestStartUpperBound(rowsForTurn?.(ambiguous.rollup.turn_id) ?? [], newest.completed_at);
+    }
+    const lowerCompletion = attributed?.startedAt ?? fallbackStartBound;
+    if (lowerCompletion == null || lowerCompletion === newest.completed_at) return attributed ?? ambiguous;
     sql += " AND completed_at >= ? AND completed_at < ?";
-    args.push(attributed.startedAt, newest.completed_at);
+    args.push(lowerCompletion, newest.completed_at);
   }
   for (const rollup of db.prepare(sql + newestFirst).iterate(...args)) {
     if (attributed && rollup.completed_at < attributed.startedAt) break;
     const rows = submitted ? rowsForTurn?.(rollup.turn_id) ?? [] : null;
     const startedAt = attributedTurnStart(rollup, rows ? () => rows : rowsForTurn);
-    if (since == null && startedAt == null) continue;
+    if (since == null && (startedAt == null || (fallbackStartBound != null && startedAt <= fallbackStartBound))) continue;
     if (submitted && startsBeforeSubmit(startedAt, since, rows)) continue;
     if (prior && rollup.turn_id !== prior.turnId &&
         (startedAt == null || startedAt < since || (prior.startedAt != null && startedAt <= prior.startedAt))) continue;
@@ -363,7 +379,7 @@ function queryObservedTerminal(sessionId, since, { submitted = false, prior } = 
   try {
     const columns = tableColumns(db, "turn_usage");
     if (!["session_id", "turn_id", "status", "completed_at"].every(column => columns.has(column))) return null;
-    const rowsForTurn = nativeRequestRows(db, sessionId, tableColumns(db, "model_usage"));
+    const rowsForTurn = nativeRequestScope(db, sessionId, tableColumns(db, "model_usage"))?.rowsForTurn;
     const selected = selectNativeRollup(db, sessionId, columns, rowsForTurn, {
       status: "terminal", since, submitted, prior, preferStarted: true,
     });
@@ -379,18 +395,19 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, since, subm
   const turnColumns = tableColumns(db, "turn_usage");
   if (!["session_id", "turn_id", "status", "completed_at"].every(column => turnColumns.has(column))) return { turn: null };
   const modelColumns = tableColumns(db, "model_usage");
-  const rowsForTurn = nativeRequestRows(db, sid, modelColumns);
-  const selected = selectNativeRollup(db, sid, turnColumns, rowsForTurn, { before, turnId, since, submitted, preferStarted });
+  const requestScope = nativeRequestScope(db, sid, modelColumns);
+  const selected = selectNativeRollup(db, sid, turnColumns, requestScope?.rowsForTurn, { before, turnId, since, submitted, preferStarted });
   if (!selected) return { turn: null };
   const { rollup, startedAt } = selected;
-  const rows = rowsForTurn?.(rollup.turn_id) ?? [];
+  const rows = requestScope?.rowsForTurn(rollup.turn_id) ?? [];
   const turn = { id: rollup.turn_id, startedAt, completedAt: rollup.completed_at };
   const rowsBefore = before == null || rows.every(row => Number.isFinite(row.completed_at) && row.completed_at < before);
   const matchedRequests = rowsBefore && requestsMatchTurn(rows, rollup);
-  const durationMs = rowsForTurn && windows.length && (Number.isFinite(rollup.started_at) || matchedRequests)
-    ? measuredTurnDuration(db, sid, rollup, rows, windows) : null;
+  const durationMs = requestScope && windows.length && (Number.isFinite(rollup.started_at) || matchedRequests)
+    ? measuredTurnDuration(db, requestScope, rollup, rows, windows) : null;
   const outputTokens = recordedTotal([rollup], "output_tokens");
-  return { turn, matchedRequests, reasoningTokens: recordedTotal([rollup], "reasoning_tokens"), performance: {
+  const startUpperBound = startedAt == null ? requestStartUpperBound(rows, rollup.completed_at) : null;
+  return { turn, startUpperBound, matchedRequests, reasoningTokens: recordedTotal([rollup], "reasoning_tokens"), performance: {
     durationMs,
     effectiveTps: performance({ output: outputTokens, turn_ms: durationMs }).effectiveTps,
     generationTps: matchedRequests ? measuredGeneration(rows) : null,
@@ -487,6 +504,12 @@ function queryTurn(sessionId, opts = {}) {
       if (requestRollup === undefined) requestRollup = rollupForRequest(turnId, turnRows);
       if (nativeTurn.startedAt != null && requestRollup?.startedAt != null) {
         nativeIsNewer = nativeTurn.startedAt >= requestRollup.startedAt;
+      } else if (cutoff == null && requestRollup?.startedAt != null && completed.startUpperBound != null &&
+          requestRollup.startedAt > completed.startUpperBound) {
+        nativeIsNewer = false;
+      } else if (cutoff == null && nativeTurn.startedAt != null && requestRollup) {
+        const requestBound = requestStartUpperBound(turnRows, requestRollup.rollup.completed_at);
+        if (requestBound != null && nativeTurn.startedAt > requestBound) nativeIsNewer = true;
       } else if (cutoff != null && nativeTurn.startedAt != null) {
         nativeIsNewer = Boolean(requestRollup) ||
           !turnRows.some(row => measuredRequestStart(row) > nativeTurn.completedAt);

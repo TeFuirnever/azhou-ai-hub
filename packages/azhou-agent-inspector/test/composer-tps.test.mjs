@@ -343,10 +343,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const stopHook = fileURLToPath(new URL("../plugins/zcode/hooks/stop.mjs", import.meta.url));
   const submitHook = fileURLToPath(new URL("../plugins/zcode/hooks/prompt-submit.mjs", import.meta.url));
-  function runHookAt(hook, ts, sessionId) {
+  function runHookAt(hook, ts, sessionId, cwd = root) {
     const clock = "data:text/javascript," + encodeURIComponent("Date.now = () => " + ts);
     execFileSync(process.execPath, ["--import", clock, hook], {
-      input: JSON.stringify({ session_id: sessionId, cwd: root }),
+      input: JSON.stringify({ session_id: sessionId, cwd }),
     });
   }
   async function streamAt(ts, sessionId, requestId) {
@@ -746,6 +746,25 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const lateRequestSid = "sess-prior-request-after-submit";
   const legacyCli = fileURLToPath(new URL("../plugins/zcode/scripts/token-rate.mjs", import.meta.url));
+  const lateRollupSid = "sess-late-incomplete-rollup";
+  addRequest.run(lateRollupSid, 30, null, now - 9700, null, "earlier-turn");
+  addTurnUsage.run(lateRollupSid, "earlier-turn", 91, 200, 0, null, 2, now - 8800);
+  const unmatchedEarlier = await panelRead(lateRollupSid);
+  assert.equal(unmatchedEarlier.outputTokens, 91);
+  assert.equal(unmatchedEarlier.durationMs, null);
+  const startEvidence = queryTurn(lateRollupSid, { workbench: { preferStarted: true } }).turn;
+  assert.equal(startEvidence.startedAt, null);
+  addRequest.run(lateRollupSid, 42, now - 9100, now - 9050, 100, "later-turn");
+  addLegacyTurn.run(lateRollupSid, "later-turn", 42, now - 9000, now - 9200);
+  assert.equal((await panelRead(lateRollupSid)).outputTokens, 42);
+  assert.equal(queryTurn(lateRollupSid, { composer: true }).turnId, "later-turn");
+  assert.equal((await dashboard.tools.sessions.run({}, { view: { sessionId: lateRollupSid } })).focusedSession.turn.totalOutput, 42);
+  const setLaterStatus = db.prepare("UPDATE turn_usage SET status = ? WHERE session_id = ? AND turn_id = ?");
+  setLaterStatus.run("running", lateRollupSid, "later-turn");
+  assert.equal(queryTurn(lateRollupSid, { composer: true }).turnId, "later-turn");
+  setLaterStatus.run("completed", lateRollupSid, "later-turn");
+  addRequest.run(lateRollupSid, 20, null, now - 8900, null, "earlier-turn");
+  assert.equal(queryTurn(lateRollupSid, { composer: true }).turnId, "later-turn");
   const measuredSid = "sess-measured-submit";
   addLegacyTurn.run(measuredSid, "late-older-rollup", 999, now + 1000, now - 7000);
   const measuredHistory = queryTurn(measuredSid);
@@ -760,6 +779,28 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(measuredCli.turn.totalMs, 5000);
   assert.equal(measuredCli.turn.totalMsEstimated, false);
   db.prepare("DELETE FROM turn_usage WHERE session_id = ? AND turn_id = ?").run(measuredSid, "late-older-rollup");
+  const scopedTimingSid = "sess-measured-auxiliary-overlap";
+  runHookAt(submitHook, now - 8000, scopedTimingSid);
+  addRequest.run(scopedTimingSid, 70, now - 7700, now - 7300, 100, "main-timed");
+  addLegacyTurn.run(scopedTimingSid, "main-timed", 70, now - 7200, now - 7800);
+  addRequest.run(scopedTimingSid, 5, now - 8100, now - 7900, 100, "competing-turn");
+  runHookAt(stopHook, now - 7000, scopedTimingSid);
+  const setRequestSource = db.prepare("UPDATE model_usage SET query_source = ? WHERE session_id = ? AND turn_id = ?");
+  for (const [source, durationMs] of [["auxiliary", 1000], ["main_turn", null]]) {
+    setRequestSource.run(source, scopedTimingSid, "competing-turn");
+    const scopedPanel = await panelRead(scopedTimingSid);
+    assert.equal(scopedPanel.outputTokens, 70);
+    assert.equal(scopedPanel.durationMs, durationMs);
+    assert.equal(scopedPanel.effectiveTps, durationMs == null ? null : 70);
+    const scopedHistory = queryTurn(scopedTimingSid, { composer: true }).turn;
+    const scopedCli = JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--json"], {
+      env: { ...process.env, ZCODE_SESSION_ID: scopedTimingSid },
+    })).turn;
+    for (const turn of [scopedHistory, scopedCli]) {
+      assert.equal(turn.totalMs, durationMs ?? 500);
+      assert.equal(turn.totalMsEstimated, durationMs == null);
+    }
+  }
   const readCurrentCli = () => JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--current", "--json"], {
     env: { ...process.env, ZCODE_SESSION_ID: lateRequestSid },
   }));
@@ -869,6 +910,28 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(recoveredPanel.outputTokens, 75);
     assert.equal(recoveredPanel.durationMs, 1300);
   }
+  const globalOnlySid = "sess-global-only-submit";
+  const globalOnlyFile = join(process.env.TPS_MONITOR_SESSIONS_DIR, globalOnlySid + ".json");
+  const globalOnlySubmit = now - 4000;
+  runHookAt(submitHook, globalOnlySubmit, globalOnlySid);
+  writeFileSync(globalOnlyFile, "{");
+  await assert.rejects(() => panelRead(globalOnlySid), /Could not read session performance/);
+  rmSync(globalOnlyFile);
+  assert.deepEqual(await panelRead(globalOnlySid), { state: "running" });
+  assert.deepEqual(await panelRead("sess-foreign-global-only"), { state: "empty" });
+  runHookAt(stopHook, now - 3500, "sess-foreign-global-only");
+  assert.equal(readSessionState("sess-foreign-global-only").submittedAt, undefined);
+  runHookAt(stopHook, now - 3500, globalOnlySid, app);
+  assert.equal(readSessionState(globalOnlySid).submittedAt, undefined);
+  rmSync(globalOnlyFile);
+  addRequest.run(globalOnlySid, 75, now - 3700, now - 3100, 100, "global-only-turn");
+  addLegacyTurn.run(globalOnlySid, "global-only-turn", 75, now - 3050, now - 3800);
+  runHookAt(stopHook, now - 3000, globalOnlySid);
+  const globalOnlyStop = readSessionState(globalOnlySid);
+  assert.equal(globalOnlyStop.submittedAt, globalOnlySubmit);
+  assert.equal(globalOnlyStop.priorStop, undefined);
+  assert.equal(globalOnlyStop.pendingStop, undefined);
+  assert.equal((await panelRead(globalOnlySid)).durationMs, 1000);
   for (const busy of [false, true]) {
     const sid = busy ? "sess-recovered-pending-busy" : "sess-recovered-pending";
     const pending = { submittedAt: now - 10_000, ts: now - 9000 };
