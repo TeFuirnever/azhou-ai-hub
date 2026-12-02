@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -683,14 +683,50 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(attributedHistory.turn.totalOutput, 55);
 
   const legacyCompletionSid = "sess-legacy-completion-order";
-  addTurnUsage.run(legacyCompletionSid, "legacy-earlier", 23, 100, 0, null, 1, now - 9000);
+  for (let i = 0; i < 128; i++) {
+    addTurnUsage.run(legacyCompletionSid, `legacy-earlier-${i}`, 23, 100, 0, null, 1, now - 9000 - i);
+  }
   addTurnUsage.run(legacyCompletionSid, "legacy-latest", 91, 100, 0, null, 1, now - 8500);
-  assert.equal((await panelRead(legacyCompletionSid)).outputTokens, 91);
+  const sqliteReads = t.mock.method(StatementSync.prototype, "all");
+  try {
+    assert.equal((await panelRead(legacyCompletionSid)).outputTokens, 91);
+    assert.ok(sqliteReads.mock.callCount() <= 6, "legacy refresh reads only the newest completion group");
+  } finally {
+    sqliteReads.mock.restore();
+  }
   const legacyCompletion = (await dashboard.tools.sessions.run({}, {
     view: { sessionId: legacyCompletionSid },
   })).focusedSession;
   assert.equal(legacyCompletion.turn.totalOutput, 91);
   assert.equal(legacyCompletion.turn.totalMs, null);
+  addTurnUsage.run(legacyCompletionSid, "verified-tie", 73, 100, 0, null, 1, now - 8500);
+  db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
+    .run(now - 8600, legacyCompletionSid, "verified-tie");
+  assert.equal((await panelRead(legacyCompletionSid)).outputTokens, 73);
+
+  const lateRequestSid = "sess-prior-request-after-submit";
+  const legacyCli = fileURLToPath(new URL("../plugins/zcode/scripts/token-rate.mjs", import.meta.url));
+  const readCurrentCli = () => JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--current", "--json"], {
+    env: { ...process.env, ZCODE_SESSION_ID: lateRequestSid },
+  }));
+  const readLateRequestHistory = async () => (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: lateRequestSid },
+  })).focusedSession;
+  runHookAt(submitHook, now - 7000, lateRequestSid);
+  addRequest.run(lateRequestSid, 999, now - 6900, now - 5500, 100, "late-prior-request");
+  addTurnUsage.run(lateRequestSid, "late-prior-request", 999, 100, 0, 100, 1, now - 5400);
+  db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
+    .run(now - 7300, lateRequestSid, "late-prior-request");
+  await streamAt(now - 6800, lateRequestSid, "current-request");
+  assert.match(current.tooltips.get(lateRequestSid), /本轮等待请求完成/);
+  assert.equal((await readLateRequestHistory()).turn, null);
+  assert.equal(readCurrentCli().noCurrentTurnData, true);
+  assert.equal(queryTurn(lateRequestSid).turn.totalOutput, 999);
+  addRequest.run(lateRequestSid, 42, now - 6700, now - 6000, 100, "current-request-turn");
+  assert.equal((await readLateRequestHistory()).turn.totalOutput, 42);
+  assert.equal(readCurrentCli().turn.totalOutput, 42);
+  runHookAt(stopHook, now - 5300, lateRequestSid);
+  assert.equal(readCurrentCli().turn.totalOutput, 42);
 
   const newerSid = "sess-measured-submit";
   const earlierStreamClock = t.mock.method(Date, "now", () => now - 20);

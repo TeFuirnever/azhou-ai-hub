@@ -271,9 +271,14 @@ function nativeRequestRows(db, sid, columns) {
   return id => query.all(...scope.args, id);
 }
 
+function startsBeforeSubmit(startedAt, submittedAt) {
+  return startedAt != null && submittedAt != null && startedAt < submittedAt;
+}
+
 function selectNativeRollup(db, sid, columns, rowsForTurn, {
   terminal = false, since, submitted = false, prior, before, turnId, preferStarted = false,
 } = {}) {
+  if (!["session_id", "turn_id", "status", "completed_at"].every(column => columns.has(column))) return null;
   const projection = optionalColumns(columns,
     [...TURN_TOTALS, "time_to_first_token_ms", "model_request_count", "started_at", "completed_at"]);
   let sql = "SELECT turn_id, status, " + projection + " FROM turn_usage" +
@@ -301,8 +306,10 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
   let ambiguous;
   for (const rollup of query.iterate(...args)) {
     if (attributed && rollup.completed_at < attributed.startedAt) break;
+    if (since == null && ambiguous && rollup.completed_at < ambiguous.rollup.completed_at &&
+        (!attributed || attributed.rollup.completed_at < ambiguous.rollup.completed_at)) break;
     const startedAt = attributedTurnStart(rollup, rowsForTurn);
-    if (submitted && startedAt != null && startedAt < since) continue;
+    if (submitted && startsBeforeSubmit(startedAt, since)) continue;
     if (prior && rollup.turn_id !== prior.turnId &&
         (startedAt == null || startedAt < since || (prior.startedAt != null && startedAt <= prior.startedAt))) continue;
     const candidate = { rollup, startedAt };
@@ -370,7 +377,7 @@ function queryTurn(sessionId, opts = {}) {
     if (opts.workbench) return queryWorkbenchTurn(db, sid, opts.workbench);
     const composer = opts.composer ? { sessionTurns: countSessionTurns(db, sid) } : {};
     const modelColumns = tableColumns(db, "model_usage");
-    const { scopeSql, args } = scopeFor(db, sid, ", " + optionalColumns(modelColumns, ["started_at"]));
+    const { scopeSql, args } = scopeFor(db, sid, ", " + optionalColumns(modelColumns, ["started_at", "logical_request_id"]));
     let session = null;
     if (!opts.composer) {
       const winRows = db.prepare(scopeSql + " ORDER BY completed_at DESC LIMIT ?").all(...args, N);
@@ -388,22 +395,54 @@ function queryTurn(sessionId, opts = {}) {
     }
     const state = readTurnState(sid);
     const cutoff = opts.current && !(opts.composer && opts.turnId) ? opts.cutoff ?? turnCutoff(state) : null;
+    const submitted = cutoff != null && (
+      (state?.source === "prompt-submit" && cutoff === state.promptTs) ||
+      (state?.source === "stop" && cutoff === state.submittedAt && cutoff < state.ts)
+    );
+    let staleRows = turnRows.length > 0 && cutoff != null && turnRows.at(-1).completed_at < cutoff;
+    let turnColumns;
+    const rollupForRequest = (id, rows) => selectNativeRollup(
+      db, sid, turnColumns ??= tableColumns(db, "turn_usage"), () => rows,
+      { terminal: true, turnId: id, preferStarted: true }
+    );
+    let requestRollup;
+    if (submitted && turnRows.length && !staleRows) {
+      requestRollup = rollupForRequest(turnId, turnRows);
+      if (startsBeforeSubmit(requestRollup?.startedAt, cutoff)) {
+        staleRows = true;
+        const alternatives = db.prepare(
+          "SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id <> ? AND completed_at >= ?" +
+          " GROUP BY turn_id ORDER BY MAX(completed_at) DESC"
+        );
+        for (const candidate of alternatives.iterate(sid, turnId, cutoff)) {
+          const rows = rowsForTurn(candidate.turn_id);
+          if (!(rows.at(-1)?.completed_at >= cutoff)) continue;
+          const rollup = rollupForRequest(candidate.turn_id, rows);
+          if (startsBeforeSubmit(rollup?.startedAt, cutoff)) continue;
+          turnId = candidate.turn_id;
+          turnRows = rows;
+          requestRollup = rollup;
+          staleRows = false;
+          break;
+        }
+      }
+    }
     const lastAt = turnRows.at(-1)?.completed_at;
-    const staleRows = turnRows.length > 0 && cutoff && lastAt < cutoff;
     const windows = timingWindows(state);
     if (!opts.composer && (!turnRows.length || staleRows)) {
       return { sessionId: sid, turnId: turnId ?? null, turn: null, session,
         ...(staleRows ? { noCurrentTurnData: true } : {}) };
     }
     const completed = opts.composer || windows.length
-      ? queryWorkbenchTurn(db, sid, { windows, turnId: opts.composer ? opts.turnId : undefined, preferStarted: opts.composer,
-        since: opts.composer ? cutoff : undefined, submitted: state?.source === "prompt-submit" })
+      ? queryWorkbenchTurn(db, sid, {
+        windows, turnId: opts.composer ? opts.turnId : submitted ? turnId : undefined,
+        preferStarted: opts.composer, since: opts.composer ? cutoff : undefined, submitted,
+      })
       : null;
     const nativeTurn = completed?.turn;
     let nativeIsNewer = nativeTurn && nativeTurn.completedAt >= lastAt;
     if (opts.composer && nativeTurn && nativeTurn.id !== turnId && turnRows.length && !staleRows) {
-      const requestRollup = selectNativeRollup(db, sid, tableColumns(db, "turn_usage"),
-        nativeRequestRows(db, sid, modelColumns), { terminal: true, turnId, preferStarted: true });
+      if (requestRollup === undefined) requestRollup = rollupForRequest(turnId, turnRows);
       if (nativeTurn.startedAt != null && requestRollup?.startedAt != null) {
         nativeIsNewer = nativeTurn.startedAt >= requestRollup.startedAt;
       } else if (cutoff != null && nativeTurn.startedAt != null) {
