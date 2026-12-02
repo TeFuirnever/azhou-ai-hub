@@ -17,6 +17,8 @@ from scripts.check_repository import (
     check_command_surface,
     check_fidelity_axis, check_azhou_description_brand,
     check_internal_skill_metadata,
+    check_skill_effect_artwork,
+    check_skill_frontmatter_name,
     check_skill_frontmatter_yaml,
     parse_skill_frontmatter,
     SkillFrontmatterError,
@@ -1190,6 +1192,86 @@ class PublicFilesWorktreeTest(unittest.TestCase):
             result = mock.Mock(stdout=b"present.md\0deleted.md\0")
             with mock.patch("scripts.check_repository.subprocess.run", return_value=result):
                 self.assertEqual([present], public_files(root))
+
+
+class SkillFrontmatterNameTest(unittest.TestCase):
+    def _seed_canonical_skills(self, root: Path, overrides: dict[str, str] | None = None) -> None:
+        from scripts.check_repository import INSTALLABLE_SKILL_PATHS, REPOSITORY_EXTENSION_SKILL_PATHS
+
+        overrides = overrides or {}
+        for rel in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            name = path.parent.name
+            text = overrides.get(
+                rel,
+                f"---\nname: {name}\ndescription: Azhou skill.\ninvocation: both\n---\n",
+            )
+            path.write_text(text, encoding="utf-8")
+
+    def test_live_repository_passes_frontmatter_name_parity(self) -> None:
+        self.assertEqual([], check_skill_frontmatter_name(ROOT))
+
+    def test_missing_and_mismatched_frontmatter_name_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._seed_canonical_skills(
+                root,
+                overrides={
+                    "skills/super-ask-azhou/SKILL.md": "---\ndescription: Azhou skill.\ninvocation: user-invoked orchestrator\n---\n",
+                    "skills/super-azhou-info/SKILL.md": "---\nname: super-wrong-name\ndescription: Azhou skill.\ninvocation: user-invoked orchestrator\n---\n",
+                },
+            )
+            errors = check_skill_frontmatter_name(root)
+            self.assertIn("skill frontmatter name missing: skills/super-ask-azhou/SKILL.md", errors)
+            self.assertIn(
+                "skill frontmatter name mismatch: skills/super-azhou-info/SKILL.md: super-wrong-name != super-azhou-info",
+                errors,
+            )
+
+
+class SkillEffectArtworkTest(unittest.TestCase):
+    def _seed_artwork(self, root: Path) -> None:
+        from scripts.check_repository import (
+            DEFERRED_EFFECT_ARTWORK_SKILLS,
+            FOUNDATION_SHARED_EFFECT_ARTWORK,
+            FOUNDATION_SKILL_NAMES,
+            INSTALLABLE_SKILL_PATHS,
+            REPOSITORY_EXTENSION_SKILL_PATHS,
+        )
+
+        shared = root / FOUNDATION_SHARED_EFFECT_ARTWORK
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        shared.write_bytes(b"png")
+        skills_assets = root / "assets" / "skills"
+        skills_assets.mkdir(parents=True, exist_ok=True)
+        for rel in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
+            name = Path(rel).parent.name
+            if name in FOUNDATION_SKILL_NAMES or name in DEFERRED_EFFECT_ARTWORK_SKILLS:
+                continue
+            (skills_assets / f"{name}-effect.png").write_bytes(b"png")
+
+    def test_live_repository_passes_effect_artwork_gate(self) -> None:
+        self.assertEqual([], check_skill_effect_artwork(ROOT))
+
+    def test_missing_effect_artwork_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._seed_artwork(root)
+            (root / "assets" / "skills" / "super-eli5-effect.png").unlink()
+            errors = check_skill_effect_artwork(root)
+            self.assertIn("skill effect artwork missing: assets/skills/super-eli5-effect.png", errors)
+
+    def test_deferred_skill_with_present_artwork_fails_self_cleaning_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._seed_artwork(root)
+            (root / "assets" / "skills" / "super-diagram-design-effect.png").write_bytes(b"png")
+            errors = check_skill_effect_artwork(root)
+            self.assertIn(
+                "deferred skill effect artwork now exists; remove from allowlist: super-diagram-design",
+                errors,
+            )
 
 
 if __name__ == "__main__":

@@ -140,6 +140,16 @@ INVOCATION_CLASSES = (
     "model-invoked discipline",
     "both",
 )
+FOUNDATION_SKILL_NAMES = frozenset({
+    "super-azhou-info",
+    "super-azhou-doctor",
+    "super-azhou-setup",
+    "super-azhou-verify",
+})
+FOUNDATION_SHARED_EFFECT_ARTWORK = "assets/github/foundation-cli-effect.png"
+DEFERRED_EFFECT_ARTWORK_SKILLS = frozenset({
+    "super-diagram-design",
+})
 SKILL_FRONTMATTER_PATTERN = re.compile(r"^---\n(?P<frontmatter>.*?)\n---\n", re.DOTALL)
 _YAML_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -428,6 +438,30 @@ def check_skill_frontmatter_yaml(files: list[Path], root: Path) -> list[str]:
             parse_skill_frontmatter(text)
         except SkillFrontmatterError as exc:
             errors.append(f"skill frontmatter is not valid YAML: {relative}: {exc}")
+    return errors
+
+
+def check_skill_frontmatter_name(root: Path) -> list[str]:
+    """Require SKILL.md frontmatter name to exist and match its package directory."""
+    errors: list[str] = []
+    for relative in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
+        skill_path = root / relative
+        if not skill_path.is_file():
+            continue
+        try:
+            text = skill_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        try:
+            parsed = parse_skill_frontmatter(text)
+        except SkillFrontmatterError:
+            continue
+        expected = PurePosixPath(relative).parent.name
+        declared = parsed.get("name")
+        if not isinstance(declared, str) or not declared.strip():
+            errors.append(f"skill frontmatter name missing: {relative}")
+        elif declared != expected:
+            errors.append(f"skill frontmatter name mismatch: {relative}: {declared} != {expected}")
     return errors
 
 
@@ -1648,6 +1682,33 @@ def check_private_startup_artwork(root: Path) -> list[str]:
             if path not in PUBLISHED_AZHOU_ASSETS]
 
 
+def check_skill_effect_artwork(root: Path) -> list[str]:
+    """Require effect artwork for every canonical skill outside the explicit exemption set."""
+    errors: list[str] = []
+    shared_path = root / FOUNDATION_SHARED_EFFECT_ARTWORK
+    if not shared_path.is_file():
+        errors.append(f"foundation shared effect artwork missing: {FOUNDATION_SHARED_EFFECT_ARTWORK}")
+    canonical_names = {
+        PurePosixPath(rel).parent.name
+        for rel in INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS
+    }
+    for name in sorted(DEFERRED_EFFECT_ARTWORK_SKILLS - canonical_names):
+        errors.append(f"deferred effect artwork allowlist names unknown skill: {name}")
+    for name in sorted(DEFERRED_EFFECT_ARTWORK_SKILLS & FOUNDATION_SKILL_NAMES):
+        errors.append(f"deferred effect artwork allowlist includes Foundation skill: {name}")
+    for name in sorted(canonical_names):
+        if name in FOUNDATION_SKILL_NAMES:
+            continue
+        expected = root / "assets" / "skills" / f"{name}-effect.png"
+        if name in DEFERRED_EFFECT_ARTWORK_SKILLS:
+            if expected.is_file():
+                errors.append(f"deferred skill effect artwork now exists; remove from allowlist: {name}")
+            continue
+        if not expected.is_file():
+            errors.append(f"skill effect artwork missing: assets/skills/{name}-effect.png")
+    return errors
+
+
 def check_runtime_state_contract(files: list[Path], root: Path) -> list[str]:
     errors: list[str] = []
     ignore = root / ".gitignore"
@@ -1733,6 +1794,7 @@ def run_checks(root: Path = ROOT) -> list[str]:
     errors.extend(check_invocation_axis(root))
     errors.extend(check_fidelity_axis(root))
     errors.extend(check_skill_frontmatter_yaml(files, root))
+    errors.extend(check_skill_frontmatter_name(root))
     errors.extend(check_internal_skill_metadata(root))
     errors.extend(check_book_skill_packages(root))
     errors.extend(check_azhou_description_brand(root))
@@ -1744,6 +1806,7 @@ def run_checks(root: Path = ROOT) -> list[str]:
     errors.extend(check_action_pins(files, root))
     errors.extend(check_public_boundaries(files, root))
     errors.extend(check_private_startup_artwork(root))
+    errors.extend(check_skill_effect_artwork(root))
     errors.extend(check_runtime_state_contract(files, root))
     errors.extend(check_secret_patterns(files, root))
     errors.extend(check_provenance(root))
