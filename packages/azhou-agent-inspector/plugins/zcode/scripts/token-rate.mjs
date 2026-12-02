@@ -342,23 +342,20 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
     }
     if (!attributed) return ambiguous;
     if (attributed.startedAt === newest.completed_at) return attributed;
-    ambiguous = undefined;
     sql += " AND completed_at >= ? AND completed_at < ?";
     args.push(attributed.startedAt, newest.completed_at);
   }
   for (const rollup of db.prepare(sql + newestFirst).iterate(...args)) {
     if (attributed && rollup.completed_at < attributed.startedAt) break;
-    if (since == null && ambiguous && rollup.completed_at < ambiguous.rollup.completed_at &&
-        (!attributed || attributed.rollup.completed_at < ambiguous.rollup.completed_at)) break;
     const rows = submitted ? rowsForTurn?.(rollup.turn_id) ?? [] : null;
     const startedAt = attributedTurnStart(rollup, rows ? () => rows : rowsForTurn);
+    if (since == null && startedAt == null) continue;
     if (submitted && startsBeforeSubmit(startedAt, since, rows)) continue;
     if (prior && rollup.turn_id !== prior.turnId &&
         (startedAt == null || startedAt < since || (prior.startedAt != null && startedAt <= prior.startedAt))) continue;
     rank(rollup, startedAt);
   }
-  if (since != null || !ambiguous || !attributed) return attributed ?? ambiguous ?? null;
-  return attributed.rollup.completed_at >= ambiguous.rollup.completed_at ? attributed : ambiguous;
+  return attributed ?? ambiguous ?? null;
 }
 
 function queryObservedTerminal(sessionId, since, { submitted = false, prior } = {}) {
@@ -480,7 +477,7 @@ function queryTurn(sessionId, opts = {}) {
     }
     const completed = opts.composer || windows.length
       ? queryWorkbenchTurn(db, sid, {
-        windows, turnId: opts.composer ? opts.turnId : submitted ? turnId : undefined,
+        windows, turnId: opts.composer ? opts.turnId : turnId,
         preferStarted: opts.composer, since: opts.composer ? cutoff : undefined, submitted,
       })
       : null;

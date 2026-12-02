@@ -728,13 +728,14 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const addLegacyTurn = db.prepare(
     "INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, 100, 0, NULL, 1, 0, ?, ?)"
   );
-  for (const order of ["without-peer", "peer-first", "peer-last"]) {
-    const sid = `sess-legacy-completion-tie-${order}`;
+  for (const [order, lag] of [["without-peer", 0], ["peer-first", 0], ["peer-last", 0],
+    ["peer-last", 1], ["peer-last", 200]]) {
+    const sid = `sess-legacy-completion-tie-${order}-${lag}`;
     const verified = [
       ["attributed", 73, now - 10000, now - 13000],
       ["later-start", 42, now - 10500, now - 11000],
     ];
-    const peer = ["ambiguous", 91, now - 10000, null];
+    const peer = ["ambiguous", 91, now - 10000 - lag, null];
     const turns = order === "peer-first" ? [peer, ...verified]
       : order === "peer-last" ? [...verified, peer] : verified;
     for (const turn of turns) addLegacyTurn.run(sid, ...turn);
@@ -745,6 +746,20 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const lateRequestSid = "sess-prior-request-after-submit";
   const legacyCli = fileURLToPath(new URL("../plugins/zcode/scripts/token-rate.mjs", import.meta.url));
+  const measuredSid = "sess-measured-submit";
+  addLegacyTurn.run(measuredSid, "late-older-rollup", 999, now + 1000, now - 7000);
+  const measuredHistory = queryTurn(measuredSid);
+  assert.equal(measuredHistory.turnId, "idle-turn");
+  assert.equal(measuredHistory.turn.totalOutput, 80);
+  assert.equal(measuredHistory.turn.totalMs, 5000);
+  assert.equal(measuredHistory.turn.totalMsEstimated, false);
+  const measuredCli = JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--json"], {
+    env: { ...process.env, ZCODE_SESSION_ID: measuredSid },
+  }));
+  assert.equal(measuredCli.turnId, "idle-turn");
+  assert.equal(measuredCli.turn.totalMs, 5000);
+  assert.equal(measuredCli.turn.totalMsEstimated, false);
+  db.prepare("DELETE FROM turn_usage WHERE session_id = ? AND turn_id = ?").run(measuredSid, "late-older-rollup");
   const readCurrentCli = () => JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--current", "--json"], {
     env: { ...process.env, ZCODE_SESSION_ID: lateRequestSid },
   }));

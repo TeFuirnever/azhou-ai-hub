@@ -32,7 +32,7 @@ function buildFixture() {
       started_at INTEGER, first_token_at INTEGER, completed_at INTEGER, time_to_first_token_ms INTEGER,
       input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER, cache_read_input_tokens INTEGER);
     CREATE TABLE turn_usage (
-      session_id TEXT, turn_id TEXT, status TEXT, completed_at INTEGER);
+      session_id TEXT, turn_id TEXT, status TEXT, completed_at INTEGER, started_at INTEGER);
     CREATE TABLE part (
       id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
   `);
@@ -47,7 +47,8 @@ function buildFixture() {
     now - 13000, now - 12000, now - 11000, 900, 1000, 500, 100, 0);
   insUsage.run("a2", "smoke-a", "turn-a", "main_turn", "p", "m", "completed",
     now - 5000, now - 4500, now - 2500, 700, 2000, 700, 0, 0);
-  db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?)").run("smoke-a", "turn-a", now - 2500);
+  const insTurn = db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, ?)");
+  insTurn.run("smoke-a", "turn-a", now - 2500, null);
   insSession.run("smoke-b", path.join(TMP, "dirB"), now, now);
   insUsage.run("b1", "smoke-b", "turn-b", "main_turn", "p", "m", "completed",
     now - 62000, now - 61000, now - 60000, 800, 900, 400, 0, 0);
@@ -57,7 +58,15 @@ function buildFixture() {
   insSession.run("smoke-c", path.join(TMP, "dirC"), now, now);
   insUsage.run("c1", "smoke-c", "turn-c", "main_turn", "p", "m", "completed",
     now - 92000, now - 91000, now - 90000, 750, 800, 300, 0, 0);
+  insTurn.run("smoke-c", "turn-c", now - 89000, now - 92000);
+  insTurn.run("smoke-c", "late-older-turn", now - 87000, now - 97000);
   db.close();
+  const sessionsDir = path.join(TMP, "sessions");
+  fs.mkdirSync(sessionsDir);
+  fs.writeFileSync(path.join(sessionsDir, "smoke-c.json"), JSON.stringify({
+    sessionId: "smoke-c", cwd: path.join(TMP, "dirC"), source: "stop",
+    submittedAt: now - 93000, ts: now - 88000,
+  }));
 }
 
 function sleep(ms) {
@@ -234,6 +243,18 @@ async function main() {
     assert.equal(d.sessionId, "smoke-c");
     assert.equal(d.status, "idle");
     assert.ok(d.turn, "idle 仍保留最近一轮数据");
+  });
+  await check("Dashboard and overlay keep the selected turn's measured duration", async function () {
+    const local = fs.readFileSync(path.join(TMP, "sessions", "smoke-c.json"));
+    fs.writeFileSync(path.join(TMP, ".zcode", "tps-monitor.last-session.json"), local);
+    const focused = await fetch(dashboard + "/api/token-rate");
+    assert.equal(focused.status, 200);
+    for (const result of [await focused.json(), await live(C)]) {
+      assert.equal(result.sessionId, "smoke-c");
+      assert.equal(result.turn.totalOutput, 300);
+      assert.equal(result.turn.totalMs, 5000);
+      assert.equal(result.turn.totalMsEstimated, false);
+    }
   });
 
   const D = await startServer(TMP, { ZCODE_USAGE_DB: path.join(TMP, "missing.sqlite") });
