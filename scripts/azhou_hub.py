@@ -110,7 +110,18 @@ def _receipt_digest(receipt: dict[str, Any]) -> str:
 
 def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
     path = path.expanduser().resolve()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    target_raw = receipt.get("target")
+    if isinstance(target_raw, str) and target_raw:
+        try:
+            azhou_runtime_state.ensure_private_directory(
+                path.parent,
+                root=Path(target_raw).expanduser().resolve(),
+            )
+        except azhou_runtime_state.StateError as exc:
+            raise PackageError(str(exc)) from exc
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(path.parent, 0o700)
     payload = dict(receipt)
     payload["integrity_digest"] = _receipt_digest(payload)
     fd, stage_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)

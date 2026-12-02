@@ -31,7 +31,7 @@ layout: base.njk
        data-all="{{ skills.length }} {{ '个技能' if zh else 'skills' }}"
        data-results="{{ '{total} 个技能中的 {count} 个' if zh else '{count} of {total} skills' }}"
        data-linked="{{ '同时显示链接指定的技能。' if zh else 'Showing the linked skill as well.' }}"
-       data-empty="{{ '没有匹配的技能。试试更短的关键词，或清空搜索。' if zh else 'No matching skills. Try fewer words or clear the search.' }}"></p>
+       data-empty="{{ '没有匹配的技能。试试更短的关键词，或清空搜索。' if zh else 'No matching skills. Try fewer words or clear the search.' }}">{{ skills.length }} {{ '个技能' if zh else 'skills' }}</p>
   </form>
   <ul class="cardgrid" id="skill-list" data-catalog-list="skill" data-query="skill-search" data-undo="hubSkillUndo">
     {%- set other = 'en' if zh else 'zh' %}

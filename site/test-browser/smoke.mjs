@@ -775,6 +775,7 @@ try {
     ["home-en", site.routes.en.home],
     ["home-zh", site.routes.zh.home],
     ["skills-en", site.routes.en.skills],
+    ["skills-zh", site.routes.zh.skills],
     ["library-en", site.routes.en.library],
     ["library-zh", site.routes.zh.library],
   ]) {
@@ -802,6 +803,17 @@ try {
         return { total, sources };
       })()`);
       assert.equal(cls.total, 0, `Expected CLS === 0 on ${routePath}, got ${cls.total} (${cls.sources.join(", ")})`);
+    });
+  }
+
+  for (const [label, routePath] of [
+    ["home-en", site.routes.en.home],
+    ["home-zh", site.routes.zh.home],
+  ]) {
+    await check(`print media resets featured heading color to black on ${label}`, { width: 1200 }, routePath, async page => {
+      await page.command("Emulation.setEmulatedMedia", { media: "print" });
+      const headingColor = await page.evaluate(`getComputedStyle(document.querySelector(".edition-feature h3")).color`);
+      assert.equal(headingColor, "rgb(0, 0, 0)", `Expected print .edition-feature h3 color to be black on ${routePath}, got ${headingColor}`);
     });
   }
 
