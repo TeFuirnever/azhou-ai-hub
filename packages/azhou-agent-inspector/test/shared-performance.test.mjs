@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 
-const python = process.env.WORKBENCH_TEST_PYTHON || "python3";
 const inputs = [
   { output: 25, turn_ms: 400, model_ns: 200_000_000, generated: 25, generation_ms: 100,
     input: 80, cached: 20, context_used: 1_645, context_window: 10_000 },
@@ -27,7 +26,7 @@ const expected = [
 test("isolated native plugin bundles compute the same performance metrics", async () => {
   const stage = mkdtempSync(join(tmpdir(), "workbench-shared-"));
   try {
-    execFileSync(python, [fileURLToPath(new URL("../scripts/build-shared.py", import.meta.url)), "--check"]);
+    execFileSync("python3", [fileURLToPath(new URL("../scripts/build-shared.py", import.meta.url)), "--check"]);
     for (const host of ["azhou-agent-inspector", "antigravity", "zcode"]) {
       const path = join(stage, host);
       cpSync(new URL("../plugins/" + host, import.meta.url), path, { recursive: true });
@@ -37,7 +36,7 @@ test("isolated native plugin bundles compute the same performance metrics", asyn
         result = inputs.map(performance);
       } else {
         const code = "import json, sys; from workbench_performance import performance; print(json.dumps([performance(**x) for x in json.load(sys.stdin)]))";
-        result = JSON.parse(execFileSync(python, ["-B", "-c", code], {
+        result = JSON.parse(execFileSync("python3", ["-B", "-c", code], {
           cwd: path, input: JSON.stringify(inputs), encoding: "utf8",
         }));
       }

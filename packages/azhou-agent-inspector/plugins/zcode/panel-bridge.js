@@ -1,4 +1,5 @@
     document.querySelector("#duration-label").textContent = "整轮耗时（提交至结束）";
+    notices.unavailable = "本轮暂无完整的用量统计。";
     const host = window.zcode;
     let ready = false;
     const canRefresh = () => ready;

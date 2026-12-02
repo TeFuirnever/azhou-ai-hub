@@ -22,6 +22,8 @@ SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 MAX_STATE = 4096
 MAX_DURATION_NS = 24 * 60 * 60 * 1_000_000_000
 MAX_CLOCK_DRIFT_NS = 5 * 1_000_000_000
+LOCK_WAIT_SECONDS = 1.0
+USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_read_tokens")
 
 
 def _state_home() -> Path:
@@ -86,6 +88,20 @@ def _open_directory(home: Path, *, create: bool) -> int:
         raise
 
 
+def _lock(descriptor: int, *, write: bool) -> None:
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    operation = fcntl.LOCK_EX if write else fcntl.LOCK_SH
+    while True:
+        try:
+            fcntl.flock(descriptor, operation | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            remaining = deadline - time.monotonic()
+            if not write or remaining <= 0:
+                raise
+            time.sleep(min(0.01, remaining))
+
+
 def _file(home: Path, session: str, *, write: bool) -> tuple[int, int]:
     directory = _open_directory(home, create=write)
     descriptor = None
@@ -96,7 +112,7 @@ def _file(home: Path, session: str, *, write: bool) -> tuple[int, int]:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & 0o077:
             raise ValueError("unsafe state file")
-        fcntl.flock(descriptor, (fcntl.LOCK_EX if write else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        _lock(descriptor, write=write)
         return directory, descriptor
     except BaseException:
         if descriptor is not None:
@@ -134,23 +150,38 @@ def _completed(value: object) -> dict[str, object] | None:
     return result
 
 
-def _observe_usage(payload, session, previous, invocation):
-    now = time.monotonic_ns()
+def _usage_window(previous, invocation, now):
     started = previous.get("invocation_started_ns")
     data = previous.get("usage", {"completed": 0, "model_ns": 0,
                                   "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0})
-    counts = ("input_tokens", "output_tokens", "cache_read_tokens")
     if (previous.get("invocation") != invocation or type(started) is not int
             or not 0 <= now - started <= MAX_DURATION_NS or not isinstance(data, dict)
             or data.get("completed") != invocation
             or type(data.get("model_ns")) is not int or not 0 <= data["model_ns"] <= MAX_DURATION_NS
-            or any(type(data.get(k)) is not int or not 0 <= data[k] <= usage.MAX_TOKENS for k in counts)):
+            or any(type(data.get(k)) is not int or not 0 <= data[k] <= usage.MAX_TOKENS for k in USAGE_FIELDS)):
         return None
+    return data
+
+
+def _observe_usage(descriptor, payload, session, previous, invocation, now):
+    if _usage_window(previous, invocation, now) is None:
+        previous.pop("invocation", None)
+        return previous
+    fcntl.flock(descriptor, fcntl.LOCK_UN)
     observed = usage.invocation_usage(payload, session)
-    if observed is None:
+    _lock(descriptor, write=True)
+    current = _read(descriptor)
+    identity = ("state", "workspace", "started_mono_ns", "invocation", "invocation_started_ns")
+    if any(current.get(key) != previous.get(key) for key in identity):
         return None
-    return {"completed": invocation + 1, "model_ns": data["model_ns"] + now - started,
-            **{key: data[key] + observed[key] for key in counts}}
+    data = _usage_window(current, invocation, now)
+    if observed is None or data is None:
+        current.pop("invocation", None)
+    else:
+        current["usage"] = {"completed": invocation + 1,
+                            "model_ns": data["model_ns"] + now - current["invocation_started_ns"],
+                            **{key: data[key] + observed[key] for key in USAGE_FIELDS}}
+    return current
 
 
 def record(payload: object, *, home: Path | None = None, observe_usage: bool = False) -> None:
@@ -166,6 +197,8 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
         return
     if event == "Stop" and (payload.get("fullyIdle") is not True or payload.get("continuationActive") is not False):
         return
+    now = time.monotonic_ns()
+    wall_now = time.time_ns() if event == "Stop" or (event == "PreInvocation" and invocation == 0) else None
     directory = descriptor = None
     try:
         directory, descriptor = _file(home or _state_home(), session, write=True)
@@ -174,10 +207,9 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
             if previous.get("state") in {"running", "ambiguous"}:
                 result = {"state": "ambiguous"}
             else:
-                wall, mono = time.time_ns(), time.monotonic_ns()
                 result = {"state": "running", "workspace": workspace_hash,
-                          "started_wall_ns": wall, "started_mono_ns": mono,
-                          "invocation": 0, "invocation_started_ns": mono}
+                          "started_wall_ns": wall_now, "started_mono_ns": now,
+                          "invocation": 0, "invocation_started_ns": now}
         elif event in {"PreInvocation", "PostInvocation"}:
             if previous.get("state") != "running" or previous.get("workspace") != workspace_hash:
                 return
@@ -185,15 +217,14 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
             if event == "PreInvocation":
                 if result.get("invocation") == invocation - 1:
                     result["invocation"] = invocation
-                    result["invocation_started_ns"] = time.monotonic_ns()
+                    result["invocation_started_ns"] = now
                 else:
                     result.pop("invocation", None)
             else:
-                data = _observe_usage(payload, session, previous, invocation)
-                if data is None:
-                    result.pop("invocation", None)
-                else:
-                    result["usage"] = data
+                result = _observe_usage(descriptor, payload, session, previous, invocation, now)
+                if result is None:
+                    return
+                previous = result
         else:
             if previous.get("state") == "ambiguous":
                 result = {"state": "unavailable"}
@@ -206,8 +237,8 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                 if type(wall) is not int or type(mono) is not int:
                     result = {"state": "unavailable"}
                 else:
-                    elapsed = time.monotonic_ns() - mono
-                    wall_elapsed = time.time_ns() - wall
+                    elapsed = now - mono
+                    wall_elapsed = wall_now - wall
                     if elapsed < 0 or elapsed > MAX_DURATION_NS or abs(elapsed - wall_elapsed) > MAX_CLOCK_DRIFT_NS:
                         result = {"state": "unavailable"}
                     else:
@@ -219,7 +250,7 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                                 and data.get("completed") == invocation + 1 and type(data.get("model_ns")) is int
                                 and 0 < data["model_ns"] <= MAX_DURATION_NS
                                 and all(type(data.get(k)) is int and 0 <= data[k] <= usage.MAX_TOKENS
-                                        for k in ("input_tokens", "output_tokens", "cache_read_tokens"))):
+                                        for k in USAGE_FIELDS)):
                             result.update({"inputTokens": data["input_tokens"], "outputTokens": data["output_tokens"],
                                            "cacheReadTokens": data["cache_read_tokens"],
                                            "outputTokensPerSecond": performance(

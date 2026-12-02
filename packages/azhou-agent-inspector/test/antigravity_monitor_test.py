@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 import os
@@ -8,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import unittest
 from unittest import mock
 
@@ -105,7 +107,10 @@ class AntigravityTimingTest(unittest.TestCase):
             log.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
         read_usage = metrics.usage.invocation_usage
-        with mock.patch.object(metrics.usage, "invocation_usage", side_effect=lambda p, s: read_usage(p, s, home=self.home)):
+        with mock.patch.object(metrics.usage, "invocation_usage", side_effect=lambda p, s: read_usage(p, s, home=self.home)), \
+             mock.patch.object(metrics.time, "time_ns", side_effect=[10_000_000_000, 15_000_000_000]), \
+             mock.patch.object(metrics.time, "monotonic_ns",
+                               side_effect=[20_000_000_000, 21_000_000_000, 24_000_000_000, 25_000_000_000, 25_000_000_000]):
             self.start()
             rows.append({"step_index": 1, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
                          "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 5})
@@ -122,7 +127,9 @@ class AntigravityTimingTest(unittest.TestCase):
             self.stop()
         result = metrics.snapshot(SESSION, home=self.home)
         self.assertEqual((130, 30, 12), (result["inputTokens"], result["outputTokens"], result["cacheReadTokens"]))
-        self.assertGreater(result["outputTokensPerSecond"], 0)
+        self.assertEqual(5000, result["durationMs"])
+        self.assertEqual(15, result["outputTokensPerSecond"])
+        self.assertEqual(6, result["effectiveTps"])
         state = next((self.home / ".cache").rglob("*.json")).read_text()
         self.assertNotIn("private synthetic text", state)
 
@@ -286,19 +293,83 @@ class AntigravityTimingTest(unittest.TestCase):
             self.assertEqual("complete", recovered["structuredContent"]["state"])
             self.assertNotIn("isError", recovered)
 
+    def test_stop_waits_for_a_concurrent_panel_read(self):
+        self.start()
+        directory, descriptor = metrics._file(self.home, SESSION, write=False)
+        contended = Event()
+        flock = metrics.fcntl.flock
+
+        def observe_lock(fd, operation):
+            try:
+                flock(fd, operation)
+            except BlockingIOError:
+                contended.set()
+                raise
+
+        with ThreadPoolExecutor(max_workers=1) as writer, mock.patch.object(metrics.fcntl, "flock", observe_lock):
+            stopped = writer.submit(self.stop)
+            try:
+                self.assertTrue(contended.wait(1), "Stop did not reach the lock held by the panel")
+            finally:
+                os.close(descriptor)
+                os.close(directory)
+            stopped.result(timeout=2)
+        self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])
+
+    def test_transcript_read_does_not_lock_panel_or_write_into_next_turn(self):
+        self.start()
+
+        def finish_during_read(_payload, _session):
+            self.assertEqual("running", metrics.snapshot(SESSION, home=self.home)["state"])
+            self.stop()
+            self.start()
+            return {"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}
+
+        with mock.patch.object(metrics.usage, "invocation_usage", side_effect=finish_during_read):
+            metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
+        self.assertEqual("running", metrics.snapshot(SESSION, home=self.home)["state"])
+        self.stop()
+        self.assertEqual({"state", "durationMs"}, set(metrics.snapshot(SESSION, home=self.home)))
+
     def test_hook_and_mcp_use_only_bounded_numeric_state(self):
         env = dict(os.environ, HOME=str(self.home), PYTHONDONTWRITEBYTECODE="1")
-        event = self.event("PreInvocation", invocationNum=0, lastUserInput="private synthetic prompt")
+        log = self.home / ".gemini" / "antigravity" / "brain" / SESSION / ".system_generated" / "logs" / "transcript.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text(json.dumps({"step_index": 0, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
+                                   "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 2,
+                                   "content": "private synthetic prompt"}) + "\n")
+        fields = {"transcriptPath": str(log), "initialNumSteps": 0, "invocationNum": 0,
+                  "lastUserInput": "private synthetic prompt"}
+        event = self.event("PreInvocation", **fields)
+        post = self.event("PostInvocation", **fields)
+        stopped = self.event("Stop", fullyIdle=True, continuationActive=False, terminationReason="NO_TOOL_CALL", **fields)
+        launcher = """
+import os, runpy, sys
+
+def observe(event, args):
+    if event == "open" and isinstance(args[0], (str, bytes)) and os.path.basename(os.fsdecode(args[0])) == "transcript.jsonl":
+        print("opened fixture transcript", file=sys.stderr)
+
+sys.addaudithook(observe)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
         def invoke(hook, payload):
             _, *command = shlex.split(hook[payload["hookEventName"]][0]["command"])
-            return subprocess.run([sys.executable, *command], cwd=PLUGIN, input=json.dumps(payload),
+            return subprocess.run([sys.executable, "-c", launcher, *command], cwd=PLUGIN, input=json.dumps(payload),
                                   text=True, encoding="utf-8", capture_output=True, env=env, check=True)
 
-        timing = HOOKS["azhou-workbench-timing"]
-        run = invoke(timing, event)
-        self.assertEqual({}, json.loads(run.stdout))
-        self.assertNotIn("private synthetic prompt", run.stdout + run.stderr)
+        def run_defaults(payload):
+            runs = [invoke(hook, payload) for hook in HOOKS.values()
+                    if hook["enabled"] and payload["hookEventName"] in hook]
+            for run in runs:
+                self.assertNotIn("opened fixture transcript", run.stderr)
+                self.assertNotIn("private synthetic prompt", run.stdout + run.stderr)
+            return [json.loads(run.stdout) for run in runs]
+
+        self.assertEqual([{}], run_defaults(event))
+        self.assertEqual([], run_defaults(post))
         request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "session_performance", "arguments": {}, "_meta": {
                 "antigravity.google/conversation_id": SESSION,
@@ -306,21 +377,15 @@ class AntigravityTimingTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(PLUGIN / "server.py")], input=json.dumps(request) + "\n",
                                 text=True, encoding="utf-8", capture_output=True, env=env, check=True)
         self.assertEqual({"state": "running"}, json.loads(result.stdout)["result"]["structuredContent"])
-        stopped = self.event("Stop", fullyIdle=True, continuationActive=False, terminationReason="NO_TOOL_CALL")
-        run = invoke(timing, stopped)
-        self.assertEqual({"decision": "allow"}, json.loads(run.stdout))
+        self.assertEqual([{"decision": "allow"}], run_defaults(stopped))
         result = subprocess.run([sys.executable, str(PLUGIN / "server.py")], input=json.dumps(request) + "\n",
                                 text=True, encoding="utf-8", capture_output=True, env=env, check=True)
         self.assertEqual({"state", "durationMs"}, set(json.loads(result.stdout)["result"]["structuredContent"]))
-        log = self.home / ".gemini" / "antigravity" / "brain" / SESSION / ".system_generated" / "logs" / "transcript.jsonl"
-        log.parent.mkdir(parents=True)
-        log.write_text(json.dumps({"step_index": 0, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
-                                   "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 2,
-                                   "content": "private synthetic prompt"}) + "\n")
-        invoke(timing, event)
-        invoke(HOOKS["azhou-workbench-token-usage"],
-               self.event("PostInvocation", invocationNum=0, initialNumSteps=0, transcriptPath=str(log)))
-        invoke(timing, stopped)
+        run_defaults(event)
+        usage_run = invoke(HOOKS["azhou-workbench-token-usage"], post)
+        self.assertEqual(1, usage_run.stderr.count("opened fixture transcript"))
+        self.assertNotIn("private synthetic prompt", usage_run.stdout + usage_run.stderr)
+        run_defaults(stopped)
         result = subprocess.run([sys.executable, str(PLUGIN / "server.py")], input=json.dumps(request) + "\n",
                                 text=True, encoding="utf-8", capture_output=True, env=env, check=True)
         sample = json.loads(result.stdout)["result"]["structuredContent"]
