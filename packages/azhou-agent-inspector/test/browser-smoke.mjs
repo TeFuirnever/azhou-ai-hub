@@ -266,8 +266,11 @@ const zcodeHost = `<script>
       window.smoke.reads += 1;
       if (window.smoke.failSessions) throw new Error("sessions unavailable");
       const recent = lane("A", 100, 125);
+      const segmentOnly = lane("C", 175);
+      segmentOnly.turnCurrent = false;
+      segmentOnly.turn.tokPerSec = null;
       const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
-        : focusedSessionId === "A" ? recent : null;
+        : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly : null;
       const result = { structuredContent: { sessions: [recent], total: 2, focusedSessionId, focusedSession } };
       if (window.smoke.hold) {
         window.smoke.hold = false;
@@ -403,6 +406,9 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     if (turnRate?.nextElementSibling?.textContent !== "100.0 tok/s") {
       throw new Error("ZCode hid the turn rate while the headline showed the request rate");
     }
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "C"}, "*");
+    await until(() => value("dName") === "Smoke C" && Number(value("dRate")) === 175, "ZCode did not fall back to the latest request rate");
+    if (value("dCap") !== "Latest segment rate") throw new Error("ZCode labeled the latest segment rate as a turn rate");
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "no-usage"}, "*");
     await until(() => value("dName") === "No session data" && value("dRate") === "—" && value("dDuration") === "—" &&
       !value("dDir") && !value("dModel") && value("cCum") === "--", "An empty session displayed stats from a different session");

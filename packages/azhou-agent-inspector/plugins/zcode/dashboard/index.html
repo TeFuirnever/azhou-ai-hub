@@ -290,7 +290,7 @@ const translations = {
     title: "阿舟 Agent 工作台 · ZCode",
     heading: "阿舟 Agent 工作台",
     turnDuration: "整轮用时",
-    lastTurnDuration: "上一轮用时",
+    lastTurnDuration: "最近完成轮次用时",
     night: "🌙 夜间",
     day: "☀️ 日间",
     switchNight: "切换到夜间模式",
@@ -308,8 +308,9 @@ const translations = {
     active: "活跃",
     idle: "空闲",
     turnRate: "本轮即时速率",
-    lastTurnRate: "上一轮速率",
+    lastTurnRate: "最近完成轮次速率",
     segmentRate: "最近一段速率",
+    liveRateEstimate: "流式估算",
     performanceDetails: "性能详情",
     contextUsage: "Context 占用",
     recentAvg: "近段均值",
@@ -362,6 +363,7 @@ const translations = {
     turnRate: "Current turn rate",
     lastTurnRate: "Last completed turn rate",
     segmentRate: "Latest segment rate",
+    liveRateEstimate: "Live estimate",
     performanceDetails: "Performance details",
     contextUsage: "Context usage",
     recentAvg: "Recent average",
@@ -422,10 +424,13 @@ const rate1 = (v) => (v == null ? "--" : Number(v).toFixed(1));
 const withUnit = (value, unit) => unit ? value + "<i>" + unit + "</i>" : String(value);
 
 function sessionRate(s) {
-  if (s.requestRate != null) return s.requestRate;
-  if (s.turn && s.turn.tokPerSec != null) return s.turn.tokPerSec;
-  if (s.latest && s.latest.tokPerSec != null) return s.latest.tokPerSec;
-  return null;
+  if (s.requestRate != null) {
+    return { value: s.requestRate, label: s.requestRateEstimated ? "liveRateEstimate" : "segmentRate" };
+  }
+  if (s.turn?.tokPerSec != null) {
+    return { value: s.turn.tokPerSec, label: s.turnCurrent === false ? "lastTurnRate" : "turnRate" };
+  }
+  return { value: s.latest?.tokPerSec ?? null, label: "segmentRate" };
 }
 
 let chartHist = [], chartSig = "", detailSig = "";
@@ -502,7 +507,7 @@ function renderDetail(s) {
   st.hidden = !hasSession;
   st.className = "state " + (s.status === "generating" ? "gen" : s.status === "active" ? "act" : "idl");
   setText("dState", hasSession ? (copy[s.status] || s.status) : "");
-  const r = sessionRate(s);
+  const { value: r, label: rateLabel } = sessionRate(s);
   const big = $("dRate");
   setText("dRate", r == null ? "—" : rate1(r));
   $("dRateUnit").hidden = r == null;
@@ -512,8 +517,7 @@ function renderDetail(s) {
   setText("dDurationLabel", previousTurn ? copy.lastTurnDuration : copy.turnDuration);
   setText("dDuration", (s.turn?.totalMsEstimated ? "≈" : "") + sec(s.turn?.totalMs));
   big.className = "big" + (s.status === "idle" ? " idl" : "");
-  const rateLabel = s.requestRate != null || !s.turn ? copy.segmentRate : previousTurn ? copy.lastTurnRate : copy.turnRate;
-  setText("dCap", s.requestRateEstimated ? (language === "zh-CN" ? "流式估算" : "Live estimate") : rateLabel);
+  setText("dCap", copy[rateLabel]);
 
   const rows = [];
   const addMetric = (label, value, format) => {

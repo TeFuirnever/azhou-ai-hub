@@ -335,12 +335,13 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       input: JSON.stringify({ session_id: sessionId, cwd: root }),
     });
   }
-  for (const sessionId of ["sess-missing-submit", "sess-measured-submit"]) {
-    if (sessionId === "sess-missing-submit") {
+  for (const sessionId of ["sess-missing-submit", "sess-startup-final-only", "sess-measured-submit"]) {
+    const hasSubmit = sessionId === "sess-measured-submit";
+    if (!hasSubmit) {
       addTurnUsage.run(sessionId, "before-start", 25, 100, 0, 200, 1, now - 1_206_000);
     }
     runHookAt(sessionStart, now - 1_205_000, sessionId);
-    if (sessionId === "sess-measured-submit") runHookAt(submitHook, now - 5000, sessionId);
+    if (hasSubmit) runHookAt(submitHook, now - 5000, sessionId);
     addRequest.run(sessionId, 80, now - 4000, now - 1000, 200, "idle-turn");
     setLogicalId.run("idle-request", sessionId, now - 1000);
     addTurnUsage.run(sessionId, "idle-turn", 80, 100, 0, 200, 1, now - 600);
@@ -349,7 +350,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       const runningAfterStartup = await panelRead(sessionId);
       assert.equal(runningAfterStartup.state, "running");
       assert.equal(runningAfterStartup.lastCompleted.outputTokens, 25);
-      await current.generate(sessionId, "final", null, "idle-request");
+    }
+    if (!hasSubmit) {
+      await current.generate(sessionId, "final", null, sessionId === "sess-missing-submit" ? "idle-request" : "callback-idle");
       const warmAfterFinal = await panelRead(sessionId);
       assert.equal(warmAfterFinal.state, "complete");
       assert.equal(warmAfterFinal.outputTokens, 80);
@@ -378,6 +381,15 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const exact = queryTurn("sess-measured-submit", { composer: true }).turn;
   assert.equal(exact.totalMs, 5000);
   assert.equal(exact.totalMsEstimated, false);
+  await current.generate("sess-measured-submit", "final", 62, "callback-after-own-stop");
+  assert.match(current.tooltips.get("sess-measured-submit"), /最近一轮 1 段.*\n.*总用时 5\.0 秒/);
+  assert.deepEqual(await panelRead("sess-measured-submit"), actualSubmit);
+  const ownStopHistory = (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: "sess-measured-submit" },
+  })).focusedSession;
+  assert.equal(ownStopHistory.turnCurrent, false);
+  assert.equal(ownStopHistory.turn.totalOutput, 80);
+  assert.equal(ownStopHistory.turn.totalMsEstimated, false);
 
   const finalOnlySid = "sess-final-only";
   runHookAt(submitHook, now - 6000, finalOnlySid);
@@ -385,7 +397,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   setLogicalId.run("native-final-a", finalOnlySid, now - 5000);
   addTurnUsage.run(finalOnlySid, "final-a", 40, 100, 0, 100, 1, now - 4800);
   runHookAt(stopHook, now - 4500, finalOnlySid);
-  assert.equal((await panelRead(finalOnlySid)).durationMs, 1500);
+  const completedA = await panelRead(finalOnlySid);
+  assert.equal(completedA.durationMs, 1500);
   await current.generate(finalOnlySid, "final", 40, "callback-b");
   assert.match(current.tooltips.get(finalOnlySid), /最近一轮 1 段.*\n.*总用时 1\.5 秒/);
   const finalHistory = async () =>
@@ -393,9 +406,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const previousFinal = await finalHistory();
   assert.equal(previousFinal.turnCurrent, false);
   assert.equal(previousFinal.turn.totalOutput, 40);
-  const awaitingFinal = await panelRead(finalOnlySid);
-  assert.equal(awaitingFinal.state, "unavailable");
-  assert.equal(awaitingFinal.lastCompleted.outputTokens, 40);
+  assert.deepEqual(await panelRead(finalOnlySid), completedA);
 
   addRequest.run(finalOnlySid, 100, now - 1800, now - 1000, 200, "final-b");
   setLogicalId.run("native-final-b", finalOnlySid, now - 1000);
@@ -404,12 +415,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(newFinal.state, "complete");
   assert.equal(newFinal.outputTokens, 100);
   assert.equal(newFinal.durationMs, null);
-  for (let attempt = 0; attempt < 100 && !current.tooltips.get(finalOnlySid).includes("本轮 1 段"); attempt++) {
+  for (let attempt = 0; attempt < 100 && !current.tooltips.get(finalOnlySid).includes("≈1.0 秒"); attempt++) {
     await delay(25);
   }
-  assert.match(current.tooltips.get(finalOnlySid), /本轮 1 段.*\n.*总用时 ≈1\.0 秒/);
+  assert.match(current.tooltips.get(finalOnlySid), /最近一轮 1 段.*\n.*总用时 ≈1\.0 秒/);
   const settledFinal = await finalHistory();
-  assert.equal(settledFinal.turnCurrent, true);
+  assert.equal(settledFinal.turnCurrent, false);
   assert.equal(settledFinal.turn.totalOutput, 100);
   assert.equal(settledFinal.turn.totalMsEstimated, true);
 
