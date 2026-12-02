@@ -1,7 +1,8 @@
 {
   "azhou-workbench-timing": {
-    "enabled": false,
+    "enabled": true,
     "PreInvocation": [{"type": "command", "command": "python3 ./timing_hook.py", "timeout": 5}],
+    "PostInvocation": [{"type": "command", "command": "python3 ./timing_hook.py", "timeout": 5}],
     "Stop": [{"type": "command", "command": "python3 ./timing_hook.py", "timeout": 5}]
   }
 }

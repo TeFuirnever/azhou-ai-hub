@@ -1,6 +1,6 @@
 {
   "name": "azhou-agent-inspector",
-  "version": "0.12.13",
+  "version": "0.12.14",
   "description": "Shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a conversation dashboard, and MCP tools.",
   "description_i18n": {
     "en": "Shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a conversation dashboard, and MCP tools.",
@@ -30,6 +30,13 @@
     "contributes": {
       "commands": [
         {
+          "id": "open-performance",
+          "title": {
+            "zh-CN": "打开会话性能面板",
+            "en-US": "Open session performance"
+          }
+        },
+        {
           "id": "open-dashboard",
           "title": {
             "zh-CN": "打开 TPS 监控面板",
@@ -38,6 +45,14 @@
         }
       ],
       "views": [
+        {
+          "id": "session-performance",
+          "title": {
+            "zh-CN": "阿舟 Agent 工作台",
+            "en-US": "Azhou Agent Workbench"
+          },
+          "icon": "activity"
+        },
         {
           "id": "dashboard",
           "title": {
@@ -55,7 +70,7 @@
         "id": "tps",
         "icon": "activity",
         "target": {
-          "command": "open-dashboard"
+          "command": "open-performance"
         }
       }
     ]

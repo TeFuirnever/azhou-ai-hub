@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { activate } from "../plugins/zcode/extension.mjs";
+import { readSessionState, recordPrompt } from "../plugins/zcode/scripts/lib/session.mjs";
 
 test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "tps-composer-test-"));
@@ -167,9 +168,28 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   }
   await current.commands.get("open-dashboard")({ scope: { kind: "session", sessionId: "sess-a" } });
   assert.deepEqual(current.opened, [{ id: "dashboard", scope: { sessionId: "sess-a" } }]);
+  const manifest = JSON.parse(readFileSync(new URL("../plugins/zcode/.zcode-plugin/plugin.json", import.meta.url)));
+  const statusCommand = manifest.slots["composer.status"][0].target.command;
+  const scope = { kind: "session", sessionId: "sess-a" };
+  await current.commands.get(statusCommand)({ scope });
+  assert.deepEqual(current.opened.at(-1), { id: "session-performance", scope: { sessionId: "sess-a" } });
+  const panel = current.views.get("session-performance");
+  assert.equal(panel.entry, "./dashboard/performance.html");
+  const payload = { sessionId: "wrong" };
+  const panelRead = (sessionId) => panel.tools.session_performance.run(payload, { view: { sessionId } });
+  assert.deepEqual(await panelRead(), { state: "unbound" });
+  assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
+  assert.deepEqual(await panelRead("sess-a"), {
+    state: "complete", durationMs: null, effectiveTps: null, generationTps: null,
+    ttftMs: 750, inputTokens: 200, cacheReadTokens: 50, cacheHitPercent: 25,
+    outputTokens: 98, responses: 2, contextUsagePercent: undefined,
+  });
+  await panel.tools.open_dashboard.run(payload, { view: { sessionId: "sess-a" } });
+  assert.deepEqual(current.opened.at(-1), { id: "dashboard", scope: { sessionId: "sess-a" } });
   writeFileSync(join(root, "sessions", "sess-a.json"), JSON.stringify({ ts: now, promptTs: now - 1800 }));
   addMessage.run("sess-a", JSON.stringify({ role: "user" }));
   await current.generate("sess-a", "streaming", 42.1);
+  assert.equal((await panelRead("sess-a")).state, "running");
   assert.equal(current.display.get("sess-a"), "42.1 tok/s");
   assert.match(current.tooltips.get("sess-a"), /^42\.1 tok\/s · 流式估算/);
   assert.match(current.tooltips.get("sess-a"), /会话 2 轮 · 本轮等待请求完成/);
@@ -180,12 +200,31 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   await current.generate("sess-a", "final", 39.8);
   addRequest.run("sess-a", 20, now - 550, now - 349, 100, "turn-2");
   await current.generate("sess-a", "final", 39.8);
+  writeFileSync(join(root, "sessions", "sess-a.json"), JSON.stringify({
+    sessionId: "sess-a", ts: now - 100, promptTs: now - 1800, source: "stop",
+  }));
+  const measured = await panelRead("sess-a");
+  assert.equal(measured.state, "complete");
+  assert.equal(measured.durationMs, 1700);
+  assert.equal(measured.effectiveTps, 1011.8);
+  assert.equal(measured.outputTokens, 1720);
+  recordPrompt("sess-a", null, "prompt-submit");
+  const nextPrompt = readSessionState("sess-a").promptTs;
+  addRequest.run("sess-a", 7, nextPrompt + 100, nextPrompt + 400, 50, "turn-3");
+  const running = {
+    state: "running",
+    lastCompleted: Object.fromEntries(Object.entries(measured).filter(([k]) => k !== "contextUsagePercent")),
+  };
+  assert.deepEqual(await panelRead("sess-a"), running);
+  assert.deepEqual(await panelRead("sess-b"), { state: "empty" });
   await current.switchTo("sess-b");
   assert.equal(current.display.get("sess-b"), "— tok/s");
   await current.generate("sess-b", "final", 112.6);
   assert.equal(current.display.get("sess-a"), "39.8 tok/s");
 
   const restarted = await load("3.19.0", "sess-b");
+  const reopenedPanel = restarted.views.get("session-performance").tools.session_performance;
+  assert.deepEqual(await reopenedPanel.run({}, { view: { sessionId: "sess-a" } }), running);
   assert.equal(restarted.display.get("sess-b"), "112.6 tok/s");
   await restarted.switchTo("sess-a");
   assert.equal(restarted.display.get("sess-a"), "39.8 tok/s");

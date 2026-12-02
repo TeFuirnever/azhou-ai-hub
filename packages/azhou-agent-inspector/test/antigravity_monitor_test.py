@@ -11,9 +11,11 @@ import unittest
 from unittest import mock
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugins" / "antigravity"
+sys.path.insert(0, str(PLUGIN))
 metrics_spec = importlib.util.spec_from_file_location("azhou_antigravity_metrics", PLUGIN / "metrics.py")
 metrics = importlib.util.module_from_spec(metrics_spec)
 metrics_spec.loader.exec_module(metrics)
+sys.path.pop(0)
 spec = importlib.util.spec_from_file_location("antigravity_server", PLUGIN / "server.py")
 server = importlib.util.module_from_spec(spec)
 old_metrics = sys.modules.get("metrics")
@@ -28,6 +30,13 @@ finally:
 
 SESSION = "12345678-1234-1234-1234-123456789abc"
 OTHER = "22345678-1234-1234-1234-123456789abc"
+
+
+class AntigravityPluginDefaultsTest(unittest.TestCase):
+    def test_timing_hook_is_enabled_for_new_installations(self):
+        hook = json.loads((PLUGIN / "hooks.json").read_text())["azhou-workbench-timing"]
+        self.assertIs(hook["enabled"], True)
+        self.assertEqual({"PreInvocation", "PostInvocation", "Stop"}, set(hook) - {"enabled"})
 
 
 @unittest.skipUnless(os.name == "posix" and metrics.fcntl is not None, "requires POSIX state locking")
@@ -61,7 +70,101 @@ class AntigravityTimingTest(unittest.TestCase):
         files = list((self.home / ".cache").rglob("*.json"))
         self.assertEqual(1, len(files))
         self.assertNotIn(SESSION, str(files[0]))
-        self.assertEqual({"state", "durationMs"}, set(json.loads(files[0].read_text())))
+        state = json.loads(files[0].read_text())
+        self.assertEqual({"state", "durationMs", "workspace"}, set(state))
+        self.assertRegex(state["workspace"], r"^[a-f0-9]{64}$")
+
+    def test_last_completed_sample_stays_in_its_session_and_workspace(self):
+        self.start()
+        self.stop()
+        previous = metrics.snapshot(SESSION, home=self.home)
+        self.assertEqual("complete", previous["state"])
+        self.start()
+        self.assertEqual({"state": "running", "lastCompleted": previous},
+                         metrics.snapshot(SESSION, home=self.home))
+        self.assertEqual({"state": "unavailable"}, metrics.snapshot(OTHER, home=self.home))
+        self.stop(terminationReason="USER_CANCELED")
+        self.assertEqual({"state": "interrupted", "lastCompleted": previous},
+                         metrics.snapshot(SESSION, home=self.home))
+        self.workspace = self.home / "other"
+        self.workspace.mkdir()
+        self.start()
+        self.assertEqual({"state": "running"}, metrics.snapshot(SESSION, home=self.home))
+
+    def test_usage_and_rate_follow_the_current_turn_and_model_invocations(self):
+        log = self.home / ".gemini" / "antigravity-cli" / "brain" / SESSION / ".system_generated" / "logs" / "transcript_full.jsonl"
+        log.parent.mkdir(parents=True)
+        rows = [{"step_index": 0, "type": "USER_INPUT", "content": "private synthetic text"}]
+
+        def write_rows():
+            log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+        read_usage = metrics.usage.invocation_usage
+        with mock.patch.object(metrics.usage, "invocation_usage", side_effect=lambda p, s: read_usage(p, s, home=self.home)):
+            self.start()
+            rows.append({"step_index": 1, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
+                         "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 5})
+            write_rows()
+            metrics.record(self.event("PostInvocation", invocationNum=0, initialNumSteps=1,
+                                      transcriptPath=str(log)), home=self.home)
+            rows.append({"step_index": 2, "type": "GENERIC"})
+            metrics.record(self.event("PreInvocation", invocationNum=1), home=self.home)
+            rows.append({"step_index": 3, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
+                         "input_tokens": 30, "output_tokens": 10, "cache_read_tokens": 7})
+            write_rows()
+            metrics.record(self.event("PostInvocation", invocationNum=1, initialNumSteps=3,
+                                      transcriptPath=str(log)), home=self.home)
+            self.stop()
+        result = metrics.snapshot(SESSION, home=self.home)
+        self.assertEqual((130, 30, 12), (result["inputTokens"], result["outputTokens"], result["cacheReadTokens"]))
+        self.assertGreater(result["outputTokensPerSecond"], 0)
+        state = next((self.home / ".cache").rglob("*.json")).read_text()
+        self.assertNotIn("private synthetic text", state)
+
+    def test_usage_rejects_wrong_session_truncation_and_symlinks(self):
+        log = self.home / ".gemini" / "antigravity" / "brain" / SESSION / ".system_generated" / "logs" / "transcript.jsonl"
+        log.parent.mkdir(parents=True)
+        row = {"step_index": 0, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
+               "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}
+        log.write_text(json.dumps(row) + "\n")
+        payload = {"transcriptPath": str(log), "initialNumSteps": 0}
+        self.assertEqual(5, metrics.usage.invocation_usage(payload, SESSION, home=self.home)["output_tokens"])
+        self.assertIsNone(metrics.usage.invocation_usage(payload, OTHER, home=self.home))
+        log.write_text(json.dumps(row))
+        self.assertIsNone(metrics.usage.invocation_usage(payload, SESSION, home=self.home))
+        log.unlink()
+        outside = self.home / "outside.jsonl"
+        outside.write_text(json.dumps(row) + "\n")
+        log.symlink_to(outside)
+        self.assertIsNone(metrics.usage.invocation_usage(payload, SESSION, home=self.home))
+
+    def test_usage_rejects_ambiguous_or_incomplete_model_records(self):
+        log = self.home / ".gemini" / "antigravity" / "brain" / SESSION / ".system_generated" / "logs" / "transcript.jsonl"
+        log.parent.mkdir(parents=True)
+        row = {"step_index": 0, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
+               "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}
+        payload = {"transcriptPath": str(log), "initialNumSteps": 0}
+        log.write_text(json.dumps(row) + "\n" + json.dumps({**row, "step_index": 1}) + "\n")
+        self.assertIsNone(metrics.usage.invocation_usage(payload, SESSION, home=self.home))
+        log.write_text(json.dumps({**row, "status": "RUNNING"}) + "\n")
+        self.assertIsNone(metrics.usage.invocation_usage(payload, SESSION, home=self.home))
+        log.write_text(json.dumps({**row, "step_index": 1}) + "\n")
+        self.assertIsNone(metrics.usage.invocation_usage(payload, SESSION, home=self.home))
+
+    def test_missing_post_invocation_keeps_timing_without_inventing_usage(self):
+        self.start()
+        self.stop()
+        self.assertEqual({"state", "durationMs"}, set(metrics.snapshot(SESSION, home=self.home)))
+
+    def test_duplicate_post_invocation_never_reuses_usage(self):
+        counts = {"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}
+        with mock.patch.object(metrics.usage, "invocation_usage", return_value=counts):
+            self.start()
+            event = self.event("PostInvocation", invocationNum=0)
+            metrics.record(event, home=self.home)
+            metrics.record(event, home=self.home)
+            self.stop()
+        self.assertEqual({"state", "durationMs"}, set(metrics.snapshot(SESSION, home=self.home)))
 
     def test_ambiguous_overlapping_events_never_make_a_duration(self):
         self.start()

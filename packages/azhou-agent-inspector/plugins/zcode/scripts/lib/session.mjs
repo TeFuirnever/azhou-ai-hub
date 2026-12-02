@@ -61,7 +61,15 @@ export function recordPrompt(sid, cwd, source) {
   if (!sid) return;
   const now = Date.now();
   const fields = { sessionId: sid, cwd: cwd || null, ts: now, promptTs: now, source };
-  writeJson(sessionStateFile(sid), fields);
+  const previous = readSessionState(sid);
+  const stop = previous?.source === "stop" ? previous : previous?.priorStop;
+  const sameWorkspace = previous?.sessionId === sid && (previous.cwd ?? null) === fields.cwd;
+  const validStop = Number.isFinite(stop?.promptTs) && Number.isFinite(stop.ts) &&
+    stop.promptTs < stop.ts && stop.ts <= now;
+  const local = sameWorkspace && validStop
+    ? { ...fields, priorStop: { promptTs: stop.promptTs, ts: stop.ts } }
+    : fields;
+  writeJson(sessionStateFile(sid), local);
   writeJson(globalStateFile(), fields);
 }
 

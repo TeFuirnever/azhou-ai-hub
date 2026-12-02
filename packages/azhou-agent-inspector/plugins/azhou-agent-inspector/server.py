@@ -7,6 +7,8 @@ import re
 import sqlite3
 import sys
 
+from workbench_performance import performance
+
 ROOT = Path(__file__).resolve().parent
 VERSION = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text("utf8"))["version"]
 URI = "ui://azhou/session.html"
@@ -97,7 +99,7 @@ def snapshot(home, sid):
                 if result["state"] == "running":
                     used = nonnegative(last.get("total_tokens"))
                     window = nonnegative(info.get("model_context_window"))
-                    turn_context = round(100 * used / window, 1) if used is not None and window else None
+                    turn_context = performance(context_used=used, context_window=window)["contextUsagePercent"]
                 continue
             if not isinstance(turn, str) or not turn:
                 continue
@@ -116,13 +118,15 @@ def snapshot(home, sid):
                     output = nonnegative(totals.get("output_tokens"))
                     input_tokens = nonnegative(totals.get("input_tokens"))
                     cached = nonnegative(totals.get("cached_input_tokens"))
-                    result = {"state": "complete", "cacheHitPercent":
-                              round(100 * cached / input_tokens, 1)
-                              if input_tokens and cached is not None and cached <= input_tokens else None, "durationMs": duration,
+                    readings = performance(output=output, turn_ms=duration, input=input_tokens, cached=cached)
+                    result = {"state": "complete", "cacheHitPercent": readings["cacheHitPercent"], "durationMs": duration,
                               "ttftMs": nonnegative(p.get("time_to_first_token_ms")),
                               "outputTokens": output, "responses": len(responses) or None,
-                              "effectiveTps": round(output * 1000 / duration, 1)
-                              if output is not None and duration else None}
+                              "effectiveTps": readings["effectiveTps"]}
+                    if input_tokens is not None:
+                        result["inputTokens"] = input_tokens
+                    if cached is not None:
+                        result["cacheReadTokens"] = cached
                     if totals and turn_context is not None:
                         result["contextUsagePercent"] = turn_context
                     last_completed = result

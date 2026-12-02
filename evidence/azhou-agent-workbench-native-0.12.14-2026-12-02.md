@@ -1,0 +1,15 @@
+# Workbench 0.12.14 user-profile verification
+
+On 2026-12-02, the three native plugin managers updated the maintainer's existing macOS user profiles from Workbench 0.12.13 to 0.12.14. The installed files matched source revision `43569760c474c7f795c6a5a5fe290cae9ba7326e`. Codex and ZCode use a local snapshot of that revision for the Workbench marketplace. The private installation receipt retains the previous payloads, source and installed paths, and file hashes.
+
+## Antigravity Desktop 2.36.0
+
+The installed plugin appeared as 0.12.14. The timing Hook was enabled. Restarting the Workbench MCP server from Customizations loaded the updated panel. A new conversation invoked `session_performance` with one-time permission and opened the sidebar while the turn was running. Refresh after completion showed the latest completed turn, total duration, whole-turn throughput, input and cached Token counts, and model invocation speed. A blank conversation did not display the previous snapshot. Returning to the completed conversation restored its panel.
+
+## ZCode Desktop 4.1.2
+
+After restarting ZCode, the composer status opened the shared session panel. The blank session showed no readings. A real turn advanced the panel from running to completed and showed whole-turn throughput, generation speed, and observed Context usage. The Refresh control updated the panel and the dashboard button opened the existing history view. Opening the panel in another blank session showed no readings from the completed turn.
+
+## Codex
+
+The native manager reported Workbench 0.12.14 enabled. A fresh App Server using the existing user profile launched the installed 0.12.14 MCP runtime and invoked `session_performance` in an ephemeral conversation. The already open Desktop session sidebar was not verified.

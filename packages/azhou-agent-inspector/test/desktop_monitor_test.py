@@ -2,6 +2,7 @@ import base64
 import importlib.util
 import json
 import sqlite3
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,7 +10,11 @@ from uuid import uuid4
 
 spec = importlib.util.spec_from_file_location("monitor", Path(__file__).resolve().parents[1] / "plugins/azhou-agent-inspector/server.py")
 monitor = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(monitor)
+sys.path.insert(0, str(Path(spec.origin).parent))
+try:
+    spec.loader.exec_module(monitor)
+finally:
+    sys.path.pop(0)
 
 
 class PanelTests(unittest.TestCase):
@@ -85,6 +90,7 @@ class PanelTests(unittest.TestCase):
             self.assertEqual("running", running["state"])
             self.assertEqual({"state": "complete", "effectiveTps": 30.0, "ttftMs": 400,
                               "durationMs": 2000, "responses": 1, "outputTokens": 60,
+                              "inputTokens": 80, "cacheReadTokens": 20,
                               "cacheHitPercent": 25.0, "contextUsagePercent": 60.0}, running["lastCompleted"])
             with path.open("a", encoding="utf8") as stream:
                 stream.write(json.dumps({"type": "event_msg", "payload": {

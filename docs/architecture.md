@@ -33,7 +33,9 @@ Installable packages and mutable project state have separate roots. Packages rem
 
 The optional integrations under `packages/` retain their native layouts and toolchains. They are separate from independently installable Skills. `scripts/azhou_hub.py integrations` dispatches to the existing adapters; normal Skill setup does not enable them. See the [integration contract](integrations.md) and [package provenance](integration-provenance.md).
 
-Each `hub-package.json` declares current runtime paths. Both Hub adapters fingerprint those files and their executable modes. The Workbench plan reports the marketplace source and installation instructions. Applying a reviewed pstack install plan stages a receipt-owned recovery snapshot under the explicit workspace's `.azhou/hub/`. Original commit fields identify import provenance. Each native plugin manager owns its installation targets and state.
+Each `hub-package.json` declares current runtime paths. Both Hub adapters fingerprint those files and their executable modes. The Workbench plan reports the host's marketplace or plugin root and links to installation instructions. Applying a reviewed pstack install plan stages a receipt-owned recovery snapshot under the explicit workspace's `.azhou/hub/`. Original commit fields identify import provenance. Each native plugin manager owns its installation targets and state.
+
+Workbench builds the same metric query and session panel template into three self-contained native plugins. Native adapters bind a session, collect the measurements the host supplies, and connect the panel to its refresh route. The [Workbench maintenance invariants](decisions/agent-workbench-maintenance-invariants.md) describe the adapter boundaries.
 
 ## Evaluation boundary
 

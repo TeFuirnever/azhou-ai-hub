@@ -32,7 +32,26 @@ class AntigravityIntegrationPlanTest(unittest.TestCase):
         self.assertEqual("azhou-agent-workbench", result["plugin"])
         self.assertTrue((Path(result["plugin_root"]) / "plugin.json").is_file())
         self.assertEqual(64, len(result["source_lock_sha256"]))
-        self.assertIn("timing hook disabled by default", result["limitations"])
+        self.assertEqual("experimental", result["status"])
+        self.assertEqual("2026-12-01", result["evidence_report_date"])
+        self.assertEqual([
+            "isolated CLI installation verified in a disposable home",
+            "one CLI MCP invocation observed in a synthetic project with the timing hook enabled",
+            "one Desktop App 2.36.0 panel case observed with the timing hook enabled in a synthetic project",
+            "one user-scope installation registered with the native CLI on 2026-12-02",
+            "one installed Desktop panel displayed Token counts and average rate in a synthetic conversation",
+            "0.12.14 installed in an existing macOS user profile and exercised in Desktop 2.36.0 on 2026-12-02",
+        ], result["observations"])
+        self.assertEqual(ROOT / "evidence" / "antigravity-recon-2026-12-01.md", Path(result["evidence"]))
+        self.assertTrue(Path(result["evidence"]).is_file())
+        self.assertTrue(Path(result["installation_evidence"]).is_file())
+        self.assertTrue(Path(result["usage_evidence"]).is_file())
+        self.assertTrue(Path(result["user_profile_evidence"]).is_file())
+        self.assertEqual([
+            "Token metrics require a readable complete session transcript of at most 8 MiB",
+            "average output rate includes thinking tokens and model wait",
+            "other Desktop versions and broader workflows unverified",
+        ], result["limitations"])
 
 
 if __name__ == "__main__":

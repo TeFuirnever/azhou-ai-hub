@@ -1,4 +1,4 @@
-"""Observe explicit host timing events without reading conversation content."""
+"""Observe host timing and usage without saving conversation content."""
 import json
 import sys
 

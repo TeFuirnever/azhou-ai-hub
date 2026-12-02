@@ -7,7 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-const panel = await readFile(new URL('../plugins/antigravity/panel.html', import.meta.url), 'utf8');
+const plugin = new URL('../plugins/antigravity/', import.meta.url);
+const manifest = JSON.parse(await readFile(new URL('plugin.json', plugin), 'utf8'));
+const panel = (await readFile(new URL('panel.html', plugin), 'utf8'))
+  .replace('__PLUGIN_VERSION__', JSON.stringify(manifest.version))
+  .replace('__ART__', await readFile(new URL('azhou.webp', plugin), 'base64'))
+  .replace('__WALLPAPER__', await readFile(new URL('wallpaper.webp', plugin), 'base64'));
 const page = `<!doctype html><meta charset="utf-8"><output id="result" data-result="pending"></output>
 <script>
   const frame = document.createElement('iframe');
@@ -24,7 +29,8 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     if (method === 'ui/notifications/initialized') send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':token}}});
     if (method === 'tools/call') {
       if (event.data.params?.name !== 'refresh_session' || event.data.params?.arguments?.token !== token) throw Error('refresh binding');
-      refreshId = id; send({id, result:{structuredContent:{state:'complete', durationMs:1500}}});
+      refreshId = id; send({id, result:{structuredContent:{state:'complete', durationMs:1500,
+        inputTokens:1024, cacheReadTokens:300, outputTokens:120, outputTokensPerSecond:42.5}}});
     }
   });
   async function wait(condition, label) {
@@ -33,22 +39,30 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   }
   async function run() {
     const element = selector => frame.contentDocument?.querySelector(selector);
-    await wait(() => element('#state')?.textContent === '本轮进行中。', 'running state');
-    if (element('#timing').hidden !== true) throw Error('running leaked a timing');
+    const metric = key => element('[data-metric=' + key + ']');
+    const details = () => element('#performance').parentElement;
+    await wait(() => element('#state')?.textContent === '本轮进行中，完成后可刷新。', 'running state');
+    if (element('#snapshot').hidden !== true) throw Error('running leaked a timing');
     element('#refresh').click();
-    await wait(() => element('#duration')?.textContent === '1.5 秒', 'completed timing');
-    if (element('#timing').hidden) throw Error('completed timing hidden');
+    await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'completed timing');
+    if (element('#snapshot').hidden) throw Error('completed timing hidden');
+    if (details().hidden || metric('outputTokensPerSecond').textContent !== '42.5 tok/s') throw Error('usage missing');
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'unbound'}}});
-    await wait(() => element('#timing').hidden, 'unbound retained timing');
+    await wait(() => element('#snapshot').hidden, 'unbound retained timing');
+    if (!details().hidden) throw Error('unbound retained usage');
     if (!element('#refresh').disabled) throw Error('unbound refresh enabled');
     send({id:refreshId, result:{structuredContent:{state:'complete', durationMs:999000}}});
     await new Promise(resolve => setTimeout(resolve, 100));
-    if (!element('#timing').hidden) throw Error('stale reply restored timing');
+    if (!element('#snapshot').hidden) throw Error('stale reply restored timing');
     const body = element('body').getBoundingClientRect();
     if (body.right > 320 || body.left < 0) throw Error('narrow panel overflow');
     if (frame.contentWindow.getComputedStyle(frame.contentDocument.documentElement).colorScheme !== theme) throw Error('theme not applied');
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500}, _meta:{'azhou/refresh_token':token}}});
-    await wait(() => element('#duration')?.textContent === '1.5 秒', 'final fixture timing');
+    await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'final fixture timing');
+    if (!details().hidden || metric('effectiveTps').textContent !== '—') throw Error('missing usage shown as measured');
+    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500,
+      inputTokens:1024, cacheReadTokens:300, outputTokens:120, outputTokensPerSecond:42.5}, _meta:{'azhou/refresh_token':token}}});
+    await wait(() => !details().hidden, 'final fixture usage');
   }
   run().then(() => document.querySelector('#result').dataset.result='pass')
     .catch(error => {const result=document.querySelector('#result'); result.dataset.result='fail'; result.textContent=error.message;});

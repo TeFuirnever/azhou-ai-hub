@@ -1,6 +1,7 @@
-"""Experimental Antigravity MCP App; no host transcripts are read."""
+"""Experimental Antigravity MCP App with session-scoped numeric metrics."""
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ MIME = "text/html;profile=mcp-app"
 TOOL = "session_performance"
 SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 ROOT = Path(__file__).resolve().parent
+VERSION = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
 MAX_REQUEST_BYTES = 1024 * 1024
 TOKEN_TTL = 600
 MAX_TOKENS = 128
@@ -70,11 +72,11 @@ def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         return {"protocolVersion": offered if offered in versions else versions[0],
                 "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "azhou-agent-workbench", "version": "0.12.13"}}
+                "serverInfo": {"name": "azhou-agent-workbench", "version": VERSION}}
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": [{"name": TOOL, "description": "Show available Antigravity session timing.",
+        return {"tools": [{"name": TOOL, "description": "Show available Antigravity timing and Token metrics.",
                            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
                            "annotations": {"readOnlyHint": True, "openWorldHint": False},
                            "_meta": {"ui": {"resourceUri": URI}, "com.google.antigravity/ui": {
@@ -89,7 +91,11 @@ def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
     if method == "resources/templates/list":
         return {"resourceTemplates": []}
     if method == "resources/read" and params.get("uri") == URI:
-        return {"contents": [{"uri": URI, "mimeType": MIME, "text": (ROOT / "panel.html").read_text("utf-8")}]}
+        html = (ROOT / "panel.html").read_text("utf-8").replace("__PLUGIN_VERSION__", json.dumps(VERSION))
+        for placeholder, filename in (("__ART__", "azhou.webp"), ("__WALLPAPER__", "wallpaper.webp")):
+            encoded = base64.b64encode((ROOT / filename).read_bytes()).decode("ascii")
+            html = html.replace(placeholder, encoded)
+        return {"contents": [{"uri": URI, "mimeType": MIME, "text": html}]}
     if method == "tools/call" and params.get("name") == TOOL:
         if params.get("arguments") not in ({}, None):
             raise ValueError("No arguments accepted")

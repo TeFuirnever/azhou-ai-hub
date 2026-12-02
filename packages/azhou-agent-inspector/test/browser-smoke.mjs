@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const codex = new URL("../plugins/azhou-agent-inspector/", import.meta.url);
 const zcode = new URL("../plugins/zcode/dashboard/", import.meta.url);
-const [panel, panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest, overlay] = await Promise.all([
+const [panel, panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest, overlay, zcodePerformance] = await Promise.all([
   readFile(new URL("panel.html", codex), "utf8"),
   readFile(new URL("azhou.webp", codex), "base64"),
   readFile(new URL("wallpaper.webp", codex), "base64"),
@@ -19,6 +19,7 @@ const [panel, panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest,
   readFile(new URL("wallpaper.webp", zcode)),
   readFile(new URL(".codex-plugin/plugin.json", codex), "utf8"),
   readFile(new URL("overlay/overlay.html", zcode), "utf8"),
+  readFile(new URL("performance.html", zcode), "utf8"),
 ]);
 assert.equal(artwork.toString("base64"), panelArt, "The two dashboards use the same portrait");
 assert.equal(zcodeWallpaper.toString("base64"), wallpaper, "The two dashboards use the same wallpaper");
@@ -68,7 +69,7 @@ const codexPage = `<!doctype html><body>${harness}<script>
         send({ id, error: { code: -32603, message: "Fixture failure" } });
       } else if (refreshMode === "switch") {
         previousRefresh = id;
-        push({ state: "empty" });
+        send({ method: "ui/notifications/tool-input", params: { arguments: {} } });
       } else if (refreshMode === "hold") {
         nextRefresh = id;
       } else {
@@ -97,6 +98,23 @@ const codexPage = `<!doctype html><body>${harness}<script>
     legacyRefresh().click();
     await until(() => legacy.contentDocument.querySelector(".rate")?.textContent === "18 tok/s",
       "The late legacy host did not refresh the snapshot");
+    let finishLegacyRefresh;
+    legacyWindow.openai.callTool = () => new Promise(resolve => { finishLegacyRefresh = resolve; });
+    legacyRefresh().click();
+    legacyWindow.dispatchEvent(new legacyWindow.CustomEvent("openai:set_globals", {
+      detail: { globals: { toolInput: {} } },
+    }));
+    finishLegacyRefresh({ structuredContent: usage(999) });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    if (!legacy.contentDocument.querySelector("#snapshot").hidden || !legacyRefresh().disabled) {
+      throw new Error("The legacy Codex bridge displayed the old session while the next tool result was pending");
+    }
+    legacyWindow.dispatchEvent(new legacyWindow.CustomEvent("openai:set_globals", {
+      detail: { globals: { toolOutput: usage(19) } },
+    }));
+    if (legacyRefresh().disabled || legacy.contentDocument.querySelector(".rate").textContent !== "19 tok/s") {
+      throw new Error("The legacy Codex bridge did not show the new session");
+    }
     legacy.remove();
     await until(() => text("[data-metric=cacheHitPercent]") === "75%", "Codex did not render cache hit rate");
     const performance = panel("#performance");
@@ -150,10 +168,23 @@ const codexPage = `<!doctype html><body>${harness}<script>
 
     refreshMode = "switch";
     panel("#refresh").click();
-    await until(() => !panel("#refresh").hasAttribute("aria-disabled"), "Codex refresh did not finish after a new host result");
-    if (!panel("#snapshot").hidden || !text("#state").includes("尚无可用")) {
-      throw new Error("The latest host result did not supersede the first refresh");
+    await until(() => previousRefresh, "Codex did not start the refresh before a session change");
+    send({ id: previousRefresh, result: { structuredContent: usage(999) } });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    if (!panel("#snapshot").hidden || !panel("#refresh").disabled) {
+      throw new Error("Codex kept the old session visible while the next tool result was pending");
     }
+    push({ state: "empty" });
+    await until(() => !panel("#refresh").disabled && text("#state").includes("尚无可用"),
+      "The latest host result did not re-enable refresh for the new session");
+
+    refreshMode = "hold";
+    panel("#refresh").click();
+    await until(() => nextRefresh, "Codex did not start the second refresh before a session change");
+    previousRefresh = nextRefresh;
+    nextRefresh = undefined;
+    push({ state: "empty" });
+    await until(() => !panel("#refresh").hasAttribute("aria-disabled"), "Codex refresh did not finish after a new host result");
     refreshMode = "hold";
     panel("#refresh").click();
     await until(() => nextRefresh, "Codex did not allow a refresh of the new session");
@@ -467,12 +498,90 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
   });
 </script>`;
 
+const performanceHost = `<script>
+  let session = "A";
+  let onSwitch;
+  let finishOld;
+  let delayNext = false;
+  let dashboardOpened = false;
+  window.zcode = {
+    async ready() {},
+    subscribe(onChange) { onSwitch = onChange; },
+    async callTool(name) {
+      if (name === "artwork") return { structuredContent: {
+        portrait: "data:image/webp;base64,${panelArt}",
+        wallpaper: "data:image/webp;base64,${wallpaper}",
+      }};
+      if (name === "open_dashboard") {
+        dashboardOpened = true;
+        return { structuredContent: { opened: true } };
+      }
+      const snapshot = session === "A"
+        ? { state: "complete", durationMs: 2000, effectiveTps: 42.5, inputTokens: 0 }
+        : { state: "empty" };
+      if (delayNext) {
+        delayNext = false;
+        await new Promise(resolve => { finishOld = resolve; });
+      }
+      return { structuredContent: snapshot };
+    },
+  };
+  window.fixture = {
+    hold: () => { delayNext = true; },
+    readyToSwitch: () => Boolean(finishOld),
+    switchSession: () => { session = "B"; onSwitch(); },
+    resolveOld: () => finishOld(),
+    dashboard: () => dashboardOpened,
+  };
+</script>`;
+
+const performancePage = `<!doctype html><body>${harness}<iframe title="Session performance" src="/performance-panel" width="280"></iframe><script>
+  const frame = document.querySelector("iframe");
+  const select = selector => frame.contentDocument?.querySelector(selector);
+  checkUi(async () => {
+    await until(() => select(".rate")?.textContent === "42.5 tok/s", "ZCode did not render the shared metrics");
+    await until(() => select(".brand img")?.naturalWidth > 0, "ZCode did not render the shared artwork");
+    if (select('[data-metric="inputTokens"]').textContent !== "0" ||
+        !select('[data-metric="cacheReadTokens"]').parentElement.hidden) {
+      throw Error("The shared panel did not distinguish zero from unavailable");
+    }
+    select("#open-dashboard").click();
+    const fixture = frame.contentWindow.fixture;
+    await until(fixture.dashboard, "ZCode did not open the dashboard from the shared panel");
+    fixture.hold();
+    select("#refresh").click();
+    await until(fixture.readyToSwitch, "ZCode did not call the native performance tool");
+    fixture.switchSession();
+    await until(() => select("#state").dataset.state === "empty", "ZCode did not accept the new session");
+    fixture.resolveOld();
+    await new Promise(resolve => setTimeout(resolve, 60));
+    if (!select("#snapshot").hidden || select("#state").dataset.state !== "empty") {
+      throw Error("An old ZCode response overwrote the new session");
+    }
+  });
+</script>`;
+
+const codexPanel = panel.replace("__ART__", panelArt).replace("__WALLPAPER__", wallpaper)
+  .replace("__PLUGIN_VERSION__", JSON.stringify(JSON.parse(manifest).version));
+const codexStandalone = codexPanel.replace("</body>", `${harness}<script>
+  checkUi(async () => {
+    if (!document.querySelector("#state").textContent.includes("在 Codex 中打开工作台")) {
+      throw Error("Codex did not explain how to open a standalone panel");
+    }
+    if (!document.querySelector("#refresh").hidden || !document.querySelector("#snapshot").hidden) {
+      throw Error("A standalone Codex panel exposed session controls or data");
+    }
+  });
+</script></body>`);
+
 const routes = {
   "/codex": codexPage,
-  "/codex-panel": panel.replace("__ART__", panelArt).replace("__WALLPAPER__", wallpaper)
-    .replace("__PLUGIN_VERSION__", JSON.stringify(JSON.parse(manifest).version)),
+  "/codex-panel": codexPanel,
+  "/codex-standalone": codexStandalone,
   "/zcode": zcodePage,
   "/zcode-panel": dashboard.replace("<head>", "<head>" + zcodeHost),
+  "/performance": performancePage,
+  "/performance-panel": zcodePerformance.replace("<head>", "<head>" + performanceHost),
   "/overlay": overlayPage,
   "/overlay-panel": overlay.replace("<head>", "<head>" + overlayHost),
 };
@@ -488,7 +597,7 @@ try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address();
-  for (const host of ["codex", "zcode", "overlay"]) {
+  for (const host of ["codex", "codex-standalone", "zcode", "performance", "overlay"]) {
     const { stdout } = await run(process.env.CHROME_BIN || "google-chrome", [
       "--headless", "--no-first-run", "--disable-background-networking",
       `--user-data-dir=${join(profile, host)}`, "--virtual-time-budget=18000",

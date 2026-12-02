@@ -1,0 +1,5 @@
+# Antigravity Workbench user-scope installation — 2026-12-02
+
+On macOS, Antigravity CLI `agy` 1.5.21 installed and registered the experimental `azhou-agent-workbench` 0.12.13 in one user profile. The installation source was the Antigravity candidate at Hub revision `ac58a535814d4241f60bca0de2f757ba4e129a81`. Its seven installed files matched the candidate's bytes and executable bits; the native plugin list reported the plugin enabled, one Workbench MCP server and one timing hook. The installed timing hook configuration remained disabled.
+
+The native plugin manager owns this installation. The private local receipt retains the source and installed paths and per-file hashes. This observation establishes installation and CLI registration only: Desktop discovery and invocation after this installation were not checked, the timing hook was not enabled, and production acceptance remains open. The [earlier reconnaissance](antigravity-recon-2026-12-01.md) records separate bounded CLI and Desktop cases.

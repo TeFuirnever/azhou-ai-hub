@@ -7,115 +7,379 @@
   <style>
     :root {
       color-scheme: light dark;
+      --motion-press: 100ms;
+      --motion-feedback: 120ms;
+      --motion-change: 160ms;
+      --motion-ease: cubic-bezier(.23, 1, .32, 1);
       font: 100%/1.5 system-ui, sans-serif;
       --background: light-dark(#f9f4ee, #211a1c);
+      --surface: light-dark(#fff8ef, #302628);
       --ink: light-dark(#2e241f, #fff2e7);
       --muted: light-dark(#55463e, #e0d0c6);
+      --accent: light-dark(#81400f, #ffc185);
       --line: light-dark(#dbcbbc, #685454);
+      --scrim-start: light-dark(rgb(249 244 238 / 94%), rgb(27 21 23 / 92%));
+      --scrim-end: light-dark(rgb(249 244 238 / 82%), rgb(27 21 23 / 69%));
     }
-    body { margin: 0; padding: 1.25rem; background: var(--background); color: var(--ink); }
-    h1 { margin: 0; font-size: 1.2rem; }
-    p { max-width: 40rem; color: var(--muted); }
-    button { padding: .35rem .7rem; border: 1px solid var(--line); border-radius: .45rem; color: inherit; background: transparent; font: inherit; }
-    button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-    dl { margin: 1.25rem 0 0; }
-    dt { color: var(--muted); }
-    dd { margin: .25rem 0 0; font-size: 1.35rem; font-weight: 650; }
+
+    * { box-sizing: border-box; }
+    body {
+      min-block-size: 100vh;
+      margin: 0;
+      color: var(--ink);
+      background-color: var(--background);
+      background-image:
+        linear-gradient(110deg, var(--scrim-start), var(--scrim-end)),
+        var(--panel-wallpaper, url("data:image/webp;base64,__WALLPAPER__"));
+      background-position: center, 72% center;
+      background-size: cover;
+      background-repeat: no-repeat;
+    }
+    @media (forced-colors: active) {
+      body { background-image: none; }
+    }
+    [hidden] { display: none !important; }
+    main { max-inline-size: 40rem; margin-inline: auto; padding: clamp(0.75rem, 4vw, 1.5rem); }
+    header, .brand { display: flex; align-items: center; gap: 0.625rem; }
+    header { flex-wrap: wrap; justify-content: space-between; }
+    .brand { flex: 1 1 10rem; min-inline-size: 0; }
+    .brand img { flex: none; inline-size: 40px; block-size: 40px; border-radius: 0.5rem; }
+    h1 { margin: 0; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+    button {
+      min-block-size: 2.25rem;
+      padding: 0.25em 0.65em;
+      border: 1px solid var(--line);
+      border-radius: 0.5rem;
+      font: inherit;
+      font-size: 0.875rem;
+      color: var(--ink);
+      background: var(--surface);
+      cursor: pointer;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      button:not([aria-disabled="true"]):hover { border-color: var(--muted); }
+    }
+    button:not([aria-disabled="true"]):active { border-color: var(--accent); }
+    button[aria-disabled="true"] { color: var(--muted); cursor: default; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .status, .feedback, .round, dt, footer { font-size: 0.8125rem; color: var(--muted); }
+    .status { margin: 1rem 0 0.625rem; transition: color var(--motion-feedback) var(--motion-ease); }
+    .status[data-state="running"] { color: var(--accent); }
+    .feedback { min-block-size: 1.5em; margin: 0 0 0.625rem; }
+    .round { margin: 0 0 0.5rem; font-weight: 600; }
+    dl, dd { margin: 0; }
+    dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+      gap: 0.75rem 1rem;
+      padding: 0.75rem;
+      border: 1px solid var(--line);
+      border-radius: 0.75rem;
+      background: var(--surface);
+    }
+    .summary div { display: flex; flex-direction: column; }
+    .summary dt { font-weight: 550; }
+    .summary dd {
+      margin-block-start: auto;
+      padding-block-start: 0.15rem;
+      font-size: clamp(1.25rem, 5vw, 1.5rem);
+      font-weight: 650;
+      line-height: 1.25;
+    }
+    .summary .rate { color: var(--accent); }
+
+    .details {
+      margin-block-start: 0.5rem;
+      padding-inline: 0.75rem;
+      border-radius: 0.5rem;
+      background: color-mix(in srgb, var(--surface) 56%, transparent);
+    }
+    .details div {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(54%);
+      align-items: baseline;
+      gap: 0.5rem;
+      padding-block: 0.5rem;
+    }
+    .details div + div { border-block-start: 1px solid var(--line); }
+    .details dd { min-inline-size: 0; font-size: 0.875rem; text-align: end; }
+    .performance { margin-block-start: 0.625rem; font-size: 0.875rem; }
+    .performance summary {
+      cursor: pointer; width: fit-content; padding: 0.25rem; border-radius: 0.35rem; list-style: none;
+    }
+    .performance summary::-webkit-details-marker { display: none; }
+    .performance summary::before {
+      content: ""; display: inline-block; inline-size: 0.42em; block-size: 0.42em;
+      margin-inline: 0.1em 0.55em; vertical-align: 0.12em;
+      border-inline-end: 2px solid; border-block-end: 2px solid;
+      transform: rotate(-45deg);
+    }
+    .performance[open] > summary::before { transform: rotate(45deg); }
+    .performance summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, .performance summary { -webkit-tap-highlight-color: transparent; }
+    button {
+      transition: border-color var(--motion-feedback) var(--motion-ease),
+                  color var(--motion-feedback) var(--motion-ease);
+    }
+    .feedback { transition: opacity var(--motion-feedback) var(--motion-ease); }
+    .feedback:empty, .feedback[data-retiring] { opacity: 0; }
+    .feedback[data-retiring] { transition-duration: var(--motion-change); }
+    @media (prefers-reduced-motion: no-preference) {
+      @keyframes state-arrive { from { opacity: .86; } }
+      button {
+        transition: border-color var(--motion-feedback) var(--motion-ease),
+                    color var(--motion-feedback) var(--motion-ease),
+                    transform var(--motion-feedback) var(--motion-ease);
+      }
+      button:not([aria-disabled="true"]):active {
+        transform: scale(.98); transition-duration: var(--motion-press);
+      }
+      .performance summary::before { transition: transform var(--motion-change) cubic-bezier(.4, 0, .2, 1); }
+      .performance[open] > .details { animation: state-arrive var(--motion-change) var(--motion-ease); }
+    }
+    footer { margin-block-start: 1rem; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
-  <h1>阿舟 Agent 工作台</h1>
-  <p id="state" role="status">正在连接工作台…</p>
-  <button type="button" id="refresh" hidden>刷新</button>
-  <dl id="timing" hidden>
-    <dt>本轮耗时（从模型调用开始，含工具）</dt>
-    <dd id="duration"></dd>
-  </dl>
+  <main>
+    <header>
+      <div class="brand">
+        <img alt="" width="40" height="40" src="data:image/webp;base64,__ART__">
+        <h1>阿舟 Agent 工作台</h1>
+      </div>
+      <button type="button" id="open-dashboard" hidden>会话仪表盘</button>
+      <button type="button" id="refresh" aria-label="刷新会话数据" hidden>刷新</button>
+    </header>
+    <p id="state" class="status" role="status">正在读取当前会话…</p>
+    <p id="feedback" class="feedback" role="status"></p>
+    <section id="snapshot" aria-label="性能指标" hidden>
+      <h2 id="round" class="round" hidden>数据来自上一已完成轮</h2>
+      <dl class="summary">
+        <div><dt>耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
+        <div><dt>整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
+      </dl>
+      <details class="performance" hidden>
+        <summary id="performance">性能详情</summary>
+        <dl class="details">
+          <div><dt>首个 token 等待</dt><dd data-metric="ttftMs"></dd></div>
+          <div><dt>模型调用均速（含等待）</dt><dd data-metric="outputTokensPerSecond"></dd></div>
+          <div><dt>生成区段均速</dt><dd data-metric="generationTps"></dd></div>
+          <div><dt>输入 Token（宿主记录）</dt><dd data-metric="inputTokens"></dd></div>
+          <div><dt>缓存读取 Token</dt><dd data-metric="cacheReadTokens"></dd></div>
+          <div><dt>缓存命中</dt><dd data-metric="cacheHitPercent"></dd></div>
+          <div><dt>Context 占用</dt><dd data-metric="contextUsagePercent"></dd></div>
+          <div><dt>输出 tokens</dt><dd data-metric="outputTokens"></dd></div>
+          <div><dt>模型响应数</dt><dd data-metric="responses"></dd></div>
+        </dl>
+      </details>
+    </section>
+    <footer>Azhou artwork © 小亮（阿舟 / Azhou） · CC BY-NC-ND 4.0</footer>
+  </main>
   <script>
-    const status = document.querySelector('#state');
     const notices = {
-      unbound: '当前入口未绑定会话，请在对话中调用工作台。',
-      unavailable: '暂无可用的会话耗时。',
-      running: '本轮进行中。',
-      interrupted: '本轮已中断。',
-      complete: '最近完成的一轮',
+      unbound: "宿主未提供可核对的会话身份。",
+      unavailable: "未找到唯一匹配的本地会话记录。",
+      running: "本轮进行中，完成后可刷新。",
+      interrupted: "本轮已中断。",
+      complete: "最近完成的一轮",
+      empty: "此会话尚无可用的轮次统计。",
     };
-    const timing = document.querySelector('#timing');
-    const duration = document.querySelector('#duration');
-    const refresh = document.querySelector('#refresh');
-    let received = false;
-    let pending = false;
-    let sequence = 1;
-    let activeRequest = 0;
-    let binding = null;
-    let timer;
-    function display(data) {
-      received = true;
-      status.textContent = notices[data?.state] ?? '未收到可用的会话数据。';
-      const valid = data?.state === 'complete' && Number.isFinite(data.durationMs) && data.durationMs >= 0;
-      timing.hidden = !valid;
-      duration.textContent = valid ? `${(data.durationMs / 1000).toFixed(1)} 秒` : '';
-    }
-    window.addEventListener('message', event => {
-      if (event.source !== parent || event.data?.jsonrpc !== '2.0') return;
-      const message = event.data;
-      if (message.id === 1 && message.result) {
-        parent.postMessage({jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {}}, '*');
-        refresh.hidden = false;
-        refresh.disabled = !binding;
-      }
-      if (message.method === 'ui/notifications/tool-input') {
-        clearTimeout(timer);
-        pending = false;
-        binding = null;
-        refresh.disabled = true;
-        timing.hidden = true;
-        duration.textContent = '';
-        status.textContent = '正在连接工作台…';
-      }
-      if (message.method === 'ui/notifications/tool-result') {
-        clearTimeout(timer);
-        pending = false;
-        const token = message.params?._meta?.['azhou/refresh_token'];
-        binding = typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
-        refresh.disabled = !binding;
-        display(message.params?.structuredContent);
-      }
-      if (message.id === activeRequest && pending) {
-        clearTimeout(timer);
-        pending = false;
-        const data = message.result?.structuredContent;
-        if (data?.state === 'unbound') binding = null;
-        refresh.disabled = !binding;
-        if (data) display(data);
-        else status.textContent = '刷新失败，请重试。';
-      }
+
+    const state = document.querySelector("#state");
+    const snapshot = document.querySelector("#snapshot");
+    const round = document.querySelector("#round");
+    const refresh = document.querySelector("#refresh");
+    const feedback = document.querySelector("#feedback");
+    const performanceToggle = document.querySelector("#performance");
+    const performanceDetails = performanceToggle.parentElement;
+    const performanceRows = performanceDetails.querySelectorAll("dl > div");
+    const number = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 });
+    const decimal = new Intl.NumberFormat(document.documentElement.lang, {
+      minimumFractionDigits: 1, maximumFractionDigits: 1,
     });
-    refresh.addEventListener('click', () => {
-      if (pending || !binding) return;
-      pending = true;
-      activeRequest = ++sequence;
-      refresh.disabled = true;
-      timing.hidden = true;
-      duration.textContent = '';
-      status.textContent = '正在刷新…';
-      parent.postMessage({jsonrpc: '2.0', id: activeRequest, method: 'tools/call', params: {
-        name: 'refresh_session', arguments: {token: binding},
-      }}, '*');
-      timer = setTimeout(() => {
-        pending = false;
-        refresh.disabled = false;
-        status.textContent = '刷新超时，请重试。';
-      }, 8000);
+    const seconds = milliseconds => {
+      const tenths = Math.round(milliseconds / 100);
+      const minutes = Math.floor(tenths / 600);
+      const remainder = decimal.format((tenths % 600) / 10) + " 秒";
+      return minutes ? number.format(minutes) + " 分 " + remainder : remainder;
+    };
+    const formats = {
+      durationMs: seconds,
+      effectiveTps: value => number.format(value) + " tok/s",
+      outputTokensPerSecond: value => number.format(value) + " tok/s",
+      generationTps: value => number.format(value) + " tok/s",
+      inputTokens: value => number.format(value),
+      cacheReadTokens: value => number.format(value),
+      ttftMs: seconds,
+      cacheHitPercent: value => number.format(value) + "%",
+      contextUsagePercent: value => number.format(value) + "%",
+      outputTokens: value => number.format(value),
+      responses: value => number.format(value),
+    };
+    const metrics = document.querySelectorAll("[data-metric]");
+
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const changeDuration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-change")) || 160;
+    let activeRefresh;
+    let feedbackReset;
+    let feedbackRetire;
+    function setFeedback(text) {
+      clearTimeout(feedbackReset);
+      clearTimeout(feedbackRetire);
+      feedback.removeAttribute("data-retiring");
+      if (feedback.textContent !== text) feedback.textContent = text;
+    }
+    function retireFeedback() {
+      clearTimeout(feedbackRetire);
+      if (motion.matches) {
+        setFeedback("");
+        return;
+      }
+      feedback.setAttribute("data-retiring", "");
+      feedbackRetire = setTimeout(() => setFeedback(""), changeDuration);
+    }
+    motion.addEventListener("change", () => {
+      if (motion.matches && feedback.hasAttribute("data-retiring")) setFeedback("");
+    });
+    function acceptSnapshot(data, clearFeedback = true) {
+      if (data !== null && !Object.hasOwn(notices, data?.state)) return false;
+
+      const status = data?.state ?? "";
+      const sample = status === "complete" ? data : data?.lastCompleted;
+      state.dataset.state = status;
+      const notice = notices[status] ?? "尚未收到宿主数据。";
+      if (state.textContent !== notice) state.textContent = notice;
+      snapshot.hidden = !sample;
+      round.hidden = status === "complete";
+      for (const metric of metrics) {
+        const key = metric.dataset.metric;
+        const value = sample?.[key];
+        const text = Number.isFinite(value) && value >= 0 ? formats[key](value) : "—";
+        if (metric.textContent !== text) metric.textContent = text;
+      }
+      for (const row of performanceRows) {
+        const value = sample?.[row.querySelector("dd").dataset.metric];
+        row.hidden = !Number.isFinite(value) || value < 0;
+      }
+      const visibleRows = Array.from(performanceRows).filter(row => !row.hidden);
+      performanceDetails.hidden = visibleRows.length === 0;
+      if (!sample) performanceDetails.open = false;
+      performanceToggle.title = visibleRows.map(row => {
+        const [term, value] = row.children;
+        return term.textContent + " " + value.textContent;
+      }).join("\n");
+      if (clearFeedback) {
+        activeRefresh = undefined;
+        refresh.removeAttribute("aria-disabled");
+        setFeedback("");
+      }
+      return true;
+    }
+
+    let sequence = 0;
+    const mcpObservers = [];
+    const subscribeMcp = observer => mcpObservers.push(observer);
+    const pending = new Map();
+    function rpc(method, params) {
+      const id = ++sequence;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(Error("timeout"));
+        }, 8000);
+        pending.set(id, { resolve, reject, timer });
+        parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+      });
+    }
+
+    window.addEventListener("message", event => {
+      if (event.source !== parent || event.data?.jsonrpc !== "2.0") return;
+      const message = event.data;
+      for (const observer of mcpObservers) observer(message);
+      const request = pending.get(message.id);
+      if (!request) return;
+      clearTimeout(request.timer);
+      pending.delete(message.id);
+      if (message.error) request.reject(Error("host"));
+      else request.resolve(message.result);
+    });
+
+    async function initializeMcp(appInfo) {
+      await rpc("ui/initialize", {
+        appInfo, protocolVersion: "2026-01-26", appCapabilities: {},
+      });
+      parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+    }
+
+    async function update(manual = true) {
+      if (!canRefresh() || activeRefresh) return;
+      const current = Symbol();
+      activeRefresh = current;
+      if (manual) {
+        refresh.setAttribute("aria-disabled", "true");
+        setFeedback("正在刷新…");
+      }
+      try {
+        const result = await requestSnapshot();
+
+        if (activeRefresh === current) {
+          if (!acceptSnapshot(result?.structuredContent, false)) throw Error("missing snapshot");
+          if (manual) {
+            setFeedback("已刷新。");
+            feedbackReset = setTimeout(retireFeedback, 3500);
+          }
+        }
+      } catch {
+        if (activeRefresh === current) {
+          setFeedback(snapshot.hidden ? "刷新失败，请重试。" : "刷新失败，仍显示上次数据。");
+        }
+      } finally {
+        if (activeRefresh === current) {
+          activeRefresh = undefined;
+          refresh.removeAttribute("aria-disabled");
+        }
+      }
+    }
+
+    refresh.addEventListener("click", () => void update());
+    let ready = false;
+    let binding = null;
+    const canRefresh = () => ready && binding !== null;
+    const requestSnapshot = async () => {
+      const current = binding;
+      const result = await rpc("tools/call", { name: "refresh_session", arguments: { token: current } });
+      if (current === binding && result?.structuredContent?.state === "unbound") {
+        binding = null;
+        syncRefreshAvailability();
+      }
+      return result;
+    };
+    function syncRefreshAvailability() {
+      refresh.hidden = !ready;
+      refresh.disabled = !canRefresh();
+    }
+
+    subscribeMcp(message => {
+      if (message.method === "ui/notifications/tool-input") {
+        binding = null;
+        acceptSnapshot(null);
+        syncRefreshAvailability();
+      }
+      if (message.method === "ui/notifications/tool-result") {
+        const token = message.params?._meta?.["azhou/refresh_token"];
+        binding = typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+        acceptSnapshot(message.params?.structuredContent);
+        syncRefreshAvailability();
+      }
     });
     if (parent !== window) {
-      parent.postMessage({jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: {
-        appInfo: {name: 'azhou-agent-workbench', version: '0.12.13'},
-        protocolVersion: '2026-01-26', appCapabilities: {},
-      }}, '*');
-      setTimeout(() => { if (!received) status.textContent = '未收到可用的会话数据。'; }, 10000);
-    } else {
-      status.textContent = '请在 Antigravity 中打开工作台。';
+      initializeMcp({ name: "azhou-agent-workbench", version: __PLUGIN_VERSION__ }).then(() => {
+        ready = true;
+        syncRefreshAvailability();
+      }).catch(() => acceptSnapshot({ state: "unavailable" }));
     }
   </script>
 </body>

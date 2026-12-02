@@ -1,0 +1,1 @@
+Azhou artwork © 小亮 (阿舟 / Azhou), CC BY-NC-ND 4.0. The portrait and wallpaper are byte-identical copies of the [approved assets bundled with the Codex panel](../azhou-agent-inspector/ARTWORK.md). The native package embeds them in the Workbench panel.

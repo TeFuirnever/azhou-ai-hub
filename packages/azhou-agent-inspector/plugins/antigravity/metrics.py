@@ -1,4 +1,4 @@
-"""Private, host-event timing state for the experimental Antigravity panel."""
+"""Private, session-scoped timing and usage for the experimental Antigravity panel."""
 from __future__ import annotations
 
 import hashlib
@@ -8,6 +8,9 @@ from pathlib import Path
 import re
 import stat
 import time
+
+import antigravity_usage as usage
+from workbench_performance import performance
 
 try:
     import fcntl
@@ -114,6 +117,22 @@ def _read(descriptor: int) -> dict[str, object]:
     return value
 
 
+def _completed(value: object) -> dict[str, object] | None:
+    if not isinstance(value, dict) or value.get("state") != "complete":
+        return None
+    duration = value.get("durationMs")
+    if type(duration) is not int or not 0 <= duration <= MAX_DURATION_NS // 1_000_000:
+        return None
+    result = {"state": "complete", "durationMs": duration}
+    counts = ("inputTokens", "outputTokens", "cacheReadTokens")
+    rate = value.get("outputTokensPerSecond")
+    if (all(type(value.get(k)) is int and 0 <= value[k] <= usage.MAX_TOKENS for k in counts)
+            and type(rate) in (int, float) and 0 <= rate <= usage.MAX_TOKENS):
+        result.update({k: value[k] for k in (*counts, "outputTokensPerSecond")})
+        result["effectiveTps"] = performance(output=value["outputTokens"], turn_ms=duration)["effectiveTps"]
+    return result
+
+
 def record(payload: object, *, home: Path | None = None) -> None:
     identity = event_identity(payload)
     if identity is None:
@@ -121,29 +140,63 @@ def record(payload: object, *, home: Path | None = None) -> None:
     session, workspace_hash = identity
     event = payload.get("hookEventName")
     invocation = payload.get("invocationNum")
-    if event == "PreInvocation" and (type(invocation) is not int or invocation != 0):
+    if event in {"PreInvocation", "PostInvocation"} and (type(invocation) is not int or invocation < 0):
         return
     if event == "Stop" and (payload.get("fullyIdle") is not True or payload.get("continuationActive") is not False):
         return
-    if event not in {"PreInvocation", "Stop"}:
+    if event not in {"PreInvocation", "PostInvocation", "Stop"}:
         return
     directory = descriptor = None
     try:
         directory, descriptor = _file(home or _state_home(), session, write=True)
         previous = _read(descriptor)
-        if event == "PreInvocation":
+        if event == "PreInvocation" and invocation == 0:
             if previous.get("state") in {"running", "ambiguous"}:
                 result = {"state": "ambiguous"}
             else:
+                wall, mono = time.time_ns(), time.monotonic_ns()
                 result = {"state": "running", "workspace": workspace_hash,
-                          "started_wall_ns": time.time_ns(), "started_mono_ns": time.monotonic_ns()}
+                          "started_wall_ns": wall, "started_mono_ns": mono,
+                          "usage": {"valid": True, "pending": 0, "started_ns": mono,
+                                    "model_ns": 0, "input_tokens": 0, "output_tokens": 0,
+                                    "cache_read_tokens": 0, "completed": 0}}
+        elif event in {"PreInvocation", "PostInvocation"}:
+            if previous.get("state") != "running" or previous.get("workspace") != workspace_hash:
+                return
+            result = previous
+            data = result.get("usage")
+            if not isinstance(data, dict) or data.get("valid") is not True:
+                return
+            if event == "PreInvocation":
+                if data.get("pending") is not None or data.get("completed") != invocation:
+                    data["valid"] = False
+                else:
+                    data["pending"] = invocation
+                    data["started_ns"] = time.monotonic_ns()
+            else:
+                now = time.monotonic_ns()
+                started = data.get("started_ns")
+                counts = usage.invocation_usage(payload, session)
+                if (data.get("pending") != invocation or data.get("completed") != invocation
+                        or type(started) is not int or not 0 <= now - started <= MAX_DURATION_NS
+                        or type(data.get("model_ns")) is not int or not 0 <= data["model_ns"] <= MAX_DURATION_NS
+                        or any(type(data.get(k)) is not int or not 0 <= data[k] <= usage.MAX_TOKENS
+                               for k in ("input_tokens", "output_tokens", "cache_read_tokens"))
+                        or counts is None):
+                    data["valid"] = False
+                else:
+                    data["model_ns"] += now - started
+                    for key, value in counts.items():
+                        data[key] += value
+                    data["completed"] += 1
+                    data["pending"] = None
         else:
             if previous.get("state") == "ambiguous":
                 result = {"state": "unavailable"}
             elif previous.get("state") != "running" or previous.get("workspace") != workspace_hash:
                 return
             elif payload.get("terminationReason") != "NO_TOOL_CALL":
-                result = {"state": "interrupted"}
+                result = {"state": "interrupted", "workspace": workspace_hash}
             else:
                 wall, mono = previous.get("started_wall_ns"), previous.get("started_mono_ns")
                 if type(wall) is not int or type(mono) is not int:
@@ -154,7 +207,25 @@ def record(payload: object, *, home: Path | None = None) -> None:
                     if elapsed < 0 or elapsed > MAX_DURATION_NS or abs(elapsed - wall_elapsed) > MAX_CLOCK_DRIFT_NS:
                         result = {"state": "unavailable"}
                     else:
-                        result = {"state": "complete", "durationMs": round(elapsed / 1_000_000)}
+                        result = {"state": "complete", "workspace": workspace_hash,
+                                  "durationMs": round(elapsed / 1_000_000)}
+                        data = previous.get("usage")
+                        if (isinstance(data, dict) and data.get("valid") is True
+                                and data.get("pending") is None and type(data.get("completed")) is int
+                                and data["completed"] > 0 and type(data.get("model_ns")) is int
+                                and 0 < data["model_ns"] <= MAX_DURATION_NS
+                                and all(type(data.get(k)) is int and 0 <= data[k] <= usage.MAX_TOKENS
+                                        for k in ("input_tokens", "output_tokens", "cache_read_tokens"))):
+                            result.update({"inputTokens": data["input_tokens"], "outputTokens": data["output_tokens"],
+                                           "cacheReadTokens": data["cache_read_tokens"],
+                                           "outputTokensPerSecond": performance(
+                                               output=data["output_tokens"], model_ns=data["model_ns"]
+                                           )["outputTokensPerSecond"]})
+        if (result is not previous and result["state"] in {"running", "interrupted"}
+                and previous.get("workspace") == workspace_hash):
+            prior = _completed(previous if previous.get("state") == "complete" else previous.get("lastCompleted"))
+            if prior is not None:
+                result["lastCompleted"] = prior
         encoded = json.dumps(result, separators=(",", ":")).encode("utf-8")
         os.lseek(descriptor, 0, os.SEEK_SET)
         os.ftruncate(descriptor, 0)
@@ -179,16 +250,22 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
     try:
         directory, descriptor = _file(home or _state_home(), session.lower(), write=False)
         value = _read(descriptor)
-        if value.get("state") == "complete" and type(value.get("durationMs")) is int and 0 <= value["durationMs"] <= MAX_DURATION_NS // 1_000_000:
-            return {"state": "complete", "durationMs": value["durationMs"]}
-        if value.get("state") == "interrupted":
-            return {"state": "interrupted"}
-        if value.get("state") == "running":
+        state = value.get("state")
+        if state == "complete":
+            return _completed(value) or {"state": "unavailable"}
+        if state == "running":
             wall, mono = value.get("started_wall_ns"), value.get("started_mono_ns")
-            if type(wall) is int and type(mono) is int:
-                elapsed = time.monotonic_ns() - mono
-                if 0 <= elapsed <= MAX_DURATION_NS and abs(elapsed - (time.time_ns() - wall)) <= MAX_CLOCK_DRIFT_NS:
-                    return {"state": "running"}
+            if type(wall) is not int or type(mono) is not int:
+                return {"state": "unavailable"}
+            elapsed = time.monotonic_ns() - mono
+            if not 0 <= elapsed <= MAX_DURATION_NS or abs(elapsed - (time.time_ns() - wall)) > MAX_CLOCK_DRIFT_NS:
+                return {"state": "unavailable"}
+        if state in {"running", "interrupted"}:
+            result = {"state": state}
+            prior = _completed(value.get("lastCompleted"))
+            if prior is not None:
+                result["lastCompleted"] = prior
+            return result
     except (OSError, ValueError, TypeError, NotImplementedError, RecursionError):
         pass
     finally:

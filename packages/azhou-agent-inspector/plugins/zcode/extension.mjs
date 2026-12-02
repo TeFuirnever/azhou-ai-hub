@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { snapshot } from "./scripts/lib/collect-core.mjs";
+import { readSessionState } from "./scripts/lib/session.mjs";
+import { performance } from "./workbench-performance.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
 const compactNumbers = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -86,7 +88,7 @@ function measuredContextPercent(composition, sessionId) {
   const used = composition.providerContextTokens;
   const window = composition.model?.contextWindow;
   if (!Number.isSafeInteger(used) || used < 0 || !Number.isSafeInteger(window) || window <= 0) return undefined;
-  return Math.round(1000 * (used / window)) / 10;
+  return performance({ context_used: used, context_window: window }).contextUsagePercent;
 }
 
 export async function activate(ctx) {
@@ -192,6 +194,53 @@ export async function activate(ctx) {
     for (const sessionId of new Set([...completed.keys(), ...estimates.keys()])) show(sessionId);
   });
   let panelArtwork;
+  function readArtwork() {
+    const image = (file) => "data:image/webp;base64," +
+      readFileSync(new URL("./dashboard/" + file, import.meta.url), "base64");
+    return panelArtwork ??= { portrait: image("azhou.webp"), wallpaper: image("wallpaper.webp") };
+  }
+
+  ctx.views.register("session-performance", {
+    entry: "./dashboard/performance.html",
+    tools: {
+      session_performance: {
+        async run(_input, { view }) {
+          const sessionId = view?.sessionId;
+          if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
+          try {
+            const { queryTurn } = await import("./scripts/token-rate.mjs");
+            const prompt = readSessionState(sessionId);
+            const hasPrompt = prompt?.sessionId === sessionId && prompt.source === "prompt-submit";
+            if (hasPrompt || estimates.has(sessionId) || finalRefreshes.has(sessionId)) {
+              const stop = hasPrompt ? prompt.priorStop : null;
+              if (!Number.isFinite(stop?.promptTs) || !Number.isFinite(stop.ts) ||
+                  !Number.isFinite(prompt.promptTs) || stop.ts > prompt.promptTs) return { state: "running" };
+              const previous = queryTurn(sessionId, { composer: true, workbench: {
+                prompt: { ...stop, sessionId, source: "stop" }, through: stop.ts,
+              } });
+              if (!previous.performance || !(previous.turn.lastAt > stop.promptTs)) return { state: "running" };
+              return { state: "running", lastCompleted: { state: "complete", ...previous.performance } };
+            }
+            const summary = queryTurn(sessionId, { composer: true, workbench: { prompt } });
+            const sample = summary.performance;
+            if (!sample) return { state: "empty" };
+            return { state: "complete", ...sample, contextUsagePercent: contextFor(sessionId) };
+          } catch (error) {
+            ctx.log.warn("Could not read session performance", error);
+            return { state: "unavailable" };
+          }
+        },
+      },
+      artwork: { run: readArtwork },
+      open_dashboard: {
+        async run(_input, { view }) {
+          const sessionId = view?.sessionId;
+          if (sessionId) await ctx.views.open("dashboard", { sessionId });
+          return { opened: Boolean(sessionId) };
+        },
+      },
+    },
+  });
   ctx.views.register("dashboard", {
     entry: "./dashboard/index.html",
     tools: {
@@ -219,14 +268,13 @@ export async function activate(ctx) {
         },
       },
       metrics: { run: () => snapshot({}) },
-      artwork: {
-        run() {
-          const image = (file) => "data:image/webp;base64," +
-            readFileSync(new URL("./dashboard/" + file, import.meta.url), "base64");
-          return panelArtwork ??= { portrait: image("azhou.webp"), wallpaper: image("wallpaper.webp") };
-        },
-      },
+      artwork: { run: readArtwork },
     },
+  });
+  ctx.commands.register("open-performance", ({ scope }) => {
+    if (scope.kind === "session") return ctx.views.open("session-performance", { sessionId: scope.sessionId });
+    const target = scope.kind === "workspace" ? { workspace: scope.workspace } : "app";
+    return ctx.views.open("dashboard", target);
   });
   ctx.commands.register("open-dashboard", ({ scope }) => {
     const target = scope.kind === "session" ? { sessionId: scope.sessionId }

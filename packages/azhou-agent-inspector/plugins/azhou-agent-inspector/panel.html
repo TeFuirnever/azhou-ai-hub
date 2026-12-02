@@ -30,7 +30,7 @@
       background-color: var(--background);
       background-image:
         linear-gradient(110deg, var(--scrim-start), var(--scrim-end)),
-        url("data:image/webp;base64,__WALLPAPER__");
+        var(--panel-wallpaper, url("data:image/webp;base64,__WALLPAPER__"));
       background-position: center, 72% center;
       background-size: cover;
       background-repeat: no-repeat;
@@ -150,6 +150,7 @@
         <img alt="" width="40" height="40" src="data:image/webp;base64,__ART__">
         <h1>阿舟 Agent 工作台</h1>
       </div>
+      <button type="button" id="open-dashboard" hidden>会话仪表盘</button>
       <button type="button" id="refresh" aria-label="刷新会话数据" hidden>刷新</button>
     </header>
     <p id="state" class="status" role="status">正在读取当前会话…</p>
@@ -164,6 +165,10 @@
         <summary id="performance">性能详情</summary>
         <dl class="details">
           <div><dt>首个 token 等待</dt><dd data-metric="ttftMs"></dd></div>
+          <div><dt>模型调用均速（含等待）</dt><dd data-metric="outputTokensPerSecond"></dd></div>
+          <div><dt>生成区段均速</dt><dd data-metric="generationTps"></dd></div>
+          <div><dt>输入 Token（宿主记录）</dt><dd data-metric="inputTokens"></dd></div>
+          <div><dt>缓存读取 Token</dt><dd data-metric="cacheReadTokens"></dd></div>
           <div><dt>缓存命中</dt><dd data-metric="cacheHitPercent"></dd></div>
           <div><dt>Context 占用</dt><dd data-metric="contextUsagePercent"></dd></div>
           <div><dt>输出 tokens</dt><dd data-metric="outputTokens"></dd></div>
@@ -204,6 +209,10 @@
     const formats = {
       durationMs: seconds,
       effectiveTps: value => number.format(value) + " tok/s",
+      outputTokensPerSecond: value => number.format(value) + " tok/s",
+      generationTps: value => number.format(value) + " tok/s",
+      inputTokens: value => number.format(value),
+      cacheReadTokens: value => number.format(value),
       ttftMs: seconds,
       cacheHitPercent: value => number.format(value) + "%",
       contextUsagePercent: value => number.format(value) + "%",
@@ -214,7 +223,6 @@
 
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const changeDuration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-change")) || 160;
-    let revision = 0;
     let activeRefresh;
     let feedbackReset;
     let feedbackRetire;
@@ -239,7 +247,6 @@
     function acceptSnapshot(data, clearFeedback = true) {
       if (data !== null && !Object.hasOwn(notices, data?.state)) return false;
 
-      revision += 1;
       const status = data?.state ?? "";
       const sample = status === "complete" ? data : data?.lastCompleted;
       state.dataset.state = status;
@@ -250,14 +257,16 @@
       for (const metric of metrics) {
         const key = metric.dataset.metric;
         const value = sample?.[key];
-        const text = Number.isFinite(value) ? formats[key](value) : "—";
+        const text = Number.isFinite(value) && value >= 0 ? formats[key](value) : "—";
         if (metric.textContent !== text) metric.textContent = text;
       }
       for (const row of performanceRows) {
-        row.hidden = !Number.isFinite(sample?.[row.querySelector("dd").dataset.metric]);
+        const value = sample?.[row.querySelector("dd").dataset.metric];
+        row.hidden = !Number.isFinite(value) || value < 0;
       }
       const visibleRows = Array.from(performanceRows).filter(row => !row.hidden);
       performanceDetails.hidden = visibleRows.length === 0;
+      if (!sample) performanceDetails.open = false;
       performanceToggle.title = visibleRows.map(row => {
         const [term, value] = row.children;
         return term.textContent + " " + value.textContent;
@@ -271,13 +280,8 @@
     }
 
     let sequence = 0;
-    let ready = false;
-    const canRefresh = () => ready || typeof window.openai?.callTool === "function";
-    function syncRefreshAvailability() {
-      refresh.hidden = !canRefresh();
-      if (refresh.hidden && !revision) state.textContent = "在 Codex 中打开工作台，即可查看会话数据。";
-    }
-
+    const mcpObservers = [];
+    const subscribeMcp = observer => mcpObservers.push(observer);
     const pending = new Map();
     function rpc(method, params) {
       const id = ++sequence;
@@ -294,9 +298,7 @@
     window.addEventListener("message", event => {
       if (event.source !== parent || event.data?.jsonrpc !== "2.0") return;
       const message = event.data;
-      if (message.method === "ui/notifications/tool-result") {
-        acceptSnapshot(message.params?.structuredContent);
-      }
+      for (const observer of mcpObservers) observer(message);
       const request = pending.get(message.id);
       if (!request) return;
       clearTimeout(request.timer);
@@ -305,26 +307,30 @@
       else request.resolve(message.result);
     });
 
-    window.addEventListener("openai:set_globals", event => {
-      acceptSnapshot(event.detail?.globals?.toolOutput);
-      syncRefreshAvailability();
-    });
+    async function initializeMcp(appInfo) {
+      await rpc("ui/initialize", {
+        appInfo, protocolVersion: "2026-01-26", appCapabilities: {},
+      });
+      parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+    }
 
-    async function update() {
+    async function update(manual = true) {
       if (!canRefresh() || activeRefresh) return;
       const current = Symbol();
       activeRefresh = current;
-      refresh.setAttribute("aria-disabled", "true");
-      setFeedback("正在刷新…");
+      if (manual) {
+        refresh.setAttribute("aria-disabled", "true");
+        setFeedback("正在刷新…");
+      }
       try {
-        let result;
-        if (ready) result = await rpc("tools/call", { name: "session_performance", arguments: {} });
-        else result = await window.openai.callTool("session_performance", {});
+        const result = await requestSnapshot();
 
         if (activeRefresh === current) {
           if (!acceptSnapshot(result?.structuredContent, false)) throw Error("missing snapshot");
-          setFeedback("已刷新。");
-          feedbackReset = setTimeout(retireFeedback, 3500);
+          if (manual) {
+            setFeedback("已刷新。");
+            feedbackReset = setTimeout(retireFeedback, 3500);
+          }
         }
       } catch {
         if (activeRefresh === current) {
@@ -338,18 +344,54 @@
       }
     }
 
-    refresh.addEventListener("click", update);
+    refresh.addEventListener("click", () => void update());
+    let ready = false;
+    let waitingForTool = false;
+    const hasTransport = () => ready || typeof window.openai?.callTool === "function";
+    const canRefresh = () => hasTransport() && !waitingForTool;
+    const requestSnapshot = () => ready
+      ? rpc("tools/call", { name: "session_performance", arguments: {} })
+      : window.openai.callTool("session_performance", {});
+
+    function syncRefreshAvailability() {
+      refresh.hidden = !hasTransport();
+      refresh.disabled = waitingForTool;
+      if (refresh.hidden && !state.hasAttribute("data-state")) {
+        state.textContent = "在 Codex 中打开工作台，即可查看会话数据。";
+      }
+    }
+
+    subscribeMcp(message => {
+      if (message.method === "ui/notifications/tool-input") {
+        waitingForTool = true;
+        acceptSnapshot(null);
+        syncRefreshAvailability();
+      }
+      if (message.method === "ui/notifications/tool-result") {
+        if (!acceptSnapshot(message.params?.structuredContent) && waitingForTool) {
+          acceptSnapshot({ state: "unavailable" });
+        }
+        waitingForTool = false;
+        syncRefreshAvailability();
+      }
+    });
+
+    window.addEventListener("openai:set_globals", event => {
+      const globals = event.detail?.globals ?? {};
+      if (Object.hasOwn(globals, "toolInput") || globals.toolOutput === null) {
+        waitingForTool = true;
+        acceptSnapshot(null);
+      }
+      if (globals.toolOutput != null && acceptSnapshot(globals.toolOutput)) waitingForTool = false;
+      syncRefreshAvailability();
+    });
+
     acceptSnapshot(window.openai?.toolOutput);
     if (canRefresh()) syncRefreshAvailability();
     if (parent !== window) {
-      rpc("ui/initialize", {
-        appInfo: { name: "azhou-agent-inspector", version: __PLUGIN_VERSION__ },
-        protocolVersion: "2026-01-26",
-        appCapabilities: {},
-      }).then(() => {
+      initializeMcp({ name: "azhou-agent-inspector", version: __PLUGIN_VERSION__ }).then(() => {
         ready = true;
         syncRefreshAvailability();
-        parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
       }).catch(syncRefreshAvailability);
     } else {
       syncRefreshAvailability();
