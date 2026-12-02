@@ -128,6 +128,20 @@ function windowOf(stop) {
   return { submittedAt: stop.submittedAt, ts: stop.ts };
 }
 
+function turnAfterLocalStop(local, sid, cwd) {
+  if (local?.source !== "stop" || local.sessionId !== sid || !cwd || local.cwd !== cwd) return local;
+  const global = readGlobalState();
+  if (global?.source !== "prompt-submit" || global.sessionId !== sid || global.cwd !== cwd ||
+      !Number.isFinite(global.promptTs) || global.promptTs <= local.ts || global.promptTs > global.ts) return local;
+  const before = global.promptTs;
+  const pending = [local, local.pendingStop].find(stop => validStop(stop, before));
+  return {
+    ...global,
+    priorStop: validStop(local.priorStop, before) ? windowOf(local.priorStop) : undefined,
+    pendingStop: pending ? windowOf(pending) : undefined,
+  };
+}
+
 export function verifiedSubmitAt(state) {
   if (state?.source === "prompt-submit" && Number.isFinite(state.promptTs)) return state.promptTs;
   if (state?.source === "stop" && Number.isFinite(state.submittedAt) && state.submittedAt < state.ts) return state.submittedAt;
@@ -209,9 +223,10 @@ export function recordStop(sid, cwd) {
   const file = sessionStateFile(sid);
   try {
     withStateWriter(file, () => {
-      const prev = readSessionState(sid);
+      const local = readSessionState(sid);
+      const workspace = cwd || local?.cwd || null;
+      const prev = turnAfterLocalStop(local, sid, workspace);
       if (prev?.ts > now) return;
-      const workspace = cwd || prev?.cwd || null;
       const matching = prev?.sessionId === sid && (prev.cwd ?? null) === workspace;
       if (matching && prev.source === "stop" && validStop(prev, now)) return;
       const next = { sessionId: sid, cwd: workspace, ts: now, source: "stop" };
@@ -260,9 +275,11 @@ export function resolveSessionIdByCwd(db, cwd) {
   }
 }
 
-export function readTurnState(sid) {
-  const local = readSessionState(sid);
-  if (local && (!local.sessionId || local.sessionId === sid)) return local;
+export function readTurnState(sid, { strict = false } = {}) {
+  const local = readSessionState(sid, { strict });
+  if (local && local.sessionId === sid) return turnAfterLocalStop(local, sid, local.cwd);
+  if (strict) return null;
+  if (local && !local.sessionId) return local;
   const global = readGlobalState();
   return global?.sessionId === sid ? global : null;
 }

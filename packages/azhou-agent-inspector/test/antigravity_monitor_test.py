@@ -322,6 +322,58 @@ class AntigravityTimingTest(unittest.TestCase):
         self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
         self.start()
         self.stop()
+        self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])
+
+    def test_idle_stop_retires_unmeasurable_turn_and_fences_delayed_opening(self):
+        second = 1_000_000_000
+        for missing_at_start in (True, False):
+            with self.subTest(missing_at_start=missing_at_start):
+                self.boot_marker.return_value = None if missing_at_start else "a" * 64
+                with mock.patch.object(metrics.time, "monotonic_ns", return_value=10 * second):
+                    self.start()
+                self.boot_marker.return_value = "a" * 64 if missing_at_start else None
+                if not missing_at_start:
+                    with mock.patch.object(metrics.time, "monotonic_ns", return_value=9 * second):
+                        self.stop()
+                    self.boot_marker.return_value = "a" * 64
+                    with mock.patch.object(metrics.time, "monotonic_ns", return_value=11 * second):
+                        self.assertEqual({"state": "running"}, metrics.snapshot(SESSION, home=self.home))
+                    self.boot_marker.return_value = None
+                with mock.patch.object(metrics.time, "monotonic_ns", return_value=12 * second):
+                    self.stop()
+                self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+                self.boot_marker.return_value = "a" * 64
+                with mock.patch.object(metrics.time, "monotonic_ns", return_value=9 * second):
+                    self.start()
+                self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+                with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[13 * second, 15 * second]):
+                    self.start()
+                    self.stop()
+                self.assertEqual({"state": "complete", "durationMs": 2000}, metrics.snapshot(SESSION, home=self.home))
+                next((self.home / ".cache").rglob("*.json")).unlink()
+
+    def test_transient_missing_marker_does_not_erase_active_timing(self):
+        second = 1_000_000_000
+        with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[10 * second, 11 * second, 12 * second]):
+            self.start()
+            self.boot_marker.return_value = None
+            with mock.patch.object(metrics.usage, "invocation_usage") as observe:
+                metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
+                observe.assert_not_called()
+            self.boot_marker.return_value = "a" * 64
+            self.stop()
+        self.assertEqual({"state": "complete", "durationMs": 2000}, metrics.snapshot(SESSION, home=self.home))
+
+    def test_idle_stop_retires_legacy_ambiguous_state_without_inheriting_metrics(self):
+        self.start()
+        path = next((self.home / ".cache").rglob("*.json"))
+        legacy = {"state": "ambiguous", "lastCompleted": {"state": "complete", "durationMs": 123}}
+        path.write_text(json.dumps(legacy))
+        self.stop(fullyIdle=False)
+        self.assertEqual(legacy, json.loads(path.read_text()))
+        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
+        self.stop()
+        self.assertEqual({"state": "unavailable"}, metrics.snapshot(SESSION, home=self.home))
         self.start()
         self.stop()
         self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])

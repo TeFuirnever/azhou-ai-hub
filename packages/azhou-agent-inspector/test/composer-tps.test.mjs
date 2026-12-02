@@ -782,6 +782,48 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   })).focusedSession;
   assert.equal(stoppedHistory.turn.totalOutput, 84);
 
+  const racedSubmitSid = "sess-global-submit-after-local-stop";
+  const oldSubmitAt = now - 8400;
+  const oldStopAt = now - 7600;
+  const newSubmitAt = now - 7000;
+  runHookAt(submitHook, oldSubmitAt, racedSubmitSid);
+  addRequest.run(racedSubmitSid, 37, now - 8200, now - 7900, 100, "old-local-turn");
+  setLogicalId.run("old-local-request", racedSubmitSid, now - 7900);
+  addTurnUsage.run(racedSubmitSid, "old-local-turn", 37, 100, 0, 100, 1, now - 7800);
+  runHookAt(stopHook, oldStopAt, racedSubmitSid);
+  const oldPanel = await panelRead(racedSubmitSid);
+  assert.equal(oldPanel.durationMs, 800);
+  const globalSubmit = { sessionId: racedSubmitSid, cwd: root, source: "prompt-submit", ts: newSubmitAt, promptTs: newSubmitAt };
+  for (const mismatched of [{ ...globalSubmit, cwd: app }, { ...globalSubmit, sessionId: "other-session" }]) {
+    writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify(mismatched));
+    assert.deepEqual(await panelRead(racedSubmitSid), oldPanel);
+  }
+  writeFileSync(process.env.TPS_MONITOR_STATE_FILE, JSON.stringify(globalSubmit));
+  await streamAt(now - 6800, racedSubmitSid, "new-global-request");
+  assert.match(current.tooltips.get(racedSubmitSid), /本轮等待请求完成/);
+  const racedHistory = (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: racedSubmitSid },
+  })).focusedSession;
+  assert.equal(racedHistory.turn, null);
+  const cliAfterRacedSubmit = JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--current", "--json"], {
+    env: { ...process.env, ZCODE_SESSION_ID: racedSubmitSid },
+  }));
+  assert.equal(cliAfterRacedSubmit.noCurrentTurnData, true);
+  const runningGlobal = await panelRead(racedSubmitSid);
+  assert.equal(runningGlobal.state, "running");
+  assert.equal(runningGlobal.lastCompleted.outputTokens, 37);
+  assert.equal(runningGlobal.lastCompleted.durationMs, 800);
+  addRequest.run(racedSubmitSid, 75, now - 6700, now - 5900, 100, "new-global-turn");
+  setLogicalId.run("new-native-request", racedSubmitSid, now - 5900);
+  addTurnUsage.run(racedSubmitSid, "new-global-turn", 75, 100, 0, 100, 1, now - 5800);
+  runHookAt(stopHook, now - 5700, racedSubmitSid);
+  const recoveredStop = readSessionState(racedSubmitSid);
+  assert.equal(recoveredStop.submittedAt, newSubmitAt);
+  assert.deepEqual(recoveredStop.pendingStop, { submittedAt: oldSubmitAt, ts: oldStopAt });
+  const recoveredPanel = await panelRead(racedSubmitSid);
+  assert.equal(recoveredPanel.outputTokens, 75);
+  assert.equal(recoveredPanel.durationMs, 1300);
+
   const newerSid = "sess-measured-submit";
   const earlierStreamClock = t.mock.method(Date, "now", () => now - 20);
   try {

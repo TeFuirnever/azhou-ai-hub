@@ -237,10 +237,10 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
         previous = _read(descriptor, allow_empty=opening)
         active = previous.get("state") in {"running", "ambiguous"}
         previous_boot = previous.get("boot")
-        known_boots = (boot is not None and isinstance(previous_boot, str)
-                       and BOOT_MARKER.fullmatch(previous_boot))
-        same_boot = known_boots and previous_boot == boot
-        if active and known_boots and not same_boot:
+        known_previous_boot = isinstance(previous_boot, str) and BOOT_MARKER.fullmatch(previous_boot)
+        same_boot = known_previous_boot and previous_boot == boot
+        same_workspace = previous.get("workspace") == workspace_hash
+        if active and boot is not None and known_previous_boot and not same_boot:
             if not opening:
                 return
             active = False
@@ -250,7 +250,8 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
         started = previous.get("started_mono_ns")
         ordered = active and same_boot and type(started) is int
         invocation_start = previous.get("invocation_started_ns")
-        if ordered and (now < started or (type(invocation_start) is int and now < invocation_start)):
+        if active and known_previous_boot and (same_boot or boot is None) and any(
+                type(value) is int and now < value for value in (started, invocation_start)):
             return
         if opening:
             result = {"state": "ambiguous", "workspace": workspace_hash}
@@ -258,12 +259,11 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                 result.update(boot=boot, started_mono_ns=now)
                 if not active:
                     result.update(state="running", invocation=0, invocation_started_ns=now)
-        elif not active or previous.get("workspace") != workspace_hash:
+        elif not active or not (same_workspace or (
+                event == "Stop" and previous.get("state") == "ambiguous" and previous.get("workspace") is None)):
             return
-        elif not ordered:
-            result = {"state": "ambiguous", "workspace": workspace_hash}
         elif event in {"PreInvocation", "PostInvocation"}:
-            if previous.get("state") != "running":
+            if not ordered or previous.get("state") != "running":
                 return
             result = previous
             if event == "PreInvocation":
@@ -278,8 +278,8 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                     return
                 previous = result
         else:
-            elapsed = now - started
-            if previous.get("state") == "ambiguous":
+            elapsed = now - started if ordered else None
+            if not same_workspace or elapsed is None or previous.get("state") == "ambiguous":
                 result = {"state": "unavailable", "workspace": workspace_hash}
             elif payload.get("terminationReason") != "NO_TOOL_CALL":
                 result = {"state": "interrupted", "workspace": workspace_hash}
@@ -300,9 +300,14 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                                    "outputTokensPerSecond": performance(
                                        output=data["output_tokens"], model_ns=data["model_ns"]
                                    )["outputTokensPerSecond"]})
-            result.update(boot=boot, finished_mono_ns=now)
+            if boot is not None:
+                result.update(boot=boot, finished_mono_ns=now)
+            elif same_workspace and known_previous_boot:
+                fence = max((value for value in (started, invocation_start) if type(value) is int), default=None)
+                if fence is not None:
+                    result.update(boot=previous_boot, finished_mono_ns=fence)
         if (result is not previous and result["state"] != "complete"
-                and previous.get("workspace") == workspace_hash):
+                and same_workspace):
             prior = _completed(previous if previous.get("state") == "complete" else previous.get("lastCompleted"))
             if prior is not None:
                 result["lastCompleted"] = prior
@@ -336,7 +341,7 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
             if completed is None:
                 raise OSError("invalid completed state")
             return completed
-        prior = _completed(value.get("lastCompleted"))
+        prior = _completed(value.get("lastCompleted")) if value.get("workspace") is not None else None
         if state == "running":
             mono = value.get("started_mono_ns")
             if type(mono) is not int and prior is None:

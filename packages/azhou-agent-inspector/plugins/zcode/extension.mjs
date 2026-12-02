@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { snapshot } from "./scripts/lib/collect-core.mjs";
-import { readSessionState, readTurnState, timingWindows, turnCutoff, verifiedSubmitAt } from "./scripts/lib/session.mjs";
+import { readTurnState, timingWindows, turnCutoff, verifiedSubmitAt } from "./scripts/lib/session.mjs";
 import { performance } from "./workbench-performance.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
@@ -279,8 +279,7 @@ export async function activate(ctx) {
           if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
           try {
             const { queryTurn, queryObservedTerminal } = await import("./scripts/token-rate.mjs");
-            const local = readSessionState(sessionId, { strict: true });
-            const record = local?.sessionId === sessionId ? local : null;
+            const record = readTurnState(sessionId, { strict: true });
             const { stopped, submitted, observed, streaming, cutoff, terminal } =
               sessionActivity(queryObservedTerminal, sessionId, record);
             const interrupted = terminal && terminal.status !== "completed";
