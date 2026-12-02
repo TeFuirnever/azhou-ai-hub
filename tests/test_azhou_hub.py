@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -2504,6 +2505,18 @@ class AzhouHubCliTest(unittest.TestCase):
                     azhou_hub._print_lifecycle("migrate", payload, target)
                 self.assertIn(backups[0].name, output.getvalue())
                 self.assertIn("inspect the destination and retained backup", output.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits")
+    def test_managed_setup_enforces_private_receipt_directory_permissions(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _, target, receipt = self._managed_fixture(directory, mode="copy")
+            for private_dir in (
+                target / ".azhou",
+                target / ".azhou" / "hub",
+                target / ".azhou" / "hub" / "receipts",
+            ):
+                self.assertEqual(0o700, stat.S_IMODE(private_dir.stat().st_mode), private_dir)
+            self.assertEqual(0o600, stat.S_IMODE(receipt.stat().st_mode), receipt)
 
 
 if __name__ == "__main__":
