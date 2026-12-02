@@ -157,8 +157,15 @@ export async function activate(ctx) {
       const stream = estimates.get(sessionId);
       const activity = turnActivity(readTurnState(sessionId), stream ?? refresh?.stream);
       if (stream) current = activity.streaming;
-      const summary = { ...queryTurn(sessionId, { current, cutoff: activity.cutoff, composer: true }), current };
-      if (refresh && summary.turn) {
+      const afterStop = refresh?.afterStop;
+      const needsFinalBoundary = refresh && !refresh.stream && (afterStop != null || activity.cutoff == null);
+      const result = queryTurn(sessionId, { current: current && !needsFinalBoundary, cutoff: activity.cutoff, composer: true });
+      if (needsFinalBoundary && result.turn) {
+        current = afterStop != null && result.turn.lastAt > afterStop &&
+          (activity.cutoff == null || result.turn.lastAt >= activity.cutoff);
+      }
+      const summary = { ...result, current };
+      if (refresh && summary.current && summary.turn) {
         if (refresh.turnId && refresh.turnId !== summary.turnId) {
           finalRefreshes.delete(sessionId);
           return;
@@ -177,7 +184,7 @@ export async function activate(ctx) {
   async function reconcileFinalStats(sessionId, refresh, attempt = 0) {
     const summary = await refreshStats(sessionId, true, refresh);
     if (finalRefreshes.get(sessionId) !== refresh) return;
-    const verified = summary?.turn?.totalMs != null && !summary.turn.totalMsEstimated;
+    const verified = summary?.current && summary.turn?.totalMs != null && !summary.turn.totalMsEstimated;
     if (verified || attempt === retryDelays.length) {
       finalRefreshes.delete(sessionId);
       return;
@@ -238,8 +245,10 @@ export async function activate(ctx) {
             if (running && before == null) return { state: "running" };
             const windows = timingWindows(record);
             const summary = queryTurn(sessionId, { workbench: { windows, before } });
-            const awaitingCurrent = stopped && cutoff != null &&
-              (!summary.turn || summary.turn.completedAt < cutoff);
+            const afterStop = finalRefreshes.get(sessionId)?.afterStop;
+            const awaitingCurrent = (stopped && cutoff != null &&
+              (!summary.turn || summary.turn.completedAt < cutoff)) ||
+              (afterStop != null && (!summary.turn || summary.turn.completedAt <= afterStop));
             if (!summary.performance) {
               return { state: running ? "running" : awaitingCurrent || windows.length ? "unavailable" : "empty" };
             }
@@ -277,7 +286,8 @@ export async function activate(ctx) {
             const estimate = saved?.current === false ? null : estimates.get(session.sessionId)?.rate;
             const requestRate = estimate ?? completed.get(session.sessionId)?.rate;
             const turn = saved ? saved.turn : session.turn;
-            return { ...session, turn, composerTurn: Boolean(saved), requestRate, requestRateEstimated: estimate != null };
+            return { ...session, turn, composerTurn: Boolean(saved), turnCurrent: saved?.current,
+              requestRate, requestRateEstimated: estimate != null };
           };
           const focusedSession = data.focusedSession && withLiveRate(data.focusedSession);
           const contextUsagePercent = focusedSession ? contextFor(focusedSessionId) : undefined;
@@ -341,7 +351,9 @@ export async function activate(ctx) {
         ctx.log.warn("Could not save completed token rate", error);
       }
     }
-    const refresh = { stream: previous };
+    const record = previous ? null : readTurnState(sessionId);
+    const afterStop = record?.source === "stop" && Number.isFinite(record.ts) ? record.ts : null;
+    const refresh = { stream: previous, afterStop };
     finalRefreshes.set(sessionId, refresh);
     return reconcileFinalStats(sessionId, refresh);
   });

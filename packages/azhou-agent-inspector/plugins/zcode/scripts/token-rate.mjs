@@ -267,7 +267,8 @@ function queryWorkbenchTurn(db, sid, { windows = [], before }) {
   const turn = { id: rollup.turn_id, completedAt: rollup.completed_at };
   const rowsBefore = before == null || rows.every(row => Number.isFinite(row.completed_at) && row.completed_at < before);
   const matchedRequests = rowsBefore && requestsMatchTurn(rows, rollup);
-  const durationMs = modelScope && windows.length ? measuredTurnDuration(db, sid, rollup, rows, windows) : null;
+  const durationMs = modelScope && windows.length && (Number.isFinite(rollup.started_at) || matchedRequests)
+    ? measuredTurnDuration(db, sid, rollup, rows, windows) : null;
   const outputTokens = recordedTotal([rollup], "output_tokens");
   return { turn, matchedRequests, reasoningTokens: recordedTotal([rollup], "reasoning_tokens"), performance: {
     durationMs,

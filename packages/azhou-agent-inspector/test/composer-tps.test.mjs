@@ -46,6 +46,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addRequest.run("sess-a", 83, now - 5400, now - 5368, 750, "turn-1");
   db.prepare("UPDATE model_usage SET cache_read_input_tokens = 50 WHERE session_id = ?").run("sess-a");
   addRequest.run("sess-a", 15, now - 5000, now - 4974, 350, "turn-1");
+  setLogicalId.run("first-request", "sess-a", now - 5368);
+  setLogicalId.run("second-request", "sess-a", now - 4974);
   addTurnUsage.run("sess-a", "turn-1", 98, 200, 50, 750, 2, now - 4900);
 
   Object.defineProperty(process, "resourcesPath", { value: root, configurable: true });
@@ -230,7 +232,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     priorStop: { submittedAt: now - 6200, ts: now - 4800 },
   }));
   addMessage.run("sess-a", JSON.stringify({ role: "user" }));
-  await current.generate("sess-a", "streaming", 42.1, "request-1");
+  const streamClock = t.mock.method(Date, "now", () => now - 1600);
+  try {
+    await current.generate("sess-a", "streaming", 42.1, "request-1");
+  } finally {
+    streamClock.mock.restore();
+  }
   assert.equal((await panelRead("sess-a")).state, "running");
   assert.equal(current.display.get("sess-a"), "42.1 tok/s");
   assert.match(current.tooltips.get("sess-a"), /^42\.1 tok\/s · 流式估算/);
@@ -252,8 +259,6 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(pending.effectiveTps, undefined);
   assert.equal(pending.lastCompleted.outputTokens, 98);
   assert.equal(pending.lastCompleted.durationMs, 1400);
-  await current.generate("sess-a", "final", 39.8, "request-2");
-  assert.equal((await panelRead("sess-a")).lastCompleted.outputTokens, 98);
   addTurnUsage.run("sess-a", "turn-2", 1720, 200, null, 900, 2, now - 200);
   db.prepare("UPDATE turn_usage SET reasoning_tokens = NULL WHERE session_id = ? AND turn_id = ?")
     .run("sess-a", "turn-2");
@@ -261,6 +266,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(aggregateFirst.state, "complete");
   assert.equal(aggregateFirst.outputTokens, 1720);
   assert.equal(aggregateFirst.requests, 2);
+  assert.equal(aggregateFirst.durationMs, null);
+  assert.equal(aggregateFirst.effectiveTps, null);
   assert.equal(aggregateFirst.generationTps, null);
   assert.equal(queryTurn("sess-a", { composer: true }).turn.totalMsEstimated, true);
   addRequest.run("sess-a", 20, now - 540, now - 340, 100, "turn-2");
@@ -307,6 +314,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(afterStop.focusedSession.turn.tokPerSec, 4300);
   const sessionStart = fileURLToPath(new URL("../plugins/zcode/hooks/session-start.mjs", import.meta.url));
   execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
+  assert.deepEqual(readSessionState("sess-a").priorStop, { submittedAt: promptTs, ts: now - 100 });
   assert.deepEqual(await panelRead("sess-a"), measured);
   addTurnUsage.run("sess-a", "turn-without-stop", 80, 120, 30, 200, 1, now - 50);
   execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
@@ -370,6 +378,40 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const exact = queryTurn("sess-measured-submit", { composer: true }).turn;
   assert.equal(exact.totalMs, 5000);
   assert.equal(exact.totalMsEstimated, false);
+
+  const finalOnlySid = "sess-final-only";
+  runHookAt(submitHook, now - 6000, finalOnlySid);
+  addRequest.run(finalOnlySid, 40, now - 5600, now - 5000, 100, "final-a");
+  setLogicalId.run("native-final-a", finalOnlySid, now - 5000);
+  addTurnUsage.run(finalOnlySid, "final-a", 40, 100, 0, 100, 1, now - 4800);
+  runHookAt(stopHook, now - 4500, finalOnlySid);
+  assert.equal((await panelRead(finalOnlySid)).durationMs, 1500);
+  await current.generate(finalOnlySid, "final", 40, "callback-b");
+  assert.match(current.tooltips.get(finalOnlySid), /最近一轮 1 段.*\n.*总用时 1\.5 秒/);
+  const finalHistory = async () =>
+    (await dashboard.tools.sessions.run({}, { view: { sessionId: finalOnlySid } })).focusedSession;
+  const previousFinal = await finalHistory();
+  assert.equal(previousFinal.turnCurrent, false);
+  assert.equal(previousFinal.turn.totalOutput, 40);
+  const awaitingFinal = await panelRead(finalOnlySid);
+  assert.equal(awaitingFinal.state, "unavailable");
+  assert.equal(awaitingFinal.lastCompleted.outputTokens, 40);
+
+  addRequest.run(finalOnlySid, 100, now - 1800, now - 1000, 200, "final-b");
+  setLogicalId.run("native-final-b", finalOnlySid, now - 1000);
+  addTurnUsage.run(finalOnlySid, "final-b", 100, 100, 0, 200, 1, now - 800);
+  const newFinal = await panelRead(finalOnlySid);
+  assert.equal(newFinal.state, "complete");
+  assert.equal(newFinal.outputTokens, 100);
+  assert.equal(newFinal.durationMs, null);
+  for (let attempt = 0; attempt < 100 && !current.tooltips.get(finalOnlySid).includes("本轮 1 段"); attempt++) {
+    await delay(25);
+  }
+  assert.match(current.tooltips.get(finalOnlySid), /本轮 1 段.*\n.*总用时 ≈1\.0 秒/);
+  const settledFinal = await finalHistory();
+  assert.equal(settledFinal.turnCurrent, true);
+  assert.equal(settledFinal.turn.totalOutput, 100);
+  assert.equal(settledFinal.turn.totalMsEstimated, true);
 
   const newerSid = "sess-measured-submit";
   const earlierStreamClock = t.mock.method(Date, "now", () => now - 20);
@@ -467,6 +509,27 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(readSessionState(overlapSid).priorStop, undefined);
   }
 
+  const partialOverlapSid = "sess-overlap-late-row";
+  runHookAt(submitHook, now - 2500, partialOverlapSid);
+  addRequest.run(partialOverlapSid, 60, now - 1400, now - 1000, 200, "late-overlap");
+  setLogicalId.run("later-committed-first", partialOverlapSid, now - 1000);
+  addTurnUsage.run(partialOverlapSid, "late-overlap", 100, 200, 0, 200, 2, now - 800);
+  runHookAt(stopHook, now - 500, partialOverlapSid);
+  const partialOverlap = await panelRead(partialOverlapSid);
+  assert.equal(partialOverlap.outputTokens, 100);
+  assert.equal(partialOverlap.durationMs, null);
+  assert.equal(partialOverlap.effectiveTps, null);
+  assert.equal(queryTurn(partialOverlapSid).turn.totalMsEstimated, true);
+  runHookAt(sessionStart, now, partialOverlapSid);
+  assert.equal(readSessionState(partialOverlapSid).priorStop, undefined);
+  addRequest.run(partialOverlapSid, 40, now - 2400, now - 2000, 200, "late-overlap");
+  setLogicalId.run("earlier-committed-last", partialOverlapSid, now - 2000);
+  const completeOverlap = await panelRead(partialOverlapSid);
+  assert.equal(completeOverlap.outputTokens, 100);
+  assert.equal(completeOverlap.generationTps, 125);
+  assert.equal(completeOverlap.durationMs, null);
+  assert.equal(completeOverlap.effectiveTps, null);
+
   const waitingSid = "sess-waiting";
   addRequest.run(waitingSid, 99, now - 1_214_000, now - 1_213_000, 100, "old-turn");
   addTurnUsage.run(waitingSid, "old-turn", 99, 100, 0, 100, 1, now - 1_212_000);
@@ -527,8 +590,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const lateSid = "sess-late";
   addRequest.run(lateSid, 20, now - 5000, now - 4500, 100, "late-a");
+  setLogicalId.run("native-late-a", lateSid, now - 4500);
   addTurnUsage.run(lateSid, "late-a", 20, 100, 0, 100, 1, now - 4400);
   addRequest.run(lateSid, 60, now - 2900, now - 2300, 100, "late-b");
+  setLogicalId.run("native-late-b", lateSid, now - 2300);
   writeFileSync(join(root, "sessions", lateSid + ".json"), JSON.stringify({
     sessionId: lateSid, source: "stop", submittedAt: now - 3000, ts: now - 2000,
     priorStop: { submittedAt: now - 5400, ts: now - 4200 },
@@ -550,6 +615,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const busySid = "sess-busy";
   const pendingA = { submittedAt: now - 5200, ts: now - 4200 };
   addRequest.run(busySid, 70, now - 5000, now - 4500, 100, "busy-a");
+  setLogicalId.run("native-busy-a", busySid, now - 4500);
   addTurnUsage.run(busySid, "busy-a", 70, 100, 0, 100, 1, now - 4400);
   addRequest.run(busySid, 90, now - 2900, now - 2300, 100, "busy-interrupted");
   writeFileSync(join(root, "sessions", busySid + ".json"), JSON.stringify({
@@ -588,6 +654,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.deepEqual(readSessionState("sess-race").priorStop, earlierStop.priorStop);
 
   addRequest.run("sess-race", 20, now - 890, now - 500, 100, "race-turn");
+  setLogicalId.run("native-race", "sess-race", now - 500);
   addTurnUsage.run("sess-race", "race-turn", 20, 100, 0, 100, 1, now - 450);
   writeFileSync(raceFile, JSON.stringify(earlierStop));
   const moduleURL = JSON.stringify(new URL("../plugins/zcode/scripts/lib/session.mjs", import.meta.url).href);

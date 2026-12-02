@@ -230,7 +230,7 @@
         <p class="session-dir" id="dDir" hidden></p>
         <dl class="hero" hidden>
           <div>
-            <dt data-i18n="turnDuration">整轮用时</dt>
+            <dt id="dDurationLabel" data-i18n="turnDuration">整轮用时</dt>
             <dd id="dDuration">—</dd>
           </div>
           <div>
@@ -290,6 +290,7 @@ const translations = {
     title: "阿舟 Agent 工作台 · ZCode",
     heading: "阿舟 Agent 工作台",
     turnDuration: "整轮用时",
+    lastTurnDuration: "上一轮用时",
     night: "🌙 夜间",
     day: "☀️ 日间",
     switchNight: "切换到夜间模式",
@@ -307,6 +308,7 @@ const translations = {
     active: "活跃",
     idle: "空闲",
     turnRate: "本轮即时速率",
+    lastTurnRate: "上一轮速率",
     segmentRate: "最近一段速率",
     performanceDetails: "性能详情",
     contextUsage: "Context 占用",
@@ -340,6 +342,7 @@ const translations = {
     title: "Token Rate by Session · Azhou Agent Workbench",
     heading: "Azhou Agent Workbench",
     turnDuration: "Turn duration",
+    lastTurnDuration: "Last completed turn duration",
     night: "🌙 Night",
     day: "☀️ Day",
     switchNight: "Switch to night mode",
@@ -357,6 +360,7 @@ const translations = {
     active: "Active",
     idle: "Idle",
     turnRate: "Current turn rate",
+    lastTurnRate: "Last completed turn rate",
     segmentRate: "Latest segment rate",
     performanceDetails: "Performance details",
     contextUsage: "Context usage",
@@ -504,9 +508,12 @@ function renderDetail(s) {
   $("dRateUnit").hidden = r == null;
   const sec = ms => Number.isFinite(ms) ? (ms / 1000).toFixed(1) + " s" : "—";
   document.querySelector(".hero").hidden = !Number.isFinite(r) && !Number.isFinite(s.turn?.totalMs);
+  const previousTurn = s.turnCurrent === false;
+  setText("dDurationLabel", previousTurn ? copy.lastTurnDuration : copy.turnDuration);
   setText("dDuration", (s.turn?.totalMsEstimated ? "≈" : "") + sec(s.turn?.totalMs));
   big.className = "big" + (s.status === "idle" ? " idl" : "");
-  setText("dCap", s.requestRateEstimated ? (language === "zh-CN" ? "流式估算" : "Live estimate") : (s.requestRate != null || !s.turn ? copy.segmentRate : copy.turnRate));
+  const rateLabel = s.requestRate != null || !s.turn ? copy.segmentRate : previousTurn ? copy.lastTurnRate : copy.turnRate;
+  setText("dCap", s.requestRateEstimated ? (language === "zh-CN" ? "流式估算" : "Live estimate") : rateLabel);
 
   const rows = [];
   const addMetric = (label, value, format) => {

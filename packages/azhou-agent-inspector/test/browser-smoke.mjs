@@ -239,7 +239,7 @@ const zcodeHost = `<script>
   const lane = (sessionId, rate, requestRate) => ({
     sessionId, label: "Smoke " + sessionId, model: "Fixture",
     cwd: "/fixtures/engineering/shared/long-checkout-path/.treehouse/" + sessionId + "/same-project-name",
-    requestRate,
+    requestRate, turnCurrent: sessionId !== "A",
     status: "active", latest: { tokPerSec: rate, outputTokens: 200, genMs: 1000, completedAt: Date.now() },
     turn: { tokPerSec: rate, totalMs: rate * 10, totalMsEstimated: sessionId === "A", genMs: sessionId === "A" ? 600 : 0,
       ttftMs: sessionId === "A" ? 100 : null, totalOutput: 200,
@@ -396,6 +396,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "A"}, "*");
     await until(() => value("dName") === "Smoke A" && Number(value("dRate")) === 125, "Dashboard did not follow a ZCode session change");
     if (value("dDuration") !== "≈1.0 s") throw new Error("ZCode did not mark the history duration estimate");
+    if (value("dDurationLabel") !== "Last completed turn duration") throw new Error("ZCode mislabeled the prior turn");
     if (!value("dDir").endsWith("/A/same-project-name")) throw new Error("ZCode retained the previous working directory");
     if (contextReading() !== undefined) throw new Error("Context leaked to another session");
     const turnRate = [...doc().querySelectorAll("#dSub dt")].find(term => term.textContent === "Turn generation rate");
