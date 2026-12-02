@@ -309,6 +309,7 @@ const translations = {
     idle: "空闲",
     turnRate: "本轮即时速率",
     lastTurnRate: "最近完成轮次速率",
+    turnGenerationRate: "整轮生成均速",
     segmentRate: "最近一段速率",
     liveRateEstimate: "流式估算",
     performanceDetails: "性能详情",
@@ -362,6 +363,7 @@ const translations = {
     idle: "Idle",
     turnRate: "Current turn rate",
     lastTurnRate: "Last completed turn rate",
+    turnGenerationRate: "Turn generation rate",
     segmentRate: "Latest segment rate",
     liveRateEstimate: "Live estimate",
     performanceDetails: "Performance details",
@@ -423,12 +425,13 @@ const hhmmss = (t) => new Date(t).toLocaleTimeString(language, { hourCycle: "h23
 const rate1 = (v) => (v == null ? "--" : Number(v).toFixed(1));
 const withUnit = (value, unit) => unit ? value + "<i>" + unit + "</i>" : String(value);
 
-function sessionRate(s) {
+function sessionRate(s, previousCompleted) {
   if (s.requestRate != null) {
     return { value: s.requestRate, label: s.requestRateEstimated ? "liveRateEstimate" : "segmentRate" };
   }
   if (s.turn?.tokPerSec != null) {
-    return { value: s.turn.tokPerSec, label: s.turnCurrent === false ? "lastTurnRate" : "turnRate" };
+    const label = previousCompleted ? "lastTurnRate" : s.turnCurrent === false ? "turnGenerationRate" : "turnRate";
+    return { value: s.turn.tokPerSec, label };
   }
   return { value: s.latest?.tokPerSec ?? null, label: "segmentRate" };
 }
@@ -507,14 +510,14 @@ function renderDetail(s) {
   st.hidden = !hasSession;
   st.className = "state " + (s.status === "generating" ? "gen" : s.status === "active" ? "act" : "idl");
   setText("dState", hasSession ? (copy[s.status] || s.status) : "");
-  const { value: r, label: rateLabel } = sessionRate(s);
+  const previousCompleted = s.turnCurrent === false && Number.isFinite(s.turn?.completedAt);
+  const { value: r, label: rateLabel } = sessionRate(s, previousCompleted);
   const big = $("dRate");
   setText("dRate", r == null ? "—" : rate1(r));
   $("dRateUnit").hidden = r == null;
   const sec = ms => Number.isFinite(ms) ? (ms / 1000).toFixed(1) + " s" : "—";
   document.querySelector(".hero").hidden = !Number.isFinite(r) && !Number.isFinite(s.turn?.totalMs);
-  const previousTurn = s.turnCurrent === false;
-  setText("dDurationLabel", previousTurn ? copy.lastTurnDuration : copy.turnDuration);
+  setText("dDurationLabel", previousCompleted ? copy.lastTurnDuration : copy.turnDuration);
   setText("dDuration", (s.turn?.totalMsEstimated ? "≈" : "") + sec(s.turn?.totalMs));
   big.className = "big" + (s.status === "idle" ? " idl" : "");
   setText("dCap", copy[rateLabel]);
@@ -535,7 +538,7 @@ function renderDetail(s) {
     addMetric(zh ? "请求段数" : "Request segments", t.requests, fmtNum);
     if (t.rated) addMetric(copy.peak, t.peak, rate);
     if (s.requestRate != null) {
-      const label = s.composerTurn ? (zh ? "有效段均速" : "Mean rated segment speed") : (zh ? "整轮生成均速" : "Turn generation rate");
+      const label = s.composerTurn ? (zh ? "有效段均速" : "Mean rated segment speed") : copy.turnGenerationRate;
       addMetric(label, t.tokPerSec, rate);
     }
   } else if (s.latest) {

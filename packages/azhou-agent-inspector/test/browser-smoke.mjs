@@ -241,7 +241,8 @@ const zcodeHost = `<script>
     cwd: "/fixtures/engineering/shared/long-checkout-path/.treehouse/" + sessionId + "/same-project-name",
     requestRate, turnCurrent: sessionId !== "A",
     status: "active", latest: { tokPerSec: rate, outputTokens: 200, genMs: 1000, completedAt: Date.now() },
-    turn: { tokPerSec: rate, totalMs: rate * 10, totalMsEstimated: sessionId === "A", genMs: sessionId === "A" ? 600 : 0,
+    turn: { tokPerSec: rate, totalMs: rate * 10, completedAt: sessionId === "D" ? null : Date.now(),
+      totalMsEstimated: sessionId === "A" || sessionId === "D", genMs: sessionId === "A" ? 600 : 0,
       ttftMs: sessionId === "A" ? 100 : null, totalOutput: 200,
       totalReasoning: 0, requests: 1, rated: true, peak: rate },
     session: { avg: rate, max: rate, totalOutput: 200, totalReasoning: 0, requests: 1 },
@@ -269,8 +270,9 @@ const zcodeHost = `<script>
       const segmentOnly = lane("C", 175);
       segmentOnly.turnCurrent = false;
       segmentOnly.turn.tokPerSec = null;
+      const canceled = { ...lane("D", 150), turnCurrent: false };
       const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
-        : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly : null;
+        : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly : focusedSessionId === "D" ? canceled : null;
       const result = { structuredContent: { sessions: [recent], total: 2, focusedSessionId, focusedSession } };
       if (window.smoke.hold) {
         window.smoke.hold = false;
@@ -409,6 +411,11 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "C"}, "*");
     await until(() => value("dName") === "Smoke C" && Number(value("dRate")) === 175, "ZCode did not fall back to the latest request rate");
     if (value("dCap") !== "Latest segment rate") throw new Error("ZCode labeled the latest segment rate as a turn rate");
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "D"}, "*");
+    await until(() => value("dName") === "Smoke D" && value("dDuration") === "≈1.5 s", "ZCode did not show the canceled turn estimate");
+    if (value("dDurationLabel") !== "Turn duration" || value("dCap") !== "Turn generation rate") {
+      throw new Error("ZCode labeled a canceled turn as completed");
+    }
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "no-usage"}, "*");
     await until(() => value("dName") === "No session data" && value("dRate") === "—" && value("dDuration") === "—" &&
       !value("dDir") && !value("dModel") && value("cCum") === "--", "An empty session displayed stats from a different session");

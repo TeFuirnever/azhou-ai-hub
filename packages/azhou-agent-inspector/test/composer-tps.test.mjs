@@ -211,6 +211,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(historyReading.outputTokens, 40);
   assert.equal(historyReading.durationMs, null);
   assert.equal(historyReading.requests, 1);
+  const canceledHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: "sess-history" } })).focusedSession;
+  assert.equal(canceledHistory.turnCurrent, false);
+  assert.equal(canceledHistory.turn.completedAt, null);
+  assert.equal(canceledHistory.turn.totalOutput, 15);
+  assert.equal(canceledHistory.turn.totalMsEstimated, true);
   writeFileSync(join(root, "sessions", "sess-history.json"), JSON.stringify({
     sessionId: "sess-history", source: "stop", promptTs: now - 3200, ts: now - 2000,
   }));
@@ -328,6 +333,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(startupReading.outputTokens, 80);
   assert.equal(startupReading.durationMs, null);
   assert.equal(startupReading.effectiveTps, null);
+  const startupTurn = (await startup.views.get("dashboard").tools.sessions.run({}, {
+    view: { sessionId: "sess-a" },
+  })).focusedSession.turn;
+  assert.equal(startupTurn.totalOutput, 80);
+  assert.equal(startupTurn.completedAt, now - 50);
+  assert.equal(startupTurn.tokPerSec, null);
   db.prepare("DELETE FROM turn_usage WHERE session_id = ? AND turn_id = ?").run("sess-a", "turn-without-stop");
 
   const stopHook = fileURLToPath(new URL("../plugins/zcode/hooks/stop.mjs", import.meta.url));
@@ -376,11 +387,46 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(noSubmitEstimate.totalMs, 3200);
   assert.equal(noSubmitEstimate.totalMsEstimated, true);
   const noSubmit = await panelRead("sess-missing-submit");
-  assert.equal(noSubmit.state, "complete");
-  assert.equal(noSubmit.outputTokens, 80);
-  assert.equal(noSubmit.requests, 1);
-  assert.equal(noSubmit.durationMs, null);
-  assert.equal(noSubmit.effectiveTps, null);
+  assert.equal(noSubmit.state, "unavailable");
+  assert.equal(noSubmit.lastCompleted.outputTokens, 80);
+  await current.generate("sess-missing-submit", "final", null, "second-final");
+  await delay(2400);
+  assert.deepEqual(await panelRead("sess-missing-submit"), noSubmit);
+  await current.switchTo("sess-missing-submit");
+  const missingSubmitHistory = async () => (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: "sess-missing-submit" },
+  })).focusedSession.turn;
+  assert.equal(await missingSubmitHistory(), null);
+  addTurnUsage.run("sess-missing-submit", "late-after-stop", 180, 100, 0, 300, 1, now - 100);
+  const lateNativeTurn = await missingSubmitHistory();
+  assert.equal(lateNativeTurn.totalOutput, 180);
+  assert.equal(lateNativeTurn.completedAt, now - 100);
+  assert.equal(lateNativeTurn.tokPerSec, null);
+  assert.equal(lateNativeTurn.totalMs, null);
+  assert.equal((await panelRead("sess-missing-submit")).outputTokens, 180);
+  await current.switchTo("sess-missing-submit");
+  assert.match(current.tooltips.get("sess-missing-submit"), /首字 0\.3 秒/);
+
+  const timedAggregateSid = "sess-timed-native-only";
+  runHookAt(sessionStart, now - 3000, timedAggregateSid);
+  const observedClock = t.mock.method(Date, "now", () => now - 1000);
+  try {
+    await current.generate(timedAggregateSid, "streaming", null, "timed-new-request");
+  } finally {
+    observedClock.mock.restore();
+  }
+  await current.generate(timedAggregateSid, "final", null, "timed-new-request");
+  runHookAt(submitHook, now - 1500, timedAggregateSid);
+  runHookAt(stopHook, now, timedAggregateSid);
+  assert.deepEqual(await panelRead(timedAggregateSid), { state: "unavailable" });
+  addTurnUsage.run(timedAggregateSid, "timed-native-turn", 70, 42, 0, 200, 1, now - 400);
+  db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ?").run(now - 1200, timedAggregateSid);
+  const timedHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: timedAggregateSid } })).focusedSession;
+  assert.equal(timedHistory.turn.totalOutput, 70);
+  assert.equal(timedHistory.turn.totalMs, 1500);
+  assert.equal(timedHistory.turn.totalMsEstimated, false);
+  assert.equal(timedHistory.turn.tokPerSec, null);
+  assert.equal((await panelRead(timedAggregateSid)).durationMs, 1500);
   runHookAt(stopHook, now + 900, "sess-measured-submit");
   const actualSubmit = await panelRead("sess-measured-submit");
   assert.equal(actualSubmit.state, "complete");
@@ -485,7 +531,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   for (let attempt = 0; attempt < 100 && !current.tooltips.get(newerSid).includes("≈2.2 秒"); attempt++) {
     await delay(25);
   }
-  assert.match(current.tooltips.get(newerSid), /本轮 1 段.*\n.*总用时 ≈2\.2 秒/);
+  assert.match(current.tooltips.get(newerSid), /最近一轮 1 段.*\n.*总用时 ≈2\.2 秒/);
   const newerHistoryView = await dashboard.tools.sessions.run({}, { view: { sessionId: newerSid } });
   assert.equal(newerHistoryView.focusedSession.turn.totalOutput, 120);
   assert.equal(newerHistoryView.focusedSession.turn.totalMsEstimated, true);

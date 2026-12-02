@@ -299,40 +299,51 @@ function queryTurn(sessionId, opts = {}) {
       session = sessionAggregate(db, scopeSql, args, winRows.map((row) => toItem(row)).filter((i) => i.tokPerSec != null));
     }
     let turnId;
-    let turnRows;
+    let turnRows = [];
     try {
       turnId = db.prepare("SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id IS NOT NULL" +
         " ORDER BY completed_at DESC LIMIT 1").get(sid)?.turn_id;
       if (turnId) turnRows = db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, turnId);
     } catch {
-      return { sessionId: sid, turnId: null, turn: null, session, ...composer };
+      if (!opts.composer) return { sessionId: sid, turnId: null, turn: null, session };
     }
-    if (!turnId) return { sessionId: sid, turnId: null, turn: null, session, ...composer };
-    if (!turnRows.length) return { sessionId: sid, turnId, turn: null, session, ...composer };
     const state = readTurnState(sid);
-    if (opts.current) {
-      const ts = opts.cutoff ?? turnCutoff(state);
-      const lastAt = Math.max(...turnRows.map((r) => r.completed_at ?? 0));
-      if (ts && lastAt < ts) {
-        return { sessionId: sid, turnId, turn: null, noCurrentTurnData: true, session, ...composer };
-      }
-    }
+    const cutoff = opts.current ? opts.cutoff ?? turnCutoff(state) : null;
+    const lastAt = turnRows.at(-1)?.completed_at;
+    const staleRows = turnRows.length > 0 && cutoff && lastAt < cutoff;
     const windows = timingWindows(state);
+    if (!opts.composer && (!turnRows.length || staleRows)) {
+      return { sessionId: sid, turnId: turnId ?? null, turn: null, session,
+        ...(staleRows ? { noCurrentTurnData: true } : {}) };
+    }
     const completed = opts.composer || windows.length ? queryWorkbenchTurn(db, sid, { windows }) : null;
-    const native = completed?.turn?.id === turnId ? completed.performance : null;
+    const nativeTurn = completed?.turn;
+    if (opts.composer && nativeTurn && (!cutoff || nativeTurn.completedAt >= cutoff) &&
+        (!turnRows.length || staleRows || nativeTurn.completedAt >= lastAt) && nativeTurn.id !== turnId) {
+      turnId = nativeTurn.id;
+      turnRows = [];
+    } else if (staleRows) {
+      turnRows = [];
+    }
+    const native = nativeTurn && nativeTurn.id === turnId &&
+      (!opts.composer || !cutoff || nativeTurn.completedAt >= cutoff) ? completed.performance : null;
     const composerTotals = opts.composer ? native : null;
+    if (!turnRows.length && !composerTotals) {
+      return { sessionId: sid, turnId: turnId ?? null, turn: null, session, ...composer,
+        ...(staleRows ? { noCurrentTurnData: true } : {}) };
+    }
     const minGenMs = opts.composer ? COMPOSER_MIN_GEN_MS : MIN_GEN_MS;
     const items = turnRows.map((row) => toItem(row, minGenMs));
     const segmentStats = !composerTotals || completed.matchedRequests;
     const rated = segmentStats ? items.filter((item, index) => item.tokPerSec != null &&
       (!composerTotals || hasGenerationTokens(turnRows[index]))) : [];
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
-    const lastAtMs = items.at(-1).completedAt;
+    const lastAtMs = items.at(-1)?.completedAt ?? nativeTurn?.completedAt;
     const generationTps = composerTotals ? composerTotals.generationTps : performance({
       generated: rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0),
       generation_ms: ratedGenMs,
     }).generationTps;
-    const measuredMs = native && segmentStats ? native.durationMs : null;
+    const measuredMs = native && (segmentStats || !items.length) ? native.durationMs : null;
     const totalMs = measuredMs ?? estimatedDuration(
       turnRows.map(row => measuredRequestStart(row) ?? row.first_token_at).filter(Number.isFinite)
         .reduce((earliest, start) => Math.min(earliest, start), Infinity),
@@ -342,8 +353,8 @@ function queryTurn(sessionId, opts = {}) {
     const turn = {
       requests: composerTotals ? composerTotals.requests : items.length,
       rated: rated.length,
-      ttftMs: composerTotals ? composerTotals.ttftMs : items[0].ttftMs,
-      firstAt: items[0].completedAt,
+      ttftMs: composerTotals ? composerTotals.ttftMs : items[0]?.ttftMs,
+      firstAt: items[0]?.completedAt ?? null,
       lastAt: lastAtMs,
       genMs: opts.composer && segmentStats ? items.reduce((s, i) => s + (i.genMs ?? 0), 0) : ratedGenMs,
       totalMs,
@@ -353,7 +364,10 @@ function queryTurn(sessionId, opts = {}) {
       tokPerSec: generationTps,
       peak: rated.length ? Math.max(...rated.map((i) => i.tokPerSec)) : null,
       spark: STATS_CFG.spark ? sparkBars(sparkRates) : "",
-      ...(opts.composer ? { cacheHitPercent: composerTotals ? composerTotals.cacheHitPercent : turnCacheHit(turnRows) } : {}),
+      ...(opts.composer ? {
+        completedAt: composerTotals ? nativeTurn.completedAt : null,
+        cacheHitPercent: composerTotals ? composerTotals.cacheHitPercent : turnCacheHit(turnRows),
+      } : {}),
     };
     return { sessionId: sid, turnId, turn, session, ...composer };
   } finally {
