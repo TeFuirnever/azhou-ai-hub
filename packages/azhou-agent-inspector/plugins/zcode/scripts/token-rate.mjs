@@ -66,18 +66,14 @@ function resolveSession(db, sessionId) {
 }
 
 function scopeFor(db, sid, workbenchColumns = "") {
-  const base =
+  const projection =
     "SELECT model_id, output_tokens, reasoning_tokens, input_tokens, cache_read_input_tokens," +
-    " first_token_at, completed_at, time_to_first_token_ms, status" + workbenchColumns +
-    " FROM model_usage WHERE status = 'completed' AND query_source = 'main_turn'";
+    " first_token_at, completed_at, time_to_first_token_ms, status" + workbenchColumns;
+  const completed = " FROM model_usage WHERE status = 'completed'" + (sid ? " AND session_id = ?" : "");
+  const main = completed + " AND query_source = 'main_turn'";
   const args = sid ? [sid] : [];
-  const hasMain = db
-    .prepare(base + (sid ? " AND session_id = ?" : "") + " LIMIT 1")
-    .get(...args);
-  const scopeSql = hasMain
-    ? base + " AND session_id = ?"
-    : base.replace(" AND query_source = 'main_turn'", "") + (sid ? " AND session_id = ?" : "");
-  return { scopeSql, args };
+  const fromSql = db.prepare("SELECT 1" + main + " LIMIT 1").get(...args) ? main : completed;
+  return { scopeSql: projection + fromSql, fromSql, args };
 }
 
 function toItem(r, minGenMs = MIN_GEN_MS) {
@@ -435,7 +431,7 @@ function queryTurn(sessionId, opts = {}) {
     if (opts.workbench) return queryWorkbenchTurn(db, sid, opts.workbench);
     const composer = opts.composer ? { sessionTurns: countSessionTurns(db, sid) } : {};
     const modelColumns = tableColumns(db, "model_usage");
-    const { scopeSql, args } = scopeFor(db, sid, ", " + optionalColumns(modelColumns, ["started_at", "logical_request_id"]));
+    const { scopeSql, fromSql, args } = scopeFor(db, sid, ", " + optionalColumns(modelColumns, ["started_at", "logical_request_id"]));
     let session = null;
     if (!opts.composer) {
       const winRows = db.prepare(scopeSql + " ORDER BY completed_at DESC LIMIT ?").all(...args, N);
@@ -445,8 +441,8 @@ function queryTurn(sessionId, opts = {}) {
     let turnRows = [];
     const rowsForTurn = id => db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, id);
     try {
-      turnId ??= db.prepare("SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id IS NOT NULL" +
-        " ORDER BY completed_at DESC LIMIT 1").get(sid)?.turn_id;
+      turnId ??= db.prepare("SELECT turn_id" + fromSql + " AND turn_id IS NOT NULL" +
+        " ORDER BY completed_at DESC LIMIT 1").get(...args)?.turn_id;
       if (turnId) turnRows = rowsForTurn(turnId);
     } catch {
       if (!opts.composer) return { sessionId: sid, turnId: null, turn: null, session };
@@ -468,10 +464,10 @@ function queryTurn(sessionId, opts = {}) {
       if (startsBeforeSubmit(requestRollup?.startedAt, cutoff, turnRows)) {
         staleRows = true;
         const alternatives = db.prepare(
-          "SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id <> ? AND completed_at >= ?" +
+          "SELECT turn_id" + fromSql + " AND turn_id <> ? AND completed_at >= ?" +
           " GROUP BY turn_id ORDER BY MAX(completed_at) DESC"
         );
-        for (const candidate of alternatives.iterate(sid, turnId, cutoff)) {
+        for (const candidate of alternatives.iterate(...args, turnId, cutoff)) {
           const rows = rowsForTurn(candidate.turn_id);
           if (!(rows.at(-1)?.completed_at >= cutoff)) continue;
           const rollup = rollupForRequest(candidate.turn_id, rows);

@@ -847,6 +847,39 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       assert.equal(turn.totalMsEstimated, durationMs == null);
     }
   }
+  const scopedHistorySid = "sess-main-history-with-late-auxiliary";
+  addRequest.run(scopedHistorySid, 70, now - 7700, now - 7300, 100, "completed-main");
+  addRequest.run(scopedHistorySid, 90, now - 6900, now - 6500, 100, "late-auxiliary");
+  setRequestSource.run("auxiliary", scopedHistorySid, "late-auxiliary");
+  const alternateSid = "sess-scoped-alternate-turns";
+  runHookAt(submitHook, now - 7000, alternateSid);
+  addRequest.run(alternateSid, 100, now - 7500, now - 4800, null, "previous");
+  addRequest.run(alternateSid, 42, now - 6200, now - 5200, 100, "latest-main");
+  addRequest.run(alternateSid, 13, now - 6300, now - 5600, 100, "earlier-main");
+  addRequest.run(alternateSid, 98, now - 5500, now - 5000, 100, "earlier-main");
+  db.prepare("UPDATE model_usage SET query_source = 'auxiliary' WHERE session_id = ? AND completed_at = ?")
+    .run(alternateSid, now - 5000);
+  const legacyFallbackSid = "sess-compatible-non-main-history";
+  addRequest.run(legacyFallbackSid, 37, now - 5900, now - 5400, 100, "legacy-fallback");
+  setRequestSource.run("legacy", legacyFallbackSid, "legacy-fallback");
+  const readScopedCli = (sid, ...flags) => JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--json", ...flags], {
+    env: { ...process.env, ZCODE_SESSION_ID: sid },
+  }));
+  db.exec("ALTER TABLE turn_usage RENAME TO unavailable_turn_usage");
+  try {
+    const reopenedHistory = (await dashboard.tools.sessions.run({}, {
+      view: { sessionId: scopedHistorySid },
+    })).focusedSession;
+    assert.equal(reopenedHistory.turn.totalOutput, 70);
+    await current.switchTo(scopedHistorySid);
+    assert.match(current.tooltips.get(scopedHistorySid), /最近一轮已记录 1 段/);
+    assert.equal(readScopedCli(scopedHistorySid).turnId, "completed-main");
+    assert.equal(queryTurn(alternateSid, { composer: true, current: true }).turn.totalOutput, 42);
+    assert.equal(readScopedCli(alternateSid, "--current").turnId, "latest-main");
+    assert.equal(queryTurn(legacyFallbackSid).turn.totalOutput, 37);
+  } finally {
+    db.exec("ALTER TABLE unavailable_turn_usage RENAME TO turn_usage");
+  }
   const readCurrentCli = () => JSON.parse(execFileSync(process.execPath, [legacyCli, "--turn", "--current", "--json"], {
     env: { ...process.env, ZCODE_SESSION_ID: lateRequestSid },
   }));
