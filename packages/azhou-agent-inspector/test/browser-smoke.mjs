@@ -589,14 +589,17 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     fixture.hold();
     await until(fixture.readyToSwitch, "ZCode did not start an automatic performance poll");
     const refresh = select("#refresh");
-    if (refresh.getAttribute("aria-disabled") !== "true") throw Error("An automatic poll left refresh available");
+    if (refresh.disabled || refresh.hasAttribute("aria-disabled")) throw Error("The user cannot join the automatic poll");
     const reads = fixture.reads();
     refresh.click();
-    if (fixture.reads() !== reads || refresh.getAttribute("aria-disabled") !== "true") {
-      throw Error("A click competed with the automatic poll");
+    if (fixture.reads() !== reads || refresh.getAttribute("aria-disabled") !== "true" ||
+        select("#feedback").textContent !== "Refreshing…") {
+      throw Error("The click did not show that it joined the automatic poll");
     }
     fixture.resolveOld();
-    await until(() => !refresh.hasAttribute("aria-disabled"), "Refresh stayed unavailable after polling finished");
+    await until(() => select("#feedback").textContent === "Refreshed." &&
+      !refresh.hasAttribute("aria-disabled"), "The click did not receive the automatic poll's result");
+    if (fixture.reads() !== reads) throw Error("The click started an extra native request");
     fixture.running(true);
     refresh.click();
     await until(() => select("#state").dataset.state === "running" &&
@@ -604,15 +607,20 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     if (requestCount.textContent !== "3" || requestCount.parentElement.hidden || !responseRow.hidden) {
       throw Error("The previous ZCode turn did not show its request count");
     }
+    const beforeLocale = fixture.reads();
     fixture.locale("zh-TW");
     if (frame.contentDocument.documentElement.lang !== "zh-CN" || select("#feedback").textContent !== "已刷新。" ||
         requestCount.previousElementSibling.textContent !== "模型请求数") {
       throw Error("ZCode did not relocalize its existing feedback");
     }
+    await until(() => fixture.reads() > beforeLocale, "ZCode did not start the locale refresh");
     fixture.running(false);
     fixture.hold();
+    const beforeManual = fixture.reads();
     refresh.click();
-    await until(fixture.readyToSwitch, "ZCode did not call the native performance tool");
+    if (select("#feedback").textContent !== "正在刷新…") throw Error("Manual refresh did not start after locale refresh");
+    await until(() => fixture.readyToSwitch() && fixture.reads() === beforeManual + 1,
+      "ZCode did not hold the native request started by the manual click");
     const timedOutCallCount = fixture.reads();
     await until(() => select("#feedback").textContent.includes("刷新失败"), "ZCode did not show a request timeout", 380);
     if (!refresh.disabled) throw Error("ZCode enabled refresh while the timed-out native request was in flight");

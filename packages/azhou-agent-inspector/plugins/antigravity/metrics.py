@@ -235,14 +235,18 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
         previous = _read(descriptor, allow_empty=True)
         active = previous.get("state") in {"running", "ambiguous"}
         previous_boot = previous.get("boot")
-        known_boots = (active and boot is not None and isinstance(previous_boot, str)
+        known_boots = (boot is not None and isinstance(previous_boot, str)
                        and BOOT_MARKER.fullmatch(previous_boot))
-        if known_boots and previous_boot != boot:
+        same_boot = known_boots and previous_boot == boot
+        if active and known_boots and not same_boot:
             if not opening:
                 return
             active = False
+        finished = previous.get("finished_mono_ns")
+        if not active and same_boot and type(finished) is int and now <= finished:
+            return
         started = previous.get("started_mono_ns")
-        ordered = active and known_boots and type(started) is int
+        ordered = active and same_boot and type(started) is int
         invocation_start = previous.get("invocation_started_ns")
         if ordered and (now < started or (type(invocation_start) is int and now < invocation_start)):
             return
@@ -294,6 +298,7 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                                    "outputTokensPerSecond": performance(
                                        output=data["output_tokens"], model_ns=data["model_ns"]
                                    )["outputTokensPerSecond"]})
+            result.update(boot=boot, finished_mono_ns=now)
         if (result is not previous and result["state"] != "complete"
                 and previous.get("workspace") == workspace_hash):
             prior = _completed(previous if previous.get("state") == "complete" else previous.get("lastCompleted"))

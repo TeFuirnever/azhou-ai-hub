@@ -9,7 +9,7 @@ const { DatabaseSync } = await import("node:sqlite");
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
-import { readGlobalState, globalSessionIdMatchingCwd, resolveSessionIdByCwd, lastPromptTs } from "./lib/session.mjs";
+import { MAX_STOP_DURATION_MS, readGlobalState, globalSessionIdMatchingCwd, resolveSessionIdByCwd, lastPromptTs } from "./lib/session.mjs";
 import { performance } from "../workbench-performance.mjs";
 
 function readStatsConfig() {
@@ -263,7 +263,7 @@ function queryWorkbenchTurn(db, sid, { prompt, before }) {
   const firstRow = rowsInWindow ? rows[0] : undefined;
   const first = [rollup.started_at, firstRow?.started_at, firstRow?.first_token_at]
     .find(time => Number.isFinite(time) && time <= turn.lastAt);
-  if (prompt && modelScope && Number.isFinite(first) && stop - start < 6 * 3600_000) {
+  if (prompt && modelScope && Number.isFinite(first) && stop - start < MAX_STOP_DURATION_MS) {
     const prior = db.prepare(
       "SELECT max(completed_at) AS ended FROM model_usage WHERE session_id = ? AND turn_id <> ? AND completed_at < ?"
     ).get(sid, rollup.turn_id, first).ended;

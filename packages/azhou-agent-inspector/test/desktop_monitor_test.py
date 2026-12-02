@@ -1,6 +1,8 @@
 import base64
+from contextlib import closing
 import importlib.util
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -19,6 +21,39 @@ finally:
 
 
 class PanelTests(unittest.TestCase):
+    def test_denied_rollout_discovery_is_a_retryable_read_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            sid = str(uuid4())
+            call = {"name": monitor.TOOL, "_meta": {"threadId": sid}}
+            records = [
+                {"type": "session_meta", "payload": {"id": sid}},
+                {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "t"}},
+                {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "t", "duration_ms": 2000}},
+            ]
+            scandir = os.scandir
+            for relative in ("sessions/2026/12/02", "archived_sessions"):
+                with self.subTest(relative=relative):
+                    directory = home / relative
+                    directory.mkdir(parents=True, exist_ok=True)
+                    path = directory / f"rollout-fixture-{sid}.jsonl"
+                    path.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf8")
+                    initial = monitor.dispatch("tools/call", call, home)["structuredContent"]
+                    self.assertEqual(2000, initial["durationMs"])
+
+                    def denied(target):
+                        if Path(target) == directory:
+                            raise PermissionError(13, "Permission denied", target)
+                        return scandir(target)
+
+                    with mock.patch.object(os, "scandir", side_effect=denied):
+                        failed = monitor.dispatch("tools/call", call, home)
+                    self.assertTrue(failed["isError"])
+                    self.assertEqual({"state": "read-error"}, failed["structuredContent"])
+                    self.assertEqual(initial, monitor.dispatch("tools/call", call, home)["structuredContent"])
+                    path.unlink()
+            self.assertEqual({"state": "unavailable"}, monitor.dispatch("tools/call", call, home)["structuredContent"])
+
     def test_snapshot_reuses_calculator_across_rollout_events(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()
@@ -87,11 +122,21 @@ class PanelTests(unittest.TestCase):
             old.touch()
             active.touch()
             self.assertIsNone(monitor.rollout_path(home, sid))
-            with sqlite3.connect(home / "state_5.sqlite") as db:
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db, db:
                 db.execute("CREATE TABLE threads (id TEXT, rollout_path TEXT)")
                 db.execute("INSERT INTO threads VALUES (?, ?)", (sid, str(active)))
             self.assertEqual(active, monitor.rollout_path(home, sid))
-            with sqlite3.connect(home / "state_5.sqlite") as db:
+            lstat = Path.lstat
+
+            def denied(target):
+                if target == home / "state_5.sqlite":
+                    raise PermissionError(13, "Permission denied", target)
+                return lstat(target)
+
+            with mock.patch.object(Path, "lstat", denied):
+                failed = monitor.dispatch("tools/call", {"name": monitor.TOOL, "_meta": {"threadId": sid}}, home)
+                self.assertTrue(failed["isError"])
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db, db:
                 db.execute("BEGIN EXCLUSIVE")
                 unavailable = monitor.dispatch("tools/call", {"name": monitor.TOOL, "_meta": {"threadId": sid}}, home)
                 self.assertIs(unavailable["isError"], True)

@@ -347,11 +347,21 @@
 
 __WORKBENCH_MCP__
     async function update(manual = true) {
-      if (!canRefresh() || activeRefresh) return;
-      const current = Symbol();
+      if (activeRefresh) {
+        if (manual && !activeRefresh.manual) {
+          activeRefresh.manual = true;
+          refresh.setAttribute("aria-disabled", "true");
+          setFeedback("loading");
+        }
+        return;
+      }
+      if (!canRefresh()) return;
+      const current = { manual };
       activeRefresh = current;
-      refresh.setAttribute("aria-disabled", "true");
-      if (manual) setFeedback("loading");
+      if (manual) {
+        refresh.setAttribute("aria-disabled", "true");
+        setFeedback("loading");
+      }
       try {
         const result = await requestSnapshot();
 
@@ -360,7 +370,7 @@ __WORKBENCH_MCP__
           if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
             throw Error("snapshot unavailable");
           }
-          if (manual) {
+          if (current.manual) {
             if (data?.state === "unbound") {
               setFeedback("");
             } else {

@@ -81,8 +81,9 @@ class AntigravityTimingTest(unittest.TestCase):
         self.assertEqual(1, len(files))
         self.assertNotIn(SESSION, str(files[0]))
         state = json.loads(files[0].read_text())
-        self.assertEqual({"state", "durationMs", "workspace"}, set(state))
+        self.assertEqual({"state", "durationMs", "workspace", "boot", "finished_mono_ns"}, set(state))
         self.assertRegex(state["workspace"], r"^[a-f0-9]{64}$")
+        self.assertEqual(21_500_000_000, state["finished_mono_ns"])
 
     def test_last_completed_sample_stays_in_its_session_and_workspace(self):
         self.start()
@@ -485,6 +486,32 @@ class AntigravityTimingTest(unittest.TestCase):
                     metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
                 self.stop()
                 self.assertEqual(5, metrics.snapshot(SESSION, home=self.home)["outputTokens"])
+
+    def test_delayed_opening_does_not_replace_terminal_timing(self):
+        open_state = metrics._file
+        second = 1_000_000_000
+        for expected, reason, ended in (
+            ({"state": "complete", "durationMs": 1000}, "NO_TOOL_CALL", 12 * second),
+            ({"state": "interrupted"}, "USER_CANCELLED", 12 * second),
+            ({"state": "unavailable"}, "NO_TOOL_CALL", 12 * second + metrics.MAX_DURATION_NS),
+        ):
+            with self.subTest(state=expected["state"]):
+                def after_wait(home, session, *, write):
+                    with mock.patch.object(metrics, "_file", open_state):
+                        self.start()
+                        self.stop(terminationReason=reason)
+                    return open_state(home, session, write=write)
+
+                with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[
+                    10 * second, 11 * second, ended, ended + second, ended + 3 * second,
+                ]):
+                    with mock.patch.object(metrics, "_file", side_effect=after_wait):
+                        self.start()
+                    self.assertEqual(expected, metrics.snapshot(SESSION, home=self.home))
+                    self.start()
+                    self.stop()
+                self.assertEqual({"state": "complete", "durationMs": 2000}, metrics.snapshot(SESSION, home=self.home))
+                next((self.home / ".cache").rglob("*.json")).unlink()
 
     def test_transcript_read_does_not_lock_panel_or_write_into_next_turn(self):
         self.start()

@@ -1,10 +1,12 @@
 """Local stdio MCP App. Only numeric counters from the host-bound thread leave the reader."""
 import base64
+from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import sys
 
 from workbench_performance import calculator
@@ -37,17 +39,41 @@ def nonnegative(value):
     return value if type(value) is int and value >= 0 else None
 
 
+def file_mode(path):
+    try:
+        return path.lstat().st_mode
+    except FileNotFoundError:
+        return 0
+
+
+def matching_rollouts(root, pattern, suffix):
+    if not stat.S_ISDIR(file_mode(root)) or root.resolve() != root.absolute():
+        return
+    directories = [root]
+    while directories:
+        try:
+            with os.scandir(directories.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        directories.append(entry.path)
+                    elif fnmatchcase(entry.name, pattern) and suffix.search(entry.name):
+                        candidate = Path(entry.path)
+                        if stat.S_ISREG(file_mode(candidate)) and candidate.resolve() == candidate.absolute():
+                            yield candidate
+        except FileNotFoundError:
+            continue
+
+
 def rollout_path(home, sid):
     roots = (home / "sessions", home / "archived_sessions")
     suffix = re.compile(rf"-{re.escape(sid)}(?:_{ID.pattern})?\.jsonl$", re.I)
-    paths = [p for root in roots if root.is_dir()
-             for p in root.rglob(f"rollout-*-{sid}*.jsonl")
-             if suffix.search(p.name) and p.is_file() and p.resolve() == p.absolute()]
+    pattern = f"rollout-*-{sid}*.jsonl"
+    paths = [candidate for root in roots for candidate in matching_rollouts(root, pattern, suffix)]
     if len(paths) == 1:
         return paths[0]
     if paths:
         db = home / "state_5.sqlite"
-        if db.is_file():
+        if stat.S_ISREG(file_mode(db)):
             connection = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)
             try:
                 row = connection.execute("SELECT rollout_path FROM threads WHERE id = ?", (sid,)).fetchone()

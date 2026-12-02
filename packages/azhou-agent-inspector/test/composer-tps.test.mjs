@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { activate } from "../plugins/zcode/extension.mjs";
-import { readGlobalState, readSessionState, recordPrompt, recordStop } from "../plugins/zcode/scripts/lib/session.mjs";
+import { readGlobalState, readSessionState, recordPrompt } from "../plugins/zcode/scripts/lib/session.mjs";
 
 test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "tps-composer-test-"));
@@ -324,16 +325,43 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const previous = reopenedAfterPendingStop.views.get("session-performance").tools.session_performance;
   assert.deepEqual(await previous.run({}, { view: { sessionId: "sess-a" } }), running);
 
+  const lateSid = "sess-late";
+  addRequest.run(lateSid, 20, now - 5000, now - 4500, 100, "late-a");
+  addTurnUsage.run(lateSid, "late-a", 20, 100, 0, 100, 1, now - 4400);
+  addRequest.run(lateSid, 60, now - 2900, now - 2300, 100, "late-b");
+  writeFileSync(join(root, "sessions", lateSid + ".json"), JSON.stringify({
+    sessionId: lateSid, source: "stop", promptTs: now - 3000, ts: now - 2000,
+    priorStop: { promptTs: now - 5400, ts: now - 4200 },
+  }));
+  await recordPrompt(lateSid, null, "prompt-submit");
+  const beforeCommit = await panelRead(lateSid);
+  assert.equal(beforeCommit.state, "running");
+  assert.equal(beforeCommit.lastCompleted.outputTokens, 20);
+  assert.equal(beforeCommit.lastCompleted.durationMs, 1200);
+  addTurnUsage.run(lateSid, "late-b", 60, 100, 0, 100, 1, now - 2200);
+  const afterCommit = await panelRead(lateSid);
+  const lateCold = (await load("3.19.0", lateSid)).views.get("session-performance").tools.session_performance;
+  assert.deepEqual(await lateCold.run({}, { view: { sessionId: lateSid } }), afterCommit);
+  assert.equal(afterCommit.state, "running");
+  assert.equal(afterCommit.lastCompleted.outputTokens, 60);
+  assert.equal(afterCommit.lastCompleted.durationMs, 1000);
+  assert.equal(afterCommit.lastCompleted.effectiveTps, 60);
+
   const raceFile = join(root, "sessions", "sess-race.json");
   const earlierStop = {
     sessionId: "sess-race", source: "stop", promptTs: now - 1000, ts: now - 400,
     priorStop: { promptTs: now - 2000, ts: now - 1500 },
   };
   writeFileSync(raceFile, JSON.stringify(earlierStop));
-  const startRace = recordPrompt("sess-race", null, "session-start");
-  assert.equal(readGlobalState().sessionId, "sess-race");
-  const newerSession = recordPrompt("other-race-session", null, "prompt-submit");
-  await Promise.all([startRace, newerSession]);
+  const raceStart = Math.max(Date.now(), nextPrompt + 601);
+  const raceClock = t.mock.method(Date, "now", () => raceStart);
+  try {
+    const startRace = recordPrompt("sess-race", null, "session-start");
+    assert.equal(readGlobalState().sessionId, "sess-race");
+    await Promise.all([startRace, recordPrompt("other-race-session", null, "prompt-submit")]);
+  } finally {
+    raceClock.mock.restore();
+  }
   assert.equal(readGlobalState().sessionId, "other-race-session");
   assert.equal(readSessionState("sess-race").source, "session-start");
   assert.deepEqual(readSessionState("sess-race").priorStop, earlierStop.priorStop);
@@ -341,14 +369,59 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addRequest.run("sess-race", 20, now - 950, now - 500, 100, "race-turn");
   addTurnUsage.run("sess-race", "race-turn", 20, 100, 0, 100, 1, now - 450);
   writeFileSync(raceFile, JSON.stringify(earlierStop));
-  const pendingStart = recordPrompt("sess-race", null, "session-start");
+  const moduleURL = JSON.stringify(new URL("../plugins/zcode/scripts/lib/session.mjs", import.meta.url).href);
+  const resumeFile = join(root, "resume");
+  function worker(source) {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", source], { stdio: ["ignore", "pipe", "inherit"] });
+    t.after(() => child.kill());
+    const exit = once(child, "exit");
+    const ready = Promise.race([once(child.stdout, "data"), exit.then(([code]) => {
+      throw Error("Hook exited before reaching the race: " + code);
+    })]);
+    return { ready, exit };
+  }
+  const opening = worker(`
+    import fs from "node:fs";
+    import { recordPrompt, sessionStateFile } from ${moduleURL};
+    const read = fs.readFileSync;
+    const state = sessionStateFile("sess-race");
+    let reads = 0;
+    fs.readFileSync = (file, ...args) => {
+      const value = read(file, ...args);
+      if (file === state && ++reads === 2) {
+        fs.writeSync(1, "compared");
+        const wait = new Int32Array(new SharedArrayBuffer(4));
+        const deadline = Date.now() + 5000;
+        while (!fs.existsSync(${JSON.stringify(resumeFile)})) {
+          if (Date.now() >= deadline) throw Error("resume signal missing");
+          Atomics.wait(wait, 0, 0, 2);
+        }
+      }
+      return value;
+    };
+    await recordPrompt("sess-race", null, "session-start");
+  `);
+  assert.equal(String((await opening.ready)[0]), "compared");
   const currentPrompt = readSessionState("sess-race").promptTs;
   assert.ok(currentPrompt > earlierStop.ts);
-  recordStop("sess-race", "/current-workspace");
-  await pendingStart;
+  const stopping = worker(`
+    import fs from "node:fs";
+    import { recordStop } from ${moduleURL};
+    fs.writeSync(1, "stopping");
+    recordStop("sess-race");
+  `);
+  assert.equal(String((await stopping.ready)[0]), "stopping");
+  try {
+    assert.equal(await Promise.race([stopping.exit.then(() => "published"), delay(60, "pending")]), "pending");
+    assert.equal(readSessionState("sess-race").source, "session-start");
+  } finally {
+    writeFileSync(resumeFile, "");
+  }
+  assert.equal((await opening.exit)[0], 0);
+  assert.equal((await stopping.exit)[0], 0);
   assert.equal(readSessionState("sess-race").source, "stop");
   assert.equal(readSessionState("sess-race").promptTs, currentPrompt);
-  assert.equal(readSessionState("sess-race").cwd, "/current-workspace");
+  assert.deepEqual(readSessionState("sess-race").priorStop, { promptTs: now - 1000, ts: now - 400 });
 
   writeFileSync(raceFile, JSON.stringify(earlierStop));
   await recordPrompt("sess-race", null, "session-start");

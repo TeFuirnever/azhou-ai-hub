@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { snapshot } from "./scripts/lib/collect-core.mjs";
-import { readSessionState } from "./scripts/lib/session.mjs";
+import { readSessionState, validStop } from "./scripts/lib/session.mjs";
 import { performance } from "./workbench-performance.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
@@ -213,13 +213,11 @@ export async function activate(ctx) {
             const prompt = readSessionState(sessionId, { strict: true });
             const sameSession = prompt?.sessionId === sessionId;
             const hasPrompt = sameSession && prompt.source === "prompt-submit";
-            const prior = sameSession ? prompt.priorStop : null;
-            const priorStop = Number.isFinite(prior?.promptTs) && Number.isFinite(prior.ts) &&
-              Number.isFinite(prompt.promptTs) && prior.promptTs < prior.ts && prior.ts <= prompt.promptTs
-              ? { ...prior, sessionId, source: "stop" }
-              : null;
             const workspace = sameSession ? prompt.cwd ?? null : null;
             const promptAt = sameSession && Number.isFinite(prompt.promptTs) ? prompt.promptTs : undefined;
+            const previousStops = sameSession
+              ? [prompt.priorStop, prompt.pendingStop].filter(stop => validStop(stop, promptAt))
+              : [];
             const cached = sessionPerformance.get(sessionId);
             let confirmed = cached?.workspace === workspace && cached.completedAt < promptAt
               ? cached : null;
@@ -245,12 +243,12 @@ export async function activate(ctx) {
             if (current?.performance) {
               return { state: "complete", ...current.performance, contextUsagePercent: contextFor(sessionId) };
             }
-            if (priorStop) read(priorStop, promptAt);
+            for (const previous of previousStops) read({ ...previous, sessionId, source: "stop" }, promptAt);
             if (promptAt !== undefined) read(null, promptAt);
             if (!running && !stop && confirmed) {
               return { ...confirmed.sample, contextUsagePercent: contextFor(sessionId) };
             }
-            const state = running ? "running" : current?.turn || priorStop ? "unavailable" : "empty";
+            const state = running ? "running" : current?.turn || previousStops.length ? "unavailable" : "empty";
             return confirmed ? { state, lastCompleted: confirmed.sample } : { state };
           } catch (error) {
             ctx.log.warn("Could not read session performance", error);

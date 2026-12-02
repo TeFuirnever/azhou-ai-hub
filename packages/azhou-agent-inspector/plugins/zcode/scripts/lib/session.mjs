@@ -1,9 +1,12 @@
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 export const STATE_TTL_MS = 7 * 24 * 3600 * 1000;
+export const MAX_STOP_DURATION_MS = 6 * 3600_000;
 
 export function globalStateFile() {
   return (
@@ -44,61 +47,95 @@ export function readSessionState(sid, { ttlMs = STATE_TTL_MS, strict = false } =
 }
 
 function writeJson(file, fields) {
+  const temporary = file + "." + randomUUID() + ".tmp";
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(fields));
-  } catch {}
+    fs.writeFileSync(temporary, JSON.stringify(fields), { flag: "wx", mode: 0o600 });
+    fs.renameSync(temporary, file);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
 }
 
-export function updateSessionState(sid, patch) {
-  if (!sid) return null;
-  const prev = readSessionState(sid) || {};
-  const next = { ...prev, ...patch };
-  writeJson(sessionStateFile(sid), next);
-  return next;
+function withStateWriter(write) {
+  const global = globalStateFile();
+  fs.mkdirSync(path.dirname(global), { recursive: true });
+  const lock = new DatabaseSync(global + ".lock");
+  try {
+    lock.exec("PRAGMA busy_timeout = 250; BEGIN IMMEDIATE");
+    return write(global);
+  } finally {
+    lock.close();
+  }
 }
 
-function validStop(stop, before) {
-  return Number.isFinite(stop?.promptTs) && Number.isFinite(stop.ts) &&
-    stop.promptTs < stop.ts && stop.ts <= before;
+export function validStop(stop, before) {
+  return Number.isFinite(stop?.promptTs) && Number.isFinite(stop.ts) && Number.isFinite(before) &&
+    stop.promptTs < stop.ts && stop.ts - stop.promptTs < MAX_STOP_DURATION_MS &&
+    stop.ts <= before && Date.now() - stop.ts <= STATE_TTL_MS;
+}
+
+function windowOf(stop) {
+  return { promptTs: stop.promptTs, ts: stop.ts };
 }
 
 export async function recordPrompt(sid, cwd, source) {
   if (!sid) return;
   const now = Date.now();
   const fields = { sessionId: sid, cwd: cwd || null, ts: now, promptTs: now, source };
-  writeJson(globalStateFile(), fields);
-  const previous = readSessionState(sid);
-  const matching = previous?.sessionId === sid && (previous.cwd ?? null) === fields.cwd;
-  const prior = matching && validStop(previous.priorStop, now) ? previous.priorStop : null;
-  const stopped = matching && previous.source === "stop" && validStop(previous, now);
-  const preceding = prior ?? (stopped ? previous : null);
-  const retained = preceding ? { ...fields, priorStop: { promptTs: preceding.promptTs, ts: preceding.ts } } : fields;
   const file = sessionStateFile(sid);
-  writeJson(file, retained);
-  if (!stopped || !prior) return;
   try {
+    const publication = withStateWriter(global => {
+      const previous = readSessionState(sid);
+      if (previous?.ts > now) return null;
+      if (!(readGlobalState()?.ts > now)) writeJson(global, fields);
+      const matching = previous?.sessionId === sid && (previous.cwd ?? null) === fields.cwd;
+      const prior = matching && validStop(previous.priorStop, now) ? previous.priorStop : null;
+      const waiting = matching && validStop(previous.pendingStop, now) ? previous.pendingStop : null;
+      const stopped = matching && previous.source === "stop" && validStop(previous, now);
+      const retained = { ...fields };
+      if (prior) retained.priorStop = windowOf(prior);
+      if (stopped || waiting) retained.pendingStop = windowOf(stopped ? previous : waiting);
+      writeJson(file, retained);
+      return stopped ? { retained, waiting } : null;
+    });
+    if (!publication) return;
+    const { retained, waiting } = publication;
     const { queryTurn } = await import("../token-rate.mjs");
-    const verified = queryTurn(sid, { workbench: { prompt: previous, before: now } });
-    if (verified.performance?.durationMs != null &&
-        JSON.stringify(readSessionState(sid)) === JSON.stringify(retained)) {
-      writeJson(file, { ...fields, priorStop: { promptTs: previous.promptTs, ts: previous.ts } });
-    }
+    const verified = [retained.pendingStop, waiting].find(stop => stop &&
+      queryTurn(sid, { workbench: { prompt: { ...stop, sessionId: sid, source: "stop" }, before: now } })
+        .performance?.durationMs != null);
+    if (!verified) return;
+    withStateWriter(() => {
+      const current = readSessionState(sid);
+      if (JSON.stringify(current) !== JSON.stringify(retained)) return;
+      current.priorStop = windowOf(verified);
+      if (verified === retained.pendingStop) delete current.pendingStop;
+      writeJson(file, current);
+    });
   } catch {}
 }
 
 export function recordStop(sid, cwd) {
   if (!sid) return;
-  const prev = readSessionState(sid) || {};
-  let promptTs = Date.now();
-  if (Number.isFinite(prev.promptTs)) promptTs = prev.promptTs;
-  updateSessionState(sid, {
-    sessionId: sid,
-    cwd: cwd || prev.cwd || null,
-    ts: Date.now(),
-    promptTs,
-    source: "stop",
-  });
+  const now = Date.now();
+  try {
+    withStateWriter(() => {
+      const prev = readSessionState(sid);
+      if (prev?.ts > now) return;
+      const workspace = cwd || prev?.cwd || null;
+      const matching = prev?.sessionId === sid && (prev.cwd ?? null) === workspace;
+      const next = {
+        sessionId: sid, cwd: workspace, ts: now, source: "stop",
+        promptTs: matching && Number.isFinite(prev.promptTs) ? prev.promptTs : now,
+      };
+      if (matching) {
+        if (validStop(prev.priorStop, next.promptTs)) next.priorStop = windowOf(prev.priorStop);
+        if (validStop(prev.pendingStop, next.promptTs)) next.pendingStop = windowOf(prev.pendingStop);
+      }
+      writeJson(sessionStateFile(sid), next);
+    });
+  } catch {}
 }
 
 export function globalSessionIdMatchingCwd(cwd) {
