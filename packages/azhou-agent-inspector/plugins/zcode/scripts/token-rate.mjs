@@ -439,7 +439,9 @@ function queryTurn(sessionId, opts = {}) {
     }
     let turnId = opts.composer ? opts.turnId : null;
     let turnRows = [];
-    const rowsForTurn = id => db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, id);
+    const rowsForTurn = (id, before) => db.prepare(scopeSql + " AND turn_id = ?" +
+      (before == null ? "" : " AND completed_at < ?") + " ORDER BY completed_at ASC"
+    ).all(...args, id, ...(before == null ? [] : [before]));
     try {
       turnId ??= db.prepare("SELECT turn_id" + fromSql + " AND turn_id IS NOT NULL" +
         " ORDER BY completed_at DESC LIMIT 1").get(...args)?.turn_id;
@@ -486,9 +488,10 @@ function queryTurn(sessionId, opts = {}) {
       return { sessionId: sid, turnId: turnId ?? null, turn: null, session,
         ...(staleRows ? { noCurrentTurnData: true } : {}) };
     }
+    const previousBefore = turnRows.length ? undefined : opts.previousBefore;
     const completed = opts.composer || windows.length
       ? queryWorkbenchTurn(db, sid, {
-        windows, turnId: opts.composer ? opts.turnId : turnId,
+        windows, before: previousBefore, turnId: opts.composer ? (previousBefore == null ? opts.turnId : undefined) : turnId,
         preferStarted: opts.composer, since: opts.composer ? cutoff : undefined, submitted,
       })
       : null;
@@ -513,7 +516,7 @@ function queryTurn(sessionId, opts = {}) {
     if (opts.composer && nativeTurn && (!cutoff || nativeTurn.completedAt >= cutoff) &&
         (!turnRows.length || staleRows || nativeIsNewer) && nativeTurn.id !== turnId) {
       turnId = nativeTurn.id;
-      turnRows = modelColumns.has("turn_id") ? rowsForTurn(turnId) : [];
+      turnRows = modelColumns.has("turn_id") ? rowsForTurn(turnId, previousBefore) : [];
     } else if (staleRows) {
       turnRows = [];
     }

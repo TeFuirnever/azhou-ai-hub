@@ -611,6 +611,18 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     }
   }
 
+  const emptyInterruptedSid = "sess-interrupted-without-prior";
+  runHookAt(submitHook, now - 4000, emptyInterruptedSid);
+  db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, 'error', ?, ?)")
+    .run(emptyInterruptedSid, "empty-error", now - 3900, now - 3600);
+  runHookAt(stopHook, now - 3500, emptyInterruptedSid);
+  assert.deepEqual(await panelRead(emptyInterruptedSid), { state: "interrupted" });
+  const emptyInterruptedHistory = (await dashboard.tools.sessions.run({}, {
+    view: { sessionId: emptyInterruptedSid },
+  })).focusedSession;
+  assert.equal(emptyInterruptedHistory?.turn ?? null, null);
+  await current.switchTo(emptyInterruptedSid);
+  assert.match(current.tooltips.get(emptyInterruptedSid), /暂无请求统计/);
   for (const status of ["cancelled", "completed"]) {
     const submittedSid = `sess-submitted-${status}`;
     addTurnUsage.run(submittedSid, "submitted-prior", 25, 100, 0, 100, 1, now - 8000);
@@ -1610,6 +1622,16 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       assert.equal(interrupted.lastCompleted.outputTokens, 83);
       assert.equal(interrupted.lastCompleted.durationMs, 1000);
       assert.equal(interrupted.lastCompleted.effectiveTps, 83);
+      if (publication === "prompt" && olderFirst && timing === "late") {
+        const interruptedHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: sid } })).focusedSession;
+        assert.equal(interruptedHistory.turnCurrent, false);
+        assert.equal(interruptedHistory.turn.completedAt, newer.ts - 100);
+        assert.equal(interruptedHistory.turn.totalOutput, 83);
+        assert.equal(interruptedHistory.turn.totalMs, 1000);
+        assert.equal(interruptedHistory.turn.totalMsEstimated, false);
+        await current.switchTo(sid);
+        assert.match(current.tooltips.get(sid), /最近一轮 1 段.*\n.*总用时 1\.0 秒/);
+      }
     } finally {
       writeFileSync(olderResume, "");
       writeFileSync(newerResume, "");

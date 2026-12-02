@@ -183,7 +183,10 @@ export async function activate(ctx) {
         return turnActivity(record, stream, nextStart);
       }
       if (window) window.terminal = terminal;
-      return { ...turnActivity(record, null, observed), terminal };
+      const activity = turnActivity(record, null, observed);
+      const interruptedBefore = terminal.status === "completed"
+        ? undefined : terminal.startedAt ?? activity.cutoff ?? terminal.completedAt;
+      return { ...activity, terminal, interruptedBefore };
     }
     return turnActivity(record, stream, observed);
   }
@@ -191,14 +194,16 @@ export async function activate(ctx) {
   function readSummary(queryTurn, queryObservedTerminal, sessionId) {
     const record = readTurnState(sessionId);
     const pending = finalRefreshes.get(sessionId)?.stream;
-    const { stopped, submitted, observed, streaming, cutoff, terminal } =
+    const { stopped, submitted, observed, streaming, cutoff, terminal, interruptedBefore } =
       sessionActivity(queryObservedTerminal, sessionId, record);
     const matchedStop = pending && stopped && Number.isFinite(record.submittedAt) &&
       record.submittedAt <= pending.observedAt && pending.observedAt <= record.ts;
     const legacyPrompt = pending && !record?.source && cutoff != null;
     const current = terminal ? terminal.status === "completed" && Boolean(matchedStop)
       : submitted || streaming || observed != null || Boolean(matchedStop || legacyPrompt);
-    const summary = queryTurn(sessionId, { current, cutoff, composer: true, turnId: terminal?.turnId });
+    const summary = queryTurn(sessionId, {
+      current, cutoff, composer: true, turnId: terminal?.turnId, previousBefore: interruptedBefore,
+    });
     return { ...summary, current };
   }
 
@@ -280,11 +285,11 @@ export async function activate(ctx) {
           try {
             const { queryTurn, queryObservedTerminal, verifyStopTiming } = await import("./scripts/token-rate.mjs");
             const record = readTurnState(sessionId, { strict: true, verifyStopTiming });
-            const { stopped, submitted, observed, streaming, cutoff, terminal } =
+            const { stopped, submitted, observed, streaming, cutoff, terminal, interruptedBefore } =
               sessionActivity(queryObservedTerminal, sessionId, record);
             const interrupted = terminal && terminal.status !== "completed";
             const running = !terminal && (submitted || streaming);
-            const before = interrupted ? terminal.startedAt ?? (observed ?? turnCutoff(record) ?? terminal.completedAt)
+            const before = interrupted ? interruptedBefore
               : running ? (record?.source === "session-start" ? observed : cutoff) : null;
             if (running && before == null) return { state: "running" };
             const windows = timingWindows(record);
