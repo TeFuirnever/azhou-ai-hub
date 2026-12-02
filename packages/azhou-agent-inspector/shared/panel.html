@@ -158,8 +158,8 @@
     <section id="snapshot" aria-label="性能指标" hidden>
       <h2 id="round" class="round" hidden>数据来自上一已完成轮</h2>
       <dl class="summary">
-        <div><dt>耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
-        <div><dt>整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
+        <div><dt id="duration-label">整轮耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
+        <div><dt id="throughput-label">整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
       </dl>
       <details class="performance" hidden>
         <summary id="performance">性能详情</summary>
@@ -182,6 +182,7 @@
     const notices = {
       unbound: "宿主未提供可核对的会话身份。",
       unavailable: "未找到唯一匹配的本地会话记录。",
+      "read-error": "暂时无法读取会话数据，请刷新重试。",
       running: "本轮进行中，完成后可刷新。",
       interrupted: "本轮已中断。",
       complete: "最近完成的一轮",
@@ -193,6 +194,8 @@
     const round = document.querySelector("#round");
     const refresh = document.querySelector("#refresh");
     const feedback = document.querySelector("#feedback");
+    const refreshFailure = "刷新失败，请重试。";
+    const staleFeedback = "刷新失败，仍显示上次数据。";
     const performanceToggle = document.querySelector("#performance");
     const performanceDetails = performanceToggle.parentElement;
     const performanceRows = performanceDetails.querySelectorAll("dl > div");
@@ -326,15 +329,24 @@
         const result = await requestSnapshot();
 
         if (activeRefresh === current) {
-          if (!acceptSnapshot(result?.structuredContent, false)) throw Error("missing snapshot");
+          const data = result?.structuredContent;
+          if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
+            throw Error("snapshot unavailable");
+          }
           if (manual) {
-            setFeedback("已刷新。");
-            feedbackReset = setTimeout(retireFeedback, 3500);
+            if (data?.state === "unbound") {
+              setFeedback("");
+            } else {
+              setFeedback("已刷新。");
+              feedbackReset = setTimeout(retireFeedback, 3500);
+            }
+          } else if (feedback.textContent === refreshFailure || feedback.textContent === staleFeedback) {
+            setFeedback("");
           }
         }
       } catch {
         if (activeRefresh === current) {
-          setFeedback(snapshot.hidden ? "刷新失败，请重试。" : "刷新失败，仍显示上次数据。");
+          setFeedback(snapshot.hidden ? refreshFailure : staleFeedback);
         }
       } finally {
         if (activeRefresh === current) {

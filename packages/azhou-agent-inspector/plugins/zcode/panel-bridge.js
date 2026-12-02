@@ -1,3 +1,4 @@
+    document.querySelector("#duration-label").textContent = "整轮耗时（提交至结束）";
     const host = window.zcode;
     let ready = false;
     const canRefresh = () => ready;

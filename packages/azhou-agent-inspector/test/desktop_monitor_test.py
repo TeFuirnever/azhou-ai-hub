@@ -58,6 +58,11 @@ class PanelTests(unittest.TestCase):
                 db.execute("CREATE TABLE threads (id TEXT, rollout_path TEXT)")
                 db.execute("INSERT INTO threads VALUES (?, ?)", (sid, str(active)))
             self.assertEqual(active, monitor.rollout_path(home, sid))
+            with sqlite3.connect(home / "state_5.sqlite") as db:
+                db.execute("BEGIN EXCLUSIVE")
+                unavailable = monitor.dispatch("tools/call", {"name": monitor.TOOL, "_meta": {"threadId": sid}}, home)
+                self.assertIs(unavailable["isError"], True)
+                self.assertEqual("read-error", unavailable["structuredContent"]["state"])
             active.write_text(json.dumps({"type": "session_meta", "payload": {"id": str(uuid4())}}) + "\n")
             self.assertEqual("unavailable", monitor.snapshot(home, sid)["state"])
 
@@ -111,13 +116,14 @@ class PanelTests(unittest.TestCase):
         package = monitor.ROOT.parents[1]
         manifests = [
             package / "hub-package.json",
+            package / "plugins/antigravity/plugin.json",
             package / "plugins/zcode/.zcode-plugin/plugin.json",
             monitor.ROOT / ".codex-plugin/plugin.json",
         ]
         versions = [json.loads(path.read_text("utf8"))["version"] for path in manifests]
         marketplace = json.loads((package / "marketplace.json").read_text("utf8"))
         versions += [entry["version"] for entry in marketplace["plugins"] if entry["name"] == "azhou-agent-inspector"]
-        self.assertEqual(4, len(versions))
+        self.assertEqual(5, len(versions))
         self.assertEqual(1, len(set(versions)), versions)
         version = versions[0]
         hello = monitor.dispatch("initialize", {}, None)

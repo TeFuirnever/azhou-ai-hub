@@ -66,6 +66,17 @@ def refresh_status(token: object) -> dict[str, object]:
     return metrics.snapshot(session)
 
 
+def tool_result(read, argument):
+    try:
+        status = read(argument)
+    except OSError:
+        status = {"state": "read-error"}
+    result = {"structuredContent": status, "content": [{"type": "text", "text": json.dumps(status)}]}
+    if status.get("state") == "read-error":
+        result["isError"] = True
+    return result
+
+
 def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
     if method == "initialize":
         offered = params.get("protocolVersion")
@@ -99,8 +110,7 @@ def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
     if method == "tools/call" and params.get("name") == TOOL:
         if params.get("arguments") not in ({}, None):
             raise ValueError("No arguments accepted")
-        status = session_status(params.get("_meta"))
-        result = {"structuredContent": status, "content": [{"type": "text", "text": json.dumps(status)}]}
+        result = tool_result(session_status, params.get("_meta"))
         session = session_identity(params.get("_meta"))
         if session:
             result["_meta"] = {"azhou/refresh_token": issue_refresh_token(session)}
@@ -109,8 +119,7 @@ def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
         arguments = params.get("arguments")
         if not isinstance(arguments, dict) or set(arguments) != {"token"}:
             raise ValueError("A refresh token is required")
-        status = refresh_status(arguments["token"])
-        return {"structuredContent": status, "content": [{"type": "text", "text": json.dumps(status)}]}
+        return tool_result(refresh_status, arguments["token"])
     raise KeyError(method)
 
 

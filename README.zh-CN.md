@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 [按 Agent 工具选择安装方式（英文）](docs/installation.md#choose-your-agent-host)。Skills CLI 见[包管理器安装指南（英文）](docs/installation.md#package-manager-install)。也可以从本地仓库[手动复制（英文）](docs/installation.md#manual-copy)或[创建开发软链接（英文）](docs/installation.md#development-symlink)。
 
-Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installation.md#try-antigravity-desktop)可安装单个 Skill，或同时安装 Hub Skills 和 Agent Rules Books。已测试部分 Desktop 和 CLI 案例，但宿主尚未进入正式生产支持范围；详见[逐模块记录](evidence/antigravity-recon-2026-12-01.md#module-level-observations)。Session Insights 会明确提示 Antigravity 会话统计尚不支持。此方式不会安装 pstack、Hooks 或 Azhou Agent Workbench；这些能力的 Antigravity 插件与 Hook 候选正在开发，已在部分 CLI 与 Desktop 案例中验证 pstack 子代理调用和工作台计时、刷新。当前工作台候选默认开启计时 Hook；会话记录可读时可显示 Token 数和平均速率，[有限用量验证](evidence/workbench-antigravity-usage-2026-12-02.md)包括一次已安装 Desktop 面板调用。完整工作流和安装验收仍待完成；依赖浏览器的流程可能需要宿主权限。从本地仓库复制安装要求文件系统支持目标不存在时的原子重命名。
+Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installation.md#try-antigravity-desktop)可安装单个 Skill，或同时安装 Hub Skills 和 Agent Rules Books。已测试部分 Desktop 和 CLI 案例，但宿主尚未进入正式生产支持范围；详见[逐模块记录](evidence/antigravity-recon-2026-12-01.md#module-level-observations)。Session Insights 会明确提示 Antigravity 会话统计尚不支持。此方式不会安装 pstack、Hooks 或 Azhou Agent Workbench；这些能力的 Antigravity 插件与 Hook 候选正在开发，已在部分 CLI 与 Desktop 案例中验证 pstack 子代理调用和工作台计时、刷新。当前工作台候选默认开启计时 Hook。用户可另行开启 Token 用量 Hook，允许工作台读取会话记录来计算 Token 数和模型调用均速。早期修订版曾验证一次已安装的 Desktop 面板调用。[有限用量验证](evidence/workbench-antigravity-usage-2026-12-02.md)完整工作流和安装验收仍待完成；依赖浏览器的流程可能需要宿主权限。从本地仓库复制安装要求文件系统支持目标不存在时的原子重命名。
 
 渲染或导出 Excalidraw 图前，先核对[本地运行要求（英文）](skills/super-excalidraw-diagram/references/setup.md#runtime-requirements)。
 
@@ -114,7 +114,7 @@ npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
 
 | 项目 | 包 | 当前支持范围 |
 |---|---|---|
-| `azhou-agent-inspector` | [阿舟 Agent 工作台](packages/azhou-agent-inspector/README.md) | Codex 会话侧栏、ZCode 输入框入口、会话面板和历史仪表盘。0.12.14 候选版与实验性 Antigravity 适配共用面板和指标代码。原生插件管理器已在现有 macOS 用户环境安装 0.12.14，ZCode 和 Antigravity 已实测打开和刷新面板。[各版本验收记录](docs/support-matrix.md#azhou-agent-workbench)。 |
+| `azhou-agent-inspector` | [阿舟 Agent 工作台](packages/azhou-agent-inspector/README.md) | Codex 会话侧栏、ZCode 输入框入口、会话面板和历史仪表盘。0.12.14 候选版与实验性 Antigravity 适配共用面板和指标代码。原生插件管理器曾在现有 macOS 用户环境安装早期 0.12.14 修订版，ZCode 和 Antigravity 已实测打开和刷新面板。[各版本验收记录](docs/support-matrix.md#azhou-agent-workbench)。 |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.43 **候选版**：Codex 和 Claude Code 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
 
 </details>

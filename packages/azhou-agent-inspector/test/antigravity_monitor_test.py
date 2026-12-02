@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -30,13 +31,17 @@ finally:
 
 SESSION = "12345678-1234-1234-1234-123456789abc"
 OTHER = "22345678-1234-1234-1234-123456789abc"
+HOOKS = json.loads((PLUGIN / "hooks.json").read_text())
 
 
 class AntigravityPluginDefaultsTest(unittest.TestCase):
     def test_timing_hook_is_enabled_for_new_installations(self):
-        hook = json.loads((PLUGIN / "hooks.json").read_text())["azhou-workbench-timing"]
-        self.assertIs(hook["enabled"], True)
-        self.assertEqual({"PreInvocation", "PostInvocation", "Stop"}, set(hook) - {"enabled"})
+        default_events = {event for hook in HOOKS.values() if hook["enabled"]
+                          for event in hook if event != "enabled"}
+        self.assertEqual({"PreInvocation", "Stop"}, default_events)
+        usage = HOOKS["azhou-workbench-token-usage"]
+        self.assertIs(usage["enabled"], False)
+        self.assertEqual({"PostInvocation"}, set(usage) - {"enabled"})
 
 
 @unittest.skipUnless(os.name == "posix" and metrics.fcntl is not None, "requires POSIX state locking")
@@ -106,14 +111,14 @@ class AntigravityTimingTest(unittest.TestCase):
                          "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 5})
             write_rows()
             metrics.record(self.event("PostInvocation", invocationNum=0, initialNumSteps=1,
-                                      transcriptPath=str(log)), home=self.home)
+                                      transcriptPath=str(log)), home=self.home, observe_usage=True)
             rows.append({"step_index": 2, "type": "GENERIC"})
             metrics.record(self.event("PreInvocation", invocationNum=1), home=self.home)
             rows.append({"step_index": 3, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
                          "input_tokens": 30, "output_tokens": 10, "cache_read_tokens": 7})
             write_rows()
             metrics.record(self.event("PostInvocation", invocationNum=1, initialNumSteps=3,
-                                      transcriptPath=str(log)), home=self.home)
+                                      transcriptPath=str(log)), home=self.home, observe_usage=True)
             self.stop()
         result = metrics.snapshot(SESSION, home=self.home)
         self.assertEqual((130, 30, 12), (result["inputTokens"], result["outputTokens"], result["cacheReadTokens"]))
@@ -152,8 +157,15 @@ class AntigravityTimingTest(unittest.TestCase):
         self.assertIsNone(metrics.usage.invocation_usage(payload, SESSION, home=self.home))
 
     def test_missing_post_invocation_keeps_timing_without_inventing_usage(self):
-        self.start()
-        self.stop()
+        counts = {"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0}
+        with mock.patch.object(metrics.usage, "invocation_usage", return_value=counts) as read:
+            self.start()
+            metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home)
+            read.assert_not_called()
+            metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
+            metrics.record(self.event("PreInvocation", invocationNum=1), home=self.home)
+            self.stop()
+        read.assert_called_once()
         self.assertEqual({"state", "durationMs"}, set(metrics.snapshot(SESSION, home=self.home)))
 
     def test_duplicate_post_invocation_never_reuses_usage(self):
@@ -161,8 +173,8 @@ class AntigravityTimingTest(unittest.TestCase):
         with mock.patch.object(metrics.usage, "invocation_usage", return_value=counts):
             self.start()
             event = self.event("PostInvocation", invocationNum=0)
-            metrics.record(event, home=self.home)
-            metrics.record(event, home=self.home)
+            metrics.record(event, home=self.home, observe_usage=True)
+            metrics.record(event, home=self.home, observe_usage=True)
             self.stop()
         self.assertEqual({"state", "durationMs"}, set(metrics.snapshot(SESSION, home=self.home)))
 
@@ -251,11 +263,40 @@ class AntigravityTimingTest(unittest.TestCase):
         refresh = next(item for item in tools if item["name"] == "refresh_session")
         self.assertEqual(["app"], refresh["_meta"]["ui"]["visibility"])
 
+    def test_locked_state_reports_a_retryable_tool_failure(self):
+        self.start()
+        self.stop()
+        server.refresh_tokens.clear()
+        self.addCleanup(server.refresh_tokens.clear)
+        meta = {"antigravity.google/conversation_id": SESSION,
+                "antigravity.google/root_conversation_id": SESSION}
+        initial = {"name": "session_performance", "_meta": meta}
+        with mock.patch.object(metrics, "_state_home", return_value=self.home):
+            directory, descriptor = metrics._file(self.home, SESSION, write=True)
+            try:
+                pending = server.dispatch("tools/call", initial)
+                self.assertIs(pending["isError"], True)
+                refresh = {"name": "refresh_session",
+                           "arguments": {"token": pending["_meta"]["azhou/refresh_token"]}}
+                self.assertIs(server.dispatch("tools/call", refresh)["isError"], True)
+            finally:
+                os.close(descriptor)
+                os.close(directory)
+            recovered = server.dispatch("tools/call", refresh)
+            self.assertEqual("complete", recovered["structuredContent"]["state"])
+            self.assertNotIn("isError", recovered)
+
     def test_hook_and_mcp_use_only_bounded_numeric_state(self):
         env = dict(os.environ, HOME=str(self.home), PYTHONDONTWRITEBYTECODE="1")
         event = self.event("PreInvocation", invocationNum=0, lastUserInput="private synthetic prompt")
-        run = subprocess.run([sys.executable, str(PLUGIN / "timing_hook.py")], input=json.dumps(event),
-                             text=True, encoding="utf-8", capture_output=True, env=env, check=True)
+
+        def invoke(hook, payload):
+            _, *command = shlex.split(hook[payload["hookEventName"]][0]["command"])
+            return subprocess.run([sys.executable, *command], cwd=PLUGIN, input=json.dumps(payload),
+                                  text=True, encoding="utf-8", capture_output=True, env=env, check=True)
+
+        timing = HOOKS["azhou-workbench-timing"]
+        run = invoke(timing, event)
         self.assertEqual({}, json.loads(run.stdout))
         self.assertNotIn("private synthetic prompt", run.stdout + run.stderr)
         request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
@@ -266,12 +307,25 @@ class AntigravityTimingTest(unittest.TestCase):
                                 text=True, encoding="utf-8", capture_output=True, env=env, check=True)
         self.assertEqual({"state": "running"}, json.loads(result.stdout)["result"]["structuredContent"])
         stopped = self.event("Stop", fullyIdle=True, continuationActive=False, terminationReason="NO_TOOL_CALL")
-        run = subprocess.run([sys.executable, str(PLUGIN / "timing_hook.py")], input=json.dumps(stopped),
-                             text=True, encoding="utf-8", capture_output=True, env=env, check=True)
+        run = invoke(timing, stopped)
         self.assertEqual({"decision": "allow"}, json.loads(run.stdout))
         result = subprocess.run([sys.executable, str(PLUGIN / "server.py")], input=json.dumps(request) + "\n",
                                 text=True, encoding="utf-8", capture_output=True, env=env, check=True)
-        self.assertEqual("complete", json.loads(result.stdout)["result"]["structuredContent"]["state"])
+        self.assertEqual({"state", "durationMs"}, set(json.loads(result.stdout)["result"]["structuredContent"]))
+        log = self.home / ".gemini" / "antigravity" / "brain" / SESSION / ".system_generated" / "logs" / "transcript.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text(json.dumps({"step_index": 0, "type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE",
+                                   "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 2,
+                                   "content": "private synthetic prompt"}) + "\n")
+        invoke(timing, event)
+        invoke(HOOKS["azhou-workbench-token-usage"],
+               self.event("PostInvocation", invocationNum=0, initialNumSteps=0, transcriptPath=str(log)))
+        invoke(timing, stopped)
+        result = subprocess.run([sys.executable, str(PLUGIN / "server.py")], input=json.dumps(request) + "\n",
+                                text=True, encoding="utf-8", capture_output=True, env=env, check=True)
+        sample = json.loads(result.stdout)["result"]["structuredContent"]
+        self.assertEqual((10, 5, 2), (sample["inputTokens"], sample["outputTokens"], sample["cacheReadTokens"]))
+        self.assertNotIn("private synthetic prompt", result.stdout)
         for path in (self.home / ".cache").rglob("*.json"):
             self.assertNotIn("private synthetic prompt", path.read_text())
 

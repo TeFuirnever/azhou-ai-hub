@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { activate } from "../plugins/zcode/extension.mjs";
 import { readSessionState, recordPrompt } from "../plugins/zcode/scripts/lib/session.mjs";
 
@@ -173,6 +175,15 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const scope = { kind: "session", sessionId: "sess-a" };
   await current.commands.get(statusCommand)({ scope });
   assert.deepEqual(current.opened.at(-1), { id: "session-performance", scope: { sessionId: "sess-a" } });
+  for (const otherScope of [{ kind: "app" }, { kind: "workspace", workspace: "/workspace" }]) {
+    const opened = current.opened.length;
+    await current.commands.get(statusCommand)({ scope: otherScope });
+    assert.equal(current.opened.length, opened);
+    await current.commands.get("open-dashboard")({ scope: otherScope });
+    assert.deepEqual(current.opened.at(-1), {
+      id: "dashboard", scope: otherScope.workspace ? { workspace: otherScope.workspace } : "app",
+    });
+  }
   const panel = current.views.get("session-performance");
   assert.equal(panel.entry, "./dashboard/performance.html");
   const payload = { sessionId: "wrong" };
@@ -208,6 +219,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(measured.durationMs, 1700);
   assert.equal(measured.effectiveTps, 1011.8);
   assert.equal(measured.outputTokens, 1720);
+  const sessionStart = fileURLToPath(new URL("../plugins/zcode/hooks/session-start.mjs", import.meta.url));
+  execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
+  assert.deepEqual(await panelRead("sess-a"), measured);
   recordPrompt("sess-a", null, "prompt-submit");
   const nextPrompt = readSessionState("sess-a").promptTs;
   addRequest.run("sess-a", 7, nextPrompt + 100, nextPrompt + 400, 50, "turn-3");
@@ -279,4 +293,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
 
   const system = await load("3.18.2", "sess-b", null);
   assert.equal(system.display.get("sess-b"), "112.6 tok/s");
+  db.exec("ALTER TABLE model_usage RENAME COLUMN turn_id TO invalid_turn_id");
+  for (const sessionId of ["sess-b", "sess-a"]) {
+    await assert.rejects(() => reopenedPanel.run({}, { view: { sessionId } }), /Could not read session performance/);
+  }
 });

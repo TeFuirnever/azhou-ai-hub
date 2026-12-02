@@ -1,3 +1,4 @@
+    document.querySelector("#duration-label").textContent = "整轮耗时（Codex 记录）";
     let ready = false;
     let waitingForTool = false;
     const hasTransport = () => ready || typeof window.openai?.callTool === "function";

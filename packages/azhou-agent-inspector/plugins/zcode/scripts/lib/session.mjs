@@ -23,12 +23,13 @@ export function sessionStateFile(sid) {
   return path.join(sessionsDir(), `${sid}.json`);
 }
 
-function readJsonTtl(file, ttlMs) {
+function readJsonTtl(file, ttlMs, strict = false) {
   try {
     const st = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!st || !Number.isFinite(st.ts) || Date.now() - st.ts > ttlMs) return null;
     return st;
-  } catch {
+  } catch (error) {
+    if (strict && error.code !== "ENOENT") throw error;
     return null;
   }
 }
@@ -37,9 +38,9 @@ export function readGlobalState(ttlMs = STATE_TTL_MS) {
   return readJsonTtl(globalStateFile(), ttlMs);
 }
 
-export function readSessionState(sid, ttlMs = STATE_TTL_MS) {
+export function readSessionState(sid, { ttlMs = STATE_TTL_MS, strict = false } = {}) {
   if (!sid) return null;
-  return readJsonTtl(sessionStateFile(sid), ttlMs);
+  return readJsonTtl(sessionStateFile(sid), ttlMs, strict);
 }
 
 function writeJson(file, fields) {

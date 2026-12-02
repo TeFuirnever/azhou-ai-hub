@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 
 const python = process.env.WORKBENCH_TEST_PYTHON || "python3";
@@ -27,7 +27,7 @@ const expected = [
 test("isolated native plugin bundles compute the same performance metrics", async () => {
   const stage = mkdtempSync(join(tmpdir(), "workbench-shared-"));
   try {
-    execFileSync(python, [new URL("../scripts/build-shared.py", import.meta.url).pathname, "--check"]);
+    execFileSync(python, [fileURLToPath(new URL("../scripts/build-shared.py", import.meta.url)), "--check"]);
     for (const host of ["azhou-agent-inspector", "antigravity", "zcode"]) {
       const path = join(stage, host);
       cpSync(new URL("../plugins/" + host, import.meta.url), path, { recursive: true });

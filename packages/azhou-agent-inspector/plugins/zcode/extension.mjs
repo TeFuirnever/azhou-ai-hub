@@ -209,25 +209,27 @@ export async function activate(ctx) {
           if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
           try {
             const { queryTurn } = await import("./scripts/token-rate.mjs");
-            const prompt = readSessionState(sessionId);
-            const hasPrompt = prompt?.sessionId === sessionId && prompt.source === "prompt-submit";
+            const prompt = readSessionState(sessionId, { strict: true });
+            const sameSession = prompt?.sessionId === sessionId;
+            const hasPrompt = sameSession && prompt.source === "prompt-submit";
+            const prior = (hasPrompt || (sameSession && prompt.source === "session-start")) ? prompt.priorStop : null;
+            const priorStop = Number.isFinite(prior?.promptTs) && Number.isFinite(prior.ts) &&
+              Number.isFinite(prompt.promptTs) && prior.promptTs < prior.ts && prior.ts <= prompt.promptTs
+              ? { ...prior, sessionId, source: "stop" }
+              : null;
             if (hasPrompt || estimates.has(sessionId) || finalRefreshes.has(sessionId)) {
-              const stop = hasPrompt ? prompt.priorStop : null;
-              if (!Number.isFinite(stop?.promptTs) || !Number.isFinite(stop.ts) ||
-                  !Number.isFinite(prompt.promptTs) || stop.ts > prompt.promptTs) return { state: "running" };
-              const previous = queryTurn(sessionId, { composer: true, workbench: {
-                prompt: { ...stop, sessionId, source: "stop" }, through: stop.ts,
-              } });
-              if (!previous.performance || !(previous.turn.lastAt > stop.promptTs)) return { state: "running" };
+              if (!hasPrompt || !priorStop) return { state: "running" };
+              const previous = queryTurn(sessionId, { workbench: { prompt: priorStop, through: priorStop.ts } });
+              if (!previous.performance || !(previous.turn.lastAt > priorStop.promptTs)) return { state: "running" };
               return { state: "running", lastCompleted: { state: "complete", ...previous.performance } };
             }
-            const summary = queryTurn(sessionId, { composer: true, workbench: { prompt } });
+            const summary = queryTurn(sessionId, { workbench: { prompt: priorStop ?? prompt } });
             const sample = summary.performance;
             if (!sample) return { state: "empty" };
             return { state: "complete", ...sample, contextUsagePercent: contextFor(sessionId) };
           } catch (error) {
             ctx.log.warn("Could not read session performance", error);
-            return { state: "unavailable" };
+            throw Error("Could not read session performance");
           }
         },
       },
@@ -273,8 +275,6 @@ export async function activate(ctx) {
   });
   ctx.commands.register("open-performance", ({ scope }) => {
     if (scope.kind === "session") return ctx.views.open("session-performance", { sessionId: scope.sessionId });
-    const target = scope.kind === "workspace" ? { workspace: scope.workspace } : "app";
-    return ctx.views.open("dashboard", target);
   });
   ctx.commands.register("open-dashboard", ({ scope }) => {
     const target = scope.kind === "session" ? { sessionId: scope.sessionId }

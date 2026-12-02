@@ -48,14 +48,11 @@ def rollout_path(home, sid):
     if paths:
         db = home / "state_5.sqlite"
         if db.is_file():
+            connection = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)
             try:
-                connection = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)
-                try:
-                    row = connection.execute("SELECT rollout_path FROM threads WHERE id = ?", (sid,)).fetchone()
-                finally:
-                    connection.close()
-            except sqlite3.Error:
-                return None
+                row = connection.execute("SELECT rollout_path FROM threads WHERE id = ?", (sid,)).fetchone()
+            finally:
+                connection.close()
             if row and isinstance(row[0], str) and Path(row[0]) in paths:
                 return Path(row[0])
     return None
@@ -167,9 +164,14 @@ def dispatch(method, params, home):
             raise ValueError("No arguments accepted")
         try:
             data = snapshot(home, thread_id(params.get("_meta", {})))
-        except (OSError, ValueError):
+        except (OSError, sqlite3.Error):
+            data = {"state": "read-error"}
+        except ValueError:
             data = {"state": "unavailable"}
-        return {"structuredContent": data, "content": [{"type": "text", "text": json.dumps(data)}]}
+        result = {"structuredContent": data, "content": [{"type": "text", "text": json.dumps(data)}]}
+        if data["state"] == "read-error":
+            result["isError"] = True
+        return result
     raise KeyError(method)
 
 

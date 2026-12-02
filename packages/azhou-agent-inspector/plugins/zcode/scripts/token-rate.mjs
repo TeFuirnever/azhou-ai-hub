@@ -138,15 +138,11 @@ function query(sessionId) {
 }
 
 function latestTurnId(db, sid, through) {
-  try {
-    const query = "SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id IS NOT NULL";
-    const row = db
-      .prepare(query + (through == null ? "" : " AND completed_at <= ?") + " ORDER BY completed_at DESC LIMIT 1")
-      .get(...(through == null ? [sid] : [sid, through]));
-    return row ? row.turn_id : null;
-  } catch {
-    return null;
-  }
+  const query = "SELECT turn_id FROM model_usage WHERE session_id = ? AND turn_id IS NOT NULL";
+  const row = db
+    .prepare(query + (through == null ? "" : " AND completed_at <= ?") + " ORDER BY completed_at DESC LIMIT 1")
+    .get(...(through == null ? [sid] : [sid, through]));
+  return row ? row.turn_id : null;
 }
 
 
@@ -219,19 +215,21 @@ function queryTurn(sessionId, opts = {}) {
     const composer = opts.composer ? { sessionTurns: countSessionTurns(db, sid) } : {};
     const { scopeSql, args } = scopeFor(db, sid);
     let session = null;
-    if (!opts.composer) {
+    if (!opts.composer && !opts.workbench) {
       const winRows = db.prepare(scopeSql + " ORDER BY completed_at DESC LIMIT ?").all(...args, N);
       session = sessionAggregate(db, scopeSql, args, winRows.map((row) => toItem(row)).filter((i) => i.tokPerSec != null));
     }
     const through = opts.workbench?.through;
-    const turnId = latestTurnId(db, sid, through);
-    if (!turnId) return { sessionId: sid, turnId: null, turn: null, session, ...composer };
+    let turnId;
     let turnRows;
     try {
-      turnRows = db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, turnId);
-    } catch {
+      turnId = latestTurnId(db, sid, through);
+      if (turnId) turnRows = db.prepare(scopeSql + " AND turn_id = ? ORDER BY completed_at ASC").all(...args, turnId);
+    } catch (error) {
+      if (opts.workbench) throw error;
       return { sessionId: sid, turnId: null, turn: null, session, ...composer };
     }
+    if (!turnId) return { sessionId: sid, turnId: null, turn: null, session, ...composer };
     if (!turnRows.length) return { sessionId: sid, turnId, turn: null, session, ...composer };
     if (through != null && turnRows.at(-1).completed_at > through) {
       return { sessionId: sid, turnId, turn: null, session, ...composer };
@@ -243,12 +241,18 @@ function queryTurn(sessionId, opts = {}) {
         return { sessionId: sid, turnId, turn: null, noCurrentTurnData: true, session, ...composer };
       }
     }
-    const minGenMs = opts.composer ? COMPOSER_MIN_GEN_MS : MIN_GEN_MS;
+    const minGenMs = opts.composer || opts.workbench ? COMPOSER_MIN_GEN_MS : MIN_GEN_MS;
     const items = turnRows.map((row) => toItem(row, minGenMs));
     const rated = items.filter((i) => i.tokPerSec != null);
     const ratedTokens = rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0);
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
-    const lastAtMs = items[items.length - 1].completedAt;
+    const lastAtMs = items.at(-1).completedAt;
+    const generationTps = performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps;
+    if (opts.workbench) {
+      const turn = { requests: items.length, lastAt: lastAtMs, ttftMs: items[0].ttftMs,
+        tokPerSec: generationTps, cacheHitPercent: turnCacheHit(turnRows) };
+      return { turn, performance: workbenchTurn(db, sid, turnId, turnRows, turn, opts.workbench.prompt) };
+    }
     const pTs = lastPromptTs(sid);
     let startTs = pTs && pTs < lastAtMs && lastAtMs - pTs < 6 * 3600_000 ? pTs : null;
     if (startTs == null) {
@@ -266,20 +270,17 @@ function queryTurn(sessionId, opts = {}) {
       rated: rated.length,
       ttftMs: items[0].ttftMs,
       firstAt: items[0].completedAt,
-      lastAt: items[items.length - 1].completedAt,
+      lastAt: lastAtMs,
       genMs: opts.composer ? items.reduce((s, i) => s + (i.genMs ?? 0), 0) : ratedGenMs,
       totalMs: startTs != null ? lastAtMs - startTs : null,
       totalOutput: items.reduce((s, i) => s + i.outputTokens, 0),
       totalReasoning: items.reduce((s, i) => s + i.reasoningTokens, 0),
-      tokPerSec: performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps,
+      tokPerSec: generationTps,
       peak: rated.length ? Math.max(...rated.map((i) => i.tokPerSec)) : null,
       spark: STATS_CFG.spark ? sparkBars(sparkRates) : "",
       ...(opts.composer ? { cacheHitPercent: turnCacheHit(turnRows) } : {}),
     };
-    const workbench = opts.workbench
-      ? { performance: workbenchTurn(db, sid, turnId, turnRows, turn, opts.workbench.prompt) }
-      : {};
-    return { sessionId: sid, turnId, turn, session, ...composer, ...workbench };
+    return { sessionId: sid, turnId, turn, session, ...composer };
   } finally {
     db.close();
   }

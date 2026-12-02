@@ -503,6 +503,7 @@ const performanceHost = `<script>
   let onSwitch;
   let finishOld;
   let delayNext = false;
+  let failPerformance = false;
   let dashboardOpened = false;
   window.zcode = {
     async ready() {},
@@ -516,6 +517,7 @@ const performanceHost = `<script>
         dashboardOpened = true;
         return { structuredContent: { opened: true } };
       }
+      if (failPerformance) throw Error("session database unavailable");
       const snapshot = session === "A"
         ? { state: "complete", durationMs: 2000, effectiveTps: 42.5, inputTokens: 0 }
         : { state: "empty" };
@@ -527,6 +529,7 @@ const performanceHost = `<script>
     },
   };
   window.fixture = {
+    fail: value => { failPerformance = value; },
     hold: () => { delayNext = true; },
     readyToSwitch: () => Boolean(finishOld),
     switchSession: () => { session = "B"; onSwitch(); },
@@ -548,6 +551,13 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     select("#open-dashboard").click();
     const fixture = frame.contentWindow.fixture;
     await until(fixture.dashboard, "ZCode did not open the dashboard from the shared panel");
+    fixture.fail(true);
+    select("#refresh").click();
+    await until(() => select("#feedback").textContent.includes("刷新失败"), "ZCode did not report the database failure");
+    if (select("#snapshot").hidden || select(".rate").textContent !== "42.5 tok/s") {
+      throw Error("A failed ZCode read cleared the last available sample");
+    }
+    fixture.fail(false);
     fixture.hold();
     select("#refresh").click();
     await until(fixture.readyToSwitch, "ZCode did not call the native performance tool");

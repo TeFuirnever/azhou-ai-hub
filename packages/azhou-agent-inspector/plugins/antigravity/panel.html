@@ -158,8 +158,8 @@
     <section id="snapshot" aria-label="性能指标" hidden>
       <h2 id="round" class="round" hidden>数据来自上一已完成轮</h2>
       <dl class="summary">
-        <div><dt>耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
-        <div><dt>整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
+        <div><dt id="duration-label">整轮耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
+        <div><dt id="throughput-label">整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
       </dl>
       <details class="performance" hidden>
         <summary id="performance">性能详情</summary>
@@ -182,6 +182,7 @@
     const notices = {
       unbound: "宿主未提供可核对的会话身份。",
       unavailable: "未找到唯一匹配的本地会话记录。",
+      "read-error": "暂时无法读取会话数据，请刷新重试。",
       running: "本轮进行中，完成后可刷新。",
       interrupted: "本轮已中断。",
       complete: "最近完成的一轮",
@@ -193,6 +194,8 @@
     const round = document.querySelector("#round");
     const refresh = document.querySelector("#refresh");
     const feedback = document.querySelector("#feedback");
+    const refreshFailure = "刷新失败，请重试。";
+    const staleFeedback = "刷新失败，仍显示上次数据。";
     const performanceToggle = document.querySelector("#performance");
     const performanceDetails = performanceToggle.parentElement;
     const performanceRows = performanceDetails.querySelectorAll("dl > div");
@@ -326,15 +329,24 @@
         const result = await requestSnapshot();
 
         if (activeRefresh === current) {
-          if (!acceptSnapshot(result?.structuredContent, false)) throw Error("missing snapshot");
+          const data = result?.structuredContent;
+          if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
+            throw Error("snapshot unavailable");
+          }
           if (manual) {
-            setFeedback("已刷新。");
-            feedbackReset = setTimeout(retireFeedback, 3500);
+            if (data?.state === "unbound") {
+              setFeedback("");
+            } else {
+              setFeedback("已刷新。");
+              feedbackReset = setTimeout(retireFeedback, 3500);
+            }
+          } else if (feedback.textContent === refreshFailure || feedback.textContent === staleFeedback) {
+            setFeedback("");
           }
         }
       } catch {
         if (activeRefresh === current) {
-          setFeedback(snapshot.hidden ? "刷新失败，请重试。" : "刷新失败，仍显示上次数据。");
+          setFeedback(snapshot.hidden ? refreshFailure : staleFeedback);
         }
       } finally {
         if (activeRefresh === current) {
@@ -345,12 +357,18 @@
     }
 
     refresh.addEventListener("click", () => void update());
+    document.querySelector("#duration-label").textContent = "耗时（首次模型调用至空闲，含工具）";
+    document.querySelector("#throughput-label").textContent = "输出吞吐（首次模型调用至空闲）";
+    notices.unbound = "当前入口未绑定会话，请在当前对话中重新调用工作台。";
+    notices.unavailable = "暂无可用的会话耗时。";
+
     let ready = false;
     let binding = null;
+    let bindingTimer;
     const canRefresh = () => ready && binding !== null;
     const requestSnapshot = async () => {
       const current = binding;
-      const result = await rpc("tools/call", { name: "refresh_session", arguments: { token: current } });
+      const result = await rpc("tools/call", { name: "refresh_session", arguments: { token: current.token } });
       if (current === binding && result?.structuredContent?.state === "unbound") {
         binding = null;
         syncRefreshAvailability();
@@ -362,24 +380,40 @@
       refresh.disabled = !canRefresh();
     }
 
+    function waitForBinding() {
+      clearTimeout(bindingTimer);
+      bindingTimer = setTimeout(() => acceptSnapshot({ state: "unbound" }), 10000);
+    }
+
     subscribeMcp(message => {
       if (message.method === "ui/notifications/tool-input") {
         binding = null;
         acceptSnapshot(null);
         syncRefreshAvailability();
+        waitForBinding();
       }
       if (message.method === "ui/notifications/tool-result") {
+        clearTimeout(bindingTimer);
         const token = message.params?._meta?.["azhou/refresh_token"];
-        binding = typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
-        acceptSnapshot(message.params?.structuredContent);
+        binding = typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token) ? { token } : null;
+        if (!acceptSnapshot(message.params?.structuredContent)) {
+          acceptSnapshot({ state: binding ? "unavailable" : "unbound" });
+        }
         syncRefreshAvailability();
       }
     });
     if (parent !== window) {
+      waitForBinding();
       initializeMcp({ name: "azhou-agent-workbench", version: __PLUGIN_VERSION__ }).then(() => {
         ready = true;
         syncRefreshAvailability();
-      }).catch(() => acceptSnapshot({ state: "unavailable" }));
+      }).catch(() => {
+        clearTimeout(bindingTimer);
+        if (!state.dataset.state) acceptSnapshot({ state: "unbound" });
+      });
+    } else {
+      acceptSnapshot({ state: "unbound" });
+      state.textContent = "请在 Antigravity 中打开工作台。";
     }
   </script>
 </body>

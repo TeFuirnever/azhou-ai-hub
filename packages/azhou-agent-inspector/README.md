@@ -7,7 +7,7 @@ Azhou AI Hub 的会话性能面板。Codex 和 ZCode 的插件 ID 是 `azhou-age
 | Codex Desktop | `codex plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `codex plugin add azhou-agent-inspector@azhou-agent-tools` | 在会话中调用阿舟 Agent 工作台读取统计。若回复中出现可展开的面板卡片，可从卡片打开侧栏。需要 Python 3 和本地 rollout 记录。 |
 | ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 点击输入框底部的生成速率可打开会话面板，再用「会话仪表盘」查看历史统计。辅助命令包括 `/tps`。需要 Node.js。 |
 
-Antigravity 的实验性插件入口位于 `plugins/antigravity/`。计时 Hook 从首次模型调用计到本轮空闲结束，涵盖工具等待。模型调用结束时，Hook 临时读取当前会话记录，提取输入、缓存和输出 Token 数，只保存状态和指标。输出数可能包含思考。「模型调用均速」使用模型调用耗时计算，包含思考和等待。记录不可读、不完整、超过 8 MiB 或会话无法确定时，Token 和速率留空。会话或工作区不匹配、事件重叠或计时异常时，耗时也留空。费用和 Context 占用暂时不可用。
+Antigravity 的实验性插件入口位于 `plugins/antigravity/`。计时 Hook 从首次模型调用计到本轮空闲结束，涵盖工具等待。计时 Hook 默认开启。启用独立的 Token 用量 Hook 后，工作台才会在每次模型调用结束时临时读取当前会话记录，提取输入、缓存和输出 Token 数。工作台只保存状态和指标。输出数可能包含思考。「模型调用均速」使用模型调用耗时计算，包含思考和等待。记录不可读、不完整、超过 8 MiB 或会话无法确定时，Token 和速率留空。会话或工作区不匹配、事件重叠或计时异常时，耗时也留空。费用和 Context 占用暂时不可用。
 
 状态保存在 `~/.cache/azhou-agent-workbench/antigravity/`，会话与工作区标识使用哈希。可通过 `AZHOU_WORKBENCH_HOME` 指定已有、由当前用户拥有且禁止组或其他用户写入的状态根。状态会保留到用户删除。指标采集依赖 POSIX 文件描述符与锁。身份不完整时面板显示未绑定。刷新凭据保存在服务内存中，十分钟后失效，届时请在当前对话重新调用工作台。
 
@@ -18,9 +18,9 @@ agy plugin validate --strict plugins/antigravity
 agy plugin install plugins/antigravity
 ```
 
-计时 Hook 默认开启，可在 Antigravity 的插件设置中关闭。安装后在当前对话中调用工作台，从工具结果打开侧栏。回合结束后点「刷新」查看本轮指标。宿主要求确认 MCP 访问时，请按提示处理。更新后如果仍出现旧面板，可在 Customizations → Installed → 阿舟 Agent 工作台 → MCP 的 workbench 菜单中使用 Restart。2026-12-02 在现有 macOS 用户配置中实测了 0.12.14 的调用、刷新及会话切换。 [版本验收记录](../../docs/support-matrix.md#azhou-agent-workbench)
+在 Antigravity 的 Customizations → Installed → 阿舟 Agent 工作台 → Hooks 中，可关闭计时组 `azhou-workbench-timing`。如需统计 Token，请保持计时组开启，并启用默认关闭的 `azhou-workbench-token-usage`。安装后在当前对话中调用工作台，从工具结果打开侧栏。回合结束后点「刷新」查看本轮指标。宿主要求确认 MCP 访问时，请按提示处理。更新后如果仍出现旧面板，可在 Customizations → Installed → 阿舟 Agent 工作台 → MCP 的 workbench 菜单中使用 Restart。2026-12-02 在现有 macOS 用户配置中实测了早期 0.12.14 修订版的调用、刷新及会话切换。 [版本验收记录](../../docs/support-matrix.md#azhou-agent-workbench)
 
-0.12.14 候选版的 Codex、ZCode 和实验性 Antigravity 会话面板使用同一份模板和计算公式。主指标区显示可测的整轮耗时和输出吞吐。展开「性能详情」可查看各宿主记录的首字延迟、Token、缓存或 Context。缺少测量值时，主指标显示 `—`，对应详情项省略。整轮耗时的可观测起点因宿主而异，Antigravity 从首次模型调用起计。
+0.12.14 候选版的 Codex、ZCode 和实验性 Antigravity 会话面板使用同一份模板和计算公式。主指标区显示各宿主可测时间窗口的耗时和输出吞吐。展开「性能详情」可查看各宿主记录的首字延迟、Token、缓存或 Context。缺少测量值时，主指标显示 `—`，对应详情项省略。Antigravity 的时间窗口从首次模型调用到本轮空闲，ZCode 从提交到 Stop，Codex 采用宿主记录的轮次耗时。
 
 Context 占用取自宿主最近一次有测量值的请求及其窗口上限。ZCode 4.0.0 的侧栏从扩展接口读取，与输入框圆环采用相同的请求用量。ZCode 的缓存命中按本轮有效输入计算。ZCode 输入框在模型请求结束后移除等待提示，并短暂重查延迟写入的用量。刷新失败时面板保留最近一次读到的数据，由刷新反馈说明。
 
