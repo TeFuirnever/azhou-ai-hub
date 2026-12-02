@@ -1039,6 +1039,118 @@ def check_invocation_axis(root: Path) -> list[str]:
     return errors
 
 
+SETUP_RUNTIME_FLOOR_PATTERN = re.compile(
+    r"(?i)(?:\b(?:python|node(?:\.js)?|git|chromium|chrome|treehouse|gh-axi|lavish-axi|bun|npm)\b"
+    r"[^\n]{0,40}\d+(?:\.\d+)*|\d+\.\d+\+?|最低版本|no external runtime dependency|"
+    r"no external dependency|no runtime dependency|instruction-only|standard library only|标准库|\bnone\b)"
+)
+SETUP_VERIFY_PATTERN = re.compile(
+    r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
+)
+NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
+
+
+def check_invocation_composition_law(root: Path) -> list[str]:
+    """Enforce the skill-standard invocation composition rules across SKILL.md bodies."""
+    errors: list[str] = []
+    invocations: dict[str, str] = {}
+    bodies: dict[str, tuple[str, str]] = {}
+    for relative in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
+        skill_path = root / relative
+        if not skill_path.is_file():
+            continue
+        try:
+            text = skill_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        try:
+            parsed = parse_skill_frontmatter(text)
+        except SkillFrontmatterError:
+            continue
+        declared = parsed.get("invocation")
+        if not isinstance(declared, str) or declared not in INVOCATION_CLASSES:
+            continue
+        name = PurePosixPath(relative).parent.name
+        invocations[name] = declared
+        match = SKILL_FRONTMATTER_PATTERN.match(text)
+        body = text[match.end():] if match is not None else text
+        bodies[name] = (relative, body)
+
+    orchestrators = sorted(
+        name for name, cls in invocations.items() if cls == "user-invoked orchestrator"
+    )
+    if not orchestrators:
+        return errors
+    orchestrator_pattern = re.compile(
+        r"(?<![A-Za-z0-9_-])("
+        + "|".join(re.escape(name) for name in orchestrators)
+        + r")(?![A-Za-z0-9_-])"
+    )
+    orchestrator_set = set(orchestrators)
+    for name, (relative, body) in bodies.items():
+        cls = invocations[name]
+        if name == "super-ask-azhou" or cls not in {"user-invoked orchestrator", "model-invoked discipline"}:
+            continue
+        referenced = {
+            hit.group(1)
+            for hit in orchestrator_pattern.finditer(body)
+        } & (orchestrator_set - {name})
+        for target_name in sorted(referenced):
+            errors.append(
+                f"invocation composition violation ({cls} -> user-invoked orchestrator): {relative}: {target_name}"
+            )
+    return errors
+
+
+def check_skill_setup_contract(root: Path) -> list[str]:
+    """Require non-Python runtime scripts to declare setup.md and validate setup/evolution floors."""
+    errors: list[str] = []
+    for relative in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
+        pkg_dir = root / PurePosixPath(relative).parent
+        if not pkg_dir.is_dir():
+            continue
+        scripts_dir = pkg_dir / "scripts"
+        has_non_python_script = scripts_dir.is_dir() and any(
+            candidate.is_file() and candidate.suffix.lower() in NON_PYTHON_SCRIPT_SUFFIXES
+            for candidate in scripts_dir.rglob("*")
+        )
+        setup_path = pkg_dir / "references" / "setup.md"
+        if has_non_python_script and not setup_path.is_file():
+            errors.append(
+                f"skill with non-Python runtime scripts requires references/setup.md: {relative}"
+            )
+        if setup_path.is_file():
+            try:
+                setup_text = setup_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                errors.append(f"cannot read skill setup reference {relative}: {exc}")
+            else:
+                setup_rel = setup_path.relative_to(root).as_posix()
+                if not setup_text.strip():
+                    errors.append(f"skill setup reference is empty: {setup_rel}")
+                else:
+                    if not SETUP_RUNTIME_FLOOR_PATTERN.search(setup_text):
+                        errors.append(
+                            f"skill setup reference missing runtime floor or dependency statement: {setup_rel}"
+                        )
+                    if not SETUP_VERIFY_PATTERN.search(setup_text):
+                        errors.append(
+                            f"skill setup reference missing verification or smoke check guidance: {setup_rel}"
+                        )
+        history_path = pkg_dir / "references" / "history-evolution.md"
+        if history_path.is_file():
+            try:
+                history_text = history_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                errors.append(f"cannot read history-evolution reference {relative}: {exc}")
+            else:
+                if not history_text.strip():
+                    errors.append(
+                        f"skill history-evolution reference is empty: {history_path.relative_to(root).as_posix()}"
+                    )
+    return errors
+
+
 FIDELITY_CLASSES = ("original", "faithful", "adapted")
 FIDELITY_DECLARATION_PATTERN = re.compile(r"^Classification: `(?P<value>[^`]+)`", re.MULTILINE)
 
@@ -1792,6 +1904,8 @@ def run_checks(root: Path = ROOT) -> list[str]:
     errors.extend(check_router_generated_index(root))
     errors.extend(check_skill_platform_view(root))
     errors.extend(check_invocation_axis(root))
+    errors.extend(check_invocation_composition_law(root))
+    errors.extend(check_skill_setup_contract(root))
     errors.extend(check_fidelity_axis(root))
     errors.extend(check_skill_frontmatter_yaml(files, root))
     errors.extend(check_skill_frontmatter_name(root))
