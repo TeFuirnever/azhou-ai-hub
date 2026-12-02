@@ -169,10 +169,15 @@ async function main() {
     const { sessions } = await usage.json();
     const lane = sessions.find((session) => session.sessionId === "smoke-a");
     assert.equal(lane.turn.tokPerSec, 433.3);
+    assert.equal(lane.turn.totalMs, 10400);
+    assert.equal(lane.turn.totalMsEstimated, true);
     assert.equal(lane.session.totalOutput, 1200);
     const focused = await fetch(dashboard + "/api/token-rate");
     assert.equal(focused.status, 200);
-    assert.equal((await focused.json()).sessionId, "smoke-a");
+    const active = await focused.json();
+    assert.equal(active.sessionId, "smoke-a");
+    assert.equal(active.turn.totalMs, 10400);
+    assert.equal(active.turn.totalMsEstimated, true);
     const system = await fetch(dashboard + "/api/metrics");
     assert.equal(system.status, 200);
     assert.ok(Number.isFinite((await system.json()).system.memTotalMB));

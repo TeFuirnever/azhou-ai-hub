@@ -64,7 +64,7 @@ function rateTooltip(text, summary, rateLabel, streaming, copy) {
     if (turn) {
       lines.push(
         `${turns} · ${copy.segments(turn.requests, current)}`,
-        `${copy.first} ${seconds(turn.ttftMs, copy.seconds)} · ${copy.total} ${seconds(turn.totalMs, copy.seconds)}`,
+        `${copy.first} ${seconds(turn.ttftMs, copy.seconds)} · ${copy.total} ${turn.totalMsEstimated ? "≈" : ""}${seconds(turn.totalMs, copy.seconds)}`,
       );
     } else {
       lines.push(`${turns} · ${streaming ? copy.waiting : copy.empty}`);
@@ -132,7 +132,7 @@ export async function activate(ctx) {
 
   function show(sessionId) {
     const estimate = estimates.get(sessionId);
-    const rate = estimate?.rate ?? completed.get(sessionId);
+    const rate = estimate?.rate ?? completed.get(sessionId)?.rate;
     const text = rate == null ? "— tok/s" : `${rateValue(rate)} tok/s`;
     const rateLabel = estimate ? copy.live : rate == null ? "" : copy.last;
     const tooltip = rateTooltip(text, summaries.get(sessionId), rateLabel, Boolean(estimate), copy);
@@ -173,7 +173,7 @@ export async function activate(ctx) {
       } catch (error) {
         if (error.code !== "ENOENT") ctx.log.warn("Could not read saved token rate", error);
       }
-      completed.set(sessionId, rate);
+      completed.set(sessionId, { rate });
     }
     show(sessionId);
     return refreshStats(sessionId);
@@ -212,11 +212,13 @@ export async function activate(ctx) {
             const local = readSessionState(sessionId, { strict: true });
             const record = local?.sessionId === sessionId ? local : null;
             const stopped = record?.source === "stop";
-            const running = record?.source === "prompt-submit" || (!stopped && estimates.has(sessionId));
+            const stream = estimates.get(sessionId);
+            const newerStream = stopped && stream?.requestId && stream.observedAt > record.ts;
+            const running = record?.source === "prompt-submit" || Boolean(newerStream || (!stopped && stream));
             const cutoff = turnCutoff(record);
-            if (running && cutoff == null) return { state: "running" };
+            const before = newerStream ? stream.observedAt : stopped ? null : cutoff;
+            if (running && before == null) return { state: "running" };
             const windows = timingWindows(record);
-            const before = stopped ? null : cutoff;
             const summary = queryTurn(sessionId, { workbench: { windows, before } });
             const awaitingCurrent = stopped && cutoff != null &&
               (!summary.turn || summary.turn.completedAt < cutoff);
@@ -254,7 +256,7 @@ export async function activate(ctx) {
           const data = querySessions({ focusedSessionId });
           const withLiveRate = (session) => {
             const estimate = estimates.get(session.sessionId)?.rate;
-            const requestRate = estimate ?? completed.get(session.sessionId);
+            const requestRate = estimate ?? completed.get(session.sessionId)?.rate;
             const saved = summaries.get(session.sessionId);
             const turn = saved ? saved.turn : session.turn;
             return { ...session, turn, composerTurn: Boolean(saved), requestRate, requestRateEstimated: estimate != null };
@@ -291,19 +293,21 @@ export async function activate(ctx) {
   ctx.models.onDidGenerate(({ sessionId, requestId, phase, outputTokensPerSecond: rate }) => {
     const hasRate = Number.isFinite(rate) && rate > 0;
     const previous = estimates.get(sessionId);
+    const last = completed.get(sessionId);
     if (phase !== "streaming" && previous && previous.requestId !== requestId) return;
     if (phase === "streaming") {
+      if (requestId != null && requestId === last?.requestId) return;
       finalRefreshes.delete(sessionId);
       if (!hasRate) return;
       const newRequest = !previous || previous.requestId !== requestId;
       if (newRequest) summaries.delete(sessionId);
-      estimates.set(sessionId, { requestId, rate });
+      estimates.set(sessionId, { requestId, rate, observedAt: newRequest ? Date.now() : previous.observedAt });
       show(sessionId);
       return newRequest ? refreshStats(sessionId, true) : undefined;
     }
     estimates.delete(sessionId);
     if (!previous) summaries.delete(sessionId);
-    if (hasRate) completed.set(sessionId, rate);
+    completed.set(sessionId, { requestId, rate: hasRate ? rate : last?.rate });
     show(sessionId);
     if (hasRate) {
       const destination = fileFor(sessionId);

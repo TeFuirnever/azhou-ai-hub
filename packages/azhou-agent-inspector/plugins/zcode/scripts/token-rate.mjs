@@ -213,13 +213,24 @@ function optionalColumns(columns, names) {
   return names.map(name => columns.has(name) ? name : "NULL AS " + name).join(", ");
 }
 
+function requestStart(row) {
+  if (Number.isFinite(row.started_at)) return row.started_at;
+  if (!Number.isFinite(row.first_token_at)) return null;
+  const ttft = row.time_to_first_token_ms;
+  return Number.isFinite(ttft) && ttft >= 0 ? row.first_token_at - ttft : row.first_token_at;
+}
+
+function estimatedDuration(start, end) {
+  return Number.isFinite(start) && Number.isFinite(end) && start < end ? end - start : null;
+}
+
 function measuredTurnDuration(db, sid, rollup, rows, windows) {
-  const first = [rollup.started_at, rows[0]?.started_at, rows[0]?.first_token_at]
-    .find(time => Number.isFinite(time) && time <= rollup.completed_at);
-  if (!Number.isFinite(first)) return null;
+  const starts = [rollup.started_at, ...rows.map(requestStart)].filter(Number.isFinite);
+  const first = starts.reduce((earliest, start) => Math.min(earliest, start), Infinity);
+  if (first > rollup.completed_at) return null;
   const window = windows.find(({ submittedAt, ts }) =>
     first >= submittedAt && rollup.completed_at > submittedAt && rollup.completed_at <= ts &&
-    [rollup.started_at, ...rows.flatMap(row => [row.started_at, row.first_token_at])]
+    [...starts, ...rows.map(row => row.first_token_at)]
       .every(time => !Number.isFinite(time) || (time >= submittedAt && time <= ts)) &&
     rows.every(row => row.completed_at > submittedAt && row.completed_at <= ts));
   if (!window) return null;
@@ -304,16 +315,12 @@ function queryTurn(sessionId, opts = {}) {
     const generationTps = performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps;
     const windows = timingWindows(state);
     const completed = windows.length ? queryWorkbenchTurn(db, sid, { windows }) : null;
-    let totalMs = completed?.turn?.id === turnId ? completed.performance.durationMs : null;
-    if (totalMs === null && !opts.composer && state?.source !== "stop") {
-      const r0 = turnRows[0];
-      if (Number.isFinite(r0.first_token_at)) {
-        const est = Number.isFinite(r0.time_to_first_token_ms)
-          ? r0.first_token_at - r0.time_to_first_token_ms
-          : r0.first_token_at;
-        if (est < lastAtMs) totalMs = lastAtMs - est;
-      }
-    }
+    const measuredMs = completed?.turn?.id === turnId ? completed.performance.durationMs : null;
+    const totalMs = measuredMs ?? estimatedDuration(
+      turnRows.map(requestStart).filter(Number.isFinite)
+        .reduce((earliest, start) => Math.min(earliest, start), Infinity),
+      lastAtMs
+    );
     const sparkRates = rated.slice(-STATS_CFG.sparkMax).map((i) => i.tokPerSec);
     const turn = {
       requests: items.length,
@@ -323,6 +330,7 @@ function queryTurn(sessionId, opts = {}) {
       lastAt: lastAtMs,
       genMs: opts.composer ? items.reduce((s, i) => s + (i.genMs ?? 0), 0) : ratedGenMs,
       totalMs,
+      totalMsEstimated: measuredMs === null && totalMs !== null,
       totalOutput: items.reduce((s, i) => s + i.outputTokens, 0),
       totalReasoning: items.reduce((s, i) => s + i.reasoningTokens, 0),
       tokPerSec: generationTps,
@@ -372,16 +380,18 @@ function ingestRow(st, row) {
   st.totals.c += t.cacheRead;
 
   const tid = row.turn_id ?? null;
+  const startedAt = requestStart(row);
   if (!st.turn || st.turn.id !== tid) {
     if (st.turn && t.completedAt < st.turn.lastAt) return;
     st.turn = {
       id: tid, requests: 0, rated: 0, ratedTokens: 0, ratedGenMs: 0,
-      ttftMs: t.ttftMs, firstAt: t.completedAt, lastAt: t.completedAt,
+      ttftMs: t.ttftMs, firstAt: t.completedAt, lastAt: t.completedAt, estimatedStart: Infinity,
       genMs: 0, totalOutput: 0, totalReasoning: 0, peak: null,
     };
   }
   const turn = st.turn;
   turn.requests += 1;
+  if (Number.isFinite(startedAt)) turn.estimatedStart = Math.min(turn.estimatedStart, startedAt);
   turn.lastAt = Math.max(turn.lastAt, t.completedAt);
   if (t.completedAt < turn.firstAt) {
     turn.firstAt = t.completedAt;
@@ -401,6 +411,7 @@ function ingestRow(st, row) {
 function turnView(st) {
   const t = st.turn;
   if (!t || t.id == null || t.requests === 0) return null;
+  const totalMs = estimatedDuration(t.estimatedStart, t.lastAt);
   return {
     requests: t.requests,
     rated: t.rated,
@@ -408,6 +419,8 @@ function turnView(st) {
     firstAt: t.firstAt,
     lastAt: t.lastAt,
     genMs: t.genMs,
+    totalMs,
+    totalMsEstimated: totalMs !== null,
     totalOutput: t.totalOutput,
     totalReasoning: t.totalReasoning,
     tokPerSec: performance({ generated: t.ratedTokens, generation_ms: t.ratedGenMs }).generationTps,
@@ -605,6 +618,11 @@ function fmtDur(ms) {
   return Math.floor(s / 3600) + "h" + String(Math.floor(((s % 3600) / 60))).padStart(2, "0") + "m";
 }
 
+function fmtTurnDuration(turn) {
+  if (turn.totalMs == null) return "-";
+  return (turn.totalMsEstimated ? "≈" : "") + fmtDur(turn.totalMs);
+}
+
 function formatTurnLine(r, cfg = STATS_CFG) {
   const t = r.turn;
   if (!t) return "暂无本轮请求记录";
@@ -617,7 +635,7 @@ function formatTurnLine(r, cfg = STATS_CFG) {
   if (t.requests > 1) seg.push(`${t.requests} 段`);
   seg.push(`输出 ${fmtNum(t.totalOutput)}${t.totalReasoning ? `(+${fmtNum(t.totalReasoning)} 思考)` : ""} tok${t.requests > 1 ? ` · 峰 ${t.peak ?? "-"}` : ""}`);
   if (r.session) seg.push(`累计 ${fmtCompact(r.session.totalOutput + r.session.totalReasoning)}`);
-  seg.push(`净 ${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / 总 ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`);
+  seg.push(`净 ${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / 总 ${fmtTurnDuration(t)}`);
   if (cfg.clock) seg.push(`⏱ ${time}`);
   const sepStr = cfg.sep === "dot" ? " · " : " │ ";
   return head.join(" ") + sepStr + seg.join(sepStr);
@@ -634,7 +652,7 @@ function formatTurnTable(r) {
     t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) + "s" : "-",
     fmtNum(t.totalOutput) + (t.totalReasoning ? ` +${fmtNum(t.totalReasoning)}思考` : "") + " tok",
     t.requests > 1 ? String(t.peak ?? "-") : "—",
-    `${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`,
+    `${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / ${fmtTurnDuration(t)}`,
     r.session ? fmtCompact(r.session.totalOutput + r.session.totalReasoning) + " tok" : "-",
     time,
   ];
@@ -676,7 +694,7 @@ function buildTurnCard(r) {
       ${chip("首字", t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) + "s" : "-")}
       ${chip("输出", fmtNum(t.totalOutput) + (t.totalReasoning ? ` +${fmtNum(t.totalReasoning)}思考` : "") + ' <span class="text-small text-muted">tok</span>')}
       ${r.session ? chip("累计", fmtCompact(r.session.totalOutput + r.session.totalReasoning)) : ""}
-      ${chip("净 / 总", `${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`)}
+      ${chip("净 / 总", `${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / ${fmtTurnDuration(t)}`)}
       ${r.session && r.session.avg != null ? chip("近段均", String(r.session.avg)) : ""}
       ${chip("时刻", time)}
     </div>

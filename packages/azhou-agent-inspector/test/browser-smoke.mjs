@@ -241,7 +241,7 @@ const zcodeHost = `<script>
     cwd: "/fixtures/engineering/shared/long-checkout-path/.treehouse/" + sessionId + "/same-project-name",
     requestRate,
     status: "active", latest: { tokPerSec: rate, outputTokens: 200, genMs: 1000, completedAt: Date.now() },
-    turn: { tokPerSec: rate, totalMs: rate * 10, genMs: sessionId === "A" ? 600 : 0,
+    turn: { tokPerSec: rate, totalMs: rate * 10, totalMsEstimated: sessionId === "A", genMs: sessionId === "A" ? 600 : 0,
       ttftMs: sessionId === "A" ? 100 : null, totalOutput: 200,
       totalReasoning: 0, requests: 1, rated: true, peak: rate },
     session: { avg: rate, max: rate, totalOutput: 200, totalReasoning: 0, requests: 1 },
@@ -385,6 +385,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     await until(() => value("cpu") === "—" && value("mem") === "4.0 / 8 GB", "ZCode did not render memory when CPU was unavailable");
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "A"}, "*");
     await until(() => value("dName") === "Smoke A" && Number(value("dRate")) === 125, "Dashboard did not follow a ZCode session change");
+    if (value("dDuration") !== "≈1.0 s") throw new Error("ZCode did not mark the history duration estimate");
     if (!value("dDir").endsWith("/A/same-project-name")) throw new Error("ZCode retained the previous working directory");
     if (contextReading() !== undefined) throw new Error("Context leaked to another session");
     const turnRate = [...doc().querySelectorAll("#dSub dt")].find(term => term.textContent === "Turn generation rate");

@@ -504,7 +504,7 @@ function renderDetail(s) {
   $("dRateUnit").hidden = r == null;
   const sec = ms => Number.isFinite(ms) ? (ms / 1000).toFixed(1) + " s" : "—";
   document.querySelector(".hero").hidden = !Number.isFinite(r) && !Number.isFinite(s.turn?.totalMs);
-  setText("dDuration", sec(s.turn?.totalMs));
+  setText("dDuration", (s.turn?.totalMsEstimated ? "≈" : "") + sec(s.turn?.totalMs));
   big.className = "big" + (s.status === "idle" ? " idl" : "");
   setText("dCap", s.requestRateEstimated ? (language === "zh-CN" ? "流式估算" : "Live estimate") : (s.requestRate != null || !s.turn ? copy.segmentRate : copy.turnRate));
 
