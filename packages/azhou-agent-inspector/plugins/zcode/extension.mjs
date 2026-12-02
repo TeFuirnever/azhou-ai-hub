@@ -234,7 +234,7 @@ export async function activate(ctx) {
             const record = local?.sessionId === sessionId ? local : null;
             const { stopped, streaming, cutoff } = turnActivity(record, estimates.get(sessionId));
             const running = record?.source === "prompt-submit" || streaming;
-            const before = !stopped || streaming ? cutoff : null;
+            const before = running ? cutoff : null;
             if (running && before == null) return { state: "running" };
             const windows = timingWindows(record);
             const summary = queryTurn(sessionId, { workbench: { windows, before } });

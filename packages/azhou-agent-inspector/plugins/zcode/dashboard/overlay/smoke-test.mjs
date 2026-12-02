@@ -31,6 +31,8 @@ function buildFixture() {
       provider_id TEXT, model_id TEXT, status TEXT,
       started_at INTEGER, first_token_at INTEGER, completed_at INTEGER, time_to_first_token_ms INTEGER,
       input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER, cache_read_input_tokens INTEGER);
+    CREATE TABLE turn_usage (
+      session_id TEXT, turn_id TEXT, status TEXT, completed_at INTEGER);
     CREATE TABLE part (
       id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
   `);
@@ -45,6 +47,7 @@ function buildFixture() {
     now - 13000, now - 12000, now - 11000, 900, 1000, 500, 100, 0);
   insUsage.run("a2", "smoke-a", "turn-a", "main_turn", "p", "m", "completed",
     now - 5000, now - 4500, now - 2500, 700, 2000, 700, 0, 0);
+  db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?)").run("smoke-a", "turn-a", now - 2500);
   insSession.run("smoke-b", path.join(TMP, "dirB"), now, now);
   insUsage.run("b1", "smoke-b", "turn-b", "main_turn", "p", "m", "completed",
     now - 62000, now - 61000, now - 60000, 800, 900, 400, 0, 0);
@@ -175,6 +178,10 @@ async function main() {
     assert.equal(focused.status, 200);
     const active = await focused.json();
     assert.equal(active.sessionId, "smoke-a");
+    assert.equal(active.turn.requests, 2);
+    assert.equal(active.turn.ttftMs, 900);
+    assert.equal(active.turn.totalOutput, 1200);
+    assert.equal(active.turn.totalReasoning, 100);
     assert.equal(active.turn.totalMs, 10500);
     assert.equal(active.turn.totalMsEstimated, true);
     const system = await fetch(dashboard + "/api/metrics");
@@ -198,8 +205,10 @@ async function main() {
     assert.equal(d.status, "generating", "最近完成在 8s 内");
     assert.ok(d.turn, "turn 非空");
     assert.equal(d.turn.requests, 2, "本轮两段");
+    assert.equal(d.turn.ttftMs, 900);
     assert.equal(d.turn.tokPerSec, 433.3, "本轮即时速率 (600+700)/3.0s");
     assert.equal(d.turn.totalOutput, 1200, "本轮输出");
+    assert.equal(d.turn.totalReasoning, 100);
     assert.ok(d.session, "session 非空");
     assert.equal(d.session.totalOutput, 1200, "会话累计输出");
     assert.equal(d.session.requests, 2, "会话请求段数");
