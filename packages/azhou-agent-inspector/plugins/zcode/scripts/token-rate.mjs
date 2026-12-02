@@ -502,16 +502,22 @@ function queryTurn(sessionId, opts = {}) {
     }
     const minGenMs = opts.composer ? COMPOSER_MIN_GEN_MS : MIN_GEN_MS;
     const items = turnRows.map((row) => toItem(row, minGenMs));
-    const segmentStats = !composerTotals || completed.matchedRequests;
+    const legacyRequestStats = Boolean(composerTotals && !completed.matchedRequests && items.length &&
+      turnRows.every(row => row.logical_request_id == null) &&
+      (composerTotals.requests == null || composerTotals.requests === items.length) &&
+      [composerTotals.requests, composerTotals.ttftMs, composerTotals.outputTokens,
+        completed.reasoningTokens, composerTotals.cacheHitPercent].some(value => value == null));
+    const requestFallback = !composerTotals || legacyRequestStats;
+    const segmentStats = requestFallback || completed.matchedRequests;
     const rated = segmentStats ? items.filter((item, index) => item.tokPerSec != null &&
       (!composerTotals || hasGenerationTokens(turnRows[index]))) : [];
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
     const lastAtMs = items.at(-1)?.completedAt ?? nativeTurn?.completedAt;
-    const generationTps = composerTotals ? composerTotals.generationTps : performance({
+    const generationTps = composerTotals?.generationTps ?? (requestFallback ? performance({
       generated: rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0),
       generation_ms: ratedGenMs,
-    }).generationTps;
-    const measuredMs = native && (segmentStats || !items.length) ? native.durationMs : null;
+    }).generationTps : null);
+    const measuredMs = native && (!composerTotals || completed.matchedRequests || !items.length) ? native.durationMs : null;
     const totalMs = measuredMs ?? estimatedDuration(
       turnRows.map(row => measuredRequestStart(row) ?? row.first_token_at).filter(Number.isFinite)
         .reduce((earliest, start) => Math.min(earliest, start), Infinity),
@@ -519,22 +525,25 @@ function queryTurn(sessionId, opts = {}) {
     );
     const sparkRates = rated.slice(-STATS_CFG.sparkMax).map((i) => i.tokPerSec);
     const turn = {
-      requests: composerTotals ? composerTotals.requests : items.length,
+      requests: composerTotals?.requests ?? (requestFallback ? items.length : null),
       rated: rated.length,
-      ttftMs: composerTotals ? composerTotals.ttftMs : items[0]?.ttftMs,
+      ttftMs: composerTotals?.ttftMs ?? (requestFallback ? items[0]?.ttftMs : null),
       firstAt: items[0]?.completedAt ?? null,
       lastAt: lastAtMs,
       genMs: opts.composer && segmentStats ? items.reduce((s, i) => s + (i.genMs ?? 0), 0) : ratedGenMs,
       totalMs,
       totalMsEstimated: measuredMs === null && totalMs !== null,
-      totalOutput: composerTotals ? composerTotals.outputTokens : items.reduce((s, i) => s + i.outputTokens, 0),
-      totalReasoning: composerTotals ? completed.reasoningTokens : items.reduce((s, i) => s + i.reasoningTokens, 0),
+      totalOutput: composerTotals ? composerTotals.outputTokens ?? (legacyRequestStats ? recordedTotal(turnRows, "output_tokens") : null)
+        : items.reduce((s, i) => s + i.outputTokens, 0),
+      totalReasoning: composerTotals ? completed.reasoningTokens ?? (legacyRequestStats ? recordedTotal(turnRows, "reasoning_tokens") : null)
+        : items.reduce((s, i) => s + i.reasoningTokens, 0),
       tokPerSec: generationTps,
       peak: rated.length ? Math.max(...rated.map((i) => i.tokPerSec)) : null,
       spark: STATS_CFG.spark ? sparkBars(sparkRates) : "",
       ...(opts.composer ? {
         completedAt: composerTotals ? nativeTurn.completedAt : null,
-        cacheHitPercent: composerTotals ? composerTotals.cacheHitPercent : turnCacheHit(turnRows),
+        cacheHitPercent: composerTotals?.cacheHitPercent ?? (requestFallback ? turnCacheHit(turnRows) : null),
+        ...(legacyRequestStats ? { requestDerived: true } : {}),
       } : {}),
     };
     return { sessionId: sid, turnId, turn, session, ...composer };

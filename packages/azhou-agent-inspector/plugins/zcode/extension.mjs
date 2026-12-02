@@ -16,7 +16,7 @@ const chinese = {
   live: "流式估算",
   last: "最近一段",
   turns: (count) => `会话 ${countText(count)} 轮`,
-  segments: (count, current) => `${current ? "本轮" : "最近一轮"} ${countText(count)} 段`,
+  segments: (count, current, recorded) => `${current ? "本轮" : "最近一轮"}${recorded ? "已记录" : ""} ${countText(count)} 段`,
   waiting: "本轮等待请求完成",
   empty: "暂无请求统计",
   output: "输出",
@@ -37,7 +37,7 @@ const english = {
   live: "Live estimate",
   last: "Last segment",
   turns: (count) => englishCount(count, "turn"),
-  segments: (count, current) => `${englishCount(count, "segment")} ${current ? "this" : "last"} turn`,
+  segments: (count, current, recorded) => `${englishCount(count, "segment")}${recorded ? " recorded" : ""} ${current ? "this" : "last"} turn`,
   waiting: "Waiting for request to finish",
   empty: "No request stats",
   output: "Output",
@@ -80,7 +80,7 @@ function rateTooltip(text, summary, rateLabel, streaming, copy) {
     const turns = copy.turns(sessionTurns);
     if (turn) {
       lines.push(
-        `${turns} · ${copy.segments(turn.requests, current)}`,
+        `${turns} · ${copy.segments(turn.requests, current, turn.requestDerived)}`,
         `${copy.first} ${seconds(turn.ttftMs, copy.seconds)} · ${copy.total} ${turn.totalMsEstimated ? "≈" : ""}${seconds(turn.totalMs, copy.seconds)}`,
       );
     } else {

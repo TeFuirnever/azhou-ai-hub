@@ -184,7 +184,15 @@ async function reconcilePublishedTiming(file, retained, previous, before) {
     if (JSON.stringify(verified) === published) return;
     withStateWriter(file, () => {
       const current = readSessionState(retained.sessionId);
-      if (JSON.stringify(current) === published) writeJson(file, verified);
+      if (JSON.stringify(current) === published) {
+        writeJson(file, verified);
+      } else if (retained.source === "prompt-submit" && current?.source === "stop" &&
+          current.sessionId === retained.sessionId && (current.cwd ?? null) === retained.cwd &&
+          current.submittedAt === retained.promptTs && current.ts > retained.ts &&
+          JSON.stringify(current.priorStop) === JSON.stringify(retained.priorStop) &&
+          JSON.stringify(current.pendingStop) === JSON.stringify(retained.pendingStop)) {
+        writeJson(file, { ...current, ...windows });
+      }
     });
   } catch {}
 }

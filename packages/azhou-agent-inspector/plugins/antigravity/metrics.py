@@ -245,7 +245,8 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                 return
             active = False
         finished = previous.get("finished_mono_ns")
-        if not active and same_boot and type(finished) is int and now <= finished:
+        has_terminal_fence = known_previous_boot and type(finished) is int
+        if has_terminal_fence and (same_boot or boot is None) and now <= finished:
             return
         started = previous.get("started_mono_ns")
         ordered = active and same_boot and type(started) is int
@@ -259,6 +260,8 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                 result.update(boot=boot, started_mono_ns=now)
                 if not active:
                     result.update(state="running", invocation=0, invocation_started_ns=now)
+            elif has_terminal_fence:
+                result.update(boot=previous_boot, finished_mono_ns=finished)
         elif not active or not (same_workspace or (
                 event == "Stop" and previous.get("state") == "ambiguous" and previous.get("workspace") is None)):
             return

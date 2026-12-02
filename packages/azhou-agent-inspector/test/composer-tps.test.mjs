@@ -1117,6 +1117,52 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(recovered.lastCompleted.durationMs, 1000);
   assert.equal(recovered.lastCompleted.effectiveTps, 70);
 
+  for (const successor of ["stop", "changed-stop", "newer-submit"]) {
+    const sid = `sess-verified-timing-${successor}`;
+    const older = { submittedAt: now - 8500, ts: now - 8000 };
+    const verified = { submittedAt: now - 7500, ts: now - 6500 };
+    const submitAt = now - 6000;
+    const stopAt = now - 5000;
+    const statePath = join(root, "sessions", sid + ".json");
+    writeFileSync(statePath, JSON.stringify({
+      sessionId: sid, cwd: root, source: "stop", ...verified, pendingStop: older,
+    }));
+    addRequest.run(sid, 63, now - 7300, now - 6800, 100, "verified-a");
+    setLogicalId.run("verified-a-request", sid, now - 6800);
+    addTurnUsage.run(sid, "verified-a", 63, 100, 0, 100, 1, now - 6700);
+    db.prepare("INSERT INTO turn_usage (session_id, turn_id, status, started_at, completed_at) VALUES (?, ?, 'cancelled', ?, ?)")
+      .run(sid, "cancelled-c", now - 5800, now - 5200);
+    const clock = t.mock.method(Date, "now", () => submitAt);
+    try {
+      const reconciliation = recordPrompt(sid, root, "prompt-submit");
+      runHookAt(stopHook, stopAt, sid);
+      const stopped = readSessionState(sid);
+      assert.equal(stopped.submittedAt, submitAt);
+      assert.deepEqual(stopped.pendingStop, older);
+      if (successor === "newer-submit") runHookAt(submitHook, now - 4500, sid);
+      if (successor === "changed-stop") {
+        writeFileSync(statePath, JSON.stringify({ ...stopped, pendingStop: { ...older, ts: older.ts + 1 } }));
+      }
+      const beforeReconciliation = readSessionState(sid);
+      await reconciliation;
+      if (successor === "stop") {
+        const { pendingStop, ...expected } = stopped;
+        assert.deepEqual(readSessionState(sid), { ...expected, priorStop: verified });
+      } else {
+        assert.deepEqual(readSessionState(sid), beforeReconciliation);
+      }
+    } finally {
+      clock.mock.restore();
+    }
+    if (successor === "stop") {
+      const interrupted = await panelRead(sid);
+      assert.equal(interrupted.state, "interrupted");
+      assert.equal(interrupted.lastCompleted.outputTokens, 63);
+      assert.equal(interrupted.lastCompleted.durationMs, 1000);
+      assert.equal(interrupted.lastCompleted.effectiveTps, 63);
+    }
+  }
+
   const raceFile = join(root, "sessions", "sess-race.json");
   const earlierStop = {
     sessionId: "sess-race", source: "stop", submittedAt: now - 1000, ts: now - 400,
@@ -1347,6 +1393,45 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(legacyCounters.requests, 2);
   assert.equal(legacyCounters.totalMs, 1800);
   assert.equal(legacyCounters.totalMsEstimated, false);
+
+  const sparseSid = "sess-sparse-legacy-rollup";
+  addRequest.run(sparseSid, 40, now - 3000, now - 2600, 100, "legacy-sparse");
+  addRequest.run(sparseSid, 60, now - 2000, now - 1600, 100, "legacy-sparse");
+  db.prepare("UPDATE model_usage SET cache_read_input_tokens = 50 WHERE session_id = ? AND completed_at = ?")
+    .run(sparseSid, now - 2600);
+  addTurnUsage.run(sparseSid, "legacy-sparse", null, null, null, null, null, now - 1500);
+  db.prepare("UPDATE turn_usage SET reasoning_tokens = NULL WHERE session_id = ?").run(sparseSid);
+  await current.switchTo(sparseSid);
+  assert.match(current.tooltips.get(sparseSid), /最近一轮已记录 2 段.*\n.*首字 0\.1 秒 · 总用时 ≈1\.5 秒/);
+  assert.match(current.tooltips.get(sparseSid), /缓存命中 25%/);
+  const sparseHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: sparseSid } })).focusedSession.turn;
+  assert.equal(sparseHistory.requests, 2);
+  assert.equal(sparseHistory.totalOutput, 100);
+  assert.equal(sparseHistory.totalReasoning, 0);
+  assert.equal(sparseHistory.genMs, 800);
+  assert.equal(sparseHistory.rated, 2);
+  assert.equal(sparseHistory.tokPerSec, 125);
+  assert.equal(sparseHistory.peak, 150);
+  assert.equal(sparseHistory.spark.length, 2);
+  assert.equal(sparseHistory.requestDerived, true);
+  const sparsePanel = await panelRead(sparseSid);
+  assert.equal(sparsePanel.outputTokens, null);
+  assert.equal(sparsePanel.requests, null);
+  assert.equal(sparsePanel.generationTps, null);
+  assert.equal(sparsePanel.durationMs, null);
+  db.prepare("UPDATE turn_usage SET output_tokens = 140 WHERE session_id = ?").run(sparseSid);
+  assert.equal(queryTurn(sparseSid, { composer: true }).turn.totalOutput, 140);
+
+  const modernSid = "sess-sparse-modern-rollup";
+  addRequest.run(modernSid, 40, now - 3000, now - 2600, 100, "modern-sparse");
+  setLogicalId.run("modern-sparse-request", modernSid, now - 2600);
+  addTurnUsage.run(modernSid, "modern-sparse", 140, null, null, null, 2, now - 1500);
+  const modernTurn = queryTurn(modernSid, { composer: true }).turn;
+  assert.equal(modernTurn.requests, 2);
+  assert.equal(modernTurn.totalOutput, 140);
+  assert.equal(modernTurn.ttftMs, null);
+  assert.equal(modernTurn.tokPerSec, null);
+  assert.equal(modernTurn.requestDerived, undefined);
 
   writeTurnState("sess-row-id", "prompt-submit");
   await current.generate("sess-row-id", "final", null, "generic-id");

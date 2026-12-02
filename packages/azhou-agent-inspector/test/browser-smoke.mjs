@@ -272,9 +272,13 @@ const zcodeHost = `<script>
       segmentOnly.turn.tokPerSec = null;
       const canceled = { ...lane("D", 150), turnCurrent: false };
       const streaming = { ...lane("E", 50, 125), requestRateEstimated: true };
+      const sparse = lane("F", 125);
+      sparse.turn.requestDerived = true;
+      sparse.turn.totalMsEstimated = true;
       const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
         : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly
-          : focusedSessionId === "D" ? canceled : focusedSessionId === "E" ? streaming : null;
+          : focusedSessionId === "D" ? canceled : focusedSessionId === "E" ? streaming
+            : focusedSessionId === "F" ? sparse : null;
       const result = { structuredContent: { sessions: [recent], total: 2, focusedSessionId, focusedSession } };
       if (window.smoke.hold) {
         window.smoke.hold = false;
@@ -422,6 +426,11 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "E"}, "*");
     await until(() => value("dName") === "Smoke E" && Number(value("dRate")) === 125, "ZCode did not use the host streaming rate");
     if (value("dCap") !== "Live estimate") throw new Error("ZCode mislabeled the host streaming rate");
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "F"}, "*");
+    await until(() => value("dName") === "Smoke F" && Number(value("dRate")) === 125, "ZCode hid the recorded segment average");
+    if (value("dCap") !== "Mean recorded segment rate" || !value("dDuration").startsWith("≈")) {
+      throw new Error("ZCode mislabeled request-derived performance");
+    }
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "no-usage"}, "*");
     await until(() => value("dName") === "No session data" && value("dRate") === "—" && value("dDuration") === "—" &&
       !value("dDir") && !value("dModel") && value("cCum") === "--", "An empty session displayed stats from a different session");

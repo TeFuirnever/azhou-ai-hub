@@ -308,6 +308,7 @@ const translations = {
     active: "活跃",
     idle: "空闲",
     turnGenerationRate: "整轮生成均速",
+    ratedSegmentRate: "已记录段均速",
     segmentRate: "最近一段速率",
     liveRateEstimate: "流式估算",
     performanceDetails: "性能详情",
@@ -360,6 +361,7 @@ const translations = {
     active: "Active",
     idle: "Idle",
     turnGenerationRate: "Turn generation rate",
+    ratedSegmentRate: "Mean recorded segment rate",
     segmentRate: "Latest segment rate",
     liveRateEstimate: "Live estimate",
     performanceDetails: "Performance details",
@@ -426,7 +428,7 @@ function sessionRate(s) {
     return { value: s.requestRate, label: s.requestRateEstimated ? "liveRateEstimate" : "segmentRate" };
   }
   if (s.turn?.tokPerSec != null) {
-    return { value: s.turn.tokPerSec, label: "turnGenerationRate" };
+    return { value: s.turn.tokPerSec, label: s.turn.requestDerived ? "ratedSegmentRate" : "turnGenerationRate" };
   }
   return { value: s.latest?.tokPerSec ?? null, label: "segmentRate" };
 }
@@ -528,12 +530,15 @@ function renderDetail(s) {
     const zh = language === "zh-CN";
     addMetric(copy.first, t.ttftMs, sec);
     if (t.genMs > 0) addMetric(copy.generation, t.genMs, sec);
-    addMetric(copy.output, t.totalOutput, tokens);
-    addMetric(copy.reasoning, t.totalReasoning, tokens);
-    addMetric(zh ? "请求段数" : "Request segments", t.requests, fmtNum);
+    addMetric(t.requestDerived ? (zh ? "已记录输出" : "Recorded output") : copy.output, t.totalOutput, tokens);
+    addMetric(t.requestDerived ? (zh ? "已记录思考" : "Recorded reasoning") : copy.reasoning, t.totalReasoning, tokens);
+    const segments = t.requestDerived ? (zh ? "已记录请求段数" : "Recorded request segments")
+      : (zh ? "请求段数" : "Request segments");
+    addMetric(segments, t.requests, fmtNum);
     if (t.rated) addMetric(copy.peak, t.peak, rate);
     if (s.requestRate != null) {
-      const label = s.composerTurn ? (zh ? "有效段均速" : "Mean rated segment speed") : copy.turnGenerationRate;
+      const label = t.requestDerived ? copy.ratedSegmentRate
+        : s.composerTurn ? (zh ? "有效段均速" : "Mean rated segment speed") : copy.turnGenerationRate;
       addMetric(label, t.tokPerSec, rate);
     }
   } else if (s.latest) {

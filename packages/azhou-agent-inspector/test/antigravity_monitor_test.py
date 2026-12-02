@@ -352,6 +352,21 @@ class AntigravityTimingTest(unittest.TestCase):
                 self.assertEqual({"state": "complete", "durationMs": 2000}, metrics.snapshot(SESSION, home=self.home))
                 next((self.home / ".cache").rglob("*.json")).unlink()
 
+    def test_delayed_markerless_opening_preserves_completed_turn(self):
+        second = 1_000_000_000
+        with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[10 * second, 12 * second]):
+            self.start()
+            self.stop()
+        self.boot_marker.return_value = None
+        with mock.patch.object(metrics.time, "monotonic_ns", return_value=11 * second):
+            self.start()
+        self.assertEqual({"state": "complete", "durationMs": 2000}, metrics.snapshot(SESSION, home=self.home))
+        self.boot_marker.return_value = "a" * 64
+        with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[13 * second, 16 * second]):
+            self.start()
+            self.stop()
+        self.assertEqual({"state": "complete", "durationMs": 3000}, metrics.snapshot(SESSION, home=self.home))
+
     def test_transient_missing_marker_does_not_erase_active_timing(self):
         second = 1_000_000_000
         with mock.patch.object(metrics.time, "monotonic_ns", side_effect=[10 * second, 11 * second, 12 * second]):
