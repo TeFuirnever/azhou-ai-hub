@@ -281,7 +281,8 @@ function queryTurn(sessionId, opts = {}) {
     if (!sid) return { sessionId: null, turnId: null, turn: null, session: null };
     if (opts.workbench) return queryWorkbenchTurn(db, sid, opts.workbench);
     const composer = opts.composer ? { sessionTurns: countSessionTurns(db, sid) } : {};
-    const { scopeSql, args } = scopeFor(db, sid);
+    const modelColumns = tableColumns(db, "model_usage");
+    const { scopeSql, args } = scopeFor(db, sid, ", " + optionalColumns(modelColumns, ["started_at"]));
     let session = null;
     if (!opts.composer) {
       const winRows = db.prepare(scopeSql + " ORDER BY completed_at DESC LIMIT ?").all(...args, N);
@@ -300,7 +301,7 @@ function queryTurn(sessionId, opts = {}) {
     if (!turnRows.length) return { sessionId: sid, turnId, turn: null, session, ...composer };
     const state = readTurnState(sid);
     if (opts.current) {
-      const ts = turnCutoff(state);
+      const ts = opts.cutoff ?? turnCutoff(state);
       const lastAt = Math.max(...turnRows.map((r) => r.completed_at ?? 0));
       if (ts && lastAt < ts) {
         return { sessionId: sid, turnId, turn: null, noCurrentTurnData: true, session, ...composer };
@@ -315,7 +316,10 @@ function queryTurn(sessionId, opts = {}) {
     const generationTps = performance({ generated: ratedTokens, generation_ms: ratedGenMs }).generationTps;
     const windows = timingWindows(state);
     const completed = windows.length ? queryWorkbenchTurn(db, sid, { windows }) : null;
-    const measuredMs = completed?.turn?.id === turnId ? completed.performance.durationMs : null;
+    const native = completed?.turn?.id === turnId ? completed.performance : null;
+    const completeRows = native && native.requests === items.length &&
+      (native.outputTokens === null || recordedTotal(turnRows, "output_tokens") === native.outputTokens);
+    const measuredMs = native && (!opts.composer || completeRows) ? native.durationMs : null;
     const totalMs = measuredMs ?? estimatedDuration(
       turnRows.map(requestStart).filter(Number.isFinite)
         .reduce((earliest, start) => Math.min(earliest, start), Infinity),
@@ -380,18 +384,16 @@ function ingestRow(st, row) {
   st.totals.c += t.cacheRead;
 
   const tid = row.turn_id ?? null;
-  const startedAt = requestStart(row);
   if (!st.turn || st.turn.id !== tid) {
     if (st.turn && t.completedAt < st.turn.lastAt) return;
     st.turn = {
       id: tid, requests: 0, rated: 0, ratedTokens: 0, ratedGenMs: 0,
-      ttftMs: t.ttftMs, firstAt: t.completedAt, lastAt: t.completedAt, estimatedStart: Infinity,
+      ttftMs: t.ttftMs, firstAt: t.completedAt, lastAt: t.completedAt,
       genMs: 0, totalOutput: 0, totalReasoning: 0, peak: null,
     };
   }
   const turn = st.turn;
   turn.requests += 1;
-  if (Number.isFinite(startedAt)) turn.estimatedStart = Math.min(turn.estimatedStart, startedAt);
   turn.lastAt = Math.max(turn.lastAt, t.completedAt);
   if (t.completedAt < turn.firstAt) {
     turn.firstAt = t.completedAt;
@@ -411,7 +413,6 @@ function ingestRow(st, row) {
 function turnView(st) {
   const t = st.turn;
   if (!t || t.id == null || t.requests === 0) return null;
-  const totalMs = estimatedDuration(t.estimatedStart, t.lastAt);
   return {
     requests: t.requests,
     rated: t.rated,
@@ -419,8 +420,6 @@ function turnView(st) {
     firstAt: t.firstAt,
     lastAt: t.lastAt,
     genMs: t.genMs,
-    totalMs,
-    totalMsEstimated: totalMs !== null,
     totalOutput: t.totalOutput,
     totalReasoning: t.totalReasoning,
     tokPerSec: performance({ generated: t.ratedTokens, generation_ms: t.ratedGenMs }).generationTps,

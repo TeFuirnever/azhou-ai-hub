@@ -194,6 +194,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   }
   const panel = current.views.get("session-performance");
   assert.equal(panel.entry, "./dashboard/performance.html");
+  const { queryTurn } = await import("../plugins/zcode/scripts/token-rate.mjs");
   const payload = { sessionId: "wrong" };
   const panelRead = (sessionId) => panel.tools.session_performance.run(payload, { view: { sessionId } });
   assert.deepEqual(await panelRead(), { state: "unbound" });
@@ -259,6 +260,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(aggregateFirst.outputTokens, 1720);
   assert.equal(aggregateFirst.requests, 2);
   assert.equal(aggregateFirst.generationTps, null);
+  assert.equal(queryTurn("sess-a", { composer: true }).turn.totalMsEstimated, true);
   addRequest.run("sess-a", 20, now - 550, now - 350, 100, "turn-2");
   setLogicalId.run("native-1", "sess-a", now - 350);
   assert.equal((await panelRead("sess-a")).generationTps, null);
@@ -275,6 +277,14 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(measured.outputTokens, 1720);
   assert.equal(measured.requests, 2);
   assert.equal(measured.generationTps, 4300);
+  for (let attempt = 0; attempt < 100 && !current.tooltips.get("sess-a").includes("总用时 1.7 秒"); attempt++) {
+    await delay(25);
+  }
+  assert.match(current.tooltips.get("sess-a"), /本轮 2 段.*\n.*总用时 1\.7 秒/);
+  const afterStop = await dashboard.tools.sessions.run({}, { view: { sessionId: "sess-a" } });
+  assert.equal(afterStop.focusedSession.turn.requests, 2);
+  assert.equal(afterStop.focusedSession.turn.totalMs, 1700);
+  assert.equal(afterStop.focusedSession.turn.totalMsEstimated, false);
   const sessionStart = fileURLToPath(new URL("../plugins/zcode/hooks/session-start.mjs", import.meta.url));
   execFileSync(process.execPath, [sessionStart], { input: JSON.stringify({ session_id: "sess-a" }) });
   assert.deepEqual(await panelRead("sess-a"), measured);
@@ -297,7 +307,6 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       input: JSON.stringify({ session_id: sessionId, cwd: root }),
     });
   }
-  const { queryTurn } = await import("../plugins/zcode/scripts/token-rate.mjs");
   for (const sessionId of ["sess-missing-submit", "sess-measured-submit"]) {
     runHookAt(sessionStart, now - 1_205_000, sessionId);
     if (sessionId === "sess-measured-submit") runHookAt(submitHook, now - 5000, sessionId);
@@ -328,19 +337,24 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const newerSid = "sess-measured-submit";
   const earlierStreamClock = t.mock.method(Date, "now", () => now - 20);
   try {
-    await current.generate(newerSid, "streaming", 30, "earlier-request");
+    await current.generate(newerSid, "streaming", null, "earlier-request");
   } finally {
     earlierStreamClock.mock.restore();
   }
   await current.generate(newerSid, "streaming", 35, "earlier-request");
   assert.equal((await panelRead(newerSid)).state, "complete");
+  assert.match(current.tooltips.get(newerSid), /最近一轮 1 段/);
+  assert.doesNotMatch(current.tooltips.get(newerSid), /本轮 1 段|流式估算/);
+  const completedHistory = await dashboard.tools.sessions.run({}, { view: { sessionId: newerSid } });
+  assert.equal(completedHistory.focusedSession.requestRateEstimated, false);
+  assert.equal(completedHistory.focusedSession.turn.totalOutput, 80);
   await current.generate(newerSid, "final", 35, "earlier-request");
   await current.generate(newerSid, "streaming", 35, "earlier-request");
   assert.equal((await panelRead(newerSid)).state, "complete");
 
   const newerStreamClock = t.mock.method(Date, "now", () => now + 1000);
   try {
-    await current.generate(newerSid, "streaming", 40, "newer-request");
+    await current.generate(newerSid, "streaming", null, "newer-request");
   } finally {
     newerStreamClock.mock.restore();
   }
@@ -348,6 +362,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(newerRunning.state, "running");
   assert.equal(newerRunning.lastCompleted.outputTokens, 80);
   assert.equal(newerRunning.lastCompleted.durationMs, 5000);
+  assert.match(current.tooltips.get(newerSid), /本轮等待请求完成/);
+  const awaitingHistory = await dashboard.tools.sessions.run({}, { view: { sessionId: newerSid } });
+  assert.equal(awaitingHistory.focusedSession.turn, null);
+  assert.equal(awaitingHistory.focusedSession.requestRateEstimated, false);
+  await current.generate(newerSid, "streaming", 40, "newer-request");
+  assert.match(current.tooltips.get(newerSid), /40\.0 tok\/s · 流式估算.*\n.*本轮等待请求完成/);
   addRequest.run(newerSid, 120, now + 2000, now + 4000, 200, "newer-turn");
   addTurnUsage.run(newerSid, "newer-turn", 120, 100, 0, 200, 1, now + 4500);
   await current.generate(newerSid, "final", 60, "newer-request");
@@ -357,6 +377,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(newer.outputTokens, 120);
   assert.equal(newer.durationMs, null);
   assert.equal(newer.effectiveTps, null);
+  assert.match(current.tooltips.get(newerSid), /本轮 1 段.*\n.*总用时 ≈2\.2 秒/);
+  const newerHistoryView = await dashboard.tools.sessions.run({}, { view: { sessionId: newerSid } });
+  assert.equal(newerHistoryView.focusedSession.turn.totalOutput, 120);
+  assert.equal(newerHistoryView.focusedSession.turn.totalMsEstimated, true);
   for (const options of [{}, { current: true }, { current: true, composer: true }]) {
     const { turn } = queryTurn(newerSid, options);
     assert.equal(turn.totalOutput, 120);

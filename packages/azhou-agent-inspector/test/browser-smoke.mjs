@@ -342,6 +342,16 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     if (Math.abs(doc().querySelector(".brand h1").getBoundingClientRect().left - headingLeftBeforeLoad) > 0.5) {
       throw new Error("Loading the ZCode portrait shifted the heading horizontally");
     }
+    const standalone = document.createElement("iframe");
+    standalone.src = "/zcode-http-panel";
+    standalone.style.cssText = "position: absolute; left: -9999px";
+    document.body.append(standalone);
+    const artPaths = ["/azhou.webp", "/wallpaper.webp"];
+    await until(() => artPaths.every(path => standalone.contentWindow.performance
+      .getEntriesByName(new URL(path, location.href).href).length > 0) &&
+      standalone.contentDocument.querySelector("#brandPortrait")?.naturalWidth > 0,
+      "Standalone history did not request its portrait and wallpaper from the expected paths");
+    standalone.remove();
     const wallpaper = new frame.contentWindow.Image();
     wallpaper.src = "data:image/webp;base64,${wallpaper}";
     await until(() => wallpaper.naturalWidth > 0, "ZCode wallpaper did not load");
@@ -427,7 +437,8 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
 
 const overlayHost = `<script>
   window.smoke = { reads: 0, fail: false };
-  window.fetch = async (_url, { signal }) => {
+  window.fetch = async (url, { signal }) => {
+    if (url !== "/api/live") throw Error("Unexpected Overlay request: " + url);
     const rate = 150 + ++window.smoke.reads;
     if (rate === 151 && !location.search) await new Promise(resolve => { window.smoke.release = resolve; });
     if (window.smoke.hang) await new Promise((_, reject) => {
@@ -702,6 +713,9 @@ const routes = {
   "/codex-standalone": codexStandalone,
   "/zcode": zcodePage,
   "/zcode-panel": dashboard.replace("<head>", "<head>" + zcodeHost),
+  "/zcode-http-panel": dashboard,
+  "/azhou.webp": artwork,
+  "/wallpaper.webp": zcodeWallpaper,
   "/performance": performancePage,
   "/performance-panel": zcodePerformance.replace("<head>", "<head>" + performanceHost),
   "/overlay": overlayPage,
