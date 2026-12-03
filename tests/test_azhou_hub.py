@@ -2704,7 +2704,8 @@ class AzhouHubCliTest(unittest.TestCase):
         for stage in stages:
             subprocess.run(["git", *stage], cwd=root, env=environment, check=True, capture_output=True)
         return subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=root, env=environment, check=True, capture_output=True, text=True,
+            ["git", "rev-parse", "HEAD"], cwd=root, env=environment, check=True, capture_output=True,
+            text=True, encoding="utf-8",
         ).stdout.strip()
 
     def _git_fixture_repo(self, directory: str) -> tuple[Path, Path, Path]:
@@ -3070,8 +3071,10 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(0, azhou_hub.main(["info", "--json"]))
         command = json.loads(stream.getvalue())["verification_command"]
         self.assertNotEqual("python3 scripts/verify.py", command)
-        self.assertTrue(command.startswith(sys.executable), command)
-        if os.name != "nt":
+        if os.name == "nt":
+            self.assertTrue(command.endswith("'scripts/verify.py'"), command)
+            self.assertIn(sys.executable, command)
+        else:
             self.assertEqual([sys.executable, "scripts/verify.py"], shlex.split(command))
         text = io.StringIO()
         with redirect_stdout(text):

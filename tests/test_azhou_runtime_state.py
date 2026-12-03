@@ -228,16 +228,18 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             root = Path(directory).resolve()
             unrelated = root / "unrelated" / "nested"
             unrelated.mkdir(parents=True)
-            unrelated.chmod(0o755)
-            unrelated.parent.chmod(0o755)
             (root / ".azhou" / "hub").mkdir(parents=True)
             (root / ".azhou" / "hub" / "receipts").symlink_to(unrelated, target_is_directory=True)
 
+            def modes() -> tuple[int, int]:
+                return stat.S_IMODE(unrelated.stat().st_mode), stat.S_IMODE(unrelated.parent.stat().st_mode)
+
+            before = modes()
             with self.assertRaises(azhou_runtime_state.StateError):
                 azhou_runtime_state.ensure_private_directory(root / ".azhou/hub/receipts", root=root)
 
-            self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
-            self.assertEqual(0o755, stat.S_IMODE(unrelated.parent.stat().st_mode))
+            self.assertEqual(before, modes())
+            self.assertTrue((root / ".azhou/hub/receipts").is_symlink())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_private_directory_descriptor_secures_existing_directories_without_touching_the_root(self) -> None:
