@@ -144,7 +144,9 @@ def _publish_receipt_through_directory(path: Path, directory_fd: int, content: b
     except FileNotFoundError:
         leaf = None
     if leaf is not None and not stat.S_ISREG(leaf.st_mode):
-        raise ReceiptWriteError(f"receipt path is not a regular file: {path}", _regular_entry_step(path, directory=False))
+        raise ReceiptWriteError(
+            f"receipt path is not a regular file: {_shell_words([str(path)])}", _clear_entry_step(path, symlink=False)
+        )
     stage = f".{path.name}.stage-{uuid.uuid4().hex}"
     try:
         fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
@@ -218,7 +220,10 @@ def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
                 if problem:
                     raise ReceiptWriteError(*problem)
                 if leaf.exists() and not leaf.is_file():
-                    raise ReceiptWriteError(f"receipt path is not a regular file: {leaf}", _regular_entry_step(leaf, directory=False))
+                    raise ReceiptWriteError(
+                        f"receipt path is not a regular file: {_shell_words([str(leaf)])}",
+                        _clear_entry_step(leaf, symlink=leaf.is_symlink()),
+                    )
                 _publish_receipt_through_path(leaf, content)
         else:
             raise PackageError("safe receipt publication is unavailable on this platform")
@@ -439,19 +444,16 @@ def _mark_receipt_uninstalled(path: Path, receipt: dict[str, Any], target: Path,
         raise
 
 
-def _regular_entry_step(entry: Path, *, directory: bool) -> str:
-    kind = "directory" if directory else "file"
-    return (
-        f"Replace {_shell_words([str(entry)])} with a regular {kind}: when it is a symlink or another kind of entry, "
-        "move it elsewhere after confirming nothing depends on it, then run this command again"
-    )
+def _clear_entry_step(entry: Path, *, symlink: bool) -> str:
+    shown = _shell_words([str(entry)])
+    action = f"Remove the symlink {shown}" if symlink else f"Move {shown} elsewhere"
+    return f"{action} after confirming nothing depends on it, then run this command again"
 
 
 def _receipt_chain_step(receipts: Path) -> str:
     return (
-        f"Check {_shell_words([str(receipts)])} and every directory above it up to the target: replace each symlink or "
-        "non-directory with a regular directory (move it elsewhere after confirming nothing depends on it), then run "
-        "this command again"
+        f"Check {_shell_words([str(receipts)])} and every directory above it up to the target: remove any symlink and "
+        "move any non-directory elsewhere after confirming nothing depends on it, then run this command again"
     )
 
 
@@ -469,13 +471,12 @@ def _receipt_path_problem(path: Path, target: Path) -> tuple[str, str] | None:
         state_root = azhou_runtime_state.state_path(target, "hub")
         allowed = azhou_runtime_state.state_path(target, "hub", "receipts")
         raw = path.expanduser()
-        for component, directory in ((raw, False), (allowed, True), (state_root, True)):
+        for component in (raw, allowed, state_root):
             if component.is_symlink():
-                return f"receipt path contains a symlink: {component}", _regular_entry_step(component, directory=directory)
-        if state_root.exists() and not state_root.is_dir():
-            return f"target/.azhou/hub exists and is not a directory: {state_root}", _regular_entry_step(state_root, directory=True)
-        if allowed.exists() and not allowed.is_dir():
-            return f"target/.azhou/hub/receipts exists and is not a directory: {allowed}", _regular_entry_step(allowed, directory=True)
+                return f"receipt path contains a symlink: {_shell_words([str(component)])}", _clear_entry_step(component, symlink=True)
+        for component, label in ((state_root, "target/.azhou/hub"), (allowed, "target/.azhou/hub/receipts")):
+            if component.exists() and not component.is_dir():
+                return f"{label} exists and is not a directory: {_shell_words([str(component)])}", _clear_entry_step(component, symlink=False)
         if raw.resolve(strict=False).parent != allowed.resolve(strict=False):
             return (
                 "receipt path must be directly inside target/.azhou/hub/receipts",
@@ -543,7 +544,7 @@ def migrate_receipt_namespace(
                 raise PackageError(f"legacy receipt target mismatch: {receipt_path.name}")
             if Path(receipt["source_root"]).resolve() != (root / "skills").resolve():
                 raise PackageError(f"legacy receipt source mismatch: {receipt_path.name}")
-            state, details = _receipt_item_state(receipt["skills"][0], receipt["mode"], target, root, receipt=receipt)
+            state, details = _receipt_item_state(receipt["skills"][0], receipt["mode"], target, root, receipt=receipt, receipt_path=receipt_path)
             if state != "current":
                 raise PackageError(f"legacy receipt identity cannot be verified: {details}")
         plan = azhou_runtime_state.plan_directory_migration(
@@ -577,8 +578,8 @@ def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str,
         return "pass", "no checkout-managed receipts in .azhou/hub/receipts", managed_receipts
     if receipts.is_symlink() or not receipts.is_dir():
         return "fail", (
-            f".azhou/hub/receipts is not a safe directory: {receipts}. Nothing on disk was changed. "
-            f"{_regular_entry_step(receipts, directory=True)}"
+            f".azhou/hub/receipts is not a safe directory: {_shell_words([str(receipts)])}. Nothing on disk was changed. "
+            f"{_clear_entry_step(receipts, symlink=receipts.is_symlink())}"
         ), managed_receipts
     managed = [
         path
@@ -588,10 +589,12 @@ def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str,
     unsupported = [path for path in managed if path.is_symlink() or not path.is_file() or path.suffix != ".json"]
     if unsupported:
         listed = ", ".join(_shell_words([str(path)]) for path in unsupported)
+        singular = len(unsupported) == 1
         return "fail", (
-            f".azhou/hub/receipts contains an unsupported entry: {listed}. Only regular .json receipts may stay in this "
-            f"directory. Nothing on disk was changed. Move {'it' if len(unsupported) == 1 else 'them'} out of "
-            f"{_shell_words([str(receipts)])} to a directory outside the receipts directory, then run this command again"
+            f".azhou/hub/receipts contains {'an unsupported entry' if singular else 'unsupported entries'}: {listed}. "
+            "Only regular .json receipts may stay here. Nothing on disk was changed. Move "
+            f"{'it' if singular else 'them'} out of {_shell_words([str(receipts)])} (not into a subdirectory of it), "
+            "then run this command again"
         ), managed_receipts
     failures: list[str] = []
     for path in managed:
@@ -606,11 +609,13 @@ def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str,
             failures.append(f"{path.name}: canonical source mismatch")
             continue
         item = receipt["skills"][0]
-        state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt)
+        state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt, receipt_path=path)
         managed_receipts[item["name"]] = {"receipt": receipt, "state": state, "details": details}
         if receipt.get("lifecycle_state") == "uninstalled":
             if state != "missing":
-                failures.append(f"{path.name}: {_uninstalled_conflict_details(path, receipt, target, root)}")
+                failures.append(
+                    f"{path.name}: {_uninstalled_conflict_details(path, receipt, target, root, then='run this command again')}"
+                )
         elif state == "missing":
             failures.append(f"{path.name}: {_missing_artifact_details(path, target, root)}")
         elif state != "current":
@@ -689,8 +694,8 @@ def _interpreter_error() -> str | None:
         return None
     required = ".".join(str(part) for part in MIN_PYTHON)
     return (
-        f"azhou-ai-hub: python {_python_version_details()}. Nothing was changed. "
-        f"Run the same command again with a Python {required} or newer interpreter"
+        f"azhou-ai-hub: python {_python_version_details()}. Nothing on disk was changed. "
+        f"Run this command again with a Python {required} or newer interpreter"
     )
 
 
@@ -1057,7 +1062,10 @@ def setup_skills(
                     row["status"] = "conflict"
                     row["details"] = receipt_error or "managed receipt does not match the current installation"
             else:
-                state, details = _receipt_item_state(existing_receipt["skills"][0], mode, target, root, receipt=existing_receipt)
+                state, details = _receipt_item_state(
+                    existing_receipt["skills"][0], mode, target, root,
+                    receipt=existing_receipt, receipt_path=receipt_path, after_archive="run this command again",
+                )
                 if state != "current":
                     for row in current_rows:
                         row["status"] = "conflict"
@@ -1065,7 +1073,10 @@ def setup_skills(
                 else:
                     receipt_current = True
         elif rows and receipt_exists and _receipt_describes(receipt_error, existing_receipt, target, root, mode, rows[0]["name"]):
-            state, details = _receipt_item_state(existing_receipt["skills"][0], mode, target, root, receipt=existing_receipt)
+            state, details = _receipt_item_state(
+                existing_receipt["skills"][0], mode, target, root,
+                receipt=existing_receipt, receipt_path=receipt_path, after_archive="run this command again",
+            )
             if state == "conflict":
                 for row in rows:
                     if row["status"] == "conflict":
@@ -1315,8 +1326,8 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
             if skill_plan["status"] != "dry_run":
                 raise PackageError(
                     skill_plan.get("error")
-                    or "the project skill directory plan has conflicts, so no skill was installed; resolve each "
-                    "conflicting skill row, then run this command again"
+                    or "one or more skills have conflicts, so no skill was installed; resolve each conflicting skill "
+                    "row, then run this command again"
                 )
             copies_needed = any(row["status"] == "planned" for row in skill_plan["skills"])
         if "pstack" in selected:
@@ -1379,29 +1390,50 @@ def _check(name: str, status: str, details: str) -> dict[str, str]:
     return {"name": name, "status": status, "details": details}
 
 
-def _source_drift_details(receipt: dict[str, Any] | None, root: Path, source: Path) -> str:
+def _source_drift_details(
+    receipt: dict[str, Any] | None,
+    root: Path,
+    source: Path,
+    *,
+    receipt_path: Path | None = None,
+    after_archive: str | None = "run managed setup",
+) -> str:
+    """Explain a stale managed installation; ``after_archive`` names the command for after the receipt is archived."""
     details = "source digest or path no longer matches receipt: this checkout no longer has the package bytes the skill was installed from"
-    tail = "move the receipt out of the active receipts directory, then run managed setup from the updated checkout"
-    installed_from = (receipt or {}).get("repo_commit")
-    if not isinstance(installed_from, str) or not installed_from or installed_from == "unknown":
-        return (
-            details + ". Nothing on disk was changed. Recover the source that matches the receipt at "
-            f"{source}, run uninstall from that checkout, {tail}"
+    removal = "run uninstall from that checkout"
+    archive = "archive the receipt outside the active receipts directory"
+    if receipt is not None and receipt_path is not None:
+        path = receipt_path.expanduser().resolve()
+        removal = (
+            f"run {_hub_command(root, 'uninstall', '--receipt', str(path), '--target', receipt['target'])} "
+            "to review the removal and repeat it with --apply"
         )
-    current = _git_command(root, "rev-parse", "HEAD")
-    if current and current != installed_from:
-        observed = f"the receipt was written at commit {installed_from} and this checkout is at {current}"
-        step = f"check out {installed_from}, run uninstall from that checkout"
+        archive = f"move {_shell_words([str(path)])} out of {_shell_words([str(path.parent)])}"
+    installed_from = (receipt or {}).get("repo_commit")
+    recorded = isinstance(installed_from, str) and bool(installed_from) and installed_from != "unknown"
+    current = _git_command(root, "rev-parse", "HEAD") if recorded else None
+    observed = ""
+    back = ""
+    if not recorded:
+        first = f"recover the source that matches the receipt at {_shell_words([str(source)])}"
+    elif current and current != installed_from:
+        observed = f"; the receipt was written at commit {installed_from} and this checkout is at {current}"
+        first = f"check out {installed_from}"
+        back = f"check out {current} again and "
     elif current:
         observed = (
-            f"the receipt was written at commit {installed_from}, the revision this checkout is already at, "
+            f"; the receipt was written at commit {installed_from}, the revision this checkout is already at, "
             "so the package bytes changed without a new commit"
         )
-        step = "restore the package bytes the receipt recorded, then run uninstall from this checkout"
+        first = "restore the package bytes the receipt recorded"
     else:
-        observed = f"the receipt was written at commit {installed_from}"
-        step = f"check out {installed_from}, run uninstall from that checkout"
-    return f"{details}; {observed}. Nothing on disk was changed. To remove or switch this installation, {step}, {tail}"
+        observed = f"; the receipt was written at commit {installed_from}"
+        first = f"check out {installed_from}"
+    install_again = f". To install again, {back}{after_archive}" if after_archive else ""
+    return (
+        f"{details}{observed}. Nothing on disk was changed. To remove this installation, {first}, {removal}, "
+        f"then {archive}{install_again}"
+    )
 
 
 def _installed_object_state(
@@ -1435,6 +1467,8 @@ def _receipt_item_state(
     *,
     legacy_receipt: bool = False,
     receipt: dict[str, Any] | None = None,
+    receipt_path: Path | None = None,
+    after_archive: str | None = "run managed setup",
 ) -> tuple[str, str]:
     try:
         name = item["name"]
@@ -1449,7 +1483,9 @@ def _receipt_item_state(
         return "conflict", f"receipt_invalid: {exc}"
     digest_package = _legacy_package_digest if legacy_receipt else package_digest
     if not source.is_dir() or digest_package(source) != item.get("source_digest"):
-        return "conflict", _source_drift_details(receipt, root, source)
+        return "conflict", _source_drift_details(
+            receipt, root, source, receipt_path=receipt_path, after_archive=after_archive
+        )
     return _installed_object_state(item, mode, Path(item["destination"]), source, legacy_receipt=legacy_receipt)
 
 
@@ -1471,28 +1507,37 @@ def _receipt_describes(
     )
 
 
-def _uninstalled_receipt_details(receipt_path: Path, *, then: str = "run this command again") -> str:
+def _uninstalled_receipt_details(
+    receipt_path: Path, *, clearing: bool = False, then: str | None = "run this command again"
+) -> str:
     path = receipt_path.expanduser().resolve()
-    return (
-        "archive the uninstalled receipt outside the active receipts directory before reinstalling: "
-        f"{path} records a completed uninstall of this skill, and no Hub command can repair, switch or remove an "
-        f"installation placed beside it. Nothing on disk was changed. Move {_shell_words([str(path)])} out of "
-        f"{_shell_words([str(path.parent)])}, then {then}"
-    )
+    shown, directory = _shell_words([str(path)]), _shell_words([str(path.parent)])
+    record = f"{shown} records a completed uninstall of this skill"
+    if clearing:
+        step = f"Move {shown} out of {directory} to clear it"
+    else:
+        record = (
+            "archive the uninstalled receipt before reinstalling: "
+            f"{record}, and no Hub command can repair, switch or remove an installation placed beside it"
+        )
+        step = f"Move {shown} out of {directory}"
+    return f"{record}. Nothing on disk was changed. {step}{f', then {then}' if then else ''}"
 
 
-def _uninstalled_conflict_details(receipt_path: Path, receipt: dict[str, Any], target: Path, root: Path) -> str:
+def _uninstalled_conflict_details(
+    receipt_path: Path, receipt: dict[str, Any], target: Path, root: Path, *, then: str | None = None
+) -> str:
     item = receipt["skills"][0]
     destination = Path(item["destination"])
     state, details = _installed_object_state(item, receipt["mode"], destination, canonical_source(root, item["name"]))
     if state == "missing":
-        return _uninstalled_receipt_details(receipt_path, then="run managed setup again to reinstall")
+        return _uninstalled_receipt_details(receipt_path, clearing=True, then=then)
     path = receipt_path.expanduser().resolve()
     return (
-        f"an uninstalled receipt, yet the target still holds {destination}: {details}. Nothing on disk was changed. "
-        "No Hub command removes or replaces content beside an uninstalled receipt: check it for local edits and move it "
-        f"out of the target yourself; before reinstalling, also move {_shell_words([str(path)])} out of "
-        f"{_shell_words([str(path.parent)])}"
+        f"{_shell_words([str(path)])} records a completed uninstall, yet the target still holds "
+        f"{_shell_words([str(destination)])} ({details}). Nothing on disk was changed. No Hub command removes content "
+        f"beside an uninstalled receipt: check {_shell_words([str(destination)])} for local edits and move it out of the "
+        f"target; before reinstalling, also move {_shell_words([str(path)])} out of {_shell_words([str(path.parent)])}"
     )
 
 
@@ -1500,7 +1545,7 @@ def _missing_artifact_details(receipt_path: Path, target: Path, root: Path) -> s
     path = receipt_path.expanduser().resolve()
     preview = _hub_command(root, "repair", "--receipt", str(path), "--target", str(target))
     return (
-        f"a managed receipt at {path} records this skill but its files are absent from the target. "
+        f"a managed receipt at {_shell_words([str(path)])} records this skill but its files are absent from the target. "
         f"Nothing on disk was changed. Run {preview} to review the repair, then repeat it with --apply to restore "
         "the managed installation"
     )
@@ -1525,7 +1570,9 @@ def _existing_receipt_details(
 def _managed_destination_details(receipt: dict[str, Any], receipt_path: Path, target: Path, root: Path) -> str | None:
     """Explain a conflicting destination a receipt owns, or None when the content is not its installation."""
     item = receipt["skills"][0]
-    state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt)
+    state, details = _receipt_item_state(
+        item, receipt["mode"], target, root, receipt=receipt, receipt_path=receipt_path, after_archive="run this command again"
+    )
     destination = Path(item["destination"])
     if state == "conflict":
         owned = _installed_object_state(item, receipt["mode"], destination, canonical_source(root, item["name"]))[0] == "current"
@@ -1535,9 +1582,9 @@ def _managed_destination_details(receipt: dict[str, Any], receipt_path: Path, ta
     path = receipt_path.expanduser().resolve()
     removal = _hub_command(root, "uninstall", "--receipt", str(path), "--target", str(target))
     return (
-        f"destination holds the managed {receipt['mode']} installation that {path} records. Nothing on disk was "
-        f"changed. To install here unmanaged, run {removal} to review the removal, repeat it with --apply, move "
-        f"{_shell_words([str(path)])} out of {_shell_words([str(path.parent)])}, then run this command again"
+        f"destination holds the managed {receipt['mode']} installation that {_shell_words([str(path)])} records. "
+        f"Nothing on disk was changed. To install here unmanaged, run {removal} to review the removal, repeat it with "
+        f"--apply, move {_shell_words([str(path)])} out of {_shell_words([str(path.parent)])}, then run this command again"
     )
 
 
@@ -1584,7 +1631,7 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
     if error:
         return _lifecycle_report("fail", [], error=error)
     if receipt.get("lifecycle_state") == "uninstalled":
-        return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path, then="run managed setup again"))
+        return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path, then="run managed setup to reinstall"))
     target = target.expanduser().resolve()
     if Path(receipt["target"]).resolve() != target:
         return _lifecycle_report("fail", [], error="receipt_invalid: target mismatch")
@@ -1600,6 +1647,7 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
             root,
             legacy_receipt=legacy_receipt,
             receipt=receipt,
+            receipt_path=receipt_path,
         )
         if legacy_receipt and state == "current":
             state, details = "upgrade_planned", "will record the current exact artifact identity in a v2 receipt"
@@ -1668,7 +1716,7 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
             failure = f"repair failed verification: {exc}"
             if restored:
                 failure += (
-                    ". The rebuilt files were removed again; nothing from this command remains on disk. "
+                    ". The rebuilt files were removed; nothing from this command remains on disk. "
                     f"{_failure_step(exc)}"
                 )
             return _lifecycle_report("rolled_back" if restored else "partial", rows, error=failure)
@@ -1696,7 +1744,9 @@ def uninstall_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bo
     rows = []
     identities: dict[str, tuple[int, int, int]] = {}
     for item in receipt["skills"]:
-        state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt)
+        state, details = _receipt_item_state(
+            item, receipt["mode"], target, root, receipt=receipt, receipt_path=receipt_path, after_archive=None
+        )
         if receipt.get("lifecycle_state") == "uninstalled" and state != "missing":
             state, details = "conflict", _uninstalled_conflict_details(receipt_path, receipt, target, root)
         if state == "current":
@@ -1754,7 +1804,7 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
     if error:
         return _lifecycle_report("fail", [], error=error)
     if receipt.get("lifecycle_state") == "uninstalled":
-        return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path, then="run managed setup again"))
+        return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path, then="run managed setup to reinstall"))
     target = target.expanduser().resolve()
     if Path(receipt["target"]).resolve() != target:
         return _lifecycle_report("fail", [], error="receipt_invalid: target mismatch")
@@ -1763,7 +1813,7 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
     if receipt["mode"] == mode:
         rows = []
         for item in receipt["skills"]:
-            state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt)
+            state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt, receipt_path=receipt_path)
             rows.append({"name": item["name"], "status": state, "details": details})
         if any(row["status"] != "current" for row in rows):
             return _lifecycle_report("fail", rows, error="installation is not exact and current")
@@ -1773,7 +1823,9 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
     old_target = Path(receipt["target"]).resolve()
     old_rows = []
     for item in receipt["skills"]:
-        state, details = _receipt_item_state(item, receipt["mode"], old_target, root, receipt=receipt)
+        state, details = _receipt_item_state(
+            item, receipt["mode"], old_target, root, receipt=receipt, receipt_path=receipt_path
+        )
         old_rows.append({"name": item["name"], "status": state, "details": details})
     if any(row["status"] != "current" for row in old_rows):
         return _lifecycle_report("fail", old_rows, error="old installation is not exact and current")

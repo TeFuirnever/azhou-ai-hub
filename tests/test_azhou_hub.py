@@ -2648,11 +2648,11 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertEqual("rolled_back", payload["skills"][0]["status"], payload)
                 self.assertIn("installed, then removed when the setup was rolled back", payload["skills"][0]["details"])
                 self.assertIn("installed and then removed; nothing from this setup remains on disk. ", failure)
-                self.assertIn(f"remains on disk. {'Replace' if kind == 'leaf' else 'Check'} ", failure)
+                self.assertIn(f"remains on disk. {'Remove the symlink' if kind == 'leaf' else 'Check'} ", failure)
                 self.assertIn("[ROLLED_BACK] sample:", shown.getvalue())
                 self.assertNotIn("[INSTALLED]", shown.getvalue())
             else:
-                expected = "removed again; nothing from this command remains on disk" if command == "repair" else "previous installation is back in place"
+                expected = "The rebuilt files were removed; nothing from this command remains on disk. " if command == "repair" else "previous installation is back in place"
                 self.assertIn(expected, failure)
                 headline = "repair failed verification: " if command == "repair" else "migration failed: "
                 self.assertTrue(shown.getvalue().splitlines()[1].startswith(headline), shown.getvalue())
@@ -2778,8 +2778,15 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertIn("source digest or path no longer matches receipt", details)
                 self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", details)
                 self.assertIn("Nothing on disk was changed", details)
-                self.assertIn(f"check out {installed_from}, run uninstall from that checkout", details)
-                self.assertIn("run managed setup from the updated checkout", details)
+                receipt_file = target / ".azhou/hub/receipts/sample.json"
+                plain = details.replace("'", "")
+                self.assertIn(f"check out {installed_from}, run ", plain)
+                self.assertIn(
+                    f"uninstall --receipt {receipt_file} --target {target} to review the removal and repeat it with "
+                    f"--apply, then move {receipt_file} out of {receipt_file.parent}",
+                    plain,
+                )
+                self.assertIn(f"To install again, check out {current} again and run managed setup", plain)
 
     @unittest.skipUnless(shutil.which("git"), "git is unavailable")
     def test_lifecycle_refusals_name_the_recorded_commit_when_the_checkout_moves_on(self) -> None:
@@ -2813,7 +2820,18 @@ class AzhouHubCliTest(unittest.TestCase):
                         self.assertIn("source digest or path no longer matches receipt", output)
                         self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", output)
                         self.assertIn("Nothing on disk was changed", output)
-                        self.assertIn(f"check out {installed_from}, run uninstall from that checkout", output)
+                        plain = output.replace("'", "")
+                        self.assertIn(f"check out {installed_from}, run ", plain)
+                        self.assertIn(
+                            f"uninstall --receipt {receipt} --target {target} to review the removal and repeat it with "
+                            f"--apply, then move {receipt} out of {receipt.parent}",
+                            plain,
+                        )
+                        again = {"uninstall": None, "managed setup": "run this command again"}.get(label, "run managed setup")
+                        if again is None:
+                            self.assertNotIn("To install again", plain)
+                        else:
+                            self.assertIn(f"To install again, check out {current} again and {again}", plain)
                         self.assertNotIn("different or unowned content", output)
                 self.assertEqual(receipt_bytes, receipt.read_bytes())
                 self.assertEqual(installed_state, os.readlink(installed) if mode == "link" else (installed / "SKILL.md").read_bytes())
@@ -2824,7 +2842,8 @@ class AzhouHubCliTest(unittest.TestCase):
                     result = azhou_hub.main(["uninstall", *common], root=root)
 
                 self.assertEqual(1, result)
-                self.assertIn(f"check out {installed_from}, run uninstall from that checkout", refused.getvalue())
+                self.assertIn(f"check out {installed_from}, run ", refused.getvalue())
+                self.assertNotIn("To install again", refused.getvalue())
                 self.assertIn("Nothing on disk was changed", refused.getvalue())
 
     def test_drift_refusals_without_a_recorded_commit_point_at_the_recorded_source(self) -> None:
@@ -2840,7 +2859,13 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(1, result, payload)
             details = payload["skills"][0]["details"]
             self.assertIn("source digest or path no longer matches receipt", details)
-            self.assertIn(f"Recover the source that matches the receipt at {source.resolve()}", details)
+            self.assertIn(f"recover the source that matches the receipt at {source.resolve()}", details)
+            self.assertIn(
+                f"uninstall --receipt {receipt.resolve()} --target {target.resolve()} to review the removal and repeat "
+                f"it with --apply, then move {receipt.resolve()} out of {receipt.resolve().parent}",
+                details,
+            )
+            self.assertNotIn("To install again", details)
             self.assertIn("Nothing on disk was changed", details)
             self.assertNotIn("None", details)
 
@@ -2957,7 +2982,7 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertIn(str(receipt), payload["error"])
                     self.assertIn("Nothing on disk was changed", payload["error"])
                     self.assertIn(f"Move {receipt} out of {receipt.parent}", payload["error"].replace("'", ""))
-                    self.assertIn("then run managed setup again", payload["error"])
+                    self.assertIn("then run managed setup to reinstall", payload["error"])
                     self.assertNotIn("then run setup again", payload["error"])
 
                 stream = io.StringIO()
@@ -3031,9 +3056,9 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertEqual(2, result)
                     self.assertEqual("", stdout.getvalue())
                     self.assertEqual(1, len(stderr.getvalue().splitlines()))
-                    self.assertIn("Nothing was changed", stderr.getvalue())
+                    self.assertIn("Nothing on disk was changed", stderr.getvalue())
                     self.assertIn(f"requires {newer[0]}.{newer[1]}+", stderr.getvalue())
-                    self.assertIn(f"Run the same command again with a Python {newer[0]}.{newer[1]} or newer interpreter", stderr.getvalue())
+                    self.assertIn(f"Run this command again with a Python {newer[0]}.{newer[1]} or newer interpreter", stderr.getvalue())
             self.assertFalse(target.exists())
 
     def test_cli_refuses_a_real_older_interpreter_at_the_entry(self) -> None:
@@ -3077,7 +3102,7 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertEqual(1, len(failure.strip().splitlines()))
                     self.assertIn(f"requires {azhou_hub.MIN_PYTHON[0]}.{azhou_hub.MIN_PYTHON[1]}+", failure)
                     self.assertIn(
-                        f"Run the same command again with a Python {azhou_hub.MIN_PYTHON[0]}.{azhou_hub.MIN_PYTHON[1]} or newer interpreter",
+                        f"Run this command again with a Python {azhou_hub.MIN_PYTHON[0]}.{azhou_hub.MIN_PYTHON[1]} or newer interpreter",
                         failure,
                     )
             self.assertFalse(target.exists())
@@ -3211,7 +3236,13 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("conflict", plan["skills"][0]["status"])
             details = plan["skills"][0]["details"]
             self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", details)
-            self.assertIn(f"check out {installed_from}, run uninstall from that checkout", details)
+            self.assertIn(f"check out {installed_from}, run ", details)
+            self.assertIn(f"To install again, check out {current} again and run this command again", details)
+            self.assertIn(
+                f"uninstall --receipt {receipt} --target {target} to review the removal and repeat it with --apply, "
+                f"then move {receipt} out of {receipt.parent}",
+                details,
+            )
             self.assertIn("Nothing on disk was changed", details)
             self.assertNotIn("move it out of the target", details)
 
@@ -3221,7 +3252,8 @@ class AzhouHubCliTest(unittest.TestCase):
                     ["install", "--component", "hub-skills", "--workspace", str(workspace), "--dry-run"], root=root,
                 )
             self.assertEqual(1, result)
-            self.assertIn(f"check out {installed_from}, run uninstall from that checkout", stdout.getvalue())
+            self.assertIn(f"check out {installed_from}, run ", stdout.getvalue())
+            self.assertIn(f"To install again, check out {current} again and run this command again", stdout.getvalue())
             self.assertIn("Nothing on disk was changed", stdout.getvalue())
             self.assertNotIn("move it out of the target", stdout.getvalue() + stderr.getvalue())
             self.assertEqual(installed_bytes, (target / "sample" / "SKILL.md").read_bytes())
@@ -3400,7 +3432,7 @@ class AzhouHubCliTest(unittest.TestCase):
             details = self._receipt_row(report)["details"]
             self.assertIn(f"contains an unsupported entry: {renamed}", details)
             self.assertIn(
-                f"Move it out of {receipt.parent} to a directory outside the receipts directory, then run this command again",
+                f"Move it out of {receipt.parent} (not into a subdirectory of it), then run this command again",
                 details.replace("'", ""),
             )
             self.assertTrue(renamed.is_file())
@@ -3448,7 +3480,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertLess(conflict, blocked, lines)
             self.assertIn("then run this command again", lines[conflict])
             self.assertNotIn("then run setup again", output)
-            self.assertIn("no skill was installed", lines[blocked])
+            self.assertIn("one or more skills have conflicts, so no skill was installed", lines[blocked])
             self.assertEqual(receipt_bytes, receipt.read_bytes())
             self.assertEqual([".azhou"], sorted(path.name for path in target.iterdir()))
 
@@ -3474,25 +3506,30 @@ class AzhouHubCliTest(unittest.TestCase):
             result, report = self._json_main(doctor, root=root)
             self.assertEqual(1, result, report)
             details = self._receipt_row(report)["details"]
-            self.assertIn("archive the uninstalled receipt outside the active receipts directory", details)
             self.assertIn(
-                f"Move {receipt} out of {receipt.parent}, then run managed setup again to reinstall", details.replace("'", ""),
+                f"{receipt} records a completed uninstall of this skill. Nothing on disk was changed. "
+                f"Move {receipt} out of {receipt.parent} to clear it, then run this command again", details.replace("'", ""),
             )
             self.assertNotIn("check out", details)
 
             result, refused = self._json_main(uninstall, root=root)
             self.assertEqual(1, result, refused)
             details = refused["skills"][0]["details"]
-            self.assertIn("archive the uninstalled receipt outside the active receipts directory", details)
-            self.assertIn("Nothing on disk was changed", details)
+            self.assertIn(
+                f"{receipt} records a completed uninstall of this skill. Nothing on disk was changed. "
+                f"Move {receipt} out of {receipt.parent} to clear it", details.replace("'", ""),
+            )
+            self.assertNotIn("run this command again", details)
+            self.assertNotIn("reinstall", details)
 
             shutil.copytree(root / "skills" / "sample", target / "sample")
             result, refused = self._json_main(uninstall, root=root)
             self.assertEqual(1, result, refused)
             details = refused["skills"][0]["details"]
-            self.assertIn(f"an uninstalled receipt, yet the target still holds {target / 'sample'}", details)
+            self.assertIn(f"{receipt} records a completed uninstall, yet the target still holds {target / 'sample'}", details)
             self.assertIn("Nothing on disk was changed", details)
-            self.assertIn("move it out of the target yourself", details)
+            self.assertIn("move it out of the target", details)
+            self.assertNotIn("yourself", details)
             result, report = self._json_main(doctor, root=root)
             self.assertEqual(1, result, report)
             self.assertIn("the target still holds", self._receipt_row(report)["details"])
@@ -3524,9 +3561,16 @@ class AzhouHubCliTest(unittest.TestCase):
                         self.assertIn("then run this command again", error)
                         if kind == "leaf":
                             self.assertIn(f"receipt path contains a symlink: {receipt}", error)
-                            self.assertIn(f"Replace {receipt} with a regular file", error)
+                            self.assertIn(
+                                f"Remove the symlink {receipt} after confirming nothing depends on it, then run this command again",
+                                error,
+                            )
                         else:
-                            self.assertIn(f"Check {receipt.parent} and every directory above it up to the target", error)
+                            self.assertIn(
+                                f"Check {receipt.parent} and every directory above it up to the target: remove any symlink "
+                                "and move any non-directory elsewhere",
+                                error,
+                            )
                 self.assertTrue((target / "sample" / "SKILL.md").is_file())
 
 
