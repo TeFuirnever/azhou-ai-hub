@@ -1060,10 +1060,6 @@ NON_INVOKING_PROHIBITION_PATTERN = re.compile(
     r"trigger|triggering|delegate(?:ing)?(?:\s+to)?|use|using))?\b|"
     r"(?:不得|不要|不可|不应|禁止|不|切勿|避免|拒绝)\s*(?:直接)?(?:调用|触发|链入|委派|运行|执行|启用|转交))"
 )
-POSITIVE_INVOCATION_VERB_PATTERN = re.compile(
-    r"(?i)(?:\b(?:invoke|call|run|chain(?:\s+into)?|trigger|delegate\s+to|hand\s+off\s+to|use)\b|"
-    r"(?:调用|触发|链入|委派|运行|执行))"
-)
 TAIL_TOKEN_PATTERN = re.compile(
     r"\s+|[`'\"「」《》,，、/]|[A-Za-z0-9_-]+|[^\s`'\"「」《》,，、/A-Za-z0-9_-]+"
 )
@@ -1074,21 +1070,19 @@ EXEMPT_TAIL_CONNECTORS = frozenset({",", "，", "、", "/", "or", "nor", "and", 
 EXEMPT_TAIL_WRAPPERS = frozenset({"`", "'", '"', "「", "」", "《", "》"})
 TARGET_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 NON_INVOKING_PREFIX_BOUNDARY_PATTERN = re.compile(
-    r"(?i)(?:\b(?:belongs?\s+to|handled\s+by|owned\s+by|instead\s+of|rather\s+than|"
+    r"(?i)(?:\b(?:belongs?\s+to|owned\s+by|instead\s+of|rather\s+than|"
     r"unlike|contrast(?:s|ed)?\s+with|outside\s+(?:this|its|the)\s+scope)\b|"
     r"(?:属于|归属|不同于))"
 )
+STANDALONE_SUBJECT_PREFIX_PATTERN = re.compile(r"^[\s\-*+>•`'\"/「」《》]*$")
 NON_INVOKING_SUFFIX_BOUNDARY_PATTERN = re.compile(
-    r"(?i)^[\s`'\"」》]*(?:\b(?:stays?\s+outside|is\s+out\s+of\s+scope|owns\b|handles\b)|(?:负责|处理))"
+    r"(?i)^[\s`'\"」》]*(?:\b(?:stays?\s+outside|is\s+out\s+of\s+scope)\b|(?:超出本技能范围|不在本技能范围内))"
 )
 PRECEDING_NEGATION_PATTERN = re.compile(
     r"(?i)(?:\b(?:do\s+not|don't|does\s+not|doesn't|did\s+not|didn't|never|not|no|cannot|can't|"
     r"must\s+not|mustn't|should\s+not|shouldn't|without|stop|quit|avoid|refuse\s+to|fail\s+to)"
     r"(?:\s+(?:ever|always|directly|merely|simply))?$|"
     r"(?:不要|不得|不可|不应|不能|别|勿|切勿|无需|不用|不必|停止|避免|拒绝)$)"
-)
-IMPERATIVE_DELEGATION_PREFIX_PATTERN = re.compile(
-    r"(?i)(?:\b(?:please|let|have|ask|route|send|pass)\b|(?:请|将|把|让|交由|交给|留给|转给|委托))"
 )
 
 
@@ -1139,9 +1133,8 @@ def _is_non_invoking_orchestrator_mention(clause: str, match_start: int, match_e
         ):
             return True
     if (
-        NON_INVOKING_SUFFIX_BOUNDARY_PATTERN.match(suffix)
-        and not POSITIVE_INVOCATION_VERB_PATTERN.search(prefix)
-        and not IMPERATIVE_DELEGATION_PREFIX_PATTERN.search(prefix)
+        STANDALONE_SUBJECT_PREFIX_PATTERN.fullmatch(prefix)
+        and NON_INVOKING_SUFFIX_BOUNDARY_PATTERN.match(suffix)
     ):
         return True
     return False

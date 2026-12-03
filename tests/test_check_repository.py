@@ -1348,7 +1348,9 @@ class InvocationCompositionLawTest(unittest.TestCase):
                     "Never chain into super-azhou-info.\n"
                     "Zero-background explainers belong to super-eli5.\n"
                     "本技能不调用 super-eli5，直接完成评审。\n"
-                    "零基础科普由 super-eli5 负责。\n"
+                    "零基础科普归属 super-eli5。\n"
+                    "- super-eli5 is out of scope.\n"
+                    "super-azhou-info 超出本技能范围。\n"
                 ),
             )
             self.assertEqual([], check_invocation_composition_law(root))
@@ -1448,6 +1450,24 @@ class InvocationCompositionLawTest(unittest.TestCase):
                 "model-invoked discipline",
                 "请由 super-eli5 处理该任务。\n",
             )
+            self._write_skill(
+                root,
+                "skills/super-grill-me/SKILL.md",
+                "model-invoked discipline",
+                "Ensure super-eli5 handles the explanation before continuing.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-lavish/SKILL.md",
+                "model-invoked discipline",
+                "Ensure this task is handled by super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-rederive/SKILL.md",
+                "model-invoked discipline",
+                "确保由 super-eli5 负责解释。\n",
+            )
             errors = check_invocation_composition_law(root)
             self.assertEqual(
                 [
@@ -1455,7 +1475,10 @@ class InvocationCompositionLawTest(unittest.TestCase):
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-grill-me/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-i-have-adhd/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-lavish/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-rederive/SKILL.md: super-eli5",
                 ],
                 errors,
             )
