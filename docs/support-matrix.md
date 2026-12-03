@@ -134,6 +134,8 @@ On 2026-11-26, Skills CLI 1.9.0 listed all 14 book skills and installed them in 
 
 ## Azhou Agent Workbench
 
+On 2026-12-03, the native managers installed Workbench 3.0.0 from revision `a212d2ca` in all three existing macOS user profiles. The installed files matched the archived candidate. The plugin manifests carry the new version, and the panel, hooks, and metric code match the files covered by the earlier Desktop checks below. [Installation provenance](integration-provenance.md#azhou-agent-workbench).
+
 The 0.12.14 source candidate uses one performance query and one session panel template for Codex, ZCode, and the experimental Antigravity adapter. ZCode's composer opens the session panel, which links to the existing history dashboard. The formulas apply to each host's available readings, so coverage varies with the host's telemetry.
 
 On 2026-12-02, all three native managers installed an earlier 0.12.14 candidate in temporary profiles. Installed files matched the source. ZCode Desktop 4.1.2 activated the extension, Codex App Server selected two synthetic conversations in A → B → A order, and the installed Antigravity hook and MCP process reported metrics from two sets of synthetic events. Browser fixtures exercised the panels through simulated bridges.
