@@ -136,7 +136,7 @@ def main() -> None:
             return
         commit = subprocess.check_output(
             ["git", "-C", str(ROOT), "rev-parse", "--verify", "--end-of-options", f"{args.commit}^{{commit}}"],
-            text=True,
+            text=True, encoding="utf-8",
         ).strip()
         manifest = build_manifest(
             args.tag, commit,

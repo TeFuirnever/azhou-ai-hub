@@ -38,9 +38,9 @@ class DraftReleaseTest(unittest.TestCase):
         local_git = ["git", "-C", str(self.checkout), "-c", "user.name=Fixture",
                      "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"]
         subprocess.run([*local_git, "add", "."], check=True)
-        tree = subprocess.check_output([*local_git, "write-tree"], text=True).strip()
+        tree = subprocess.check_output([*local_git, "write-tree"], text=True, encoding="utf-8").strip()
         self.expected = subprocess.check_output(
-            [*local_git, "commit-tree", tree, "-m", "verified candidate"], text=True,
+            [*local_git, "commit-tree", tree, "-m", "verified candidate"], text=True, encoding="utf-8",
         ).strip()
         subprocess.run([*local_git, "update-ref", "HEAD", self.expected], check=True)
         subprocess.run(["git", "clone", "-q", "--bare", str(self.checkout), str(self.remote)], check=True)
