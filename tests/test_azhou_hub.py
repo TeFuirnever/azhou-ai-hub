@@ -1350,6 +1350,8 @@ class AzhouHubCliTest(unittest.TestCase):
                 payload = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=False, receipt_path=receipt, plan_id=preview["planId"])
             self.assertEqual("partial", payload["status"])
             self.assertEqual("user-owned\n", (target / "sample/SKILL.md").read_text(encoding="utf-8"))
+            self.assertIn("left in place", payload["skills"][0]["details"])
+            self.assertIn("left in place", payload["error"])
 
     def test_setup_plan_binds_absolute_canonical_source_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2624,6 +2626,29 @@ class AzhouHubCliTest(unittest.TestCase):
             self._assert_redirected_content_is_untouched(receipt, kind, spare, receipt_bytes)
             self.assertEqual([], list(target.glob(".sample.*")))
 
+            failure = payload["error"]
+            self.assertIn("then run this command again", failure)
+            if kind == "leaf":
+                self.assertIn(f"receipt path contains a symlink: {receipt}", failure)
+            shown = io.StringIO()
+            with redirect_stdout(shown):
+                if command == "setup":
+                    azhou_hub._print_setup(payload)
+                else:
+                    azhou_hub._print_lifecycle(command, payload, target)
+            if command == "setup":
+                self.assertEqual("rolled_back", payload["skills"][0]["status"], payload)
+                self.assertIn("installed, then removed again", payload["skills"][0]["details"])
+                self.assertIn("nothing from this setup remains on disk. ", failure)
+                self.assertIn(f"remains on disk. {'Replace' if kind == 'leaf' else 'Check'} ", failure)
+                self.assertIn("[ROLLED_BACK] sample:", shown.getvalue())
+                self.assertNotIn("[INSTALLED]", shown.getvalue())
+            else:
+                expected = "removed again; nothing from this command remains on disk" if command == "repair" else "previous installation is back in place"
+                self.assertIn(expected, failure)
+                headline = "repair failed verification: " if command == "repair" else "migration failed: "
+                self.assertTrue(shown.getvalue().splitlines()[1].startswith(headline), shown.getvalue())
+
     @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
     def test_receipt_publication_fails_closed_when_its_location_becomes_a_symlink(self) -> None:
         for command in ("setup", "repair", "migrate"):
@@ -3086,6 +3111,79 @@ class AzhouHubCliTest(unittest.TestCase):
         with redirect_stdout(text):
             self.assertEqual(0, azhou_hub.main(["info"]))
         self.assertIn(f"Verify: {command}", text.getvalue())
+
+
+
+
+
+    def test_a_rolled_back_setup_reports_every_removed_skill_as_rolled_back(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, target = self._fixture_repo(directory)
+            second = root / "skills" / "second"
+            second.mkdir()
+            second.joinpath("SKILL.md").write_text("second\n", encoding="utf-8")
+            command = ["setup", "--skill", "sample", "--skill", "second", "--target", str(target), "--mode", "copy"]
+            result, plan = self._json_main([*command, "--json"], root=root)
+            self.assertEqual(0, result, plan)
+            copy_package = azhou_hub._copy_package
+
+            def fail_the_second(source_path: Path, destination: Path) -> None:
+                if destination.name == "second":
+                    raise OSError("disk full")
+                copy_package(source_path, destination)
+
+            with mock.patch.object(azhou_hub, "_copy_package", side_effect=fail_the_second):
+                result, payload = self._json_main([*command, "--apply", "--plan-id", plan["planId"], "--json"], root=root)
+            self.assertEqual(1, result, payload)
+            self.assertEqual("rolled_back", payload["status"])
+            rows = {row["name"]: row for row in payload["skills"]}
+            self.assertEqual("rolled_back", rows["sample"]["status"])
+            self.assertIn("installed, then removed again when the setup was rolled back", rows["sample"]["details"])
+            self.assertIn("disk full", rows["sample"]["details"])
+            self.assertEqual("error", rows["second"]["status"])
+            self.assertFalse((target / "sample").exists())
+            self.assertFalse((target / "second").exists())
+
+            shown = io.StringIO()
+            with redirect_stdout(shown):
+                azhou_hub._print_setup(payload)
+            self.assertIn("[ROLLED_BACK] sample:", shown.getvalue())
+            self.assertNotIn("[INSTALLED]", shown.getvalue())
+
+
+
+
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_refused_receipt_locations_name_the_path_and_the_step_before_anything_changes(self) -> None:
+        for kind in ("leaf", "directory"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+                target, receipt = _target.resolve(), _receipt.resolve()
+                spare = Path(directory) / "spare"
+                spare.mkdir()
+                self._redirect_receipt_location(kind, receipt, spare)
+                common = ["--receipt", str(receipt), "--target", str(target)]
+                commands = (
+                    ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy"],
+                    ["repair", *common],
+                    ["uninstall", *common],
+                    ["migrate", *common, "--mode", "link"],
+                )
+                for argv in commands:
+                    with self.subTest(command=argv[0]):
+                        result, payload = self._json_main([*argv, "--json"], root=root)
+                        self.assertEqual(1, result, payload)
+                        error = payload["error"].replace("'", "")
+                        self.assertIn("symlink", error)
+                        self.assertIn("Nothing on disk was changed", error)
+                        self.assertIn("then run this command again", error)
+                        if kind == "leaf":
+                            self.assertIn(f"receipt path contains a symlink: {receipt}", error)
+                            self.assertIn(f"Replace {receipt} with a regular file", error)
+                        else:
+                            self.assertIn(f"Check {receipt.parent} and every directory above it up to the target", error)
+                self.assertTrue((target / "sample" / "SKILL.md").is_file())
 
 
 if __name__ == "__main__":

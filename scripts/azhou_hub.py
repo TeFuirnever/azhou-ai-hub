@@ -90,6 +90,14 @@ class UninstallRecordReview(PackageError):
         self.recovery = recovery
 
 
+class ReceiptWriteError(PackageError):
+    """A managed receipt could not be published; ``step`` names what clears the cause."""
+
+    def __init__(self, reason: str, step: str) -> None:
+        super().__init__(reason)
+        self.step = step
+
+
 def _setup_failure(target: Path, mode: str, error: str) -> dict[str, Any]:
     return {
         "schema_version": "azhou-ai-hub.setup.v1",
@@ -136,7 +144,7 @@ def _publish_receipt_through_directory(path: Path, directory_fd: int, content: b
     except FileNotFoundError:
         leaf = None
     if leaf is not None and not stat.S_ISREG(leaf.st_mode):
-        raise PackageError(f"receipt path is not a regular file: {path}")
+        raise ReceiptWriteError(f"receipt path is not a regular file: {path}", _regular_entry_step(path, directory=False))
     stage = f".{path.name}.stage-{uuid.uuid4().hex}"
     try:
         fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
@@ -189,10 +197,11 @@ def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
     if not isinstance(target_raw, str) or not target_raw:
         raise PackageError("managed receipt cannot be written without the receipt's explicit target")
     target = Path(target_raw).expanduser().resolve()
-    path_error = _receipt_path_error(path, target)
-    if path_error:
-        raise PackageError(path_error)
+    problem = _receipt_path_problem(path, target)
+    if problem:
+        raise ReceiptWriteError(*problem)
     content = _receipt_bytes(receipt)
+    shown = target / ".azhou" / "hub" / "receipts"
     try:
         directory = azhou_runtime_state.state_path(target, "hub", "receipts")
         leaf = directory / path.name
@@ -205,16 +214,16 @@ def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
             with PathGuard() as guard:
                 azhou_runtime_state.ensure_private_directory(directory, root=target)
                 guard.hold(directory, directory=True)
-                path_error = _receipt_path_error(path, target)
-                if path_error:
-                    raise PackageError(path_error)
+                problem = _receipt_path_problem(path, target)
+                if problem:
+                    raise ReceiptWriteError(*problem)
                 if leaf.exists() and not leaf.is_file():
-                    raise PackageError(f"receipt path is not a regular file: {leaf}")
+                    raise ReceiptWriteError(f"receipt path is not a regular file: {leaf}", _regular_entry_step(leaf, directory=False))
                 _publish_receipt_through_path(leaf, content)
         else:
             raise PackageError("safe receipt publication is unavailable on this platform")
     except azhou_runtime_state.StateError as exc:
-        raise PackageError(str(exc)) from exc
+        raise ReceiptWriteError(str(exc), _receipt_chain_step(shown)) from exc
 
 
 def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:
@@ -430,24 +439,58 @@ def _mark_receipt_uninstalled(path: Path, receipt: dict[str, Any], target: Path,
         raise
 
 
-def _receipt_path_error(path: Path, target: Path) -> str | None:
+def _regular_entry_step(entry: Path, *, directory: bool) -> str:
+    kind = "directory" if directory else "file"
+    return (
+        f"Replace {_shell_words([str(entry)])} with a regular {kind}: when it is a symlink or another kind of entry, "
+        "move it elsewhere after confirming nothing depends on it, then run this command again"
+    )
+
+
+def _receipt_chain_step(receipts: Path) -> str:
+    return (
+        f"Check {_shell_words([str(receipts)])} and every directory above it up to the target: replace each symlink or "
+        "non-directory with a regular directory (move it elsewhere after confirming nothing depends on it), then run "
+        "this command again"
+    )
+
+
+def _failure_step(error: BaseException) -> str:
+    if isinstance(error, ReceiptWriteError):
+        return error.step
+    return "Resolve the cause, then run this command again"
+
+
+def _receipt_path_problem(path: Path, target: Path) -> tuple[str, str] | None:
+    """Name why a receipt location is unsafe and the one step that clears it."""
+    state_root = target.expanduser() / ".azhou" / "hub"
     try:
         target = target.expanduser().resolve()
         state_root = azhou_runtime_state.state_path(target, "hub")
         allowed = azhou_runtime_state.state_path(target, "hub", "receipts")
         raw = path.expanduser()
-        if raw.is_symlink() or allowed.is_symlink() or state_root.is_symlink():
-            return "receipt path contains a symlink"
+        for component, directory in ((raw, False), (allowed, True), (state_root, True)):
+            if component.is_symlink():
+                return f"receipt path contains a symlink: {component}", _regular_entry_step(component, directory=directory)
         if state_root.exists() and not state_root.is_dir():
-            return "target/.azhou/hub exists and is not a directory"
+            return f"target/.azhou/hub exists and is not a directory: {state_root}", _regular_entry_step(state_root, directory=True)
         if allowed.exists() and not allowed.is_dir():
-            return "target/.azhou/hub/receipts exists and is not a directory"
-        resolved = raw.resolve(strict=False)
-        if resolved.parent != allowed.resolve(strict=False):
-            return "receipt path must be directly inside target/.azhou/hub/receipts"
+            return f"target/.azhou/hub/receipts exists and is not a directory: {allowed}", _regular_entry_step(allowed, directory=True)
+        if raw.resolve(strict=False).parent != allowed.resolve(strict=False):
+            return (
+                "receipt path must be directly inside target/.azhou/hub/receipts",
+                f"Run this command again with --receipt {_shell_words([str(allowed / raw.name)])}",
+            )
     except (OSError, ValueError, azhou_runtime_state.StateError) as exc:
-        return str(exc)
+        return str(exc), _receipt_chain_step(state_root / "receipts")
     return None
+
+
+def _receipt_path_error(path: Path, target: Path) -> str | None:
+    problem = _receipt_path_problem(path, target)
+    if problem is None:
+        return None
+    return f"{problem[0]}. Nothing on disk was changed. {problem[1]}"
 
 
 def _mutation_lock(target: Path):
@@ -1088,6 +1131,27 @@ def setup_skills(
         return _setup_failure(target, mode, f"cannot create target root: {exc}") | {"planId": computed_plan_id}
     created: list[tuple[Path, tuple[int, int, int], str]] = []
     rollback_failed = False
+
+    def roll_back(reason: str) -> bool:
+        failed = False
+        for created_path, identity, proof in reversed(created):
+            row = next(item for item in rows if Path(item["destination"]) == created_path)
+            if _remove_created_installation(created_path, mode, identity, proof):
+                if row["status"] == "installed":
+                    row["status"], row["details"] = (
+                        "rolled_back",
+                        f"canonical package {mode} installed, then removed again when the setup was rolled back: {reason}",
+                    )
+                else:
+                    row["details"] += " The partly installed artifact was removed again."
+            else:
+                failed = True
+                row["details"] += (
+                    " Its installed artifact was left in place because it changed or could not be removed; "
+                    "stop concurrent changes and inspect it manually, do not automatically delete or retry."
+                )
+        return failed
+
     for row in rows:
         if row["status"] != "planned":
             continue
@@ -1110,15 +1174,11 @@ def setup_skills(
         except (OSError, PackageError) as exc:
             row["status"] = "error"
             row["details"] = str(exc)
-            for created_path, identity, proof in reversed(created):
-                created_row = next(item for item in rows if Path(item["destination"]) == created_path)
-                if not _remove_created_installation(created_path, mode, identity, proof):
-                    rollback_failed = True
+            rollback_failed = roll_back(str(exc))
             break
         row["status"] = "installed"
         row["details"] = f"canonical package {mode} installed"
 
-    final_verification_failed = False
     if not any(row["status"] == "error" for row in rows):
         for row in rows:
             if row["status"] != "installed":
@@ -1137,13 +1197,8 @@ def setup_skills(
             except (OSError, PackageError) as exc:
                 row["status"] = "error"
                 row["details"] = str(exc)
-                final_verification_failed = True
+                rollback_failed = roll_back(str(exc))
                 break
-
-    if final_verification_failed:
-        for created_path, identity, proof in reversed(created):
-            if not _remove_created_installation(created_path, mode, identity, proof):
-                rollback_failed = True
 
     failed = any(row["status"] in {"conflict", "error"} for row in rows)
     payload = {
@@ -1172,17 +1227,19 @@ def setup_skills(
             _write_receipt(receipt_path, receipt)
             payload["receipt"] = str(receipt_path.expanduser().resolve())
         except (OSError, PackageError) as exc:
-            rollback_failed = False
-            for row in rows:
-                if row["status"] != "installed":
-                    continue
-                item = Path(row["destination"])
-                proof = next(((identity, proof) for path, identity, proof in created if path == item), None)
-                if proof is None or not _remove_created_installation(item, mode, proof[0], proof[1]):
-                    rollback_failed = True
+            rollback_failed = roll_back(f"managed receipt finalization failed: {exc}")
             payload["status"] = "partial" if rollback_failed else "rolled_back"
             payload["applied"] = False
-            payload["error"] = f"managed receipt finalization failed: {exc}"
+            payload["error"] = (
+                f"managed receipt finalization failed: {exc}. "
+                + (
+                    "The skills in this plan were installed and removed again; nothing from this setup remains on disk"
+                    if not rollback_failed
+                    else "The skills marked installed or error were left in place because they changed or could not be "
+                    "removed; stop concurrent changes and inspect them manually, do not automatically delete or retry"
+                )
+                + f". {_failure_step(exc)}"
+            )
     payload["planId"] = computed_plan_id
     return payload
 
@@ -1497,7 +1554,10 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
                 _write_receipt(receipt_path, receipt)
             except (OSError, PackageError) as exc:
                 row["status"], row["details"] = "fail", str(exc)
-                return _lifecycle_report("fail", rows, error="receipt upgrade failed")
+                return _lifecycle_report(
+                    "fail", rows,
+                    error=f"receipt upgrade failed: {exc}. Nothing on disk was changed. {_failure_step(exc)}",
+                )
             row["status"] = "upgraded"
             continue
         if row["status"] != "planned":
@@ -1527,7 +1587,13 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
                 identity,
             )
             row["status"], row["details"] = "fail", str(exc)
-            return _lifecycle_report("rolled_back" if restored else "partial", rows, error="repair failed verification")
+            failure = f"repair failed verification: {exc}"
+            if restored:
+                failure += (
+                    ". The rebuilt files were removed again; nothing from this command remains on disk. "
+                    f"{_failure_step(exc)}"
+                )
+            return _lifecycle_report("rolled_back" if restored else "partial", rows, error=failure)
     return _lifecycle_report("pass", rows)
 
 
@@ -1721,7 +1787,12 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
             "next_action": "Stop concurrent changes and inspect the destination and retained backup before recovery.",
             "backups": [str(backup) for backup, _, _ in backups if backup.exists() or backup.is_symlink()],
         }
-        return _lifecycle_report("rolled_back" if restored else "partial", new_items, error=str(exc), receipt=str(receipt_path), **recovery)
+        failure = f"migration failed: {exc}"
+        if restored:
+            failure += f". The mode switch was undone and the previous installation is back in place. {_failure_step(exc)}"
+        return _lifecycle_report(
+            "rolled_back" if restored else "partial", new_items, error=failure, receipt=str(receipt_path), **recovery
+        )
     cleanup_errors = []
     old_source = canonical_source(root, receipt["skills"][0]["name"])
     for backup, _, old_identity in backups:
@@ -2295,12 +2366,16 @@ def _print_doctor(payload: dict[str, Any]) -> None:
         print(f"[{check['status'].upper()}] {check['name']}: {check['details']}")
 
 
-def _shell_command(command: list[str]) -> str:
+def _shell_words(parts: list[str]) -> str:
     if os.name == "nt":
-        return "& " + " ".join(
-            "'" + re.sub(r"['‘’‚‛]", lambda quote: quote[0] * 2, part) + "'" for part in command
+        return " ".join(
+            "'" + re.sub(r"['‘’‚‛]", lambda quote: quote[0] * 2, part) + "'" for part in parts
         )
-    return shlex.join(command)
+    return shlex.join(parts)
+
+
+def _shell_command(command: list[str]) -> str:
+    return "& " + _shell_words(command) if os.name == "nt" else _shell_words(command)
 
 
 def _setup_apply_command(root: Path, args: argparse.Namespace, plan_id: str) -> str:
@@ -2345,7 +2420,7 @@ def _print_lifecycle(command: str, payload: dict[str, Any], target: Path) -> Non
 
     print(status)
     if payload.get("error"):
-        print(json.dumps(payload["error"], ensure_ascii=False))
+        print(payload["error"])
     if payload.get("details"):
         print(payload["details"])
     for row in payload.get("skills", []):
