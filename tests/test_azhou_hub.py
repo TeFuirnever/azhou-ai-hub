@@ -3801,6 +3801,108 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertEqual(0o600, stat.S_IMODE(new_receipt.stat().st_mode))
             self.assertEqual([], [path.name for path in new_receipt.parent.iterdir() if path.name.startswith(".sample.json.")])
 
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_a_receipt_published_into_a_moved_directory_is_withdrawn_or_reported(self) -> None:
+        for command in ("setup", "repair", "migrate"):
+            for renamed in (False, True):
+                with self.subTest(command=command, renamed=renamed), tempfile.TemporaryDirectory() as directory:
+                    if command == "setup":
+                        root, _source, _target = self._fixture_repo(directory)
+                        target = _target.resolve()
+                        target.mkdir()
+                        receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+                        argv = ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"]
+                        original = None
+                    else:
+                        root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+                        target, receipt = _target.resolve(), _receipt.resolve()
+                        original = receipt.read_bytes()
+                        if command == "repair":
+                            shutil.rmtree(target / "sample")
+                            argv = ["repair", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"]
+                        else:
+                            argv = ["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "link", "--apply", "--json"]
+                    moved = Path(directory) / "moved-receipts"
+                    publish = {"link": os.link, "replace": os.replace}
+                    moved_by_test = []
+
+                    def publish_then_move(operation):
+                        def run(source, destination, *args, **kwargs):
+                            result = publish[operation](source, destination, *args, **kwargs)
+                            if not moved_by_test and str(source).startswith(".sample.json.stage-") and kwargs.get("src_dir_fd") is not None:
+                                moved_by_test.append(True)
+                                receipt.parent.rename(moved)
+                                if renamed:
+                                    (moved / "sample.json").rename(moved / "renamed-elsewhere.json")
+                            return result
+                        return run
+
+                    with mock.patch.object(os, "link", side_effect=publish_then_move("link")), \
+                            mock.patch.object(os, "replace", side_effect=publish_then_move("replace")):
+                        result, payload = self._json_main(argv, root=root)
+
+                    self.assertEqual(1, result, payload)
+                    self.assertEqual([True], moved_by_test)
+                    failure = payload["error"]
+                    shown_moved, shown_directory = moved.resolve(), receipt.parent
+                    self.assertIn(f"the receipts directory was moved from {shown_directory} to {shown_moved}", failure)
+                    if command == "setup":
+                        self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                    elif command == "repair":
+                        self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                    else:
+                        self.assertTrue((target / "sample" / "SKILL.md").is_file())
+                    if not renamed:
+                        self.assertEqual("rolled_back", payload["status"], payload)
+                        self.assertIn("the receipt written into it was removed", failure)
+                        self.assertIn(
+                            f"move {shown_moved} back to {shown_directory} after confirming nothing depends on it, then run this command again",
+                            failure.replace("'", ""),
+                        )
+                        self.assertNotIn("recovery", payload)
+                        if command == "setup":
+                            self.assertEqual([], list(moved.iterdir()))
+                            self.assertIn("nothing from this setup remains on disk. ", failure)
+                        else:
+                            self.assertEqual(["sample.json"], sorted(path.name for path in moved.iterdir()))
+                            self.assertEqual(original, (moved / "sample.json").read_bytes())
+                            self.assertIn("and the previous receipt is back in place", failure)
+                    else:
+                        self.assertEqual("partial", payload["status"], payload)
+                        self.assertEqual(command != "setup", payload["applied"])
+                        self.assertIn("could not be removed: it may still be in that directory", failure)
+                        self.assertIn(
+                            "Stop concurrent changes and inspect that directory manually; do not automatically delete or retry",
+                            failure,
+                        )
+                        names = sorted(path.name for path in moved.iterdir())
+                        if command == "setup":
+                            self.assertEqual(["renamed-elsewhere.json"], names)
+                            self.assertIn("The skills in this plan were installed and then removed. ", failure)
+                        else:
+                            self.assertEqual(["renamed-elsewhere.json", "sample.json"], names)
+                            self.assertEqual(original, (moved / "sample.json").read_bytes())
+                        observation = payload["recovery"]
+                        self.assertEqual(str(receipt), observation["receipt"])
+                        self.assertEqual(str(shown_directory), observation["expected_directory"])
+                        self.assertEqual(str(shown_moved), observation["observed_directory"])
+                        self.assertEqual(("sample.json", "moved"), (observation["record_name"], observation["record_state"]))
+                        self.assertEqual((moved / "renamed-elsewhere.json").stat().st_ino, observation["record_identity"]["inode"])
+                        self.assertIn("Do not automatically delete or retry", observation["next_action"])
+                        self.assertEqual(
+                            "Stop concurrent changes and inspect that directory manually; do not automatically delete or retry",
+                            payload["next_action"],
+                        )
+                    if command != "setup":
+                        shown = io.StringIO()
+                        with redirect_stdout(shown):
+                            azhou_hub._print_lifecycle(command, payload, target)
+                        self.assertIn(failure, shown.getvalue())
+                        if renamed:
+                            self.assertIn(f"Observed record directory (may have changed): {json.dumps(str(shown_moved))}", shown.getvalue())
+                            self.assertIn("Record name: sample.json; state: moved", shown.getvalue())
+                            self.assertIn(payload["next_action"], shown.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

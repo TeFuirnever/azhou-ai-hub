@@ -93,9 +93,10 @@ class UninstallRecordReview(PackageError):
 class ReceiptWriteError(PackageError):
     """A managed receipt could not be published; ``step`` names what clears the cause."""
 
-    def __init__(self, reason: str, step: str) -> None:
+    def __init__(self, reason: str, step: str, recovery: dict[str, Any] | None = None) -> None:
         super().__init__(reason)
         self.step = step
+        self.recovery = recovery
 
 
 def _setup_failure(target: Path, mode: str, error: str) -> dict[str, Any]:
@@ -130,10 +131,14 @@ def _receipt_staging_error(action: str, exc: Exception) -> PackageError:
     return PackageError(f"cannot {action} the managed receipt: {exc}")
 
 
-def _verify_receipt_directory(path: Path, directory_fd: int) -> None:
+def _receipt_directory_in_place(path: Path, directory_fd: int) -> bool:
     directory = os.fstat(directory_fd)
     observed = _path_identity(path.parent)
-    if observed is None or observed[:2] != (directory.st_dev, directory.st_ino):
+    return observed is not None and observed[:2] == (directory.st_dev, directory.st_ino)
+
+
+def _verify_receipt_directory(path: Path, directory_fd: int) -> None:
+    if not _receipt_directory_in_place(path, directory_fd):
         raise PackageError("receipt directory changed while the receipt was being written")
 
 
@@ -192,7 +197,7 @@ def _link_receipt_exclusively(stage: str, path: Path, directory_fd: int) -> None
         ) from exc
 
 
-def _replace_receipt(stage: str, path: Path, directory_fd: int, replaces: tuple[tuple[int, int, int], str]) -> None:
+def _replace_receipt(stage: str, path: Path, directory_fd: int, replaces: tuple[tuple[int, int, int], str]) -> str:
     shown = _shell_words([str(path)])
     entry = _receipt_entry(path.name, directory_fd)
     if entry is not None and not stat.S_ISREG(entry.st_mode):
@@ -211,10 +216,126 @@ def _replace_receipt(stage: str, path: Path, directory_fd: int, replaces: tuple[
             f"the receipt at {shown} changed while the new one was being written",
             "Resolve the cause, then run this command again",
         )
+    backup = f".{path.name}.previous-{uuid.uuid4().hex}"
+    try:
+        os.link(path.name, backup, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
+    except (OSError, NotImplementedError) as exc:
+        raise ReceiptWriteError(
+            f"the managed receipt cannot be replaced safely here: {exc}", "Resolve the cause, then run this command again"
+        ) from exc
     try:
         os.replace(stage, path.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
     except (OSError, NotImplementedError) as exc:
+        _remove_receipt_entry(backup, directory_fd)
         raise _receipt_staging_error("publish", exc) from exc
+    return backup
+
+
+def _published_receipt_observation(
+    directory_fd: int, path: Path, written: os.stat_result, entry: os.stat_result | None
+) -> dict[str, Any]:
+    directory = os.fstat(directory_fd)
+    directory_identity = (directory.st_dev, directory.st_ino, directory.st_mode)
+    identity = (written.st_dev, written.st_ino, written.st_mode)
+    present = entry is not None and (entry.st_dev, entry.st_ino, entry.st_mode) == identity
+    return {
+        "receipt": str(path),
+        "expected_directory": str(path.parent),
+        "observed_directory": _directory_fd_path(directory_fd, directory_identity),
+        "directory_identity": _identity_payload(directory_identity),
+        "record_name": path.name,
+        "record_state": "present" if present else "moved",
+        "record_identity": _identity_payload(identity),
+        "receipt_identity": _identity_payload(identity),
+        "next_action": (
+            "Stop concurrent changes and inspect the receipt manually; paths and identities are observations and may have "
+            "changed. Do not automatically delete or retry."
+        ),
+    }
+
+
+def _publication_failure(
+    path: Path, directory_fd: int, descriptor: int, content: bytes, backup: str | None, published: bool, error: Exception
+) -> PackageError:
+    if not published:
+        return error if isinstance(error, ReceiptWriteError) else ReceiptWriteError(str(error), _failure_step(error))
+    receipt, directory = _shell_words([str(path)]), _shell_words([str(path.parent)])
+    inspect = f"Stop concurrent changes and inspect {directory} manually; do not automatically delete or retry"
+    inspect_moved = "Stop concurrent changes and inspect that directory manually; do not automatically delete or retry"
+    written = os.fstat(descriptor)
+    identity = (written.st_dev, written.st_ino, written.st_mode)
+    entry = _receipt_entry(path.name, directory_fd)
+    present = entry is not None and (entry.st_dev, entry.st_ino, entry.st_mode) == identity
+    withdrawn = present and _read_receipt_entry(path.name, directory_fd) == content
+    if withdrawn:
+        _remove_receipt_entry(path.name, directory_fd)
+    kept = backup
+    if backup is not None and _receipt_entry(path.name, directory_fd) is None:
+        try:
+            os.link(backup, path.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
+        except OSError:
+            pass
+        else:
+            _remove_receipt_entry(backup, directory_fd)
+            kept = None
+    observation = _published_receipt_observation(directory_fd, path, written, entry)
+    observation["record_state"] = "withdrawn" if withdrawn else observation["record_state"]
+    if kept is not None:
+        observation["retained_receipt"] = kept
+    directory_stat = os.fstat(directory_fd)
+    in_place = _receipt_directory_in_place(path, directory_fd)
+    observed = None if in_place else _directory_fd_path(
+        directory_fd, (directory_stat.st_dev, directory_stat.st_ino, directory_stat.st_mode)
+    )
+    moved = f"the receipts directory was moved from {directory}"
+    if observed:
+        moved += f" to {_shell_words([observed])}"
+    restored = "" if backup is None else ", and the previous receipt is back in place"
+    restored_here = "" if backup is None else " The previous receipt is back in place."
+    if kept is not None:
+        where = moved if not in_place else f"the receipt published at {receipt} could not be verified"
+        return ReceiptWriteError(
+            f"{where}; the previous receipt could not be put back and is kept as {_shell_words([kept])} in that directory",
+            inspect_moved,
+            observation,
+        )
+    if os.fstat(descriptor).st_nlink == 0:
+        if in_place:
+            if withdrawn:
+                return ReceiptWriteError(
+                    f"the receipts directory changed while the receipt was being written and the receipt published at "
+                    f"{receipt} was removed again.{restored_here}",
+                    inspect,
+                )
+            return ReceiptWriteError(
+                f"the receipt published at {receipt} was replaced or moved before it could be verified; the receipt written "
+                f"by this command is no longer on disk.{restored_here}",
+                inspect,
+            )
+        if observed:
+            shown = _shell_words([observed])
+            return ReceiptWriteError(
+                f"{moved} while the receipt was being written; the receipt written into it was removed{restored}",
+                f"Stop concurrent changes, move {shown} back to {directory} after confirming nothing depends on it, then run "
+                "this command again",
+            )
+        return ReceiptWriteError(
+            f"{moved} while the receipt was being written; the receipt written into it was removed{restored}",
+            f"Stop concurrent changes and restore the receipts directory at {directory} manually, then run this command again",
+        )
+    if in_place:
+        return ReceiptWriteError(
+            f"the receipt published at {receipt} was moved before it could be verified; the receipt written by this command "
+            f"(inode {written.st_ino}) may still be in {directory}",
+            inspect,
+            observation,
+        )
+    return ReceiptWriteError(
+        f"{moved} while the receipt was being written, and the receipt written into it (inode {written.st_ino}) could not be "
+        "removed: it may still be in that directory",
+        inspect_moved,
+        observation,
+    )
 
 
 def _publish_receipt_through_directory(
@@ -226,24 +347,32 @@ def _publish_receipt_through_directory(
         descriptor = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
     except OSError as exc:
         raise _receipt_staging_error("stage", exc) from exc
+    handle, published, backup = os.fdopen(descriptor, "wb"), False, None
     try:
-        with os.fdopen(descriptor, "wb") as handle:
-            os.fchmod(descriptor, 0o600)
-            handle.write(content)
-            handle.flush()
-            os.fsync(descriptor)
-        if _read_receipt_entry(stage, directory_fd) != content:
-            raise ReceiptWriteError(
-                "receipt staging file changed while the receipt was being written", "Resolve the cause, then run this command again"
-            )
-        if replaces is None:
-            _link_receipt_exclusively(stage, path, directory_fd)
-        else:
-            _replace_receipt(stage, path, directory_fd, replaces)
-        _verify_receipt_directory(path, directory_fd)
-        if _read_receipt_entry(path.name, directory_fd) != content:
-            raise PackageError("receipt changed while it was being written")
+        os.fchmod(descriptor, 0o600)
+        handle.write(content)
+        handle.flush()
+        os.fsync(descriptor)
+        try:
+            if _read_receipt_entry(stage, directory_fd) != content:
+                raise ReceiptWriteError(
+                    "receipt staging file changed while the receipt was being written", "Resolve the cause, then run this command again"
+                )
+            if replaces is None:
+                _link_receipt_exclusively(stage, path, directory_fd)
+            else:
+                backup = _replace_receipt(stage, path, directory_fd, replaces)
+            published = True
+            _verify_receipt_directory(path, directory_fd)
+            if _read_receipt_entry(path.name, directory_fd) != content:
+                raise PackageError("receipt changed while it was being written")
+            if backup is not None:
+                _remove_receipt_entry(backup, directory_fd)
+        except (OSError, PackageError) as exc:
+            _remove_receipt_entry(stage, directory_fd)
+            raise _publication_failure(path, directory_fd, descriptor, content, backup, published, exc) from exc
     finally:
+        handle.close()
         _remove_receipt_entry(stage, directory_fd)
 
 
@@ -333,7 +462,17 @@ def _write_receipt(
         else:
             raise PackageError("safe receipt publication is unavailable on this platform")
     except azhou_runtime_state.StateError as exc:
-        raise ReceiptWriteError(str(exc), _receipt_chain_step(shown)) from exc
+        problem = _receipt_path_problem(path, target)
+        raise ReceiptWriteError(str(exc), problem[1] if problem else _receipt_chain_step(shown)) from exc
+    except PackageError as exc:
+        if isinstance(exc, ReceiptWriteError):
+            raise
+        problem = _receipt_path_problem(path, target)
+        raise ReceiptWriteError(str(exc), problem[1] if problem else _failure_step(exc)) from exc
+
+
+def _unconfirmed_publication(error: BaseException) -> dict[str, Any] | None:
+    return error.recovery if isinstance(error, ReceiptWriteError) and error.recovery else None
 
 
 def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:
@@ -1366,20 +1505,31 @@ def setup_skills(
             payload["receipt"] = str(receipt_path.expanduser().resolve())
         except (OSError, PackageError) as exc:
             rollback_failed = roll_back(f"managed receipt finalization failed: {exc}")
-            payload["status"] = "partial" if rollback_failed else "rolled_back"
+            recovery = _unconfirmed_publication(exc)
+            payload["status"] = "partial" if rollback_failed or recovery else "rolled_back"
             payload["applied"] = False
             failure = f"managed receipt finalization failed: {exc}. "
-            if rollback_failed:
+            if rollback_failed and recovery:
+                failure += (
+                    "Some installed skills could not be removed and are left in place, as their rows say, and a receipt "
+                    "written by this command may remain too. Stop concurrent changes and inspect them manually; do not "
+                    "automatically delete or retry"
+                )
+            elif rollback_failed:
                 failure += (
                     "Some installed skills could not be removed and are left in place, as their rows say. "
                     "Stop concurrent changes and inspect them manually; do not automatically delete or retry"
                 )
+            elif recovery:
+                failure += f"The skills in this plan were installed and then removed. {_failure_step(exc)}"
             else:
                 failure += (
                     "The skills in this plan were installed and then removed; nothing from this setup remains on disk. "
                     f"{_failure_step(exc)}"
                 )
             payload["error"] = failure
+            if recovery:
+                payload["recovery"], payload["next_action"] = recovery, _failure_step(exc)
     payload["planId"] = computed_plan_id
     return payload
 
@@ -1796,9 +1946,12 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
                 _write_receipt(receipt_path, receipt, replaces=replaces)
             except (OSError, PackageError) as exc:
                 row["status"], row["details"] = "fail", str(exc)
+                recovery = _unconfirmed_publication(exc)
+                disk = "A receipt written by this command may remain. " if recovery else "Nothing on disk was changed. "
                 return _lifecycle_report(
-                    "fail", rows,
-                    error=f"receipt upgrade failed: {exc}. Nothing on disk was changed. {_failure_step(exc)}",
+                    "partial" if recovery else "fail", rows,
+                    error=f"receipt upgrade failed: {exc}. {disk}{_failure_step(exc)}",
+                    **({"recovery": recovery, "next_action": _failure_step(exc)} if recovery else {}),
                 )
             row["status"] = "upgraded"
             continue
@@ -1829,13 +1982,15 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
                 identity,
             )
             row["status"], row["details"] = "fail", str(exc)
+            recovery = _unconfirmed_publication(exc)
             failure = f"repair failed verification: {exc}"
             if restored:
-                failure += (
-                    ". The rebuilt files were removed; nothing from this command remains on disk. "
-                    f"{_failure_step(exc)}"
-                )
-            return _lifecycle_report("rolled_back" if restored else "partial", rows, error=failure)
+                remains = "" if recovery else "; nothing from this command remains on disk"
+                failure += f". The rebuilt files were removed{remains}. {_failure_step(exc)}"
+            return _lifecycle_report(
+                "rolled_back" if restored and not recovery else "partial", rows, error=failure,
+                **({"recovery": recovery, "next_action": _failure_step(exc)} if recovery else {}),
+            )
     return _lifecycle_report("pass", rows)
 
 
@@ -2037,11 +2192,22 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
             "next_action": "Stop concurrent changes and inspect the destination and retained backup before recovery.",
             "backups": [str(backup) for backup, _, _ in backups if backup.exists() or backup.is_symlink()],
         }
+        unconfirmed = _unconfirmed_publication(exc)
+        if unconfirmed is not None:
+            recovery = {
+                **recovery,
+                "recovery": unconfirmed,
+                "next_action": " ".join(
+                    [_failure_step(exc), *([recovery["next_action"]] if not restored else [])]
+                ),
+            }
         failure = f"migration failed: {exc}"
         if restored:
-            failure += f". The mode switch was undone and the previous installation is back in place. {_failure_step(exc)}"
+            remains = ", but a receipt written by this command may remain" if unconfirmed is not None else ""
+            failure += f". The mode switch was undone and the previous installation is back in place{remains}. {_failure_step(exc)}"
         return _lifecycle_report(
-            "rolled_back" if restored else "partial", new_items, error=failure, receipt=str(receipt_path), **recovery
+            "rolled_back" if restored and unconfirmed is None else "partial",
+            new_items, error=failure, receipt=str(receipt_path), **recovery,
         )
     cleanup_errors = []
     old_source = canonical_source(root, receipt["skills"][0]["name"])
