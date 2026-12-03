@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>阿舟 Agent 工作台</title>
+  <title data-copy="title">阿舟 Agent 工作台</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -30,7 +30,7 @@
       background-color: var(--background);
       background-image:
         linear-gradient(110deg, var(--scrim-start), var(--scrim-end)),
-        url("data:image/webp;base64,__WALLPAPER__");
+        var(--panel-wallpaper, url("data:image/webp;base64,__WALLPAPER__"));
       background-position: center, 72% center;
       background-size: cover;
       background-repeat: no-repeat;
@@ -148,26 +148,32 @@
     <header>
       <div class="brand">
         <img alt="" width="40" height="40" src="data:image/webp;base64,__ART__">
-        <h1>阿舟 Agent 工作台</h1>
+        <h1 data-copy="title">阿舟 Agent 工作台</h1>
       </div>
-      <button type="button" id="refresh" aria-label="刷新会话数据" hidden>刷新</button>
+      <button type="button" id="open-dashboard" data-copy="dashboard" hidden>会话仪表盘</button>
+      <button type="button" id="refresh" data-copy="refresh" data-copy-aria="refreshLabel" aria-label="刷新会话数据" hidden>刷新</button>
     </header>
     <p id="state" class="status" role="status">正在读取当前会话…</p>
     <p id="feedback" class="feedback" role="status"></p>
-    <section id="snapshot" aria-label="性能指标" hidden>
-      <h2 id="round" class="round" hidden>数据来自上一已完成轮</h2>
+    <section id="snapshot" data-copy-aria="metricsLabel" aria-label="性能指标" hidden>
+      <h2 id="round" data-copy="previousRound" class="round" hidden>数据来自上一已完成轮</h2>
       <dl class="summary">
-        <div><dt>耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
-        <div><dt>整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
+        <div><dt id="duration-label" data-copy="duration">整轮耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
+        <div><dt id="throughput-label" data-copy="throughput">整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
       </dl>
       <details class="performance" hidden>
-        <summary id="performance">性能详情</summary>
+        <summary id="performance" data-copy="details">性能详情</summary>
         <dl class="details">
-          <div><dt>首个 token 等待</dt><dd data-metric="ttftMs"></dd></div>
-          <div><dt>缓存命中</dt><dd data-metric="cacheHitPercent"></dd></div>
-          <div><dt>Context 占用</dt><dd data-metric="contextUsagePercent"></dd></div>
-          <div><dt>输出 tokens</dt><dd data-metric="outputTokens"></dd></div>
-          <div><dt>模型响应数</dt><dd data-metric="responses"></dd></div>
+          <div><dt data-copy="ttftMs">首个 token 等待</dt><dd data-metric="ttftMs"></dd></div>
+          <div><dt data-copy="outputTokensPerSecond">模型调用均速（含等待）</dt><dd data-metric="outputTokensPerSecond"></dd></div>
+          <div><dt data-copy="generationTps">生成区段均速</dt><dd data-metric="generationTps"></dd></div>
+          <div><dt data-copy="inputTokens">输入 Token（宿主记录）</dt><dd data-metric="inputTokens"></dd></div>
+          <div><dt data-copy="cacheReadTokens">缓存读取 Token</dt><dd data-metric="cacheReadTokens"></dd></div>
+          <div><dt data-copy="cacheHitPercent">缓存命中</dt><dd data-metric="cacheHitPercent"></dd></div>
+          <div><dt data-copy="contextUsagePercent">Context 占用</dt><dd data-metric="contextUsagePercent"></dd></div>
+          <div><dt data-copy="outputTokens">输出 tokens</dt><dd data-metric="outputTokens"></dd></div>
+          <div><dt data-copy="responses">模型响应数</dt><dd data-metric="responses"></dd></div>
+          <div><dt data-copy="requests">模型请求数</dt><dd data-metric="requests"></dd></div>
         </dl>
       </details>
     </section>
@@ -177,6 +183,7 @@
     const notices = {
       unbound: "宿主未提供可核对的会话身份。",
       unavailable: "未找到唯一匹配的本地会话记录。",
+      "read-error": "暂时无法读取会话数据，请刷新重试。",
       running: "本轮进行中，完成后可刷新。",
       interrupted: "本轮已中断。",
       complete: "最近完成的一轮",
@@ -188,41 +195,107 @@
     const round = document.querySelector("#round");
     const refresh = document.querySelector("#refresh");
     const feedback = document.querySelector("#feedback");
+    const zhNotices = { ...notices };
+    const enNotices = {
+      unbound: "The host did not provide a session binding.",
+      unavailable: "A matching local session record is unavailable.",
+      "read-error": "Could not read session data. Try refreshing.",
+      running: "Turn in progress. Refresh when it finishes.",
+      interrupted: "Turn interrupted.",
+      complete: "Latest completed turn",
+      empty: "No turn statistics for this session yet.",
+    };
+    const english = {
+      title: "Azhou Agent Workbench", dashboard: "Session dashboard", refresh: "Refresh",
+      refreshLabel: "Refresh session data", metricsLabel: "Performance metrics",
+      previousRound: "Data from the previous completed turn", duration: "Turn duration (including tools)",
+      throughput: "Output throughput", details: "Performance details", ttftMs: "Time to first token",
+      outputTokensPerSecond: "Model invocation rate (including wait)",
+      generationTps: "Generation segment average", inputTokens: "Input tokens (host reported)",
+      cacheReadTokens: "Cache-read tokens", cacheHitPercent: "Cache hit rate", contextUsagePercent: "Context usage",
+      outputTokens: "Output tokens", responses: "Model responses", requests: "Model requests",
+    };
+    const translatable = Array.from(document.querySelectorAll("[data-copy], [data-copy-aria]"), node => ({
+      node, text: node.textContent, label: node.getAttribute("aria-label"),
+    }));
+    const feedbackCopy = {
+      "zh-CN": {
+        loading: "正在刷新…", success: "已刷新。", failure: "刷新失败，请重试。",
+        stale: "刷新失败，仍显示上次数据。", dashboardFailure: "无法打开会话仪表盘，请重试。",
+      },
+      "en-US": {
+        loading: "Refreshing…", success: "Refreshed.", failure: "Refresh failed. Try again.",
+        stale: "Refresh failed. Showing the last reading.",
+        dashboardFailure: "Could not open the session dashboard. Try again.",
+      },
+    };
+    let feedbackKey = "";
+    let displayedSnapshot;
+    let language = "zh-CN";
     const performanceToggle = document.querySelector("#performance");
     const performanceDetails = performanceToggle.parentElement;
     const performanceRows = performanceDetails.querySelectorAll("dl > div");
-    const number = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 });
-    const decimal = new Intl.NumberFormat(document.documentElement.lang, {
-      minimumFractionDigits: 1, maximumFractionDigits: 1,
-    });
+    let number;
+    let decimal;
+    function formatNumbers() {
+      number = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
+      decimal = new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    }
+    formatNumbers();
     const seconds = milliseconds => {
       const tenths = Math.round(milliseconds / 100);
       const minutes = Math.floor(tenths / 600);
-      const remainder = decimal.format((tenths % 600) / 10) + " 秒";
-      return minutes ? number.format(minutes) + " 分 " + remainder : remainder;
+      const remainder = decimal.format((tenths % 600) / 10) + (language === "en-US" ? " s" : " 秒");
+      return minutes ? number.format(minutes) + (language === "en-US" ? " min " : " 分 ") + remainder : remainder;
     };
     const formats = {
       durationMs: seconds,
       effectiveTps: value => number.format(value) + " tok/s",
+      outputTokensPerSecond: value => number.format(value) + " tok/s",
+      generationTps: value => number.format(value) + " tok/s",
+      inputTokens: value => number.format(value),
+      cacheReadTokens: value => number.format(value),
       ttftMs: seconds,
       cacheHitPercent: value => number.format(value) + "%",
       contextUsagePercent: value => number.format(value) + "%",
       outputTokens: value => number.format(value),
       responses: value => number.format(value),
+      requests: value => number.format(value),
     };
     const metrics = document.querySelectorAll("[data-metric]");
 
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const changeDuration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-change")) || 160;
-    let revision = 0;
     let activeRefresh;
     let feedbackReset;
     let feedbackRetire;
-    function setFeedback(text) {
+    function setPanelLanguage(next, { duration, unavailable }) {
+      language = next;
+      document.documentElement.lang = language;
+      formatNumbers();
+      const translations = language === "en-US" ? english : {};
+      Object.assign(notices, language === "en-US" ? enNotices : zhNotices, { unavailable });
+      for (const { node, text, label } of translatable) {
+        const key = node.dataset.copy;
+        if (key) node.textContent = key === "duration" ? duration : translations[key] ?? text;
+        if (node.dataset.copyAria) {
+          node.setAttribute("aria-label", translations[node.dataset.copyAria] ?? label);
+        }
+      }
+      if (displayedSnapshot !== undefined) acceptSnapshot(displayedSnapshot, false);
+      else state.textContent = language === "en-US" ? "Reading the current session…" : "正在读取当前会话…";
+      renderFeedback();
+    }
+    function renderFeedback() {
+      const text = feedbackCopy[language][feedbackKey] ?? "";
+      if (feedback.textContent !== text) feedback.textContent = text;
+    }
+    function setFeedback(key) {
       clearTimeout(feedbackReset);
       clearTimeout(feedbackRetire);
       feedback.removeAttribute("data-retiring");
-      if (feedback.textContent !== text) feedback.textContent = text;
+      feedbackKey = key;
+      renderFeedback();
     }
     function retireFeedback() {
       clearTimeout(feedbackRetire);
@@ -239,25 +312,27 @@
     function acceptSnapshot(data, clearFeedback = true) {
       if (data !== null && !Object.hasOwn(notices, data?.state)) return false;
 
-      revision += 1;
+      displayedSnapshot = data;
       const status = data?.state ?? "";
       const sample = status === "complete" ? data : data?.lastCompleted;
       state.dataset.state = status;
-      const notice = notices[status] ?? "尚未收到宿主数据。";
+      const notice = notices[status] ?? (language === "en-US" ? "Waiting for session data." : "尚未收到宿主数据。");
       if (state.textContent !== notice) state.textContent = notice;
       snapshot.hidden = !sample;
       round.hidden = status === "complete";
       for (const metric of metrics) {
         const key = metric.dataset.metric;
         const value = sample?.[key];
-        const text = Number.isFinite(value) ? formats[key](value) : "—";
+        const text = Number.isFinite(value) && value >= 0 ? formats[key](value) : "—";
         if (metric.textContent !== text) metric.textContent = text;
       }
       for (const row of performanceRows) {
-        row.hidden = !Number.isFinite(sample?.[row.querySelector("dd").dataset.metric]);
+        const value = sample?.[row.querySelector("dd").dataset.metric];
+        row.hidden = !Number.isFinite(value) || value < 0;
       }
       const visibleRows = Array.from(performanceRows).filter(row => !row.hidden);
       performanceDetails.hidden = visibleRows.length === 0;
+      if (!sample) performanceDetails.open = false;
       performanceToggle.title = visibleRows.map(row => {
         const [term, value] = row.children;
         return term.textContent + " " + value.textContent;
@@ -271,13 +346,8 @@
     }
 
     let sequence = 0;
-    let ready = false;
-    const canRefresh = () => ready || typeof window.openai?.callTool === "function";
-    function syncRefreshAvailability() {
-      refresh.hidden = !canRefresh();
-      if (refresh.hidden && !revision) state.textContent = "在 Codex 中打开工作台，即可查看会话数据。";
-    }
-
+    const mcpObservers = [];
+    const subscribeMcp = observer => mcpObservers.push(observer);
     const pending = new Map();
     function rpc(method, params) {
       const id = ++sequence;
@@ -294,9 +364,7 @@
     window.addEventListener("message", event => {
       if (event.source !== parent || event.data?.jsonrpc !== "2.0") return;
       const message = event.data;
-      if (message.method === "ui/notifications/tool-result") {
-        acceptSnapshot(message.params?.structuredContent);
-      }
+      for (const observer of mcpObservers) observer(message);
       const request = pending.get(message.id);
       if (!request) return;
       clearTimeout(request.timer);
@@ -305,30 +373,43 @@
       else request.resolve(message.result);
     });
 
-    window.addEventListener("openai:set_globals", event => {
-      acceptSnapshot(event.detail?.globals?.toolOutput);
-      syncRefreshAvailability();
-    });
+    async function initializeMcp(appInfo) {
+      await rpc("ui/initialize", {
+        appInfo, protocolVersion: "2026-01-26", appCapabilities: {},
+      });
+      parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+    }
 
-    async function update() {
-      if (!canRefresh() || activeRefresh) return;
-      const current = Symbol();
+    async function update(manual = true) {
+      if (activeRefresh || !canRefresh()) return;
+      const current = { manual };
       activeRefresh = current;
-      refresh.setAttribute("aria-disabled", "true");
-      setFeedback("正在刷新…");
+      if (manual) {
+        refresh.setAttribute("aria-disabled", "true");
+        setFeedback("loading");
+      }
       try {
-        let result;
-        if (ready) result = await rpc("tools/call", { name: "session_performance", arguments: {} });
-        else result = await window.openai.callTool("session_performance", {});
+        const result = await requestSnapshot();
 
         if (activeRefresh === current) {
-          if (!acceptSnapshot(result?.structuredContent, false)) throw Error("missing snapshot");
-          setFeedback("已刷新。");
-          feedbackReset = setTimeout(retireFeedback, 3500);
+          const data = result?.structuredContent;
+          if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
+            throw Error("snapshot unavailable");
+          }
+          if (manual) {
+            if (data?.state === "unbound") {
+              setFeedback("");
+            } else {
+              setFeedback("success");
+              feedbackReset = setTimeout(retireFeedback, 3500);
+            }
+          } else if (feedbackKey === "failure" || feedbackKey === "stale") {
+            setFeedback("");
+          }
         }
       } catch {
         if (activeRefresh === current) {
-          setFeedback(snapshot.hidden ? "刷新失败，请重试。" : "刷新失败，仍显示上次数据。");
+          setFeedback(snapshot.hidden ? "failure" : "stale");
         }
       } finally {
         if (activeRefresh === current) {
@@ -338,18 +419,56 @@
       }
     }
 
-    refresh.addEventListener("click", update);
+    let onRefresh = () => void update();
+    refresh.addEventListener("click", () => onRefresh());
+    document.querySelector("#duration-label").textContent = "整轮耗时（Codex 记录）";
+    let ready = false;
+    let waitingForTool = false;
+    const hasTransport = () => ready || typeof window.openai?.callTool === "function";
+    const canRefresh = () => hasTransport() && !waitingForTool;
+    const requestSnapshot = () => ready
+      ? rpc("tools/call", { name: "session_performance", arguments: {} })
+      : window.openai.callTool("session_performance", {});
+
+    function syncRefreshAvailability() {
+      refresh.hidden = !hasTransport();
+      refresh.disabled = waitingForTool;
+      if (refresh.hidden && !state.hasAttribute("data-state")) {
+        state.textContent = "在 Codex 中打开工作台，即可查看会话数据。";
+      }
+    }
+
+    subscribeMcp(message => {
+      if (message.method === "ui/notifications/tool-input") {
+        waitingForTool = true;
+        acceptSnapshot(null);
+        syncRefreshAvailability();
+      }
+      if (message.method === "ui/notifications/tool-result") {
+        if (!acceptSnapshot(message.params?.structuredContent) && waitingForTool) {
+          acceptSnapshot({ state: "unavailable" });
+        }
+        waitingForTool = false;
+        syncRefreshAvailability();
+      }
+    });
+
+    window.addEventListener("openai:set_globals", event => {
+      const globals = event.detail?.globals ?? {};
+      if (Object.hasOwn(globals, "toolInput") || globals.toolOutput === null) {
+        waitingForTool = true;
+        acceptSnapshot(null);
+      }
+      if (globals.toolOutput != null && acceptSnapshot(globals.toolOutput)) waitingForTool = false;
+      syncRefreshAvailability();
+    });
+
     acceptSnapshot(window.openai?.toolOutput);
     if (canRefresh()) syncRefreshAvailability();
     if (parent !== window) {
-      rpc("ui/initialize", {
-        appInfo: { name: "azhou-agent-inspector", version: __PLUGIN_VERSION__ },
-        protocolVersion: "2026-01-26",
-        appCapabilities: {},
-      }).then(() => {
+      initializeMcp({ name: "azhou-agent-inspector", version: __PLUGIN_VERSION__ }).then(() => {
         ready = true;
         syncRefreshAvailability();
-        parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
       }).catch(syncRefreshAvailability);
     } else {
       syncRefreshAvailability();

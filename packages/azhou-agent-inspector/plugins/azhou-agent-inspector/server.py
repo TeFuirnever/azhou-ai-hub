@@ -1,11 +1,15 @@
 """Local stdio MCP App. Only numeric counters from the host-bound thread leave the reader."""
 import base64
+from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import sys
+
+from workbench_performance import calculator
 
 ROOT = Path(__file__).resolve().parent
 VERSION = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text("utf8"))["version"]
@@ -35,28 +39,87 @@ def nonnegative(value):
     return value if type(value) is int and value >= 0 else None
 
 
+def file_mode(path):
+    try:
+        return path.lstat().st_mode
+    except FileNotFoundError:
+        return 0
+
+
+def matching_rollouts(root, pattern, suffix):
+    if not stat.S_ISDIR(file_mode(root)) or root.resolve() != root.absolute():
+        return
+    directories = [root]
+    while directories:
+        try:
+            with os.scandir(directories.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        directories.append(entry.path)
+                    elif fnmatchcase(entry.name, pattern) and suffix.search(entry.name):
+                        candidate = Path(entry.path)
+                        if stat.S_ISREG(file_mode(candidate)) and candidate.resolve() == candidate.absolute():
+                            yield candidate
+        except FileNotFoundError:
+            continue
+
+
 def rollout_path(home, sid):
     roots = (home / "sessions", home / "archived_sessions")
     suffix = re.compile(rf"-{re.escape(sid)}(?:_{ID.pattern})?\.jsonl$", re.I)
-    paths = [p for root in roots if root.is_dir()
-             for p in root.rglob(f"rollout-*-{sid}*.jsonl")
-             if suffix.search(p.name) and p.is_file() and p.resolve() == p.absolute()]
+    pattern = f"rollout-*-{sid}*.jsonl"
+    try:
+        paths = [candidate for root in roots for candidate in matching_rollouts(root, pattern, suffix)]
+    except OSError:
+        try:
+            candidate = indexed_rollout(home, sid)
+            if (candidate is not None and candidate.is_absolute()
+                    and any(candidate.is_relative_to(root) for root in roots)
+                    and fnmatchcase(candidate.name, pattern) and suffix.search(candidate.name)
+                    and candidate.resolve(strict=True) == candidate and stat.S_ISREG(file_mode(candidate))):
+                with candidate.open("rb") as events:
+                    if matching_header(events, sid):
+                        return candidate
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
+            pass
+        raise
     if len(paths) == 1:
         return paths[0]
     if paths:
-        db = home / "state_5.sqlite"
-        if db.is_file():
-            try:
-                connection = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)
-                try:
-                    row = connection.execute("SELECT rollout_path FROM threads WHERE id = ?", (sid,)).fetchone()
-                finally:
-                    connection.close()
-            except sqlite3.Error:
-                return None
-            if row and isinstance(row[0], str) and Path(row[0]) in paths:
-                return Path(row[0])
+        candidate = indexed_rollout(home, sid)
+        if candidate in paths:
+            return candidate
     return None
+
+
+def indexed_rollout(home, sid):
+    db = home / "state_5.sqlite"
+    if stat.S_ISREG(file_mode(db)):
+        connection = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)
+        try:
+            rows = connection.execute("SELECT rollout_path FROM threads WHERE id = ? LIMIT 2", (sid,)).fetchall()
+        finally:
+            connection.close()
+        if len(rows) == 1 and isinstance(rows[0][0], str):
+            return Path(rows[0][0])
+    return None
+
+
+def read_event(raw):
+    event = json.loads(raw)
+    if not isinstance(event, dict):
+        raise ValueError("Invalid rollout event")
+    return event
+
+
+def matching_header(events, sid):
+    first = read_event(events.readline())
+    if first.get("type") != "session_meta":
+        return False
+    header = first.get("payload")
+    if not isinstance(header, dict) or not isinstance(header.get("id"), str):
+        raise ValueError("Invalid rollout header")
+    return header["id"] == sid
 
 
 def snapshot(home, sid):
@@ -71,14 +134,13 @@ def snapshot(home, sid):
     last_completed = None
     cumulative_tokens = turn_context = None
     result = {"state": "empty"}
-    with path.open("rb") as events:
-        first = json.loads(events.readline())
-        if first.get("type") != "session_meta" or first.get("payload", {}).get("id") != sid:
+    with path.open("rb") as events, calculator() as performance:
+        if not matching_header(events, sid):
             return {"state": "unavailable"}
         for line in events:
             if not line.endswith(b"\n"):
                 break
-            item = json.loads(line)
+            item = read_event(line)
             p = item.get("payload")
             if not isinstance(p, dict):
                 continue
@@ -97,7 +159,7 @@ def snapshot(home, sid):
                 if result["state"] == "running":
                     used = nonnegative(last.get("total_tokens"))
                     window = nonnegative(info.get("model_context_window"))
-                    turn_context = round(100 * used / window, 1) if used is not None and window else None
+                    turn_context = performance(context_used=used, context_window=window)["contextUsagePercent"]
                 continue
             if not isinstance(turn, str) or not turn:
                 continue
@@ -116,13 +178,15 @@ def snapshot(home, sid):
                     output = nonnegative(totals.get("output_tokens"))
                     input_tokens = nonnegative(totals.get("input_tokens"))
                     cached = nonnegative(totals.get("cached_input_tokens"))
-                    result = {"state": "complete", "cacheHitPercent":
-                              round(100 * cached / input_tokens, 1)
-                              if input_tokens and cached is not None and cached <= input_tokens else None, "durationMs": duration,
+                    readings = performance(output=output, turn_ms=duration, input=input_tokens, cached=cached)
+                    result = {"state": "complete", "cacheHitPercent": readings["cacheHitPercent"], "durationMs": duration,
                               "ttftMs": nonnegative(p.get("time_to_first_token_ms")),
                               "outputTokens": output, "responses": len(responses) or None,
-                              "effectiveTps": round(output * 1000 / duration, 1)
-                              if output is not None and duration else None}
+                              "effectiveTps": readings["effectiveTps"]}
+                    if input_tokens is not None:
+                        result["inputTokens"] = input_tokens
+                    if cached is not None:
+                        result["cacheReadTokens"] = cached
                     if totals and turn_context is not None:
                         result["contextUsagePercent"] = turn_context
                     last_completed = result
@@ -163,9 +227,12 @@ def dispatch(method, params, home):
             raise ValueError("No arguments accepted")
         try:
             data = snapshot(home, thread_id(params.get("_meta", {})))
-        except (OSError, ValueError):
-            data = {"state": "unavailable"}
-        return {"structuredContent": data, "content": [{"type": "text", "text": json.dumps(data)}]}
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
+            data = {"state": "read-error"}
+        result = {"structuredContent": data, "content": [{"type": "text", "text": json.dumps(data)}]}
+        if data["state"] == "read-error":
+            result["isError"] = True
+        return result
     raise KeyError(method)
 
 

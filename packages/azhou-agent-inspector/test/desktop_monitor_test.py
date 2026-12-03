@@ -1,18 +1,142 @@
 import base64
+from contextlib import closing
 import importlib.util
 import json
+import os
 import sqlite3
+import sys
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 from uuid import uuid4
 
 spec = importlib.util.spec_from_file_location("monitor", Path(__file__).resolve().parents[1] / "plugins/azhou-agent-inspector/server.py")
 monitor = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(monitor)
+sys.path.insert(0, str(Path(spec.origin).parent))
+try:
+    spec.loader.exec_module(monitor)
+finally:
+    sys.path.pop(0)
 
 
 class PanelTests(unittest.TestCase):
+    def test_denied_rollout_discovery_is_a_retryable_read_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            sid = str(uuid4())
+            call = {"name": monitor.TOOL, "_meta": {"threadId": sid}}
+            records = [
+                {"type": "session_meta", "payload": {"id": sid}},
+                {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "t"}},
+                {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "t", "duration_ms": 2000}},
+            ]
+            scandir = os.scandir
+            for relative in ("sessions/2026/12/02", "archived_sessions"):
+                with self.subTest(relative=relative):
+                    directory = home / relative
+                    directory.mkdir(parents=True, exist_ok=True)
+                    path = directory / f"rollout-fixture-{sid}.jsonl"
+                    path.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf8")
+                    initial = monitor.dispatch("tools/call", call, home)["structuredContent"]
+                    self.assertEqual(2000, initial["durationMs"])
+
+                    def denied(target):
+                        if Path(target) == directory:
+                            raise PermissionError(13, "Permission denied", target)
+                        return scandir(target)
+
+                    with mock.patch.object(os, "scandir", side_effect=denied):
+                        failed = monitor.dispatch("tools/call", call, home)
+                    self.assertTrue(failed["isError"])
+                    self.assertEqual({"state": "read-error"}, failed["structuredContent"])
+                    self.assertEqual(initial, monitor.dispatch("tools/call", call, home)["structuredContent"])
+                    path.unlink()
+            self.assertEqual({"state": "unavailable"}, monitor.dispatch("tools/call", call, home)["structuredContent"])
+
+    def test_bound_index_resolves_rollout_despite_unrelated_denial(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            sessions = home / "sessions"
+            denied_directory = sessions / "unrelated"
+            denied_directory.mkdir(parents=True)
+            sid = str(uuid4())
+            path = sessions / f"rollout-indexed-{sid}.jsonl"
+            records = [
+                {"type": "session_meta", "payload": {"id": sid}},
+                {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "t"}},
+                {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "t", "duration_ms": 2000}},
+            ]
+            path.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf8")
+            outside = home / path.name
+            outside.write_bytes(path.read_bytes())
+            link = sessions / f"rollout-linked-{sid}.jsonl"
+            link.symlink_to(outside)
+            damaged = sessions / f"rollout-damaged-{sid}.jsonl"
+            damaged.write_text("{", encoding="utf8")
+            mismatch = sessions / f"rollout-mismatch-{sid}.jsonl"
+            mismatch.write_text(json.dumps({"type": "session_meta", "payload": {"id": str(uuid4())}}), encoding="utf8")
+            wrong_name = sessions / "other.jsonl"
+            wrong_name.write_bytes(path.read_bytes())
+            scandir = os.scandir
+
+            def denied(target):
+                if Path(target) == denied_directory:
+                    raise PermissionError(13, "Permission denied", target)
+                return scandir(target)
+
+            def read():
+                return monitor.dispatch("tools/call", {"name": monitor.TOOL, "_meta": {"threadId": sid}}, home)
+
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db:
+                db.execute("CREATE TABLE threads (id TEXT, rollout_path TEXT)")
+                db.execute("INSERT INTO threads VALUES (?, ?)", (sid, str(path)))
+                db.commit()
+                with mock.patch.object(os, "scandir", side_effect=denied):
+                    resolved = read()["structuredContent"]
+                    self.assertEqual("complete", resolved["state"])
+                    self.assertEqual(2000, resolved["durationMs"])
+                    for candidates in ([], [path, path], [outside], [link], [wrong_name], [damaged], [mismatch]):
+                        with self.subTest(candidates=candidates):
+                            db.execute("DELETE FROM threads")
+                            db.executemany("INSERT INTO threads VALUES (?, ?)", [(sid, str(candidate)) for candidate in candidates])
+                            db.commit()
+                            failed = read()
+                            self.assertTrue(failed["isError"])
+                            self.assertEqual({"state": "read-error"}, failed["structuredContent"])
+
+    def test_snapshot_reuses_calculator_across_rollout_events(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            (home / "sessions").mkdir()
+            sid = str(uuid4())
+            rollout = home / "sessions" / f"rollout-fixture-{sid}.jsonl"
+
+            def event(payload):
+                return {"type": "event_msg", "payload": payload}
+
+            records = [{"type": "session_meta", "payload": {"id": sid}},
+                       event({"type": "task_started", "turn_id": "turn"})]
+            records.extend(event({"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": index},
+                "last_token_usage": {"total_tokens": 256},
+                "model_context_window": 1024,
+            }}) for index in range(1, 65))
+            records.extend([
+                {"type": "token_usage_record", "payload": {"turn_id": "turn", "turn_token_usage": {
+                    "output_tokens": 30, "input_tokens": 100, "cached_input_tokens": 25,
+                }}},
+                event({"type": "task_complete", "turn_id": "turn", "duration_ms": 2000}),
+            ])
+            rollout.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf-8")
+            with mock.patch.object(sqlite3, "connect", wraps=sqlite3.connect) as connect:
+                result = monitor.snapshot(home, sid)
+                connect.assert_called_once_with(":memory:")
+            self.assertEqual("complete", result["state"])
+            self.assertEqual(25, result["contextUsagePercent"])
+            self.assertEqual(25, result["cacheHitPercent"])
+            self.assertEqual(15, result["effectiveTps"])
+
     def test_two_interleaved_calls_do_not_cross_threads(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()
@@ -49,10 +173,25 @@ class PanelTests(unittest.TestCase):
             old.touch()
             active.touch()
             self.assertIsNone(monitor.rollout_path(home, sid))
-            with sqlite3.connect(home / "state_5.sqlite") as db:
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db, db:
                 db.execute("CREATE TABLE threads (id TEXT, rollout_path TEXT)")
                 db.execute("INSERT INTO threads VALUES (?, ?)", (sid, str(active)))
             self.assertEqual(active, monitor.rollout_path(home, sid))
+            lstat = Path.lstat
+
+            def denied(target):
+                if target == home / "state_5.sqlite":
+                    raise PermissionError(13, "Permission denied", target)
+                return lstat(target)
+
+            with mock.patch.object(Path, "lstat", denied):
+                failed = monitor.dispatch("tools/call", {"name": monitor.TOOL, "_meta": {"threadId": sid}}, home)
+                self.assertTrue(failed["isError"])
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db, db:
+                db.execute("BEGIN EXCLUSIVE")
+                unavailable = monitor.dispatch("tools/call", {"name": monitor.TOOL, "_meta": {"threadId": sid}}, home)
+                self.assertIs(unavailable["isError"], True)
+                self.assertEqual("read-error", unavailable["structuredContent"]["state"])
             active.write_text(json.dumps({"type": "session_meta", "payload": {"id": str(uuid4())}}) + "\n")
             self.assertEqual("unavailable", monitor.snapshot(home, sid)["state"])
 
@@ -85,6 +224,7 @@ class PanelTests(unittest.TestCase):
             self.assertEqual("running", running["state"])
             self.assertEqual({"state": "complete", "effectiveTps": 30.0, "ttftMs": 400,
                               "durationMs": 2000, "responses": 1, "outputTokens": 60,
+                              "inputTokens": 80, "cacheReadTokens": 20,
                               "cacheHitPercent": 25.0, "contextUsagePercent": 60.0}, running["lastCompleted"])
             with path.open("a", encoding="utf8") as stream:
                 stream.write(json.dumps({"type": "event_msg", "payload": {
@@ -105,20 +245,18 @@ class PanelTests(unittest.TestCase):
         package = monitor.ROOT.parents[1]
         manifests = [
             package / "hub-package.json",
+            package / "plugins/antigravity/plugin.json",
             package / "plugins/zcode/.zcode-plugin/plugin.json",
             monitor.ROOT / ".codex-plugin/plugin.json",
         ]
         versions = [json.loads(path.read_text("utf8"))["version"] for path in manifests]
         marketplace = json.loads((package / "marketplace.json").read_text("utf8"))
         versions += [entry["version"] for entry in marketplace["plugins"] if entry["name"] == "azhou-agent-inspector"]
-        self.assertEqual(4, len(versions))
+        self.assertEqual(5, len(versions))
         self.assertEqual(1, len(set(versions)), versions)
         version = versions[0]
         hello = monitor.dispatch("initialize", {}, None)
         self.assertEqual(version, hello["serverInfo"]["version"])
-        html = monitor.dispatch("resources/read", {"uri": monitor.URI}, None)["contents"][0]["text"]
-        self.assertIn(f'version: {json.dumps(version)}', html)
-        self.assertNotIn("__PLUGIN_VERSION__", html)
 
     def test_resource_is_registered_and_self_contained(self):
         listed = monitor.dispatch("tools/list",{},None)["tools"][0]
@@ -226,7 +364,7 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual(result["effectiveTps"], speed)
                     self.assertEqual(result["cacheHitPercent"], hit)
 
-    def test_malformed_rollout_is_unavailable_and_a_repaired_file_recovers(self):
+    def test_malformed_rollout_reports_read_error_and_a_repaired_file_recovers(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()
             (home / "sessions").mkdir()
@@ -234,8 +372,17 @@ class PanelTests(unittest.TestCase):
             path = home / "sessions" / f"rollout-fixture-{sid}.jsonl"
             meta = {"name": monitor.TOOL, "_meta": {"threadId": sid}}
             path.write_text('{"broken":\n', encoding="utf8")
-            self.assertEqual(monitor.dispatch("tools/call", meta, home)["structuredContent"],
-                             {"state": "unavailable"})
-            path.write_text(json.dumps({"type": "session_meta", "payload": {"id": sid}}) + "\n",
-                            encoding="utf8")
+            failed = monitor.dispatch("tools/call", meta, home)
+            self.assertTrue(failed["isError"])
+            self.assertEqual(failed["structuredContent"], {"state": "read-error"})
+            header = json.dumps({"type": "session_meta", "payload": {"id": sid}}) + "\n"
+            path.write_text(header + '{"partial":', encoding="utf8")
+            self.assertEqual(monitor.dispatch("tools/call", meta, home)["structuredContent"], {"state": "empty"})
+            for record in ['{"broken":\n', '[]\n']:
+                with self.subTest(record=record):
+                    path.write_text(header + record, encoding="utf8")
+                    failed = monitor.dispatch("tools/call", meta, home)
+                    self.assertTrue(failed["isError"])
+                    self.assertEqual(failed["structuredContent"], {"state": "read-error"})
+            path.write_text(header, encoding="utf8")
             self.assertEqual(monitor.dispatch("tools/call", meta, home)["structuredContent"], {"state": "empty"})

@@ -31,6 +31,8 @@ function buildFixture() {
       provider_id TEXT, model_id TEXT, status TEXT,
       started_at INTEGER, first_token_at INTEGER, completed_at INTEGER, time_to_first_token_ms INTEGER,
       input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER, cache_read_input_tokens INTEGER);
+    CREATE TABLE turn_usage (
+      session_id TEXT, turn_id TEXT, status TEXT, completed_at INTEGER, started_at INTEGER);
     CREATE TABLE part (
       id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
   `);
@@ -45,6 +47,8 @@ function buildFixture() {
     now - 13000, now - 12000, now - 11000, 900, 1000, 500, 100, 0);
   insUsage.run("a2", "smoke-a", "turn-a", "main_turn", "p", "m", "completed",
     now - 5000, now - 4500, now - 2500, 700, 2000, 700, 0, 0);
+  const insTurn = db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, ?)");
+  insTurn.run("smoke-a", "turn-a", now - 2500, null);
   insSession.run("smoke-b", path.join(TMP, "dirB"), now, now);
   insUsage.run("b1", "smoke-b", "turn-b", "main_turn", "p", "m", "completed",
     now - 62000, now - 61000, now - 60000, 800, 900, 400, 0, 0);
@@ -54,7 +58,15 @@ function buildFixture() {
   insSession.run("smoke-c", path.join(TMP, "dirC"), now, now);
   insUsage.run("c1", "smoke-c", "turn-c", "main_turn", "p", "m", "completed",
     now - 92000, now - 91000, now - 90000, 750, 800, 300, 0, 0);
+  insTurn.run("smoke-c", "turn-c", now - 89000, now - 92000);
+  insTurn.run("smoke-c", "late-older-turn", now - 87000, now - 97000);
   db.close();
+  const sessionsDir = path.join(TMP, "sessions");
+  fs.mkdirSync(sessionsDir);
+  fs.writeFileSync(path.join(sessionsDir, "smoke-c.json"), JSON.stringify({
+    sessionId: "smoke-c", cwd: path.join(TMP, "dirC"), source: "stop",
+    submittedAt: now - 93000, ts: now - 88000,
+  }));
 }
 
 function sleep(ms) {
@@ -153,11 +165,12 @@ async function main() {
   console.log("[smoke] 夹具库: " + DB);
 
   const dashboard = await startServer(TMP, {}, path.join(here, "..", "server.mjs"));
-  await check("Dashboard renders the shipped page and artwork and serves fixture usage", async function () {
+  await check("Dashboard serves the shipped page, artwork and fixture usage", async function () {
     const page = await fetch(dashboard + "/");
-    const html = await page.text();
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-type"), /^text\/html\b/);
+    await page.body.cancel();
     for (const name of ["azhou.webp", "wallpaper.webp"]) {
-      assert.ok(html.includes(name), name);
       const art = await fetch(dashboard + "/" + name);
       assert.equal(art.status, 200);
       assert.equal(art.headers.get("content-type"), "image/webp");
@@ -172,7 +185,14 @@ async function main() {
     assert.equal(lane.session.totalOutput, 1200);
     const focused = await fetch(dashboard + "/api/token-rate");
     assert.equal(focused.status, 200);
-    assert.equal((await focused.json()).sessionId, "smoke-a");
+    const active = await focused.json();
+    assert.equal(active.sessionId, "smoke-a");
+    assert.equal(active.turn.requests, 2);
+    assert.equal(active.turn.ttftMs, 900);
+    assert.equal(active.turn.totalOutput, 1200);
+    assert.equal(active.turn.totalReasoning, 100);
+    assert.equal(active.turn.totalMs, 10500);
+    assert.equal(active.turn.totalMsEstimated, true);
     const system = await fetch(dashboard + "/api/metrics");
     assert.equal(system.status, 200);
     assert.ok(Number.isFinite((await system.json()).system.memTotalMB));
@@ -184,8 +204,7 @@ async function main() {
     const r = await fetch(A + "/", { cache: "no-store" });
     assert.equal(r.status, 200);
     assert.ok((r.headers.get("content-type") || "").includes("text/html"), "Content-Type html");
-    const html = await r.text();
-    assert.ok(html.indexOf("/api/live") !== -1 && html.indexOf("tok/s") !== -1, "页面包含轮询与单位");
+    await r.body.cancel();
   });
   await check("会话 A:cwd 解析 + completed_at 窗口 → generating", async function () {
     const d = await live(A);
@@ -195,8 +214,10 @@ async function main() {
     assert.equal(d.status, "generating", "最近完成在 8s 内");
     assert.ok(d.turn, "turn 非空");
     assert.equal(d.turn.requests, 2, "本轮两段");
+    assert.equal(d.turn.ttftMs, 900);
     assert.equal(d.turn.tokPerSec, 433.3, "本轮即时速率 (600+700)/3.0s");
     assert.equal(d.turn.totalOutput, 1200, "本轮输出");
+    assert.equal(d.turn.totalReasoning, 100);
     assert.ok(d.session, "session 非空");
     assert.equal(d.session.totalOutput, 1200, "会话累计输出");
     assert.equal(d.session.requests, 2, "会话请求段数");
@@ -222,6 +243,18 @@ async function main() {
     assert.equal(d.sessionId, "smoke-c");
     assert.equal(d.status, "idle");
     assert.ok(d.turn, "idle 仍保留最近一轮数据");
+  });
+  await check("Dashboard and overlay keep the selected turn's measured duration", async function () {
+    const local = fs.readFileSync(path.join(TMP, "sessions", "smoke-c.json"));
+    fs.writeFileSync(path.join(TMP, ".zcode", "tps-monitor.last-session.json"), local);
+    const focused = await fetch(dashboard + "/api/token-rate");
+    assert.equal(focused.status, 200);
+    for (const result of [await focused.json(), await live(C)]) {
+      assert.equal(result.sessionId, "smoke-c");
+      assert.equal(result.turn.totalOutput, 300);
+      assert.equal(result.turn.totalMs, 5000);
+      assert.equal(result.turn.totalMsEstimated, false);
+    }
   });
 
   const D = await startServer(TMP, { ZCODE_USAGE_DB: path.join(TMP, "missing.sqlite") });

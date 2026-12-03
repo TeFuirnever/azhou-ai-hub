@@ -38,7 +38,7 @@ For an update, review the upstream diff and license at the proposed commit first
 
 ## Optional external integrations
 
-The optional integration project is `packages/pstack-agent-harness`; there is no `integrations/` directory, and no tracked external source lock exists — `hub-package.json` plus `runtime_paths` fingerprints record the imported provenance instead. The table below holds one active package row (pstack-agent-harness) and two retired historical rows. See [integration provenance](docs/integration-provenance.md) for the full chain, selected file boundaries and fixed-version update procedure.
+The optional integrations live under `packages/`. Azhou Agent Workbench records its imported ZCode code and bundled artwork terms in its [package notice](packages/azhou-agent-inspector/NOTICE.md). See [integration provenance](docs/integration-provenance.md) for source revisions and the fixed-version update procedure for both Workbench and pstack.
 
 | External source | Selected version | License and distribution boundary |
 |---|---|---|

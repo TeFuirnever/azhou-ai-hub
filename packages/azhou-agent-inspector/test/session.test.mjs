@@ -50,7 +50,7 @@ const { DatabaseSync } = await import("node:sqlite");
 const sessionsDir = path.join(tmp, "tps-monitor.sessions");
 const globalStateFile = process.env.TPS_MONITOR_STATE_FILE;
 
-const { resolveSessionIdByCwd, lastPromptTs } = await import(
+const { resolveSessionIdByCwd, readTurnState, turnCutoff } = await import(
   pathToFileURL(path.join(PLUGIN, "scripts", "lib", "session.mjs")).href
 );
 const { queryTurn } = await import(pathToFileURL(path.join(PLUGIN, "scripts", "token-rate.mjs")).href);
@@ -64,13 +64,13 @@ function writeGlobalState(fields) {
   fs.writeFileSync(globalStateFile, JSON.stringify(fields));
 }
 
-function runHook(script, payload) {
+function runHook(script, payload, args = []) {
   const env = { ...process.env };
   delete env.ZCODE_SESSION_ID;
   delete env.CLAUDE_SESSION_ID;
   env.HOME = tmp;
   env.USERPROFILE = tmp;
-  return spawnSync(process.execPath, [path.join(PLUGIN, "hooks", script)], {
+  return spawnSync(process.execPath, [...args, path.join(PLUGIN, "hooks", script)], {
     input: JSON.stringify(payload),
     encoding: "utf8",
     env,
@@ -134,7 +134,7 @@ test("无显式会话:再无状态文件 → 回退全局最新完成请求", ()
 });
 
 test("prompt-submit 钩子:写入本会话分文件与全局文件,输出严格 JSON", () => {
-  const res = runHook("prompt-submit.mjs", { session_id: "sA", cwd: DIR_A });
+  const res = runHook("prompt-submit.mjs", { session_id: "sA", cwd: DIR_A }, ["--no-experimental-sqlite"]);
   assert.equal(res.status, 0, res.stderr);
   const out = JSON.parse(res.stdout);
   assert.equal(out.hookSpecificOutput.hookEventName, "UserPromptSubmit");
@@ -150,7 +150,10 @@ test("prompt-submit 钩子:写入本会话分文件与全局文件,输出严格 
 });
 
 test("session-start 钩子:同样写分文件+全局,输出严格 JSON", () => {
-  const res = runHook("session-start.mjs", { session_id: "sB", cwd: DIR_B });
+  const stopped = Date.now() - 100;
+  const window = { submittedAt: stopped - 1000, ts: stopped };
+  writeSessionState("sB", { sessionId: "sB", cwd: DIR_B, source: "stop", ...window });
+  const res = runHook("session-start.mjs", { session_id: "sB", cwd: DIR_B }, ["--no-experimental-sqlite"]);
   assert.equal(res.status, 0, res.stderr);
   const out = JSON.parse(res.stdout);
   assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
@@ -158,7 +161,9 @@ test("session-start 钩子:同样写分文件+全局,输出严格 JSON", () => {
   const st = JSON.parse(fs.readFileSync(path.join(sessionsDir, "sB.json"), "utf8"));
   assert.equal(st.sessionId, "sB");
   assert.equal(st.source, "session-start");
-  assert.ok(Number.isFinite(st.promptTs));
+  assert.ok(Number.isFinite(st.ts));
+  assert.equal(st.promptTs, undefined);
+  assert.deepEqual(st.pendingStop, window);
   assert.equal(JSON.parse(fs.readFileSync(globalStateFile, "utf8")).sessionId, "sB");
 });
 
@@ -179,8 +184,29 @@ test("Stop 钩子:只更新本会话分文件,绝不覆写全局状态文件", (
   const st = JSON.parse(fs.readFileSync(path.join(sessionsDir, "sA.json"), "utf8"));
   assert.equal(st.sessionId, "sA");
   assert.equal(st.source, "stop");
-  assert.equal(st.promptTs, PROMPT_AT);
+  assert.equal(st.submittedAt, PROMPT_AT);
+  assert.equal(st.promptTs, undefined);
   assert.ok(st.ts >= PROMPT_AT);
+  assert.equal(runHook("stop.mjs", { session_id: "sA", cwd: DIR_A }).status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(sessionsDir, "sA.json"), "utf8")), st);
+});
+
+test("Stop preserves earlier windows without treating a legacy startup as a submit", () => {
+  const sid = "startup-only";
+  const startup = Date.now() - 20 * 60_000;
+  const priorStop = { submittedAt: startup - 5000, ts: startup - 4000 };
+  const pendingStop = { submittedAt: startup - 3000, ts: startup - 2000 };
+  writeSessionState(sid, {
+    sessionId: sid, cwd: DIR_A, source: "session-start", ts: startup, promptTs: startup, priorStop, pendingStop,
+  });
+  const res = runHook("stop.mjs", { session_id: sid, cwd: DIR_A });
+  assert.equal(res.status, 0, res.stderr);
+  const stopped = JSON.parse(fs.readFileSync(path.join(sessionsDir, sid + ".json"), "utf8"));
+  assert.equal(stopped.source, "stop");
+  assert.equal(stopped.promptTs, startup);
+  assert.equal(stopped.submittedAt, undefined);
+  assert.deepEqual(stopped.priorStop, priorStop);
+  assert.deepEqual(stopped.pendingStop, pendingStop);
 });
 
 test("--current 守卫:提问时刻取本会话分文件,其他会话覆写全局文件不影响判定", () => {
@@ -207,10 +233,11 @@ test("--current 守卫:分文件 promptTs 早于本问数据 → 正常返回(�
   assert.equal(r.turn.tokPerSec, 187.5);
 });
 
-test("lastPromptTs:无分文件时回退全局文件(向后兼容)", () => {
+test("Current-turn cutoff falls back to a matching global session record", () => {
   fs.rmSync(path.join(sessionsDir, "sB.json"), { force: true });
   writeGlobalState({ sessionId: "sB", ts: Date.now(), promptTs: T0 + 123, source: "test" });
-  assert.equal(lastPromptTs("sB"), T0 + 123);
+  assert.equal(turnCutoff(readTurnState("sB")), T0 + 123);
+  assert.equal(turnCutoff(readTurnState("unrelated")), null);
 });
 
 test("同目录多会话:全局显式记录(cwd 匹配)优先于 time_updated 最新的 actor 会话", async () => {

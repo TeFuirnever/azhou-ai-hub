@@ -108,7 +108,7 @@ test("本轮文案:默认引用块结构(速率加粗、段数在首字后、· 
   assert.match(line, /⚡ \*\*187\.5 tok\/s\*\*/, "quote 默认加粗");
   assert.match(line, /首字 0\.5s · 3 段 · 输出/, "段数紧跟首字");
   assert.match(line, /输出 320 tok · 峰 200/);
-  assert.match(line, /累计 1\.8k .*净 [\d.]+s \/ 总 [\d.]+s/, "净/总在累计之后");
+  assert.match(line, /累计 1\.8k .*净 [\d.]+s \/ 总 ≈[\d.]+s/, "总用时估算有标记");
   assert.ok(!/[▁▂▃▄▅▆▇█]/.test(line), "单行不显示走势柱");
   assert.ok((line.match(/ · /g) || []).length >= 4, "中点分段");
   assert.ok(!line.includes(" │ "), "默认无竖线");
@@ -132,6 +132,7 @@ test("本轮表格:三行 GFM、八列齐全、速率加粗、无数据时为空
   assert.match(rows[2], /\*\*187\.5\*\* tok\/s/);
   assert.match(rows[2], /▂▇▃ ×3/, "走势单元格(注入 spark)");
   assert.match(rows[2], /1\.8k tok/);
+  assert.match(rows[2], /≈[\d.]+s/);
   assert.equal(formatTurnTable({ turn: null }), "");
 });
 
@@ -143,6 +144,7 @@ test("本轮卡片:静态片段、竖条数=spark 段数、主题变量、无 tu
   assert.match(card, /class="viz-stat-value tabular-nums">187\.5</);
   assert.match(card, /var\(--viz-series-1\)/);
   assert.match(card, /首字|输出|累计|净 \/ 总|时刻/);
+  assert.match(card, /≈[\d.]+s/);
   assert.ok(!card.includes("<script"), "全静态,无内联脚本");
   const bars = card.match(/height:\d+%;border-radius:2px/g) || [];
   assert.equal(bars.length, r.turn.spark.length, "竖条数等于 spark 段数");
@@ -242,5 +244,9 @@ test("explicit session selection keeps the raw session ID out of CLI metrics", (
     ], { env: { ...process.env, ZCODE_SESSION_ID: "s1" }, encoding: "utf8" }));
     assert.equal(Object.hasOwn(output, "sessionId"), false);
     assert.ok(output.session.totalOutput > 0);
+    if (extra.length) {
+      assert.equal(output.turn.totalMs, 4050);
+      assert.equal(output.turn.totalMsEstimated, true);
+    }
   }
 });

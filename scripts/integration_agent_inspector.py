@@ -24,7 +24,11 @@ def main(argv=None, *, hub_root=common.ROOT):
         plan.pop("marketplace_root")
         plan.update({"plugin_root": str(source / "plugins" / "antigravity"),
                      "plugin": "azhou-agent-workbench", "status": "experimental",
-                     "limitations": ["token and rate statistics unavailable", "timing hook disabled by default",
-                                     "host installation and invocation unverified"]})
+                     "limitations": ["Controlled Desktop installation and invocation were observed for the "
+                                     "recorded revision. Current installations and broader host coverage "
+                                     "require separate verification.",
+                                     "Token metrics require enabling the Token usage hook and a readable, "
+                                     "complete session transcript of at most 8 MiB",
+                                     "model invocation average includes thinking tokens and model wait"]})
     print(json.dumps(plan, indent=2))
     return 0

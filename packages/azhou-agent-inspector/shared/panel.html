@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-copy="title">阿舟 Agent 工作台</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --motion-press: 100ms;
+      --motion-feedback: 120ms;
+      --motion-change: 160ms;
+      --motion-ease: cubic-bezier(.23, 1, .32, 1);
+      font: 100%/1.5 system-ui, sans-serif;
+      --background: light-dark(#f9f4ee, #211a1c);
+      --surface: light-dark(#fff8ef, #302628);
+      --ink: light-dark(#2e241f, #fff2e7);
+      --muted: light-dark(#55463e, #e0d0c6);
+      --accent: light-dark(#81400f, #ffc185);
+      --line: light-dark(#dbcbbc, #685454);
+      --scrim-start: light-dark(rgb(249 244 238 / 94%), rgb(27 21 23 / 92%));
+      --scrim-end: light-dark(rgb(249 244 238 / 82%), rgb(27 21 23 / 69%));
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      min-block-size: 100vh;
+      margin: 0;
+      color: var(--ink);
+      background-color: var(--background);
+      background-image:
+        linear-gradient(110deg, var(--scrim-start), var(--scrim-end)),
+        var(--panel-wallpaper, url("data:image/webp;base64,__WALLPAPER__"));
+      background-position: center, 72% center;
+      background-size: cover;
+      background-repeat: no-repeat;
+    }
+    @media (forced-colors: active) {
+      body { background-image: none; }
+    }
+    [hidden] { display: none !important; }
+    main { max-inline-size: 40rem; margin-inline: auto; padding: clamp(0.75rem, 4vw, 1.5rem); }
+    header, .brand { display: flex; align-items: center; gap: 0.625rem; }
+    header { flex-wrap: wrap; justify-content: space-between; }
+    .brand { flex: 1 1 10rem; min-inline-size: 0; }
+    .brand img { flex: none; inline-size: 40px; block-size: 40px; border-radius: 0.5rem; }
+    h1 { margin: 0; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+    button {
+      min-block-size: 2.25rem;
+      padding: 0.25em 0.65em;
+      border: 1px solid var(--line);
+      border-radius: 0.5rem;
+      font: inherit;
+      font-size: 0.875rem;
+      color: var(--ink);
+      background: var(--surface);
+      cursor: pointer;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      button:not([aria-disabled="true"]):hover { border-color: var(--muted); }
+    }
+    button:not([aria-disabled="true"]):active { border-color: var(--accent); }
+    button[aria-disabled="true"] { color: var(--muted); cursor: default; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .status, .feedback, .round, dt, footer { font-size: 0.8125rem; color: var(--muted); }
+    .status { margin: 1rem 0 0.625rem; transition: color var(--motion-feedback) var(--motion-ease); }
+    .status[data-state="running"] { color: var(--accent); }
+    .feedback { min-block-size: 1.5em; margin: 0 0 0.625rem; }
+    .round { margin: 0 0 0.5rem; font-weight: 600; }
+    dl, dd { margin: 0; }
+    dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+      gap: 0.75rem 1rem;
+      padding: 0.75rem;
+      border: 1px solid var(--line);
+      border-radius: 0.75rem;
+      background: var(--surface);
+    }
+    .summary div { display: flex; flex-direction: column; }
+    .summary dt { font-weight: 550; }
+    .summary dd {
+      margin-block-start: auto;
+      padding-block-start: 0.15rem;
+      font-size: clamp(1.25rem, 5vw, 1.5rem);
+      font-weight: 650;
+      line-height: 1.25;
+    }
+    .summary .rate { color: var(--accent); }
+
+    .details {
+      margin-block-start: 0.5rem;
+      padding-inline: 0.75rem;
+      border-radius: 0.5rem;
+      background: color-mix(in srgb, var(--surface) 56%, transparent);
+    }
+    .details div {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(54%);
+      align-items: baseline;
+      gap: 0.5rem;
+      padding-block: 0.5rem;
+    }
+    .details div + div { border-block-start: 1px solid var(--line); }
+    .details dd { min-inline-size: 0; font-size: 0.875rem; text-align: end; }
+    .performance { margin-block-start: 0.625rem; font-size: 0.875rem; }
+    .performance summary {
+      cursor: pointer; width: fit-content; padding: 0.25rem; border-radius: 0.35rem; list-style: none;
+    }
+    .performance summary::-webkit-details-marker { display: none; }
+    .performance summary::before {
+      content: ""; display: inline-block; inline-size: 0.42em; block-size: 0.42em;
+      margin-inline: 0.1em 0.55em; vertical-align: 0.12em;
+      border-inline-end: 2px solid; border-block-end: 2px solid;
+      transform: rotate(-45deg);
+    }
+    .performance[open] > summary::before { transform: rotate(45deg); }
+    .performance summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, .performance summary { -webkit-tap-highlight-color: transparent; }
+    button {
+      transition: border-color var(--motion-feedback) var(--motion-ease),
+                  color var(--motion-feedback) var(--motion-ease);
+    }
+    .feedback { transition: opacity var(--motion-feedback) var(--motion-ease); }
+    .feedback:empty, .feedback[data-retiring] { opacity: 0; }
+    .feedback[data-retiring] { transition-duration: var(--motion-change); }
+    @media (prefers-reduced-motion: no-preference) {
+      @keyframes state-arrive { from { opacity: .86; } }
+      button {
+        transition: border-color var(--motion-feedback) var(--motion-ease),
+                    color var(--motion-feedback) var(--motion-ease),
+                    transform var(--motion-feedback) var(--motion-ease);
+      }
+      button:not([aria-disabled="true"]):active {
+        transform: scale(.98); transition-duration: var(--motion-press);
+      }
+      .performance summary::before { transition: transform var(--motion-change) cubic-bezier(.4, 0, .2, 1); }
+      .performance[open] > .details { animation: state-arrive var(--motion-change) var(--motion-ease); }
+    }
+    footer { margin-block-start: 1rem; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <img alt="" width="40" height="40" src="data:image/webp;base64,__ART__">
+        <h1 data-copy="title">阿舟 Agent 工作台</h1>
+      </div>
+      <button type="button" id="open-dashboard" data-copy="dashboard" hidden>会话仪表盘</button>
+      <button type="button" id="refresh" data-copy="refresh" data-copy-aria="refreshLabel" aria-label="刷新会话数据" hidden>刷新</button>
+    </header>
+    <p id="state" class="status" role="status">正在读取当前会话…</p>
+    <p id="feedback" class="feedback" role="status"></p>
+    <section id="snapshot" data-copy-aria="metricsLabel" aria-label="性能指标" hidden>
+      <h2 id="round" data-copy="previousRound" class="round" hidden>数据来自上一已完成轮</h2>
+      <dl class="summary">
+        <div><dt id="duration-label" data-copy="duration">整轮耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
+        <div><dt id="throughput-label" data-copy="throughput">整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
+      </dl>
+      <details class="performance" hidden>
+        <summary id="performance" data-copy="details">性能详情</summary>
+        <dl class="details">
+          <div><dt data-copy="ttftMs">首个 token 等待</dt><dd data-metric="ttftMs"></dd></div>
+          <div><dt data-copy="outputTokensPerSecond">模型调用均速（含等待）</dt><dd data-metric="outputTokensPerSecond"></dd></div>
+          <div><dt data-copy="generationTps">生成区段均速</dt><dd data-metric="generationTps"></dd></div>
+          <div><dt data-copy="inputTokens">输入 Token（宿主记录）</dt><dd data-metric="inputTokens"></dd></div>
+          <div><dt data-copy="cacheReadTokens">缓存读取 Token</dt><dd data-metric="cacheReadTokens"></dd></div>
+          <div><dt data-copy="cacheHitPercent">缓存命中</dt><dd data-metric="cacheHitPercent"></dd></div>
+          <div><dt data-copy="contextUsagePercent">Context 占用</dt><dd data-metric="contextUsagePercent"></dd></div>
+          <div><dt data-copy="outputTokens">输出 tokens</dt><dd data-metric="outputTokens"></dd></div>
+          <div><dt data-copy="responses">模型响应数</dt><dd data-metric="responses"></dd></div>
+          <div><dt data-copy="requests">模型请求数</dt><dd data-metric="requests"></dd></div>
+        </dl>
+      </details>
+    </section>
+    <footer>Azhou artwork © 小亮（阿舟 / Azhou） · CC BY-NC-ND 4.0</footer>
+  </main>
+  <script>
+    const notices = {
+      unbound: "宿主未提供可核对的会话身份。",
+      unavailable: "未找到唯一匹配的本地会话记录。",
+      "read-error": "暂时无法读取会话数据，请刷新重试。",
+      running: "本轮进行中，完成后可刷新。",
+      interrupted: "本轮已中断。",
+      complete: "最近完成的一轮",
+      empty: "此会话尚无可用的轮次统计。",
+    };
+
+    const state = document.querySelector("#state");
+    const snapshot = document.querySelector("#snapshot");
+    const round = document.querySelector("#round");
+    const refresh = document.querySelector("#refresh");
+    const feedback = document.querySelector("#feedback");
+    const zhNotices = { ...notices };
+    const enNotices = {
+      unbound: "The host did not provide a session binding.",
+      unavailable: "A matching local session record is unavailable.",
+      "read-error": "Could not read session data. Try refreshing.",
+      running: "Turn in progress. Refresh when it finishes.",
+      interrupted: "Turn interrupted.",
+      complete: "Latest completed turn",
+      empty: "No turn statistics for this session yet.",
+    };
+    const english = {
+      title: "Azhou Agent Workbench", dashboard: "Session dashboard", refresh: "Refresh",
+      refreshLabel: "Refresh session data", metricsLabel: "Performance metrics",
+      previousRound: "Data from the previous completed turn", duration: "Turn duration (including tools)",
+      throughput: "Output throughput", details: "Performance details", ttftMs: "Time to first token",
+      outputTokensPerSecond: "Model invocation rate (including wait)",
+      generationTps: "Generation segment average", inputTokens: "Input tokens (host reported)",
+      cacheReadTokens: "Cache-read tokens", cacheHitPercent: "Cache hit rate", contextUsagePercent: "Context usage",
+      outputTokens: "Output tokens", responses: "Model responses", requests: "Model requests",
+    };
+    const translatable = Array.from(document.querySelectorAll("[data-copy], [data-copy-aria]"), node => ({
+      node, text: node.textContent, label: node.getAttribute("aria-label"),
+    }));
+    const feedbackCopy = {
+      "zh-CN": {
+        loading: "正在刷新…", success: "已刷新。", failure: "刷新失败，请重试。",
+        stale: "刷新失败，仍显示上次数据。", dashboardFailure: "无法打开会话仪表盘，请重试。",
+      },
+      "en-US": {
+        loading: "Refreshing…", success: "Refreshed.", failure: "Refresh failed. Try again.",
+        stale: "Refresh failed. Showing the last reading.",
+        dashboardFailure: "Could not open the session dashboard. Try again.",
+      },
+    };
+    let feedbackKey = "";
+    let displayedSnapshot;
+    let language = "zh-CN";
+    const performanceToggle = document.querySelector("#performance");
+    const performanceDetails = performanceToggle.parentElement;
+    const performanceRows = performanceDetails.querySelectorAll("dl > div");
+    let number;
+    let decimal;
+    function formatNumbers() {
+      number = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
+      decimal = new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    }
+    formatNumbers();
+    const seconds = milliseconds => {
+      const tenths = Math.round(milliseconds / 100);
+      const minutes = Math.floor(tenths / 600);
+      const remainder = decimal.format((tenths % 600) / 10) + (language === "en-US" ? " s" : " 秒");
+      return minutes ? number.format(minutes) + (language === "en-US" ? " min " : " 分 ") + remainder : remainder;
+    };
+    const formats = {
+      durationMs: seconds,
+      effectiveTps: value => number.format(value) + " tok/s",
+      outputTokensPerSecond: value => number.format(value) + " tok/s",
+      generationTps: value => number.format(value) + " tok/s",
+      inputTokens: value => number.format(value),
+      cacheReadTokens: value => number.format(value),
+      ttftMs: seconds,
+      cacheHitPercent: value => number.format(value) + "%",
+      contextUsagePercent: value => number.format(value) + "%",
+      outputTokens: value => number.format(value),
+      responses: value => number.format(value),
+      requests: value => number.format(value),
+    };
+    const metrics = document.querySelectorAll("[data-metric]");
+
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const changeDuration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-change")) || 160;
+    let activeRefresh;
+    let feedbackReset;
+    let feedbackRetire;
+    function setPanelLanguage(next, { duration, unavailable }) {
+      language = next;
+      document.documentElement.lang = language;
+      formatNumbers();
+      const translations = language === "en-US" ? english : {};
+      Object.assign(notices, language === "en-US" ? enNotices : zhNotices, { unavailable });
+      for (const { node, text, label } of translatable) {
+        const key = node.dataset.copy;
+        if (key) node.textContent = key === "duration" ? duration : translations[key] ?? text;
+        if (node.dataset.copyAria) {
+          node.setAttribute("aria-label", translations[node.dataset.copyAria] ?? label);
+        }
+      }
+      if (displayedSnapshot !== undefined) acceptSnapshot(displayedSnapshot, false);
+      else state.textContent = language === "en-US" ? "Reading the current session…" : "正在读取当前会话…";
+      renderFeedback();
+    }
+    function renderFeedback() {
+      const text = feedbackCopy[language][feedbackKey] ?? "";
+      if (feedback.textContent !== text) feedback.textContent = text;
+    }
+    function setFeedback(key) {
+      clearTimeout(feedbackReset);
+      clearTimeout(feedbackRetire);
+      feedback.removeAttribute("data-retiring");
+      feedbackKey = key;
+      renderFeedback();
+    }
+    function retireFeedback() {
+      clearTimeout(feedbackRetire);
+      if (motion.matches) {
+        setFeedback("");
+        return;
+      }
+      feedback.setAttribute("data-retiring", "");
+      feedbackRetire = setTimeout(() => setFeedback(""), changeDuration);
+    }
+    motion.addEventListener("change", () => {
+      if (motion.matches && feedback.hasAttribute("data-retiring")) setFeedback("");
+    });
+    function acceptSnapshot(data, clearFeedback = true) {
+      if (data !== null && !Object.hasOwn(notices, data?.state)) return false;
+
+      displayedSnapshot = data;
+      const status = data?.state ?? "";
+      const sample = status === "complete" ? data : data?.lastCompleted;
+      state.dataset.state = status;
+      const notice = notices[status] ?? (language === "en-US" ? "Waiting for session data." : "尚未收到宿主数据。");
+      if (state.textContent !== notice) state.textContent = notice;
+      snapshot.hidden = !sample;
+      round.hidden = status === "complete";
+      for (const metric of metrics) {
+        const key = metric.dataset.metric;
+        const value = sample?.[key];
+        const text = Number.isFinite(value) && value >= 0 ? formats[key](value) : "—";
+        if (metric.textContent !== text) metric.textContent = text;
+      }
+      for (const row of performanceRows) {
+        const value = sample?.[row.querySelector("dd").dataset.metric];
+        row.hidden = !Number.isFinite(value) || value < 0;
+      }
+      const visibleRows = Array.from(performanceRows).filter(row => !row.hidden);
+      performanceDetails.hidden = visibleRows.length === 0;
+      if (!sample) performanceDetails.open = false;
+      performanceToggle.title = visibleRows.map(row => {
+        const [term, value] = row.children;
+        return term.textContent + " " + value.textContent;
+      }).join("\n");
+      if (clearFeedback) {
+        activeRefresh = undefined;
+        refresh.removeAttribute("aria-disabled");
+        setFeedback("");
+      }
+      return true;
+    }
+
+__WORKBENCH_MCP__
+    async function update(manual = true) {
+      if (activeRefresh || !canRefresh()) return;
+      const current = { manual };
+      activeRefresh = current;
+      if (manual) {
+        refresh.setAttribute("aria-disabled", "true");
+        setFeedback("loading");
+      }
+      try {
+        const result = await requestSnapshot();
+
+        if (activeRefresh === current) {
+          const data = result?.structuredContent;
+          if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
+            throw Error("snapshot unavailable");
+          }
+          if (manual) {
+            if (data?.state === "unbound") {
+              setFeedback("");
+            } else {
+              setFeedback("success");
+              feedbackReset = setTimeout(retireFeedback, 3500);
+            }
+          } else if (feedbackKey === "failure" || feedbackKey === "stale") {
+            setFeedback("");
+          }
+        }
+      } catch {
+        if (activeRefresh === current) {
+          setFeedback(snapshot.hidden ? "failure" : "stale");
+        }
+      } finally {
+        if (activeRefresh === current) {
+          activeRefresh = undefined;
+          refresh.removeAttribute("aria-disabled");
+        }
+      }
+    }
+
+    let onRefresh = () => void update();
+    refresh.addEventListener("click", () => onRefresh());
+__WORKBENCH_BRIDGE__
+  </script>
+</body>
+</html>

@@ -39,8 +39,7 @@ The Python repository gate includes root unit tests, package validation and regi
 | --- | --- | --- |
 | Website templates, build output and browser interactions | `site/` | `npm ci`, `npm test`, `npm run build`, `npm run test:build`, then `npm run test:browser` |
 | Source Library collection and publication | `packages/source-library/` | `uv run --locked python -m unittest -v test_library` |
-| Inspector ZCode adapter | `packages/azhou-agent-inspector/` | `node --test test/*.test.mjs` |
-| Inspector Codex adapter | `packages/azhou-agent-inspector/` | `python3 -B -m unittest discover -s test -p '*_test.py'` |
+| Workbench shared build and native adapters | `packages/azhou-agent-inspector/` | [Build check, package tests, and browser smoke commands](packages/azhou-agent-inspector/README.md) |
 
 The repository gate discovers root tests under `tests/`, including real CLI migration recovery. Website unit and DOM tests under `site/test/` run with `npm test` before a build. After building, `test:build` checks the published RSS, article and asset routes over loopback HTTP, using Python 3.11+ for strict XML parsing. It also checks that damaged output fails the gate. `test:browser` exercises the built website in a fresh headless Chrome/Chromium profile; set `CHROME_BIN` when the executable is not on the standard path.
 

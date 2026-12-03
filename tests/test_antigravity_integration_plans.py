@@ -32,7 +32,12 @@ class AntigravityIntegrationPlanTest(unittest.TestCase):
         self.assertEqual("azhou-agent-workbench", result["plugin"])
         self.assertTrue((Path(result["plugin_root"]) / "plugin.json").is_file())
         self.assertEqual(64, len(result["source_lock_sha256"]))
-        self.assertIn("timing hook disabled by default", result["limitations"])
+        self.assertEqual("experimental", result["status"])
+        self.assertTrue(Path(result["instructions"]).is_file())
+        self.assertIn("Controlled Desktop installation and invocation were observed for the recorded revision. "
+                      "Current installations and broader host coverage require separate verification.",
+                      result["limitations"])
+        self.assertNotIn("observations", result)
 
 
 if __name__ == "__main__":

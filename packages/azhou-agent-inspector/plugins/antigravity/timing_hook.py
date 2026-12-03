@@ -1,4 +1,4 @@
-"""Observe explicit host timing events without reading conversation content."""
+"""Observe host timing and usage without saving conversation content."""
 import json
 import sys
 
@@ -9,9 +9,10 @@ output = {}
 try:
     if len(raw) <= 65536:
         payload = json.loads(raw)
-        if isinstance(payload, dict) and payload.get("hookEventName") == "Stop":
+        observe_usage = sys.argv[1:] == ["--observe-usage"]
+        if not observe_usage and isinstance(payload, dict) and payload.get("hookEventName") == "Stop":
             output = {"decision": "allow"}
-        metrics.record(payload)
+        metrics.record(payload, observe_usage=observe_usage)
 except (ValueError, TypeError, OSError, RecursionError):
     pass
 print(json.dumps(output))

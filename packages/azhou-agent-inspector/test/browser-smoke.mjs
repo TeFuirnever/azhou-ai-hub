@@ -6,12 +6,12 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { readMcpPanel } from "./mcp-panel-fixture.mjs";
 
 const run = promisify(execFile);
 const codex = new URL("../plugins/azhou-agent-inspector/", import.meta.url);
 const zcode = new URL("../plugins/zcode/dashboard/", import.meta.url);
-const [panel, panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest, overlay] = await Promise.all([
-  readFile(new URL("panel.html", codex), "utf8"),
+const [panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest, overlay, zcodePerformance] = await Promise.all([
   readFile(new URL("azhou.webp", codex), "base64"),
   readFile(new URL("wallpaper.webp", codex), "base64"),
   readFile(new URL("index.html", zcode), "utf8"),
@@ -19,7 +19,10 @@ const [panel, panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest,
   readFile(new URL("wallpaper.webp", zcode)),
   readFile(new URL(".codex-plugin/plugin.json", codex), "utf8"),
   readFile(new URL("overlay/overlay.html", zcode), "utf8"),
+  readFile(new URL("performance.html", zcode), "utf8"),
 ]);
+const codexVersion = JSON.parse(manifest).version;
+const codexPanel = readMcpPanel(codex, "ui://azhou/session.html");
 assert.equal(artwork.toString("base64"), panelArt, "The two dashboards use the same portrait");
 assert.equal(zcodeWallpaper.toString("base64"), wallpaper, "The two dashboards use the same wallpaper");
 
@@ -56,10 +59,12 @@ const codexPage = `<!doctype html><body>${harness}<script>
   let refreshMode = "interrupted";
   let previousRefresh;
   let nextRefresh;
+  let appVersion;
   window.addEventListener("message", event => {
     if (event.source !== frame.contentWindow || event.data?.jsonrpc !== "2.0") return;
     const { method, id, params } = event.data;
     if (method === "ui/initialize") {
+      appVersion = params?.appInfo?.version;
       send({ id, result: { protocolVersion: "2026-01-26", hostCapabilities: {} } });
     } else if (method === "ui/notifications/initialized") {
       push(usage(42.5));
@@ -68,7 +73,7 @@ const codexPage = `<!doctype html><body>${harness}<script>
         send({ id, error: { code: -32603, message: "Fixture failure" } });
       } else if (refreshMode === "switch") {
         previousRefresh = id;
-        push({ state: "empty" });
+        send({ method: "ui/notifications/tool-input", params: { arguments: {} } });
       } else if (refreshMode === "hold") {
         nextRefresh = id;
       } else {
@@ -83,6 +88,7 @@ const codexPage = `<!doctype html><body>${harness}<script>
   const text = (selector) => panel(selector)?.textContent;
   checkUi(async () => {
     await until(() => text(".rate") === "42.5 tok/s", "Codex did not render the initial tool result");
+    if (appVersion !== ${JSON.stringify(codexVersion)}) throw Error("Codex handshake reported " + appVersion);
     const legacy = document.createElement("iframe");
     legacy.src = "/codex-panel";
     document.body.append(legacy);
@@ -97,10 +103,27 @@ const codexPage = `<!doctype html><body>${harness}<script>
     legacyRefresh().click();
     await until(() => legacy.contentDocument.querySelector(".rate")?.textContent === "18 tok/s",
       "The late legacy host did not refresh the snapshot");
+    let finishLegacyRefresh;
+    legacyWindow.openai.callTool = () => new Promise(resolve => { finishLegacyRefresh = resolve; });
+    legacyRefresh().click();
+    legacyWindow.dispatchEvent(new legacyWindow.CustomEvent("openai:set_globals", {
+      detail: { globals: { toolInput: {} } },
+    }));
+    finishLegacyRefresh({ structuredContent: usage(999) });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    if (!legacy.contentDocument.querySelector("#snapshot").hidden || !legacyRefresh().disabled) {
+      throw new Error("The legacy Codex bridge displayed the old session while the next tool result was pending");
+    }
+    legacyWindow.dispatchEvent(new legacyWindow.CustomEvent("openai:set_globals", {
+      detail: { globals: { toolOutput: usage(19) } },
+    }));
+    if (legacyRefresh().disabled || legacy.contentDocument.querySelector(".rate").textContent !== "19 tok/s") {
+      throw new Error("The legacy Codex bridge did not show the new session");
+    }
     legacy.remove();
     await until(() => text("[data-metric=cacheHitPercent]") === "75%", "Codex did not render cache hit rate");
     const performance = panel("#performance");
-    for (const expected of ["首个 token 等待 0.2 秒", "缓存命中 75%", "Context 占用 40.5%"]) {
+    for (const expected of ["首个 token 等待 0.2 秒", "缓存命中 75%", "Context 占用 40.5%", "模型响应数 2"]) {
       if (!performance.title.includes(expected)) throw new Error("Codex performance hover omitted " + expected);
     }
     if (performance.title.includes("Memory") || performance.title.includes("42.5 tok/s")) {
@@ -150,10 +173,23 @@ const codexPage = `<!doctype html><body>${harness}<script>
 
     refreshMode = "switch";
     panel("#refresh").click();
-    await until(() => !panel("#refresh").hasAttribute("aria-disabled"), "Codex refresh did not finish after a new host result");
-    if (!panel("#snapshot").hidden || !text("#state").includes("尚无可用")) {
-      throw new Error("The latest host result did not supersede the first refresh");
+    await until(() => previousRefresh, "Codex did not start the refresh before a session change");
+    send({ id: previousRefresh, result: { structuredContent: usage(999) } });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    if (!panel("#snapshot").hidden || !panel("#refresh").disabled) {
+      throw new Error("Codex kept the old session visible while the next tool result was pending");
     }
+    push({ state: "empty" });
+    await until(() => !panel("#refresh").disabled && text("#state").includes("尚无可用"),
+      "The latest host result did not re-enable refresh for the new session");
+
+    refreshMode = "hold";
+    panel("#refresh").click();
+    await until(() => nextRefresh, "Codex did not start the second refresh before a session change");
+    previousRefresh = nextRefresh;
+    nextRefresh = undefined;
+    push({ state: "empty" });
+    await until(() => !panel("#refresh").hasAttribute("aria-disabled"), "Codex refresh did not finish after a new host result");
     refreshMode = "hold";
     panel("#refresh").click();
     await until(() => nextRefresh, "Codex did not allow a refresh of the new session");
@@ -203,9 +239,10 @@ const zcodeHost = `<script>
   const lane = (sessionId, rate, requestRate) => ({
     sessionId, label: "Smoke " + sessionId, model: "Fixture",
     cwd: "/fixtures/engineering/shared/long-checkout-path/.treehouse/" + sessionId + "/same-project-name",
-    requestRate,
+    requestRate, turnCurrent: sessionId !== "A",
     status: "active", latest: { tokPerSec: rate, outputTokens: 200, genMs: 1000, completedAt: Date.now() },
-    turn: { tokPerSec: rate, totalMs: rate * 10, genMs: sessionId === "A" ? 600 : 0,
+    turn: { tokPerSec: rate, totalMs: rate * 10, completedAt: sessionId === "D" ? null : Date.now(),
+      totalMsEstimated: sessionId === "A" || sessionId === "D", genMs: sessionId === "A" ? 600 : 0,
       ttftMs: sessionId === "A" ? 100 : null, totalOutput: 200,
       totalReasoning: 0, requests: 1, rated: true, peak: rate },
     session: { avg: rate, max: rate, totalOutput: 200, totalReasoning: 0, requests: 1 },
@@ -230,8 +267,23 @@ const zcodeHost = `<script>
       window.smoke.reads += 1;
       if (window.smoke.failSessions) throw new Error("sessions unavailable");
       const recent = lane("A", 100, 125);
-      const focusedSession = focusedSessionId === "B" ? { ...lane("B", 200), contextUsagePercent: 27.4 }
-        : focusedSessionId === "A" ? recent : null;
+      recent.turn = { ...recent.turn, requests: 2, rated: 1 };
+      const measured = lane("B", 200);
+      measured.turn = { ...measured.turn, requests: 2, rated: 1 };
+      const segmentOnly = lane("C", 175);
+      segmentOnly.turnCurrent = false;
+      segmentOnly.turn.tokPerSec = null;
+      const canceled = { ...lane("D", 150), turnCurrent: false };
+      const streaming = { ...lane("E", 50, 125), requestRateEstimated: true };
+      const sparse = lane("F", 125);
+      sparse.turn.requestDerived = true;
+      sparse.turn.totalMsEstimated = true;
+      const activeRequests = lane("G", 166.7);
+      activeRequests.turn = { ...activeRequests.turn, requestDerived: true, totalMsEstimated: true, completedAt: null, requests: 2 };
+      const focusedSession = focusedSessionId === "B" ? { ...measured, contextUsagePercent: 27.4 }
+        : focusedSessionId === "A" ? recent : focusedSessionId === "C" ? segmentOnly
+          : focusedSessionId === "D" ? canceled : focusedSessionId === "E" ? streaming
+            : focusedSessionId === "F" ? sparse : focusedSessionId === "G" ? activeRequests : null;
       const result = { structuredContent: { sessions: [recent], total: 2, focusedSessionId, focusedSession } };
       if (window.smoke.hold) {
         window.smoke.hold = false;
@@ -249,6 +301,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     await until(() => doc()?.querySelector(".brand h1"), "ZCode heading rendered");
     const headingLeftBeforeLoad = doc().querySelector(".brand h1").getBoundingClientRect().left;
     await until(() => value("dName") === "Smoke B" && Number(value("dRate")) === 200, "ZCode did not follow the focused session");
+    if (value("dCap") !== "Generation segment average") throw new Error("ZCode mislabeled the rated segment average");
     await until(() => value("resourceStatus") === "System resources unavailable", "ZCode did not report first resource read failure");
     if (!doc().getElementById("resourceReadings").hidden) throw new Error("ZCode displayed placeholders after the first resource read failed");
     frame.contentWindow.smoke.recoverMetrics();
@@ -257,7 +310,7 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     if (doc().querySelector(".session-list, #lanes, #follow")) {
       throw new Error("ZCode rendered a second session navigation list");
     }
-    if (value("dSub").includes("Turn generation rate")) {
+    if (value("dSub").includes("Generation segment average")) {
       throw new Error("ZCode repeated the turn rate already shown in the headline");
     }
     const details = doc().getElementById("performanceDetails");
@@ -306,11 +359,25 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
     if (Math.abs(doc().querySelector(".brand h1").getBoundingClientRect().left - headingLeftBeforeLoad) > 0.5) {
       throw new Error("Loading the ZCode portrait shifted the heading horizontally");
     }
+    const standalone = document.createElement("iframe");
+    standalone.src = "/zcode-http-panel";
+    standalone.style.cssText = "position: absolute; left: -9999px";
+    document.body.append(standalone);
+    const artPaths = ["/azhou.webp", "/wallpaper.webp"];
+    await until(() => artPaths.every(path => standalone.contentWindow.performance
+      .getEntriesByName(new URL(path, location.href).href).length > 0) &&
+      standalone.contentDocument.querySelector("#brandPortrait")?.naturalWidth > 0,
+      "Standalone history did not request its portrait and wallpaper from the expected paths");
+    standalone.remove();
     const wallpaper = new frame.contentWindow.Image();
     wallpaper.src = "data:image/webp;base64,${wallpaper}";
     await until(() => wallpaper.naturalWidth > 0, "ZCode wallpaper did not load");
     const root = doc().documentElement;
     const startTheme = root.dataset.theme;
+    const scrollbarWidth = 16;
+    const scrollbar = doc().createElement("style");
+    scrollbar.textContent = "html { scrollbar-gutter: stable; } html::-webkit-scrollbar { width: " + scrollbarWidth + "px; }";
+    doc().head.append(scrollbar);
     for (const theme of ["light", "dark"]) {
       if (root.dataset.theme !== theme) doc().getElementById("themeBtn").click();
       const backdrop = frame.contentWindow.getComputedStyle(doc().body, "::before").backgroundImage;
@@ -321,8 +388,16 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
         frame.style.width = width + "px";
         for (const fontSize of ["100%", "200%"]) {
           root.style.fontSize = fontSize;
+          if (frame.contentWindow.innerWidth - root.clientWidth < scrollbarWidth) {
+            throw new Error("ZCode dashboard did not reserve scrollbar width at " + width + "px / " + fontSize + " / " + theme);
+          }
           if (root.scrollWidth > root.clientWidth + 1) {
             throw new Error("ZCode dashboard overflow at " + width + "px / " + fontSize + " / " + theme);
+          }
+          const header = doc().querySelector(".top").getBoundingClientRect();
+          const themeButton = doc().getElementById("themeBtn").getBoundingClientRect();
+          if (themeButton.left < header.left - 1 || themeButton.right > header.right + 1) {
+            throw new Error("ZCode theme button overflow at " + width + "px / " + fontSize + " / " + theme);
           }
           const directory = doc().getElementById("dDir");
           const pathRange = doc().createRange();
@@ -331,6 +406,16 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
               directory.scrollWidth > directory.clientWidth + 1 ||
               (width === 240 && pathRange.getClientRects().length < 2)) {
             throw new Error("ZCode clipped the focused session path");
+          }
+          for (const id of ["dDurationLabel", "dCap"]) {
+            const label = doc().getElementById(id);
+            const column = label.parentElement.getBoundingClientRect();
+            const labelRange = doc().createRange();
+            labelRange.selectNodeContents(label);
+            const fragments = [...labelRange.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+            if (!fragments.length || fragments.some(rect => rect.left < column.left - 1 || rect.right > column.right + 1)) {
+              throw new Error("ZCode metric label " + id + " escaped its column at " + width + "px / " + fontSize + " / " + theme);
+            }
           }
           const duration = doc().querySelector("#dDuration").getBoundingClientRect();
           const rate = doc().querySelector(".hero .rate").getBoundingClientRect();
@@ -345,15 +430,39 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
       }
     }
     root.style.removeProperty("font-size");
+    scrollbar.remove();
     if (root.dataset.theme !== startTheme) doc().getElementById("themeBtn").click();
     await until(() => value("cpu") === "—" && value("mem") === "4.0 / 8 GB", "ZCode did not render memory when CPU was unavailable");
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "A"}, "*");
     await until(() => value("dName") === "Smoke A" && Number(value("dRate")) === 125, "Dashboard did not follow a ZCode session change");
+    if (value("dDuration") !== "≈1.0 s") throw new Error("ZCode did not mark the history duration estimate");
+    if (value("dDurationLabel") !== "Last completed turn duration") throw new Error("ZCode mislabeled the prior turn");
     if (!value("dDir").endsWith("/A/same-project-name")) throw new Error("ZCode retained the previous working directory");
     if (contextReading() !== undefined) throw new Error("Context leaked to another session");
-    const turnRate = [...doc().querySelectorAll("#dSub dt")].find(term => term.textContent === "Turn generation rate");
+    const turnRate = [...doc().querySelectorAll("#dSub dt")].find(term => term.textContent === "Generation segment average");
     if (turnRate?.nextElementSibling?.textContent !== "100.0 tok/s") {
       throw new Error("ZCode hid the turn rate while the headline showed the request rate");
+    }
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "C"}, "*");
+    await until(() => value("dName") === "Smoke C" && Number(value("dRate")) === 175, "ZCode did not fall back to the latest request rate");
+    if (value("dCap") !== "Latest segment rate") throw new Error("ZCode labeled the latest segment rate as a turn rate");
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "D"}, "*");
+    await until(() => value("dName") === "Smoke D" && value("dDuration") === "≈1.5 s", "ZCode did not show the canceled turn estimate");
+    if (value("dDurationLabel") !== "Turn duration" || value("dCap") !== "Generation segment average") {
+      throw new Error("ZCode labeled a canceled turn as completed");
+    }
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "E"}, "*");
+    await until(() => value("dName") === "Smoke E" && Number(value("dRate")) === 125, "ZCode did not use the host streaming rate");
+    if (value("dCap") !== "Live estimate") throw new Error("ZCode mislabeled the host streaming rate");
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "F"}, "*");
+    await until(() => value("dName") === "Smoke F" && Number(value("dRate")) === 125, "ZCode hid the recorded segment average");
+    if (value("dCap") !== "Mean recorded segment rate" || !value("dDuration").startsWith("≈")) {
+      throw new Error("ZCode mislabeled request-derived performance");
+    }
+    frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "G"}, "*");
+    await until(() => value("dName") === "Smoke G" && Number(value("dRate")) === 166.7, "ZCode hid the active request rate");
+    if (value("dCap") !== "Mean recorded segment rate" || !value("dSub").includes("Recorded request segments")) {
+      throw new Error("ZCode mislabeled active request segments");
     }
     frame.contentWindow.postMessage({type: "smoke-focus", sessionId: "no-usage"}, "*");
     await until(() => value("dName") === "No session data" && value("dRate") === "—" && value("dDuration") === "—" &&
@@ -390,7 +499,8 @@ const zcodePage = `<!doctype html><body>${harness}<iframe title="ZCode dashboard
 
 const overlayHost = `<script>
   window.smoke = { reads: 0, fail: false };
-  window.fetch = async (_url, { signal }) => {
+  window.fetch = async (url, { signal }) => {
+    if (url !== "/api/live") throw Error("Unexpected Overlay request: " + url);
     const rate = 150 + ++window.smoke.reads;
     if (rate === 151 && !location.search) await new Promise(resolve => { window.smoke.release = resolve; });
     if (window.smoke.hang) await new Promise((_, reject) => {
@@ -467,12 +577,215 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
   });
 </script>`;
 
+const performanceHost = `<script>
+  let session = "A";
+  let onSwitch;
+  let finishOld;
+  let delayNext = false;
+  let failPerformance = false;
+  let running = false;
+  let dashboardOpened = false;
+  let reads = 0;
+  window.zcode = {
+    async ready() {},
+    subscribe(onChange) { onSwitch = onChange; },
+    async callTool(name) {
+      if (name === "artwork") return { structuredContent: {
+        portrait: "data:image/webp;base64,${panelArt}",
+        wallpaper: "data:image/webp;base64,${wallpaper}",
+      }};
+      if (name === "open_dashboard") {
+        dashboardOpened = true;
+        return { structuredContent: { opened: true } };
+      }
+      reads++;
+      if (failPerformance) throw Error("session database unavailable");
+      const completed = { state: "complete", durationMs: 2000, effectiveTps: 42.5, generationTps: 100, inputTokens: 0, requests: 3 };
+      const snapshot = session !== "A" ? { state: "empty" }
+        : running ? { state: "running", lastCompleted: completed } : completed;
+      if (delayNext) {
+        delayNext = false;
+        await new Promise(resolve => { finishOld = resolve; });
+      }
+      return { structuredContent: snapshot };
+    },
+  };
+  window.fixture = {
+    reads: () => reads,
+    locale: value => { window.zcode.locale = value; onSwitch(); },
+    fail: value => { failPerformance = value; },
+    running: value => { running = value; },
+    hold: () => { delayNext = true; },
+    readyToSwitch: () => Boolean(finishOld),
+    switchSession: (next = "B") => { session = next; onSwitch(); },
+    resolveOld: () => {
+      finishOld();
+      finishOld = undefined;
+    },
+    dashboard: () => dashboardOpened,
+  };
+</script>`;
+
+const performancePage = `<!doctype html><body>${harness}<iframe title="Session performance" src="/performance-panel" width="280"></iframe><script>
+  const frame = document.querySelector("iframe");
+  const select = selector => frame.contentDocument?.querySelector(selector);
+  checkUi(async () => {
+    await until(() => select(".rate")?.textContent === "42.5 tok/s", "ZCode did not render the shared metrics");
+    await until(() => select(".brand img")?.naturalWidth > 0, "ZCode did not render the shared artwork");
+    if (select('[data-metric="inputTokens"]').textContent !== "0" ||
+        !select('[data-metric="cacheReadTokens"]').parentElement.hidden) {
+      throw Error("The shared panel did not distinguish zero from unavailable");
+    }
+    const fixture = frame.contentWindow.fixture;
+    const requestCount = select('[data-metric="requests"]');
+    const responseRow = select('[data-metric="responses"]').parentElement;
+    const generationRate = select('[data-metric="generationTps"]');
+    if (frame.contentDocument.documentElement.lang !== "zh-CN") throw Error("Missing locale changed the Chinese fallback");
+    if (requestCount.textContent !== "3" || requestCount.previousElementSibling.textContent !== "模型请求数" ||
+        requestCount.parentElement.hidden || !responseRow.hidden) {
+      throw Error("ZCode did not distinguish model requests from responses");
+    }
+    if (generationRate.textContent !== "100 tok/s" || generationRate.parentElement.hidden ||
+        generationRate.previousElementSibling.textContent !== "生成区段均速") {
+      throw Error("ZCode did not show the measured generation segment average");
+    }
+    const details = select("#performance").parentElement;
+    details.open = true;
+    fixture.locale("en-US");
+    if (frame.contentDocument.documentElement.lang !== "en-US" ||
+        select("#refresh").textContent !== "Refresh" || select("#open-dashboard").textContent !== "Session dashboard" ||
+        select("#duration-label").textContent !== "Turn duration (submit to finish)" ||
+        requestCount.previousElementSibling.textContent !== "Model requests" ||
+        generationRate.previousElementSibling.textContent !== "Generation segment average" ||
+        select('[data-metric="durationMs"]').textContent !== "2.0 s" ||
+        select(".rate").textContent !== "42.5 tok/s" || !details.open) {
+      throw Error("ZCode live locale change did not translate or retain the current reading");
+    }
+    select("#open-dashboard").click();
+    await until(fixture.dashboard, "ZCode did not open the dashboard from the shared panel");
+    fixture.fail(true);
+    select("#refresh").click();
+    await until(() => select("#feedback").textContent === "Refresh failed. Showing the last reading.",
+      "ZCode did not report the database failure in English");
+    if (select("#snapshot").hidden || select(".rate").textContent !== "42.5 tok/s") {
+      throw Error("A failed ZCode read cleared the last available sample");
+    }
+    const beforeEnglishVariant = fixture.reads();
+    fixture.locale("en-GB");
+    if (select("#snapshot").hidden || select(".rate").textContent !== "42.5 tok/s" ||
+        select("#feedback").textContent !== "Refresh failed. Showing the last reading." ||
+        frame.contentDocument.documentElement.lang !== "en-US" || fixture.reads() !== beforeEnglishVariant) {
+      throw Error("Changing between English locales reset the current reading or feedback");
+    }
+    fixture.fail(false);
+    fixture.running(true);
+    fixture.hold();
+    await until(fixture.readyToSwitch, "ZCode did not start a poll before the turn finished");
+    const refresh = select("#refresh");
+    if (refresh.disabled || refresh.hasAttribute("aria-disabled")) throw Error("The user cannot queue a refresh during a poll");
+    const reads = fixture.reads();
+    fixture.running(false);
+    fixture.hold();
+    refresh.click();
+    refresh.click();
+    if (fixture.reads() !== reads || refresh.getAttribute("aria-disabled") !== "true" ||
+        select("#feedback").textContent !== "Refreshing…") {
+      throw Error("Repeated clicks did not queue one refresh behind the poll");
+    }
+    fixture.locale("zh-TW");
+    if (fixture.reads() !== reads || refresh.getAttribute("aria-disabled") !== "true" ||
+        select("#feedback").textContent !== "正在刷新…" || select("#snapshot").hidden ||
+        select(".rate").textContent !== "42.5 tok/s") {
+      throw Error("Changing language reset the queued refresh or its reading");
+    }
+    fixture.resolveOld();
+    await until(() => fixture.readyToSwitch() && fixture.reads() === reads + 1, "The queued click did not start a new native read");
+    if (select("#feedback").textContent !== "正在刷新…") throw Error("The earlier poll acknowledged the click");
+    fixture.resolveOld();
+    await until(() => select("#feedback").textContent === "已刷新。" &&
+      select("#state").dataset.state === "complete" && !refresh.hasAttribute("aria-disabled"),
+      "The click did not display the turn that finished after polling started");
+    if (fixture.reads() !== reads + 1) throw Error("The click started extra native requests");
+
+    fixture.hold();
+    await until(fixture.readyToSwitch, "ZCode did not start the next automatic poll");
+    const beforeSwitch = fixture.reads();
+    refresh.click();
+    fixture.switchSession();
+    if (!select("#snapshot").hidden || select("#feedback").textContent) throw Error("A queued click survived a session switch");
+    fixture.hold();
+    fixture.resolveOld();
+    await until(() => fixture.readyToSwitch() && fixture.reads() === beforeSwitch + 1, "ZCode did not request the new session");
+    if (!select("#snapshot").hidden || select("#feedback").textContent) throw Error("The old poll restored the previous session");
+    fixture.resolveOld();
+    await until(() => select("#state").dataset.state === "empty", "ZCode did not read the new session");
+    if (fixture.reads() !== beforeSwitch + 1 || select("#feedback").textContent) {
+      throw Error("The queued click refreshed a different session");
+    }
+    fixture.switchSession("A");
+    await until(() => select("#state").dataset.state === "complete", "ZCode did not recover the first session");
+
+    fixture.locale("en-US");
+    fixture.running(true);
+    refresh.click();
+    await until(() => select("#state").dataset.state === "running" &&
+      select("#feedback").textContent === "Refreshed.", "Manual refresh did not show the previous completed turn");
+    if (requestCount.textContent !== "3" || requestCount.parentElement.hidden || !responseRow.hidden) {
+      throw Error("The previous ZCode turn did not show its request count");
+    }
+    const beforeLocale = fixture.reads();
+    fixture.locale("zh-TW");
+    if (frame.contentDocument.documentElement.lang !== "zh-CN" || select("#feedback").textContent !== "已刷新。" ||
+        requestCount.previousElementSibling.textContent !== "模型请求数" || fixture.reads() !== beforeLocale) {
+      throw Error("ZCode did not relocalize its existing feedback");
+    }
+    fixture.running(false);
+    fixture.hold();
+    const beforeManual = fixture.reads();
+    refresh.click();
+    if (select("#feedback").textContent !== "正在刷新…") throw Error("Manual refresh did not start after locale refresh");
+    await until(() => fixture.readyToSwitch() && fixture.reads() === beforeManual + 1,
+      "ZCode did not hold the native request started by the manual click");
+    const timedOutCallCount = fixture.reads();
+    await until(() => select("#feedback").textContent.includes("刷新失败"), "ZCode did not show a request timeout", 380);
+    if (!refresh.disabled) throw Error("ZCode enabled refresh while the timed-out native request was in flight");
+    refresh.click();
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    if (fixture.reads() !== timedOutCallCount) throw Error("ZCode sent overlapping native performance requests");
+    fixture.switchSession();
+    if (!select("#snapshot").hidden || fixture.reads() !== timedOutCallCount) {
+      throw Error("ZCode retained the old sample or overlapped the native call on session switch");
+    }
+    fixture.resolveOld();
+    await until(() => select("#state").dataset.state === "empty", "ZCode did not resume polling the new session");
+    if (!select("#snapshot").hidden || refresh.disabled) {
+      throw Error("An old ZCode response overwrote the new session");
+    }
+  });
+</script>`;
+
+const codexStandalone = codexPanel.replace("</body>", `${harness}<script>
+  checkUi(async () => {
+    if (!document.querySelector("#state").textContent.includes("在 Codex 中打开工作台")) {
+      throw Error("Codex did not explain how to open a standalone panel");
+    }
+    if (!document.querySelector("#refresh").hidden || !document.querySelector("#snapshot").hidden) {
+      throw Error("A standalone Codex panel exposed session controls or data");
+    }
+  });
+</script></body>`);
+
 const routes = {
   "/codex": codexPage,
-  "/codex-panel": panel.replace("__ART__", panelArt).replace("__WALLPAPER__", wallpaper)
-    .replace("__PLUGIN_VERSION__", JSON.stringify(JSON.parse(manifest).version)),
+  "/codex-panel": codexPanel,
+  "/codex-standalone": codexStandalone,
   "/zcode": zcodePage,
   "/zcode-panel": dashboard.replace("<head>", "<head>" + zcodeHost),
+  "/zcode-http-panel": dashboard,
+  "/azhou.webp": artwork,
+  "/wallpaper.webp": zcodeWallpaper,
+  "/performance": performancePage,
+  "/performance-panel": zcodePerformance.replace("<head>", "<head>" + performanceHost),
   "/overlay": overlayPage,
   "/overlay-panel": overlay.replace("<head>", "<head>" + overlayHost),
 };
@@ -488,10 +801,10 @@ try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address();
-  for (const host of ["codex", "zcode", "overlay"]) {
+  for (const host of ["codex", "codex-standalone", "zcode", "performance", "overlay"]) {
     const { stdout } = await run(process.env.CHROME_BIN || "google-chrome", [
       "--headless", "--no-first-run", "--disable-background-networking",
-      `--user-data-dir=${join(profile, host)}`, "--virtual-time-budget=18000",
+      `--user-data-dir=${join(profile, host)}`, `--virtual-time-budget=${host === "zcode" ? 60_000 : 18_000}`,
       "--dump-dom", `http://127.0.0.1:${port}/${host}`,
     ], { timeout: 30_000, maxBuffer: 4_000_000 });
     const result = stdout.match(/<output id="smoke-result"[^>]*>[\s\S]*?<\/output>/)?.[0];

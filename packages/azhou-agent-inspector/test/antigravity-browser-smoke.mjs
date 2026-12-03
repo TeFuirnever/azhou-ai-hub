@@ -6,73 +6,160 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { readMcpPanel } from './mcp-panel-fixture.mjs';
 
-const panel = await readFile(new URL('../plugins/antigravity/panel.html', import.meta.url), 'utf8');
+const plugin = new URL('../plugins/antigravity/', import.meta.url);
+const manifest = JSON.parse(await readFile(new URL('plugin.json', plugin), 'utf8'));
+const panel = readMcpPanel(plugin, 'ui://azhou/antigravity.html');
 const page = `<!doctype html><meta charset="utf-8"><output id="result" data-result="pending"></output>
 <script>
   const frame = document.createElement('iframe');
+  const idle = document.createElement('iframe');
   const theme = new URLSearchParams(location.search).get('theme') || 'light';
   frame.addEventListener('load', () => { frame.contentDocument.documentElement.style.colorScheme = theme; });
   frame.width = '320'; frame.height = '480'; frame.src = '/panel'; document.body.append(frame);
+  idle.src = '/panel'; idle.hidden = true; document.body.append(idle);
   const send = value => frame.contentWindow.postMessage({jsonrpc:'2.0', ...value}, '*');
-  const token = 'a'.repeat(43);
+  let token = 'a'.repeat(43);
+  let unexpectedCalls = 0;
   let refreshId;
+  let respond = 'complete';
+  const versions = new Map();
   window.addEventListener('message', event => {
+    const {method, id, params} = event.data || {};
+    if (method && (event.source === frame.contentWindow || event.source === idle.contentWindow) &&
+        method !== 'ui/initialize' && method !== 'ui/notifications/initialized' &&
+        !(event.source === frame.contentWindow && method === 'tools/call')) unexpectedCalls++;
+    if (method === 'ui/initialize' && (event.source === frame.contentWindow || event.source === idle.contentWindow)) {
+      versions.set(event.source, params?.appInfo?.version);
+    }
+    if (event.source === idle.contentWindow && method === 'ui/initialize') {
+      idle.contentWindow.postMessage({jsonrpc:'2.0', id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}}, '*');
+    }
     if (event.source !== frame.contentWindow) return;
-    const {method, id} = event.data || {};
     if (method === 'ui/initialize') send({id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}});
     if (method === 'ui/notifications/initialized') send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':token}}});
     if (method === 'tools/call') {
       if (event.data.params?.name !== 'refresh_session' || event.data.params?.arguments?.token !== token) throw Error('refresh binding');
-      refreshId = id; send({id, result:{structuredContent:{state:'complete', durationMs:1500}}});
+      refreshId = id;
+      if (respond === 'complete' || respond === 'recovered') {
+        send({id, result:{structuredContent:{state:'complete', durationMs:respond === 'complete' ? 1500 : 2000,
+          inputTokens:1024, cacheReadTokens:300, outputTokens:120, outputTokensPerSecond:42.5}}});
+      } else if (respond === 'failed') {
+        send({id, result:{isError:true, structuredContent:{state:'read-error'}}});
+      } else if (respond === 'expired') {
+        send({id, result:{structuredContent:{state:'unbound'}}});
+      }
     }
   });
-  async function wait(condition, label) {
-    for (let i=0; i<100; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
+  async function wait(condition, label, attempts = 100) {
+    for (let i=0; i<attempts; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
     throw Error(label);
   }
   async function run() {
     const element = selector => frame.contentDocument?.querySelector(selector);
-    await wait(() => element('#state')?.textContent === '本轮进行中。', 'running state');
-    if (element('#timing').hidden !== true) throw Error('running leaked a timing');
+    const metric = key => element('[data-metric=' + key + ']');
+    const details = () => element('#performance').parentElement;
+    const instruction = '从当前对话请求「打开阿舟 Agent 工作台」后即可刷新。';
+    await wait(() => idle.contentDocument?.querySelector('#state')?.textContent === instruction &&
+      !idle.contentDocument.querySelector('#refresh').hidden, 'manual sidebar initial instructions');
+    const idleRefresh = idle.contentDocument.querySelector('#refresh');
+    idleRefresh.click();
+    if (!idleRefresh.disabled || unexpectedCalls) throw Error('unbound manual sidebar sent a request');
+    await wait(() => element('#state')?.textContent === '本轮进行中，完成后可刷新。', 'running state');
+    if (versions.size !== 2 || [...versions.values()].some(version => version !== ${JSON.stringify(manifest.version)})) {
+      throw Error('Antigravity handshake versions did not match the native manifest');
+    }
+    if (element('#snapshot').hidden !== true) throw Error('running leaked a timing');
     element('#refresh').click();
-    await wait(() => element('#duration')?.textContent === '1.5 秒', 'completed timing');
-    if (element('#timing').hidden) throw Error('completed timing hidden');
+    await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'completed timing');
+    if (element('#snapshot').hidden) throw Error('completed timing hidden');
+    const modelRate = metric('outputTokensPerSecond');
+    if (details().hidden || modelRate.textContent !== '42.5 tok/s' ||
+        modelRate.previousElementSibling.textContent !== '模型调用均速（含等待）' ||
+        !metric('generationTps').parentElement.hidden) throw Error('wrong model invocation reading');
+    for (const id of ['#duration-label', '#throughput-label']) {
+      if (!element(id).textContent.includes('首次模型调用至空闲')) throw Error('wrong timing window');
+    }
+    respond = 'failed';
+    element('#refresh').click();
+    await wait(() => element('#feedback').textContent.includes('刷新失败'), 'refresh failure');
+    if (element('#snapshot').hidden || metric('durationMs').textContent !== '1.5 秒') throw Error('failed refresh cleared timing');
+    respond = 'recovered';
+    element('#refresh').click();
+    await wait(() => metric('durationMs').textContent === '2.0 秒' &&
+      element('#feedback').textContent === '已刷新。', 'refresh did not recover after the read error');
+    respond = 'hold';
+    const previousId = refreshId;
+    element('#refresh').click();
+    await wait(() => refreshId !== previousId, 'second refresh did not start');
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'unbound'}}});
-    await wait(() => element('#timing').hidden, 'unbound retained timing');
+    await wait(() => element('#snapshot').hidden, 'unbound retained timing');
+    if (!details().hidden) throw Error('unbound retained usage');
     if (!element('#refresh').disabled) throw Error('unbound refresh enabled');
     send({id:refreshId, result:{structuredContent:{state:'complete', durationMs:999000}}});
     await new Promise(resolve => setTimeout(resolve, 100));
-    if (!element('#timing').hidden) throw Error('stale reply restored timing');
+    if (!element('#snapshot').hidden) throw Error('stale reply restored timing');
     const body = element('body').getBoundingClientRect();
     if (body.right > 320 || body.left < 0) throw Error('narrow panel overflow');
     if (frame.contentWindow.getComputedStyle(frame.contentDocument.documentElement).colorScheme !== theme) throw Error('theme not applied');
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500}, _meta:{'azhou/refresh_token':token}}});
-    await wait(() => element('#duration')?.textContent === '1.5 秒', 'final fixture timing');
+    await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'final fixture timing');
+    if (!details().hidden || metric('effectiveTps').textContent !== '—') throw Error('missing usage shown as measured');
+    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500,
+      inputTokens:1024, cacheReadTokens:300, outputTokens:120, outputTokensPerSecond:42.5}, _meta:{'azhou/refresh_token':token}}});
+    await wait(() => !details().hidden, 'final fixture usage');
+    respond = 'expired';
+    element('#refresh').click();
+    await wait(() => element('#state').textContent === instruction, 'expired binding recovery');
+    if (!element('#refresh').disabled || !element('#snapshot').hidden || element('#feedback').textContent) {
+      throw Error('expired binding kept refresh or timing active');
+    }
+    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:999000}}});
+    await new Promise(resolve => setTimeout(resolve, 50));
+    if (!element('#refresh').disabled || !element('#snapshot').hidden) throw Error('unbound result exposed data');
+    token = 'b'.repeat(43);
+    send({method:'ui/notifications/tool-result', params:{isError:true, structuredContent:{state:'read-error'},
+      _meta:{'azhou/refresh_token':token}}});
+    await wait(() => element('#state').dataset.state === 'read-error' &&
+      !element('#refresh').disabled, 'trusted initial read error did not allow retry');
+    respond = 'complete';
+    element('#refresh').click();
+    await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'trusted refresh after expiry');
+    if (unexpectedCalls || !idle.contentDocument.querySelector('#snapshot').hidden) {
+      throw Error('binding leaked into the manual sidebar');
+    }
   }
   run().then(() => document.querySelector('#result').dataset.result='pass')
     .catch(error => {const result=document.querySelector('#result'); result.dataset.result='fail'; result.textContent=error.message;});
 </script>`;
+const standalone = panel.replace('</body>', `<output id="result" data-result="pending"></output>
+<script>
+  const openedInHost = document.querySelector('#state').textContent.includes('请在 Antigravity 当前对话中请求');
+  const privatePanel = document.querySelector('#snapshot').hidden && document.querySelector('#refresh').hidden;
+  document.querySelector('#result').dataset.result = openedInHost && privatePanel ? 'pass' : 'fail';
+</script></body>`);
 const server = createServer((request, response) => {
   response.writeHead(200, {'content-type': 'text/html; charset=utf-8'});
-  response.end(request.url === '/panel' ? panel : page);
+  response.end(request.url === '/panel' ? panel : request.url === '/standalone' ? standalone : page);
 });
 const profile = await mkdtemp(join(tmpdir(), 'azhou-antigravity-panel-'));
 try {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address();
-  for (const mode of ['light', 'dark']) {
+  for (const mode of ['light', 'dark', 'standalone']) {
+    const route = mode === 'standalone' ? '/standalone' : `/?theme=${mode}`;
     const flags = ['--headless', '--no-first-run', '--disable-background-networking',
       `--user-data-dir=${join(profile, mode)}`, '--virtual-time-budget=12000', '--dump-dom',
-      `http://127.0.0.1:${port}/?theme=${mode}`];
+      `http://127.0.0.1:${port}${route}`];
     if (mode === 'dark') flags.unshift('--force-dark-mode');
     const {stdout} = await promisify(execFile)(process.env.CHROME_BIN || 'google-chrome', flags,
       {timeout: 30_000, maxBuffer: 4_000_000});
     const result = stdout.match(/<output id="result"[^>]*>[\s\S]*?<\/output>/)?.[0];
     assert.match(result ?? '', /data-result="pass"/, `${mode}: ${result ?? 'no DOM result'}`);
     console.log(`PASS: Antigravity panel ${mode}`);
-    if (process.env.AZHOU_SCREENSHOT_DIR) {
+    if (mode !== 'standalone' && process.env.AZHOU_SCREENSHOT_DIR) {
       const screenshot = [
         '--headless', '--no-first-run', '--disable-background-networking',
         `--user-data-dir=${join(profile, `${mode}-screenshot`)}`, '--virtual-time-budget=12000',

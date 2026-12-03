@@ -21,7 +21,7 @@ See the [support matrix](support-matrix.md) for the evidence and limits of each 
 
 ## Try Antigravity Desktop
 
-This is an experimental project-scoped route, not production support for Antigravity Desktop or for every Hub component. A local test used Hub Setup to install `super-i-have-adhd` and App 2.36.0 to invoke it; its stop event did not fully match the Skill protocol. Ask Azhou, hooks, session reporting, and the Workbench still have [open checks](../evidence/antigravity-recon-2026-12-01.md#open-work).
+This experimental route installs project-scoped Skills. A local test used Hub Setup to install `super-i-have-adhd` and App 2.36.0 to invoke it. The [dated open checks](../evidence/antigravity-recon-2026-12-01.md#open-work) include its stop-event protocol, Ask Azhou, hooks, and session reporting. For the separate native Workbench plugin, follow the [package installation guide](../packages/azhou-agent-inspector/README.md).
 
 In one App 2.36.0 test, the terminal sandbox blocked the Chrome inspection required by `super-archify` after its other artifact checks passed. A blocked browser check is a hold, not a verified diagram; use the host's permission flow if that access is appropriate for the task.
 

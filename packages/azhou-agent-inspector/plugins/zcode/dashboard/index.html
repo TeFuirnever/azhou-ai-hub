@@ -64,7 +64,7 @@
   .brand img { flex: none; width: 40px; height: 40px; border-radius: 0.5rem; }
   .brand img.is-loading { opacity: 0; }
   h1 { font-size: clamp(1rem, 2.5vw, 1.375rem); font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
-  .clockbox { margin-left: auto; text-align: right; }
+  .clockbox { min-inline-size: 0; max-inline-size: 100%; margin-left: auto; text-align: right; }
   .clock { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 15px; color: var(--ink); }
   .live { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin-top: 4px; font-size: 11px; color: var(--dim); }
   .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); }
@@ -100,7 +100,7 @@
     display: block; margin: 0 0 8px auto; font: inherit; font-size: 11px; letter-spacing: .08em;
     color: var(--dim); background: var(--core); border: 1px solid var(--hair2); border-radius: 999px;
     padding: 4px 12px; cursor: pointer;
-    min-inline-size: 5.75rem;
+    min-inline-size: min(5.75rem, 100%); max-inline-size: 100%; overflow-wrap: anywhere;
   }
   @media (hover: hover) and (pointer: fine) {
     .theme-toggle:hover { color: var(--ink); border-color: var(--dim); }
@@ -127,7 +127,7 @@
     border: 1px solid var(--hair); border-radius: 0.75rem; background: var(--core);
   }
   .hero div { display: flex; flex-direction: column; min-width: 0; }
-  .hero dt { color: var(--dim); font-size: 0.8125rem; font-weight: 550; }
+  .hero dt { color: var(--dim); font-size: 0.8125rem; font-weight: 550; overflow-wrap: anywhere; }
   .hero dd {
     margin-block-start: auto; padding-block-start: 0.15rem;
     font-size: clamp(1.25rem, 5vw, 1.5rem); font-weight: 650; line-height: 1.25;
@@ -230,11 +230,11 @@
         <p class="session-dir" id="dDir" hidden></p>
         <dl class="hero" hidden>
           <div>
-            <dt data-i18n="turnDuration">整轮用时</dt>
+            <dt id="dDurationLabel" data-i18n="turnDuration">整轮用时</dt>
             <dd id="dDuration">—</dd>
           </div>
           <div>
-            <dt id="dCap" data-i18n="turnRate">本轮即时速率</dt>
+            <dt id="dCap" data-i18n="generationSegmentAverage">生成区段均速</dt>
             <dd class="rate"><span class="big" id="dRate">—</span><span id="dRateUnit" hidden> tok/s</span></dd>
           </div>
         </dl>
@@ -290,6 +290,7 @@ const translations = {
     title: "阿舟 Agent 工作台 · ZCode",
     heading: "阿舟 Agent 工作台",
     turnDuration: "整轮用时",
+    lastTurnDuration: "最近完成轮次用时",
     night: "🌙 夜间",
     day: "☀️ 日间",
     switchNight: "切换到夜间模式",
@@ -306,8 +307,10 @@ const translations = {
     waiting: "等待数据…",
     active: "活跃",
     idle: "空闲",
-    turnRate: "本轮即时速率",
+    generationSegmentAverage: "生成区段均速",
+    ratedSegmentRate: "已记录段均速",
     segmentRate: "最近一段速率",
+    liveRateEstimate: "流式估算",
     performanceDetails: "性能详情",
     contextUsage: "Context 占用",
     recentAvg: "近段均值",
@@ -340,6 +343,7 @@ const translations = {
     title: "Token Rate by Session · Azhou Agent Workbench",
     heading: "Azhou Agent Workbench",
     turnDuration: "Turn duration",
+    lastTurnDuration: "Last completed turn duration",
     night: "🌙 Night",
     day: "☀️ Day",
     switchNight: "Switch to night mode",
@@ -356,8 +360,10 @@ const translations = {
     waiting: "Waiting for data…",
     active: "Active",
     idle: "Idle",
-    turnRate: "Current turn rate",
+    generationSegmentAverage: "Generation segment average",
+    ratedSegmentRate: "Mean recorded segment rate",
     segmentRate: "Latest segment rate",
+    liveRateEstimate: "Live estimate",
     performanceDetails: "Performance details",
     contextUsage: "Context usage",
     recentAvg: "Recent average",
@@ -418,10 +424,13 @@ const rate1 = (v) => (v == null ? "--" : Number(v).toFixed(1));
 const withUnit = (value, unit) => unit ? value + "<i>" + unit + "</i>" : String(value);
 
 function sessionRate(s) {
-  if (s.requestRate != null) return s.requestRate;
-  if (s.turn && s.turn.tokPerSec != null) return s.turn.tokPerSec;
-  if (s.latest && s.latest.tokPerSec != null) return s.latest.tokPerSec;
-  return null;
+  if (s.requestRate != null) {
+    return { value: s.requestRate, label: s.requestRateEstimated ? "liveRateEstimate" : "segmentRate" };
+  }
+  if (s.turn?.tokPerSec != null) {
+    return { value: s.turn.tokPerSec, label: s.turn.requestDerived ? "ratedSegmentRate" : "generationSegmentAverage" };
+  }
+  return { value: s.latest?.tokPerSec ?? null, label: "segmentRate" };
 }
 
 let chartHist = [], chartSig = "", detailSig = "";
@@ -498,15 +507,17 @@ function renderDetail(s) {
   st.hidden = !hasSession;
   st.className = "state " + (s.status === "generating" ? "gen" : s.status === "active" ? "act" : "idl");
   setText("dState", hasSession ? (copy[s.status] || s.status) : "");
-  const r = sessionRate(s);
+  const previousCompleted = s.turnCurrent === false && Number.isFinite(s.turn?.completedAt);
+  const { value: r, label: rateLabel } = sessionRate(s);
   const big = $("dRate");
   setText("dRate", r == null ? "—" : rate1(r));
   $("dRateUnit").hidden = r == null;
   const sec = ms => Number.isFinite(ms) ? (ms / 1000).toFixed(1) + " s" : "—";
   document.querySelector(".hero").hidden = !Number.isFinite(r) && !Number.isFinite(s.turn?.totalMs);
-  setText("dDuration", sec(s.turn?.totalMs));
+  setText("dDurationLabel", previousCompleted ? copy.lastTurnDuration : copy.turnDuration);
+  setText("dDuration", (s.turn?.totalMsEstimated ? "≈" : "") + sec(s.turn?.totalMs));
   big.className = "big" + (s.status === "idle" ? " idl" : "");
-  setText("dCap", s.requestRateEstimated ? (language === "zh-CN" ? "流式估算" : "Live estimate") : (s.requestRate != null || !s.turn ? copy.segmentRate : copy.turnRate));
+  setText("dCap", copy[rateLabel]);
 
   const rows = [];
   const addMetric = (label, value, format) => {
@@ -519,12 +530,14 @@ function renderDetail(s) {
     const zh = language === "zh-CN";
     addMetric(copy.first, t.ttftMs, sec);
     if (t.genMs > 0) addMetric(copy.generation, t.genMs, sec);
-    addMetric(copy.output, t.totalOutput, tokens);
-    addMetric(copy.reasoning, t.totalReasoning, tokens);
-    addMetric(zh ? "请求段数" : "Request segments", t.requests, fmtNum);
+    addMetric(t.requestDerived ? (zh ? "已记录输出" : "Recorded output") : copy.output, t.totalOutput, tokens);
+    addMetric(t.requestDerived ? (zh ? "已记录思考" : "Recorded reasoning") : copy.reasoning, t.totalReasoning, tokens);
+    const segments = t.requestDerived ? (zh ? "已记录请求段数" : "Recorded request segments")
+      : (zh ? "请求段数" : "Request segments");
+    addMetric(segments, t.requests, fmtNum);
     if (t.rated) addMetric(copy.peak, t.peak, rate);
     if (s.requestRate != null) {
-      const label = s.composerTurn ? (zh ? "有效段均速" : "Mean rated segment speed") : (zh ? "整轮生成均速" : "Turn generation rate");
+      const label = t.requestDerived ? copy.ratedSegmentRate : copy.generationSegmentAverage;
       addMetric(label, t.tokPerSec, rate);
     }
   } else if (s.latest) {
