@@ -514,6 +514,9 @@ def selftest():
 
 
 def main(argv):
+    if "-h" in argv or "--help" in argv:
+        print((__doc__ or "").strip())
+        return 0
     if "--selftest" in argv:
         selftest()
         return 0

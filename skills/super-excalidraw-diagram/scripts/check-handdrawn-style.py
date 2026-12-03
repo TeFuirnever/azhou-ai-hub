@@ -57,6 +57,9 @@ def check_svg(p: Path, need_cjk: bool, need_virgil: bool) -> list[str]:
 
 
 def main() -> int:
+    if any(flag in sys.argv[1:] for flag in ("-h", "--help")):
+        print((__doc__ or "").strip())
+        return 0
     targets = sys.argv[1:] or ["."]
     paths: list[Path] = []
     for t in targets:

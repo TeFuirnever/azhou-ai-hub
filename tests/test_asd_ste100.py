@@ -26,7 +26,7 @@ SKILL = SKILL_DIR / "SKILL.md"
 UPSTREAM_COMMIT = "32511c6992ecb5f1971e46a2943f2e6adceedafe"
 UPSTREAM_SKILL_SHA256 = "39940a0db3d185416edfd757eff4c971006d8f59ad39715295b150b552344342"
 UPSTREAM_LINT_SHA256 = "1b97b2d22ba50cde10654db56e1b98adf96d250dd3c8f693f8a81361b1084e85"
-LOCAL_LINT_SHA256 = "1cfec74cfd45a472fe92855fb14580026eec440a0fdacc1effcebb1a7c35393d"
+LOCAL_LINT_SHA256 = "386dd75622f73c7aa023e7f988ca42d9fc554a1359b9dad96c3fd0e86fe03c6c"
 PINNED_SHA256 = {
     "scripts/ste-lint.py": LOCAL_LINT_SHA256,
     "references/writing-rules.md": "4b92c86bf803f9f54e069767d34dc7356fbb95fb52a3f28476093917c608c102",
@@ -126,6 +126,20 @@ class AsdSte100LinterTest(unittest.TestCase):
     def test_selftest_passes(self) -> None:
         result = self.run_lint("--selftest")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_help_exits_zero_without_blocking_on_stdin(self) -> None:
+        for flag in ("-h", "--help"):
+            result = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "scripts" / "ste-lint.py"), flag],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("Usage:", result.stdout)
 
     def test_violating_text_exits_one_and_the_rewrite_exits_zero(self) -> None:
         violating = self.run_lint(text=VIOLATING_TEXT)
