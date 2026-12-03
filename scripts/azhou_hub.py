@@ -2070,7 +2070,7 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
         return []
     found: list[tuple[Path, dict[str, Any]]] = []
     for path in entries:
-        if path.name == azhou_runtime_state.MIGRATION_RECEIPT or path.is_symlink() or not path.is_file() or path.suffix != ".json":
+        if path.name == azhou_runtime_state.MIGRATION_RECEIPT or path.is_symlink() or not path.is_file():
             continue
         receipt, error = _load_receipt(path)
         if _receipt_describes(error, receipt, target, root, None, name):
