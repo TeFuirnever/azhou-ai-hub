@@ -1331,7 +1331,7 @@ def setup_skills(
                 continue
             reasons = [
                 _uninstalled_receipt_details(path) if receipt.get("lifecycle_state") == "uninstalled"
-                else _missing_artifact_details(path, target, root)
+                else _absent_installation_details(receipt, path, target, root)
                 for path, receipt in _receipts_describing(target, root, row["name"])
                 if path.name != own_name
             ]
@@ -1818,6 +1818,15 @@ def _missing_artifact_details(receipt_path: Path, target: Path, root: Path) -> s
     )
 
 
+def _absent_installation_details(receipt: dict[str, Any], receipt_path: Path, target: Path, root: Path) -> str:
+    """Explain an active receipt whose artifact is absent: the repair preview, or the route when the source moved on."""
+    state, details = _receipt_item_state(
+        receipt["skills"][0], receipt["mode"], target, root,
+        receipt=receipt, receipt_path=receipt_path, after_archive="run this command again",
+    )
+    return _missing_artifact_details(receipt_path, target, root) if state == "missing" else details
+
+
 def _existing_receipt_details(
     receipt: dict[str, Any] | None,
     receipt_path: Path,
@@ -1830,7 +1839,7 @@ def _existing_receipt_details(
     if receipt.get("lifecycle_state") == "uninstalled":
         return _uninstalled_receipt_details(receipt_path)
     if Path(receipt["target"]).resolve() == target and receipt["skills"][0]["name"] == name:
-        return _missing_artifact_details(receipt_path, target, root)
+        return _absent_installation_details(receipt, receipt_path, target, root)
     return None
 
 
@@ -1895,7 +1904,7 @@ def _default_receipt_blockers(root: Path, target: Path, rows: list[dict[str, str
             if receipt.get("lifecycle_state") == "uninstalled":
                 reasons.append(_uninstalled_receipt_details(path))
             elif row["status"] == "planned":
-                reasons.append(_missing_artifact_details(path, target, root))
+                reasons.append(_absent_installation_details(receipt, path, target, root))
             elif row["status"] in {"conflict-same-source", "current"}:
                 reasons.extend(filter(None, [_stale_managed_installation_details(receipt, path, target, root)]))
             else:
