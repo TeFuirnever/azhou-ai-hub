@@ -2974,7 +2974,10 @@ class AzhouHubCliTest(unittest.TestCase):
             ):
                 with self.subTest(command=argv[0]):
                     stdout, stderr = io.StringIO(), io.StringIO()
-                    with mock.patch.object(azhou_hub, "MIN_PYTHON", newer), redirect_stdout(stdout), redirect_stderr(stderr):
+                    with mock.patch.object(azhou_hub, "MIN_PYTHON", newer), \
+                            mock.patch("builtins.input", side_effect=EOFError), \
+                            mock.patch.object(azhou_hub, "run_verifier", return_value=0), \
+                            redirect_stdout(stdout), redirect_stderr(stderr):
                         result = azhou_hub.main(argv)
                     self.assertEqual(2, result)
                     self.assertEqual("", stdout.getvalue())
@@ -3005,6 +3008,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.skipTest("no interpreter older than the required minimum is available")
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "installed"
+            out, err = Path(directory) / "stdout.txt", Path(directory) / "stderr.txt"
             for argv in (
                 ["setup", "--skill", "super-azhou-info", "--target", str(target), "--apply", "--json"],
                 ["install", "--component", "hub-skills", "--workspace", str(Path(directory))],
@@ -3012,18 +3016,20 @@ class AzhouHubCliTest(unittest.TestCase):
                 ["info"],
             ):
                 with self.subTest(command=argv[0], interpreter=older):
-                    process = subprocess.run(
-                        [older, "-B", str(azhou_hub.ROOT / "scripts/azhou_hub.py"), *argv],
-                        cwd=directory, capture_output=True, text=True, encoding="utf-8", timeout=60, check=False,
-                    )
-                    self.assertEqual(2, process.returncode, process.stdout + process.stderr)
-                    self.assertEqual("", process.stdout)
-                    self.assertNotIn("Traceback", process.stderr)
-                    self.assertEqual(1, len(process.stderr.strip().splitlines()))
-                    self.assertIn(f"requires {azhou_hub.MIN_PYTHON[0]}.{azhou_hub.MIN_PYTHON[1]}+", process.stderr)
+                    with out.open("wb") as stdout, err.open("wb") as stderr:
+                        process = subprocess.run(
+                            [older, "-B", str(azhou_hub.ROOT / "scripts/azhou_hub.py"), *argv],
+                            cwd=directory, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=30, check=False,
+                        )
+                    self.assertEqual(2, process.returncode, err.read_text(encoding="utf-8"))
+                    self.assertEqual(b"", out.read_bytes())
+                    failure = err.read_text(encoding="utf-8")
+                    self.assertNotIn("Traceback", failure)
+                    self.assertEqual(1, len(failure.strip().splitlines()))
+                    self.assertIn(f"requires {azhou_hub.MIN_PYTHON[0]}.{azhou_hub.MIN_PYTHON[1]}+", failure)
                     self.assertIn(
                         f"Run the same command again with a Python {azhou_hub.MIN_PYTHON[0]}.{azhou_hub.MIN_PYTHON[1]} or newer interpreter",
-                        process.stderr,
+                        failure,
                     )
             self.assertFalse(target.exists())
 
