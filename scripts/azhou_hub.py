@@ -417,6 +417,8 @@ def _publish_receipt_through_path(
             )
         os.replace(stage, path)
         if not _path_holds_content(path, content):
+            if _path_holds_content(path, content):
+                path.unlink()
             raise PackageError("receipt changed while it was being written")
     finally:
         try:

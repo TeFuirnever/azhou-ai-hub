@@ -4145,6 +4145,25 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(kept.name, payload["recovery"]["retained_receipt"])
             self.assertEqual("present", payload["recovery"]["record_state"])
 
+    def test_path_publication_removes_its_own_receipt_when_the_verification_cannot_read_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            receipts = Path(directory).resolve()
+            receipt = receipts / "sample.json"
+            holds, unreadable = azhou_hub._path_holds_content, []
+
+            def fail_once(path: Path, content: bytes) -> bool:
+                if path == receipt and not unreadable:
+                    unreadable.append(True)
+                    return False
+                return holds(path, content)
+
+            with mock.patch.object(azhou_hub, "_path_holds_content", side_effect=fail_once):
+                with self.assertRaises(azhou_hub.PackageError):
+                    azhou_hub._publish_receipt_through_path(receipt, b"{}\n")
+
+            self.assertEqual([True], unreadable)
+            self.assertEqual([], list(receipts.iterdir()))
+
 
 if __name__ == "__main__":
     unittest.main()
