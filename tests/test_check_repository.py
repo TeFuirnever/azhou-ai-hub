@@ -1483,6 +1483,45 @@ class InvocationCompositionLawTest(unittest.TestCase):
                 errors,
             )
 
+    def test_prerequisites_and_conditional_invocations_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_skill(root, "skills/super-eli5/SKILL.md", "user-invoked orchestrator", "# Eli5\n")
+            self._write_skill(
+                root,
+                "skills/super-brainstorming/SKILL.md",
+                "model-invoked discipline",
+                "Do not proceed without calling super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-diagram-design/SKILL.md",
+                "model-invoked discipline",
+                "Never call super-eli5 before checking the config.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-archify/SKILL.md",
+                "model-invoked discipline",
+                "Do not invoke super-eli5 unless the user asks.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-frontend-design/SKILL.md",
+                "model-invoked discipline",
+                "如果不调用 super-eli5 就无法继续。\n",
+            )
+            errors = check_invocation_composition_law(root)
+            self.assertEqual(
+                [
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-archify/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
+                ],
+                errors,
+            )
+
 
 class SkillSetupContractTest(unittest.TestCase):
     def test_live_repository_passes_setup_contract(self) -> None:

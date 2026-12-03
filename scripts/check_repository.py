@@ -1052,8 +1052,8 @@ SETUP_VERIFY_PATTERN = re.compile(
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
 CLAUSE_SPLIT_PATTERN = re.compile(r"(?:[;；。]|\.(?=\s|$))")
 NON_INVOKING_PROHIBITION_PATTERN = re.compile(
-    r"(?i)(?:\b(?:do\s+not|don't|never|must\s+not|cannot|can't|not\s+to|without|avoid|"
-    r"forbid(?:s|den)?|prohibit(?:s|ed)?|refuse(?:s|d)?\s+to)\s+(?:directly\s+|ever\s+)?"
+    r"(?i)(?:\b(?:do\s+not|don't|never|must\s+not|should\s+not|shouldn't|cannot|can't|avoid|"
+    r"forbid(?:s)?|prohibit(?:s)?|refuse(?:s)?\s+to)\s+(?:(?:directly|ever)\s+)?"
     r"(?:invoke|invoking|call|calling|run|running|chain(?:ing)?(?:\s+into)?|trigger|triggering|"
     r"delegate(?:ing)?(?:\s+to)?|use|using|load|loading|activate|activating|hand\s+off\s+to)"
     r"(?:\s+(?:or|nor)\s+(?:invoke|invoking|call|calling|run|running|chain(?:ing)?(?:\s+into)?|"
@@ -1070,19 +1070,25 @@ EXEMPT_TAIL_CONNECTORS = frozenset({",", "，", "、", "/", "or", "nor", "and", 
 EXEMPT_TAIL_WRAPPERS = frozenset({"`", "'", '"', "「", "」", "《", "》"})
 TARGET_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 NON_INVOKING_PREFIX_BOUNDARY_PATTERN = re.compile(
-    r"(?i)(?:\b(?:belongs?\s+to|owned\s+by|instead\s+of|rather\s+than|"
-    r"unlike|contrast(?:s|ed)?\s+with|outside\s+(?:this|its|the)\s+scope)\b|"
-    r"(?:属于|归属|不同于))"
+    r"(?i)(?:\b(?:belongs?\s+to|owned\s+by|outside\s+(?:this|its|the)\s+scope)\b|(?:属于|归属))"
 )
 STANDALONE_SUBJECT_PREFIX_PATTERN = re.compile(r"^[\s\-*+>•`'\"/「」《》]*$")
 NON_INVOKING_SUFFIX_BOUNDARY_PATTERN = re.compile(
     r"(?i)^[\s`'\"」》]*(?:\b(?:stays?\s+outside|is\s+out\s+of\s+scope)\b|(?:超出本技能范围|不在本技能范围内))"
 )
-PRECEDING_NEGATION_PATTERN = re.compile(
-    r"(?i)(?:\b(?:do\s+not|don't|does\s+not|doesn't|did\s+not|didn't|never|not|no|cannot|can't|"
-    r"must\s+not|mustn't|should\s+not|shouldn't|without|stop|quit|avoid|refuse\s+to|fail\s+to)"
-    r"(?:\s+(?:ever|always|directly|merely|simply))?$|"
-    r"(?:不要|不得|不可|不应|不能|别|勿|切勿|无需|不用|不必|停止|避免|拒绝)$)"
+PROHIBITION_SUBJECT_PREFIX_PATTERN = re.compile(
+    r"(?i)^[\s\-*+>•`'\"/「」《》]*(?:(?:this\s+(?:skill|workflow|discipline|guide)|"
+    r"the\s+(?:skill|workflow)|it|you|agents?|models?|本技能|此技能|该技能|当前技能)"
+    r"(?:\s+(?:must|should|shall|may|can|will))?\s*)?$"
+)
+CONDITIONAL_EXCEPTION_SUFFIX_PATTERN = re.compile(
+    r"(?i)(?:\b(?:unless|except(?:\s+when|\s+if)?|until|before|without|otherwise)\b|"
+    r"(?:除非|否则|就无法|就不能|才能|才行|才可|方可|之前|再继续))"
+)
+BOUNDARY_PREFIX_DISQUALIFIER_PATTERN = re.compile(
+    r"(?i)(?:\b(?:do\s+not|don't|does\s+not|doesn't|did\s+not|didn't|never|not|no|"
+    r"cannot|can't|must\s+not|mustn't|should\s+not|shouldn't|without|if|unless|whether)\b|"
+    r"(?:不要|不得|不可|不应|不能|非|不|不是|并非|如果|若|除非))"
 )
 
 
@@ -1120,16 +1126,18 @@ def _is_non_invoking_orchestrator_mention(clause: str, match_start: int, match_e
     if prohibitions:
         match = prohibitions[-1]
         if (
-            not PRECEDING_NEGATION_PATTERN.search(prefix[:match.start()].rstrip())
+            PROHIBITION_SUBJECT_PREFIX_PATTERN.fullmatch(prefix[:match.start()])
             and _is_exempt_target_tail(prefix[match.end():])
+            and not CONDITIONAL_EXCEPTION_SUFFIX_PATTERN.search(suffix)
         ):
             return True
     boundaries = list(NON_INVOKING_PREFIX_BOUNDARY_PATTERN.finditer(prefix))
     if boundaries:
         match = boundaries[-1]
         if (
-            not PRECEDING_NEGATION_PATTERN.search(prefix[:match.start()].rstrip())
+            not BOUNDARY_PREFIX_DISQUALIFIER_PATTERN.search(prefix[:match.start()])
             and _is_exempt_target_tail(prefix[match.end():])
+            and not CONDITIONAL_EXCEPTION_SUFFIX_PATTERN.search(suffix)
         ):
             return True
     if (
