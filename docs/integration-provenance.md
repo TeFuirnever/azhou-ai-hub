@@ -82,6 +82,8 @@ Later on 2026-12-02, the three native managers updated the maintainer's existing
 
 Antigravity subsequently updated to revision `b56db44b` in the same profile. All 14 input and runtime files matched the source archive. [Antigravity user-profile verification](../evidence/azhou-agent-workbench-native-0.12.14-2026-12-02.md#antigravity-desktop-2360).
 
+On 2026-12-03, the three native managers registered or retained 0.12.14 in the existing macOS user profiles. A dated private receipt binds the merged revision `db493e69` to 10 Codex, 33 ZCode and 14 Antigravity installed files. All recorded hashes matched and all three registrations were enabled. The ZCode manager subsequently installed timing candidate `07107efb` from a durable archive. Dated private receipts bind all 33 installed files to the candidate and record separate real CLI and Desktop turns. The [support matrix](support-matrix.md#azhou-agent-workbench) identifies the revision used for each Desktop observation.
+
 On 2026-12-02 the Antigravity native CLI registered the experimental 0.12.13 Workbench plugin in one user profile; its seven installed files matched the Hub candidate and its timing hook remained disabled. The plugin manager owns that installation. [Installation observation](../evidence/workbench-antigravity-install-2026-12-02.md); the private receipt retains the local paths and file hashes. Installation does not establish Desktop invocation or production acceptance.
 
 Later the same day, the native CLI replaced that installation with the [default-enabled timing candidate](../evidence/workbench-antigravity-timing-2026-12-02.md). The private update receipt binds its source and installed files; the bounded synthetic CLI timing check does not establish Desktop invocation or Token metrics.

@@ -114,7 +114,7 @@ npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
 
 | Entry | Package | Current support |
 |---|---|---|
-| `azhou-agent-inspector` | [Azhou Agent Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer with a session panel and history dashboard. The 0.12.14 candidate shares panel and metric code with the experimental Antigravity adapter. The native managers installed an earlier 0.12.14 revision in existing macOS user profiles. Panel opening and refresh were observed in ZCode and Antigravity. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
+| `azhou-agent-inspector` | [Azhou Agent Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer with a session panel and history dashboard. Version 0.12.14 shares panel and metric code with the experimental Antigravity adapter. The native managers installed 0.12.14 in existing macOS user profiles for all three hosts, and panel opening and refresh were verified in each Desktop app. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.43 **candidate**: native Codex and Claude Code plugins and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
 
 </details>
