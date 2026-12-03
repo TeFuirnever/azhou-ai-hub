@@ -1,6 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const [,, inPath, outPath] = process.argv;
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log('usage: node to-excalidraw.mjs <elements.json> <out.excalidraw>');
+  process.exit(0);
+}
+const [inPath, outPath] = argv;
 if (!inPath || !outPath) {
   console.error('usage: node to-excalidraw.mjs <elements.json> <out.excalidraw>');
   process.exit(1);

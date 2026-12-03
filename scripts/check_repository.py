@@ -1050,6 +1050,103 @@ SETUP_VERIFY_PATTERN = re.compile(
     r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
 )
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
+CLAUSE_SPLIT_PATTERN = re.compile(r"(?:[;；。]|\.(?=\s|$))")
+NON_INVOKING_PROHIBITION_PATTERN = re.compile(
+    r"(?i)(?:\b(?:do\s+not|don't|never|must\s+not|should\s+not|shouldn't|cannot|can't|avoid|"
+    r"forbid(?:s)?|prohibit(?:s)?|refuse(?:s)?\s+to)\s+(?:(?:directly|ever)\s+)?"
+    r"(?:invoke|invoking|call|calling|run|running|chain(?:ing)?(?:\s+into)?|trigger|triggering|"
+    r"delegate(?:ing)?(?:\s+to)?|use|using|load|loading|activate|activating|hand\s+off\s+to)"
+    r"(?:\s+(?:or|nor)\s+(?:invoke|invoking|call|calling|run|running|chain(?:ing)?(?:\s+into)?|"
+    r"trigger|triggering|delegate(?:ing)?(?:\s+to)?|use|using))?\b|"
+    r"(?:不得|不要|不可|不应|禁止|不|切勿|避免|拒绝)\s*(?:直接)?(?:调用|触发|链入|委派|运行|执行|启用|转交))"
+)
+TAIL_TOKEN_PATTERN = re.compile(
+    r"\s+|[`'\"「」《》,，、/]|[A-Za-z0-9_-]+|[^\s`'\"「」《》,，、/A-Za-z0-9_-]+"
+)
+EXEMPT_TAIL_FILLERS = frozenset(
+    {"the", "a", "an", "any", "other", "another", "sibling", "skill", "orchestrator", "技能", "编排器"}
+)
+EXEMPT_TAIL_CONNECTORS = frozenset({",", "，", "、", "/", "or", "nor", "and", "或", "和", "以及"})
+EXEMPT_TAIL_WRAPPERS = frozenset({"`", "'", '"', "「", "」", "《", "》"})
+TARGET_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+NON_INVOKING_PREFIX_BOUNDARY_PATTERN = re.compile(
+    r"(?i)(?:\b(?:belongs?\s+to|owned\s+by|outside\s+(?:this|its|the)\s+scope)\b|(?:属于|归属))"
+)
+STANDALONE_SUBJECT_PREFIX_PATTERN = re.compile(r"^[\s\-*+>•`'\"/「」《》]*$")
+NON_INVOKING_SUFFIX_BOUNDARY_PATTERN = re.compile(
+    r"(?i)^[\s`'\"」》]*(?:\b(?:stays?\s+outside|is\s+out\s+of\s+scope)\b|(?:超出本技能范围|不在本技能范围内))"
+)
+PROHIBITION_SUBJECT_PREFIX_PATTERN = re.compile(
+    r"(?i)^[\s\-*+>•`'\"/「」《》]*(?:(?:this\s+(?:skill|workflow|discipline|guide)|"
+    r"the\s+(?:skill|workflow)|it|you|agents?|models?|本技能|此技能|该技能|当前技能)"
+    r"(?:\s+(?:must|should|shall|may|can|will))?\s*)?$"
+)
+CONDITIONAL_EXCEPTION_SUFFIX_PATTERN = re.compile(
+    r"(?i)(?:\b(?:unless|except(?:\s+when|\s+if)?|until|before|without|otherwise)\b|"
+    r"(?:除非|否则|就无法|就不能|才能|才行|才可|方可|之前|再继续))"
+)
+BOUNDARY_PREFIX_DISQUALIFIER_PATTERN = re.compile(
+    r"(?i)(?:\b(?:do\s+not|don't|does\s+not|doesn't|did\s+not|didn't|never|not|no|"
+    r"cannot|can't|must\s+not|mustn't|should\s+not|shouldn't|without|if|unless|whether)\b|"
+    r"(?:不要|不得|不可|不应|不能|非|不|不是|并非|如果|若|除非))"
+)
+
+
+def _is_exempt_target_tail(tail: str) -> bool:
+    """Return True when tail only lists exempt target identifiers and connectors."""
+    tokens = [
+        tok
+        for tok in TAIL_TOKEN_PATTERN.findall(tail)
+        if not tok.isspace() and tok not in EXEMPT_TAIL_WRAPPERS
+    ]
+    index = 0
+    count = len(tokens)
+    while index < count and tokens[index].lower() in EXEMPT_TAIL_FILLERS:
+        index += 1
+    while index < count:
+        if not TARGET_IDENTIFIER_PATTERN.fullmatch(tokens[index]):
+            return False
+        index += 1
+        saw_connector = False
+        while index < count and tokens[index].lower() in EXEMPT_TAIL_CONNECTORS:
+            saw_connector = True
+            index += 1
+        if not saw_connector:
+            return False
+        while index < count and tokens[index].lower() in EXEMPT_TAIL_FILLERS:
+            index += 1
+    return True
+
+
+def _is_non_invoking_orchestrator_mention(clause: str, match_start: int, match_end: int) -> bool:
+    """Return True when an orchestrator mention is purely prohibitive or a scope boundary."""
+    prefix = clause[:match_start]
+    suffix = clause[match_end:]
+    prohibitions = list(NON_INVOKING_PROHIBITION_PATTERN.finditer(prefix))
+    if prohibitions:
+        match = prohibitions[-1]
+        if (
+            PROHIBITION_SUBJECT_PREFIX_PATTERN.fullmatch(prefix[:match.start()])
+            and _is_exempt_target_tail(prefix[match.end():])
+            and not CONDITIONAL_EXCEPTION_SUFFIX_PATTERN.search(suffix)
+        ):
+            return True
+    boundaries = list(NON_INVOKING_PREFIX_BOUNDARY_PATTERN.finditer(prefix))
+    if boundaries:
+        match = boundaries[-1]
+        if (
+            not BOUNDARY_PREFIX_DISQUALIFIER_PATTERN.search(prefix[:match.start()])
+            and _is_exempt_target_tail(prefix[match.end():])
+            and not CONDITIONAL_EXCEPTION_SUFFIX_PATTERN.search(suffix)
+        ):
+            return True
+    if (
+        STANDALONE_SUBJECT_PREFIX_PATTERN.fullmatch(prefix)
+        and NON_INVOKING_SUFFIX_BOUNDARY_PATTERN.match(suffix)
+        and not CONDITIONAL_EXCEPTION_SUFFIX_PATTERN.search(suffix)
+    ):
+        return True
+    return False
 
 
 def check_invocation_composition_law(root: Path) -> list[str]:
@@ -1088,15 +1185,20 @@ def check_invocation_composition_law(root: Path) -> list[str]:
         + "|".join(re.escape(name) for name in orchestrators)
         + r")(?![A-Za-z0-9_-])"
     )
-    orchestrator_set = set(orchestrators)
     for name, (relative, body) in bodies.items():
         cls = invocations[name]
         if name == "super-ask-azhou" or cls not in {"user-invoked orchestrator", "model-invoked discipline"}:
             continue
-        referenced = {
-            hit.group(1)
-            for hit in orchestrator_pattern.finditer(body)
-        } & (orchestrator_set - {name})
+        referenced: set[str] = set()
+        for line in body.splitlines():
+            for clause in CLAUSE_SPLIT_PATTERN.split(line):
+                for hit in orchestrator_pattern.finditer(clause):
+                    target_name = hit.group(1)
+                    if target_name == name:
+                        continue
+                    if _is_non_invoking_orchestrator_mention(clause, hit.start(), hit.end()):
+                        continue
+                    referenced.add(target_name)
         for target_name in sorted(referenced):
             errors.append(
                 f"invocation composition violation ({cls} -> user-invoked orchestrator): {relative}: {target_name}"

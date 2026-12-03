@@ -3,6 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log('usage: node render-svg.mjs <input.(excalidraw|json)> [-o] <out.svg>');
+  process.exit(0);
+}
 const dashIdx = argv.indexOf('-o');
 let inPath, outPath;
 if (dashIdx >= 0) { inPath = argv[dashIdx - 1]; outPath = argv[dashIdx + 1]; }

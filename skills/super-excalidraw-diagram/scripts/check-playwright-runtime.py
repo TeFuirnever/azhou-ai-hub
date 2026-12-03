@@ -14,6 +14,13 @@ async def resolve_executable(async_playwright) -> Path:
 
 
 def main() -> int:
+    if any(flag in sys.argv[1:] for flag in ("-h", "--help")):
+        print(
+            "usage: check-playwright-runtime.py [-h | --help]\n\n"
+            f"{(__doc__ or '').strip()}\n"
+            "Exit codes: 0 ready, 2 Chromium missing, 3 Playwright missing, 1 check failed."
+        )
+        return 0
     try:
         from playwright.async_api import async_playwright
     except ImportError:

@@ -1333,6 +1333,202 @@ class InvocationCompositionLawTest(unittest.TestCase):
             self.assertFalse(any("super-ask-azhou" in err for err in errors), errors)
             self.assertFalse(any("super-diagram-design" in err for err in errors), errors)
 
+    def test_non_invoking_prohibition_and_boundary_mentions_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_skill(root, "skills/super-azhou-info/SKILL.md", "user-invoked orchestrator", "# Info\n")
+            self._write_skill(root, "skills/super-eli5/SKILL.md", "user-invoked orchestrator", "# Eli5\n")
+            self._write_skill(
+                root,
+                "skills/super-brainstorming/SKILL.md",
+                "model-invoked discipline",
+                (
+                    "Do not invoke super-eli5; complete this discipline directly.\n"
+                    "Do not invoke or chain into super-azhou-info or super-eli5.\n"
+                    "Never chain into super-azhou-info.\n"
+                    "Zero-background explainers belong to super-eli5.\n"
+                    "本技能不调用 super-eli5，直接完成评审。\n"
+                    "零基础科普归属 super-eli5。\n"
+                    "- super-eli5 is out of scope.\n"
+                    "super-azhou-info 超出本技能范围。\n"
+                ),
+            )
+            self.assertEqual([], check_invocation_composition_law(root))
+
+    def test_mixed_negation_and_invoking_clause_still_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_skill(root, "skills/super-azhou-info/SKILL.md", "user-invoked orchestrator", "# Info\n")
+            self._write_skill(root, "skills/super-eli5/SKILL.md", "user-invoked orchestrator", "# Eli5\n")
+            self._write_skill(
+                root,
+                "skills/super-brainstorming/SKILL.md",
+                "model-invoked discipline",
+                "Do not skip calling super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-diagram-design/SKILL.md",
+                "model-invoked discipline",
+                "Use super-eli5 instead of writing prose.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-grill-me/SKILL.md",
+                "model-invoked discipline",
+                "Do not invoke super-azhou-info; instead call super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-archify/SKILL.md",
+                "model-invoked discipline",
+                "Do not invoke super-azhou-info, but call super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-frontend-design/SKILL.md",
+                "model-invoked discipline",
+                "Do not invoke super-azhou-info and instead call super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-asd-ste100/SKILL.md",
+                "model-invoked discipline",
+                "Zero-background explainers belong to super-azhou-info, so call super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-i-have-adhd/SKILL.md",
+                "model-invoked discipline",
+                "本技能不调用 super-azhou-info，而是调用 super-eli5。\n",
+            )
+            errors = check_invocation_composition_law(root)
+            self.assertEqual(
+                [
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-archify/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-asd-ste100/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-grill-me/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-i-have-adhd/SKILL.md: super-eli5",
+                ],
+                errors,
+            )
+
+    def test_negated_prohibitions_and_affirmative_chinese_handoffs_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_skill(root, "skills/super-eli5/SKILL.md", "user-invoked orchestrator", "# Eli5\n")
+            self._write_skill(
+                root,
+                "skills/super-brainstorming/SKILL.md",
+                "model-invoked discipline",
+                "Do not avoid calling super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-diagram-design/SKILL.md",
+                "model-invoked discipline",
+                "Never refuse to invoke super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-archify/SKILL.md",
+                "model-invoked discipline",
+                "不要拒绝调用 super-eli5。\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-frontend-design/SKILL.md",
+                "model-invoked discipline",
+                "请将解释任务交给 super-eli5。\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-i-have-adhd/SKILL.md",
+                "model-invoked discipline",
+                "请由 super-eli5 处理该任务。\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-grill-me/SKILL.md",
+                "model-invoked discipline",
+                "Ensure super-eli5 handles the explanation before continuing.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-lavish/SKILL.md",
+                "model-invoked discipline",
+                "Ensure this task is handled by super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-rederive/SKILL.md",
+                "model-invoked discipline",
+                "确保由 super-eli5 负责解释。\n",
+            )
+            errors = check_invocation_composition_law(root)
+            self.assertEqual(
+                [
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-archify/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-grill-me/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-i-have-adhd/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-lavish/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-rederive/SKILL.md: super-eli5",
+                ],
+                errors,
+            )
+
+    def test_prerequisites_and_conditional_invocations_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_skill(root, "skills/super-eli5/SKILL.md", "user-invoked orchestrator", "# Eli5\n")
+            self._write_skill(
+                root,
+                "skills/super-brainstorming/SKILL.md",
+                "model-invoked discipline",
+                "Do not proceed without calling super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-diagram-design/SKILL.md",
+                "model-invoked discipline",
+                "Never call super-eli5 before checking the config.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-archify/SKILL.md",
+                "model-invoked discipline",
+                "Do not invoke super-eli5 unless the user asks.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-frontend-design/SKILL.md",
+                "model-invoked discipline",
+                "如果不调用 super-eli5 就无法继续。\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-grill-me/SKILL.md",
+                "model-invoked discipline",
+                "super-eli5 is out of scope unless the user asks, in which case invoke it.\n",
+            )
+            errors = check_invocation_composition_law(root)
+            self.assertEqual(
+                [
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-archify/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-grill-me/SKILL.md: super-eli5",
+                ],
+                errors,
+            )
+
 
 class SkillSetupContractTest(unittest.TestCase):
     def test_live_repository_passes_setup_contract(self) -> None:

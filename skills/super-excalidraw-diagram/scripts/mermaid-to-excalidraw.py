@@ -20,6 +20,9 @@ REFS = Path(__file__).resolve().parent.parent / "references"
 
 
 def main() -> None:
+    if any(flag in sys.argv[1:] for flag in ("-h", "--help")):
+        print((__doc__ or "").strip())
+        return
     if len(sys.argv) != 3:
         print("usage: uv run python ../scripts/mermaid-to-excalidraw.py <input.mmd> <out.excalidraw>", file=sys.stderr)
         sys.exit(1)
