@@ -126,7 +126,7 @@ def _receipt_bytes(receipt: dict[str, Any]) -> bytes:
     return _canonical_json(payload) + b"\n"
 
 
-def _receipt_staging_error(action: str, exc: OSError) -> PackageError:
+def _receipt_staging_error(action: str, exc: Exception) -> PackageError:
     return PackageError(f"cannot {action} the managed receipt: {exc}")
 
 
@@ -137,63 +137,182 @@ def _verify_receipt_directory(path: Path, directory_fd: int) -> None:
         raise PackageError("receipt directory changed while the receipt was being written")
 
 
-def _publish_receipt_through_directory(path: Path, directory_fd: int, content: bytes) -> None:
-    _verify_receipt_directory(path, directory_fd)
+def _receipt_entry(name: str, directory_fd: int) -> os.stat_result | None:
     try:
-        leaf = os.stat(path.name, dir_fd=directory_fd, follow_symlinks=False)
+        return os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
     except FileNotFoundError:
-        leaf = None
-    if leaf is not None and not stat.S_ISREG(leaf.st_mode):
+        return None
+
+
+def _read_receipt_entry(name: str, directory_fd: int) -> bytes | None:
+    """Read one regular file below ``directory_fd`` without following symlinks, or None when it is not one."""
+    try:
+        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd), "rb") as handle:
+            return handle.read() if stat.S_ISREG(os.fstat(handle.fileno()).st_mode) else None
+    except OSError:
+        return None
+
+
+def _path_holds_content(path: Path, content: bytes) -> bool:
+    identity = _path_identity(path)
+    if identity is None or not stat.S_ISREG(identity[2]):
+        return False
+    try:
+        return path.read_bytes() == content
+    except OSError:
+        return False
+
+
+def _entry_step(path: Path, mode: int | None) -> str:
+    if mode is not None and not stat.S_ISREG(mode):
+        return _clear_entry_step(path, symlink=stat.S_ISLNK(mode))
+    return "Run this command again"
+
+
+def _remove_receipt_entry(name: str, directory_fd: int) -> None:
+    try:
+        os.unlink(name, dir_fd=directory_fd)
+    except OSError:
+        pass
+
+
+def _link_receipt_exclusively(stage: str, path: Path, directory_fd: int) -> None:
+    try:
+        os.link(stage, path.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
+    except FileExistsError as exc:
+        entry = _receipt_entry(path.name, directory_fd)
         raise ReceiptWriteError(
-            f"receipt path is not a regular file: {_shell_words([str(path)])}", _clear_entry_step(path, symlink=False)
+            f"receipt path appeared while the receipt was being written: {_shell_words([str(path)])}",
+            _entry_step(path, entry.st_mode if entry is not None else None),
+        ) from exc
+    except (OSError, NotImplementedError) as exc:
+        raise ReceiptWriteError(
+            f"the managed receipt cannot be published exclusively here: {exc}",
+            "Resolve the cause, then run this command again",
+        ) from exc
+
+
+def _replace_receipt(stage: str, path: Path, directory_fd: int, replaces: tuple[tuple[int, int, int], str]) -> None:
+    shown = _shell_words([str(path)])
+    entry = _receipt_entry(path.name, directory_fd)
+    if entry is not None and not stat.S_ISREG(entry.st_mode):
+        raise ReceiptWriteError(f"receipt path is not a regular file: {shown}", _clear_entry_step(path, symlink=stat.S_ISLNK(entry.st_mode)))
+    try:
+        current = json.loads(_read_receipt_entry(path.name, directory_fd) or b"")
+    except ValueError:
+        current = None
+    if (
+        entry is None
+        or (entry.st_dev, entry.st_ino, entry.st_mode) != replaces[0]
+        or not isinstance(current, dict)
+        or _receipt_digest(current) != replaces[1]
+    ):
+        raise ReceiptWriteError(
+            f"the receipt at {shown} changed while the new one was being written",
+            "Resolve the cause, then run this command again",
         )
+    try:
+        os.replace(stage, path.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+    except (OSError, NotImplementedError) as exc:
+        raise _receipt_staging_error("publish", exc) from exc
+
+
+def _publish_receipt_through_directory(
+    path: Path, directory_fd: int, content: bytes, *, replaces: tuple[tuple[int, int, int], str] | None = None
+) -> None:
+    _verify_receipt_directory(path, directory_fd)
     stage = f".{path.name}.stage-{uuid.uuid4().hex}"
     try:
-        fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
+        descriptor = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
     except OSError as exc:
         raise _receipt_staging_error("stage", exc) from exc
     try:
-        with os.fdopen(fd, "wb") as handle:
-            os.fchmod(handle.fileno(), 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            os.fchmod(descriptor, 0o600)
             handle.write(content)
             handle.flush()
-            os.fsync(handle.fileno())
-            info = os.fstat(handle.fileno())
-            written = (info.st_dev, info.st_ino)
-        try:
-            os.replace(stage, path.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
-        except OSError as exc:
-            raise _receipt_staging_error("publish", exc) from exc
+            os.fsync(descriptor)
+        if _read_receipt_entry(stage, directory_fd) != content:
+            raise ReceiptWriteError(
+                "receipt staging file changed while the receipt was being written", "Resolve the cause, then run this command again"
+            )
+        if replaces is None:
+            _link_receipt_exclusively(stage, path, directory_fd)
+        else:
+            _replace_receipt(stage, path, directory_fd, replaces)
+        _verify_receipt_directory(path, directory_fd)
+        if _read_receipt_entry(path.name, directory_fd) != content:
+            raise PackageError("receipt changed while it was being written")
     finally:
+        _remove_receipt_entry(stage, directory_fd)
+
+
+def _publish_receipt_through_path(
+    path: Path, content: bytes, *, replaces: tuple[tuple[int, int, int], str] | None = None
+) -> None:
+    shown = _shell_words([str(path)])
+    current = _path_identity(path)
+    if replaces is None:
+        if current is not None:
+            raise ReceiptWriteError(f"receipt path appeared while the receipt was being written: {shown}", _entry_step(path, current[2]))
+    else:
+        changed = ReceiptWriteError(
+            f"the receipt at {shown} changed while the new one was being written", "Resolve the cause, then run this command again"
+        )
         try:
-            os.unlink(stage, dir_fd=directory_fd)
-        except OSError:
-            pass
-    _verify_receipt_directory(path, directory_fd)
-    published = _path_identity(path)
-    if published is None or published[:2] != written:
-        raise PackageError("receipt changed while it was being written")
-
-
-def _publish_receipt_through_path(path: Path, content: bytes) -> None:
-    fd, stage_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    os.close(fd)
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            unchanged = (
+                current is not None
+                and stat.S_ISREG(current[2])
+                and current == replaces[0]
+                and isinstance(loaded, dict)
+                and _receipt_digest(loaded) == replaces[1]
+            )
+        except (OSError, ValueError):
+            unchanged = False
+        if not unchanged:
+            raise changed
+    descriptor, stage_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     stage = Path(stage_name)
     try:
-        os.chmod(stage, 0o600)
-        with stage.open("wb") as handle:
+        with os.fdopen(descriptor, "wb") as handle:
+            if hasattr(os, "fchmod"):
+                os.fchmod(descriptor, 0o600)
             handle.write(content)
             handle.flush()
-            os.fsync(handle.fileno())
+            os.fsync(descriptor)
+        if not _path_holds_content(stage, content):
+            raise ReceiptWriteError(
+                "receipt staging file changed while the receipt was being written", "Resolve the cause, then run this command again"
+            )
         os.replace(stage, path)
+        if not _path_holds_content(path, content):
+            raise PackageError("receipt changed while it was being written")
     finally:
         try:
-            stage.unlink(missing_ok=True)
+            if _path_holds_content(stage, content):
+                stage.unlink()
         except OSError:
             pass
 
 
-def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
+def _publish_receipt_behind_path_guard(
+    path: Path, leaf: Path, target: Path, content: bytes, replaces: tuple[tuple[int, int, int], str] | None
+) -> None:
+    from azhou_windows_path_guard import PathGuard
+
+    with PathGuard() as guard:
+        azhou_runtime_state.ensure_private_directory(leaf.parent, root=target)
+        guard.hold(leaf.parent, directory=True)
+        problem = _receipt_path_problem(path, target)
+        if problem:
+            raise ReceiptWriteError(*problem)
+        _publish_receipt_through_path(leaf, content, replaces=replaces)
+
+
+def _write_receipt(
+    path: Path, receipt: dict[str, Any], *, replaces: tuple[tuple[int, int, int], str] | None = None
+) -> None:
     path = Path(os.path.abspath(path.expanduser()))
     target_raw = receipt.get("target")
     if not isinstance(target_raw, str) or not target_raw:
@@ -208,22 +327,9 @@ def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
     try:
         if RECEIPT_SUPPORTS_DIR_FD:
             with azhou_runtime_state.private_directory_fd(target, ".azhou", "hub", "receipts") as directory_fd:
-                _publish_receipt_through_directory(leaf, directory_fd, content)
+                _publish_receipt_through_directory(leaf, directory_fd, content, replaces=replaces)
         elif os.name == "nt":
-            from azhou_windows_path_guard import PathGuard
-
-            with PathGuard() as guard:
-                azhou_runtime_state.ensure_private_directory(shown, root=target)
-                guard.hold(shown, directory=True)
-                problem = _receipt_path_problem(path, target)
-                if problem:
-                    raise ReceiptWriteError(*problem)
-                if leaf.exists() and not leaf.is_file():
-                    raise ReceiptWriteError(
-                        f"receipt path is not a regular file: {_shell_words([str(leaf)])}",
-                        _clear_entry_step(leaf, symlink=leaf.is_symlink()),
-                    )
-                _publish_receipt_through_path(leaf, content)
+            _publish_receipt_behind_path_guard(path, leaf, target, content, replaces)
         else:
             raise PackageError("safe receipt publication is unavailable on this platform")
     except azhou_runtime_state.StateError as exc:
@@ -1622,6 +1728,13 @@ def _lifecycle_report(status: str, rows: list[dict[str, Any]], **extra: Any) -> 
     return payload
 
 
+def _receipt_to_replace(receipt_path: Path, receipt: dict[str, Any]) -> tuple[tuple[int, int, int], str]:
+    identity = _path_identity(receipt_path.expanduser())
+    if identity is None or receipt_path.expanduser().is_symlink():
+        raise PackageError("receipt identity cannot be proven")
+    return identity, receipt["integrity_digest"]
+
+
 def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool) -> dict[str, Any]:
     path_error = _receipt_path_error(receipt_path, target)
     if path_error:
@@ -1629,6 +1742,10 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
     receipt, error = _load_receipt(receipt_path)
     if error:
         return _lifecycle_report("fail", [], error=error)
+    try:
+        replaces = _receipt_to_replace(receipt_path, receipt)
+    except PackageError as exc:
+        return _lifecycle_report("fail", [], error=str(exc))
     if receipt.get("lifecycle_state") == "uninstalled":
         return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path, then="run managed setup to reinstall"))
     target = target.expanduser().resolve()
@@ -1676,7 +1793,7 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
                 state, details = _receipt_item_state(item, receipt["mode"], target, root)
                 if state != "current":
                     raise PackageError(f"receipt upgrade verification failed: {details}")
-                _write_receipt(receipt_path, receipt)
+                _write_receipt(receipt_path, receipt, replaces=replaces)
             except (OSError, PackageError) as exc:
                 row["status"], row["details"] = "fail", str(exc)
                 return _lifecycle_report(
@@ -1702,7 +1819,7 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
             state, details = _receipt_item_state(item, receipt["mode"], target, root)
             if state != "current":
                 raise PackageError(f"repair verification failed: {details}")
-            _write_receipt(receipt_path, receipt)
+            _write_receipt(receipt_path, receipt, replaces=replaces)
             row["status"], row["details"] = "repaired", "managed artifact restored from its receipt"
         except (OSError, PackageError) as exc:
             restored = _remove_exact_installation(
@@ -1802,6 +1919,10 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
     receipt, error = _load_receipt(receipt_path)
     if error:
         return _lifecycle_report("fail", [], error=error)
+    try:
+        replaces = _receipt_to_replace(receipt_path, receipt)
+    except PackageError as exc:
+        return _lifecycle_report("fail", [], error=str(exc))
     if receipt.get("lifecycle_state") == "uninstalled":
         return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path, then="run managed setup to reinstall"))
     target = target.expanduser().resolve()
@@ -1895,7 +2016,7 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
                     "installed_digest": item["source_digest"],
                 }
             )
-        _write_receipt(receipt_path, updated)
+        _write_receipt(receipt_path, updated, replaces=replaces)
     except Exception as exc:
         for item, identity in reversed(created):
             if item.exists() or item.is_symlink():
