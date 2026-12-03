@@ -1325,6 +1325,18 @@ def setup_skills(
                 for row in rows:
                     if row["status"] == "conflict":
                         row["details"] = details
+        own_name = receipt_path.expanduser().name
+        for row in planned_rows:
+            if row["status"] != "planned":
+                continue
+            reasons = [
+                _uninstalled_receipt_details(path) if receipt.get("lifecycle_state") == "uninstalled"
+                else _missing_artifact_details(path, target, root)
+                for path, receipt in _receipts_describing(target, root, row["name"])
+                if path.name != own_name
+            ]
+            if reasons:
+                row["status"], row["details"] = "conflict", "; ".join(reasons)
 
     plan = {
         "schema": "azhou-ai-hub.setup-plan.v1",
@@ -1843,32 +1855,39 @@ def _managed_destination_details(receipt: dict[str, Any], receipt_path: Path, ta
     )
 
 
-def _default_receipt_blockers(root: Path, target: Path, rows: list[dict[str, str]]) -> dict[str, str]:
+def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path, dict[str, Any]]]:
+    """List the valid receipts below target/.azhou/hub/receipts that record ``name`` installed into ``target``."""
     try:
         receipts = azhou_runtime_state.state_path(target, "hub", "receipts")
-    except azhou_runtime_state.StateError:
-        return {}
-    if receipts.is_symlink() or not receipts.is_dir():
-        return {}
-    blockers: dict[str, str] = {}
-    for row in rows:
-        name = row["name"]
-        if row["status"] not in {"planned", "conflict"}:
-            continue
-        path = receipts / f"{name}.json"
-        if path.is_symlink() or not path.is_file():
+        entries = sorted(receipts.iterdir(), key=lambda item: item.name)
+    except (OSError, azhou_runtime_state.StateError):
+        return []
+    found: list[tuple[Path, dict[str, Any]]] = []
+    for path in entries:
+        if path.name == azhou_runtime_state.MIGRATION_RECEIPT or path.is_symlink() or not path.is_file() or path.suffix != ".json":
             continue
         receipt, error = _load_receipt(path)
-        if not _receipt_describes(error, receipt, target, root, None, name):
-            continue
-        if receipt.get("lifecycle_state") == "uninstalled":
-            blockers[name] = _uninstalled_receipt_details(path)
-        elif row["status"] == "planned":
-            blockers[name] = _missing_artifact_details(path, target, root)
-        else:
-            reason = _managed_destination_details(receipt, path, target, root)
-            if reason:
-                blockers[name] = reason
+        if _receipt_describes(error, receipt, target, root, None, name):
+            found.append((path, receipt))
+    return found
+
+
+def _default_receipt_blockers(root: Path, target: Path, rows: list[dict[str, str]]) -> dict[str, str]:
+    blockers: dict[str, str] = {}
+    for row in rows:
+        reasons: list[str] = []
+        if row["status"] in {"planned", "conflict"}:
+            for path, receipt in _receipts_describing(target, root, row["name"]):
+                if receipt.get("lifecycle_state") == "uninstalled":
+                    reasons.append(_uninstalled_receipt_details(path))
+                elif row["status"] == "planned":
+                    reasons.append(_missing_artifact_details(path, target, root))
+                else:
+                    reason = _managed_destination_details(receipt, path, target, root)
+                    if reason:
+                        reasons.append(reason)
+        if reasons:
+            blockers[row["name"]] = "; ".join(reasons)
     return blockers
 
 

@@ -3903,6 +3903,54 @@ class AzhouHubCliTest(unittest.TestCase):
                             self.assertIn("Record name: sample.json; state: moved", shown.getvalue())
                             self.assertIn(payload["next_action"], shown.getvalue())
 
+    def test_an_uninstalled_receipt_under_a_custom_name_still_blocks_a_reinstall(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _target = self._fixture_repo(directory)
+            target = (Path(directory) / "workspace" / ".agents" / "skills").resolve()
+            target.mkdir(parents=True)
+            receipt = target / ".azhou" / "hub" / "receipts" / "kept-under-another-name.json"
+            result, installed = self._json_main(
+                ["setup", "--managed", "--receipt", str(receipt), "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                root=root,
+            )
+            self.assertEqual(0, result, installed)
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            receipt_bytes = receipt.read_bytes()
+
+            commands = (
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"],
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "link", "--json"],
+                ["install", "--component", "hub-skills", "--workspace", str(target.parent.parent), "--dry-run"],
+                ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"],
+                ["setup", "--managed", "--receipt", str(receipt.with_name("second-name.json")), "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"],
+            )
+            for argv in commands:
+                with self.subTest(command=" ".join(argv[1:5])):
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        result = azhou_hub.main(argv, root=root)
+
+                    self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
+                    output = stdout.getvalue() + stderr.getvalue()
+                    self.assertIn(f"{receipt} records a completed uninstall of this skill", output)
+                    self.assertIn("Nothing on disk was changed", output)
+                    self.assertIn(f"Move {receipt} out of {receipt.parent}", output.replace("'", ""))
+                    self.assertIn("then run this command again", output)
+                    self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                    self.assertEqual(receipt_bytes, receipt.read_bytes())
+                    self.assertEqual(["kept-under-another-name.json"], sorted(path.name for path in receipt.parent.iterdir()))
+
+            receipt.rename(receipt.parent.parent / "archived-sample.json")
+            result, installed = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, installed)
+            result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+            self.assertEqual(0, result, report)
+
 
 if __name__ == "__main__":
     unittest.main()
