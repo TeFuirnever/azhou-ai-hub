@@ -3951,6 +3951,62 @@ class AzhouHubCliTest(unittest.TestCase):
             result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
             self.assertEqual(0, result, report)
 
+    def _checkout_fixture(self, root: Path, commit: str) -> None:
+        environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        subprocess.run(["git", "checkout", "-q", commit], cwd=root, env=environment, check=True, capture_output=True)
+
+    @unittest.skipUnless(shutil.which("git"), "git is unavailable")
+    def test_plain_setup_over_a_stale_managed_link_names_the_route_instead_of_reporting_it_installed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, _target = self._git_fixture_repo(directory)
+            target = _target.resolve()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            result, installed = self._json_main(
+                ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "link", "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, installed)
+            installed_from = json.loads(receipt.read_text(encoding="utf-8"))["repo_commit"]
+            current = self._move_fixture_checkout_on(root, source)
+            link = os.readlink(target / "sample")
+            for requested in ("link", "copy"):
+                with self.subTest(requested=requested):
+                    result, plan = self._json_main(
+                        ["setup", "--skill", "sample", "--target", str(target), "--mode", requested, "--json"], root=root,
+                    )
+                    self.assertEqual(1, result, plan)
+                    self.assertEqual("fail", plan["status"])
+                    details = plan["skills"][0]["details"]
+                    self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", details)
+                    self.assertIn(f"check out {installed_from}, run ", details.replace("'", ""))
+                    self.assertIn(f"To install again, check out {current} again and run this command again", details)
+                    self.assertIn("Nothing on disk was changed", details)
+                    self.assertNotIn("already installed", json.dumps(plan))
+
+            shown = io.StringIO()
+            with redirect_stdout(shown):
+                result = azhou_hub.main(["setup", "--skill", "sample", "--target", str(target)], root=root)
+
+            self.assertEqual(1, result)
+            self.assertIn("[CONFLICT] sample:", shown.getvalue())
+            self.assertIn(f"check out {installed_from}, run ", shown.getvalue())
+            self.assertNotIn("already installed", shown.getvalue())
+            self.assertEqual(link, os.readlink(target / "sample"))
+
+            self._checkout_fixture(root, installed_from)
+            common = ["--receipt", str(receipt), "--target", str(target)]
+            result, preview = self._json_main(["uninstall", *common, "--json"], root=root)
+            self.assertEqual(0, result, preview)
+            result, removed = self._json_main(["uninstall", *common, "--apply", "--json"], root=root)
+            self.assertEqual(0, result, removed)
+            receipt.rename(receipt.parent.parent / "archived-sample.json")
+            self._checkout_fixture(root, current)
+            result, installed = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, installed)
+            self.assertEqual("pass", installed["status"])
+            self.assertTrue((target / "sample").is_symlink())
+
 
 if __name__ == "__main__":
     unittest.main()

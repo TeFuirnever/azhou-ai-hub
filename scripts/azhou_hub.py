@@ -1834,15 +1834,28 @@ def _existing_receipt_details(
     return None
 
 
-def _managed_destination_details(receipt: dict[str, Any], receipt_path: Path, target: Path, root: Path) -> str | None:
-    """Explain a conflicting destination a receipt owns, or None when the content is not its installation."""
+def _owned_installation_state(
+    receipt: dict[str, Any], receipt_path: Path, target: Path, root: Path
+) -> tuple[str, str, bool]:
+    """Return the receipt's state, its explanation and whether the destination still is the receipt's own installation."""
     item = receipt["skills"][0]
     state, details = _receipt_item_state(
         item, receipt["mode"], target, root, receipt=receipt, receipt_path=receipt_path, after_archive="run this command again"
     )
-    destination = Path(item["destination"])
+    owned = _installed_object_state(item, receipt["mode"], Path(item["destination"]), canonical_source(root, item["name"]))[0] == "current"
+    return state, details, owned
+
+
+def _stale_managed_installation_details(receipt: dict[str, Any], receipt_path: Path, target: Path, root: Path) -> str | None:
+    """Explain a stale managed installation, or None when the receipt is current or does not own the content."""
+    state, details, owned = _owned_installation_state(receipt, receipt_path, target, root)
+    return details if state == "conflict" and owned else None
+
+
+def _managed_destination_details(receipt: dict[str, Any], receipt_path: Path, target: Path, root: Path) -> str | None:
+    """Explain a conflicting destination a receipt owns, or None when the content is not its installation."""
+    state, details, owned = _owned_installation_state(receipt, receipt_path, target, root)
     if state == "conflict":
-        owned = _installed_object_state(item, receipt["mode"], destination, canonical_source(root, item["name"]))[0] == "current"
         return details if owned else None
     if state != "current":
         return None
@@ -1875,17 +1888,18 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
 def _default_receipt_blockers(root: Path, target: Path, rows: list[dict[str, str]]) -> dict[str, str]:
     blockers: dict[str, str] = {}
     for row in rows:
+        if row["status"] not in {"planned", "conflict", "conflict-same-source", "current"}:
+            continue
         reasons: list[str] = []
-        if row["status"] in {"planned", "conflict"}:
-            for path, receipt in _receipts_describing(target, root, row["name"]):
-                if receipt.get("lifecycle_state") == "uninstalled":
-                    reasons.append(_uninstalled_receipt_details(path))
-                elif row["status"] == "planned":
-                    reasons.append(_missing_artifact_details(path, target, root))
-                else:
-                    reason = _managed_destination_details(receipt, path, target, root)
-                    if reason:
-                        reasons.append(reason)
+        for path, receipt in _receipts_describing(target, root, row["name"]):
+            if receipt.get("lifecycle_state") == "uninstalled":
+                reasons.append(_uninstalled_receipt_details(path))
+            elif row["status"] == "planned":
+                reasons.append(_missing_artifact_details(path, target, root))
+            elif row["status"] in {"conflict-same-source", "current"}:
+                reasons.extend(filter(None, [_stale_managed_installation_details(receipt, path, target, root)]))
+            else:
+                reasons.extend(filter(None, [_managed_destination_details(receipt, path, target, root)]))
         if reasons:
             blockers[row["name"]] = "; ".join(reasons)
     return blockers
