@@ -2,6 +2,10 @@
 
 The hub uses repository-level Semantic Versioning. A tag such as <code>v0.2.0</code> identifies one installable snapshot of every skill; release notes list which skills changed.
 
+[`VERSION`](../VERSION) defines the Hub version and the first-party versions for Workbench, Cursor Pendant, the website, and Source Library. After editing it, run `python scripts/release_manifest.py sync` to update the package metadata and lockfiles. The Cursor Pendant build number follows its own sequence. pstack follows its pinned upstream version.
+
+Each formal GitHub release includes `azhou-hub-release.json` with its Hub tag, exact source commit, and component versions. The pstack entry also identifies its upstream commit.
+
 ## Version policy
 
 - Patch: behavior-preserving fix, documentation correction or deterministic tooling repair.
@@ -18,7 +22,7 @@ Before external distribution, check package-local rights in the [provenance ledg
 2. From a clean checkout, activate the verification environment and run the public integrity gate using the [contributor setup](../CONTRIBUTING.md#start).
 3. Confirm required checks pass on a pull request and all review conversations are resolved.
 4. Use the manual “Draft release” workflow with the intended SemVer tag.
-5. Review generated notes, installation commands, breaking changes, skill digests and known limitations before publishing the draft.
+5. Review generated notes, the component version manifest, installation commands, breaking changes, skill digests and known limitations before publishing the draft. The draft workflow checks the tag and every first-party version against `VERSION`, including the three Workbench host manifests and the ZCode marketplace entry.
 
 For user-visible changes to website, Skill, or CLI functionality, copy, or interaction, confirm the final candidate has passed the [pre-release experience review](principles.md#上线前体验复核). GitHub Pages deploys from `main`, so complete this review before merging website changes.
 
