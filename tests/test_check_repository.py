@@ -1414,6 +1414,52 @@ class InvocationCompositionLawTest(unittest.TestCase):
                 errors,
             )
 
+    def test_negated_prohibitions_and_affirmative_chinese_handoffs_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_skill(root, "skills/super-eli5/SKILL.md", "user-invoked orchestrator", "# Eli5\n")
+            self._write_skill(
+                root,
+                "skills/super-brainstorming/SKILL.md",
+                "model-invoked discipline",
+                "Do not avoid calling super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-diagram-design/SKILL.md",
+                "model-invoked discipline",
+                "Never refuse to invoke super-eli5.\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-archify/SKILL.md",
+                "model-invoked discipline",
+                "不要拒绝调用 super-eli5。\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-frontend-design/SKILL.md",
+                "model-invoked discipline",
+                "请将解释任务交给 super-eli5。\n",
+            )
+            self._write_skill(
+                root,
+                "skills/super-i-have-adhd/SKILL.md",
+                "model-invoked discipline",
+                "请由 super-eli5 处理该任务。\n",
+            )
+            errors = check_invocation_composition_law(root)
+            self.assertEqual(
+                [
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-archify/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-i-have-adhd/SKILL.md: super-eli5",
+                ],
+                errors,
+            )
+
 
 class SkillSetupContractTest(unittest.TestCase):
     def test_live_repository_passes_setup_contract(self) -> None:

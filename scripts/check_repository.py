@@ -1076,10 +1076,19 @@ TARGET_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 NON_INVOKING_PREFIX_BOUNDARY_PATTERN = re.compile(
     r"(?i)(?:\b(?:belongs?\s+to|handled\s+by|owned\s+by|instead\s+of|rather\s+than|"
     r"unlike|contrast(?:s|ed)?\s+with|outside\s+(?:this|its|the)\s+scope)\b|"
-    r"(?:属于|归属|留给|交给|不同于))"
+    r"(?:属于|归属|不同于))"
 )
 NON_INVOKING_SUFFIX_BOUNDARY_PATTERN = re.compile(
     r"(?i)^[\s`'\"」》]*(?:\b(?:stays?\s+outside|is\s+out\s+of\s+scope|owns\b|handles\b)|(?:负责|处理))"
+)
+PRECEDING_NEGATION_PATTERN = re.compile(
+    r"(?i)(?:\b(?:do\s+not|don't|does\s+not|doesn't|did\s+not|didn't|never|not|no|cannot|can't|"
+    r"must\s+not|mustn't|should\s+not|shouldn't|without|stop|quit|avoid|refuse\s+to|fail\s+to)"
+    r"(?:\s+(?:ever|always|directly|merely|simply))?$|"
+    r"(?:不要|不得|不可|不应|不能|别|勿|切勿|无需|不用|不必|停止|避免|拒绝)$)"
+)
+IMPERATIVE_DELEGATION_PREFIX_PATTERN = re.compile(
+    r"(?i)(?:\b(?:please|let|have|ask|route|send|pass)\b|(?:请|将|把|让|交由|交给|留给|转给|委托))"
 )
 
 
@@ -1114,12 +1123,26 @@ def _is_non_invoking_orchestrator_mention(clause: str, match_start: int, match_e
     prefix = clause[:match_start]
     suffix = clause[match_end:]
     prohibitions = list(NON_INVOKING_PROHIBITION_PATTERN.finditer(prefix))
-    if prohibitions and _is_exempt_target_tail(prefix[prohibitions[-1].end():]):
-        return True
+    if prohibitions:
+        match = prohibitions[-1]
+        if (
+            not PRECEDING_NEGATION_PATTERN.search(prefix[:match.start()].rstrip())
+            and _is_exempt_target_tail(prefix[match.end():])
+        ):
+            return True
     boundaries = list(NON_INVOKING_PREFIX_BOUNDARY_PATTERN.finditer(prefix))
-    if boundaries and _is_exempt_target_tail(prefix[boundaries[-1].end():]):
-        return True
-    if NON_INVOKING_SUFFIX_BOUNDARY_PATTERN.match(suffix) and not POSITIVE_INVOCATION_VERB_PATTERN.search(prefix):
+    if boundaries:
+        match = boundaries[-1]
+        if (
+            not PRECEDING_NEGATION_PATTERN.search(prefix[:match.start()].rstrip())
+            and _is_exempt_target_tail(prefix[match.end():])
+        ):
+            return True
+    if (
+        NON_INVOKING_SUFFIX_BOUNDARY_PATTERN.match(suffix)
+        and not POSITIVE_INVOCATION_VERB_PATTERN.search(prefix)
+        and not IMPERATIVE_DELEGATION_PREFIX_PATTERN.search(prefix)
+    ):
         return True
     return False
 
