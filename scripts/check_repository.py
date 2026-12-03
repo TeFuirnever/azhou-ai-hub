@@ -1064,14 +1064,15 @@ POSITIVE_INVOCATION_VERB_PATTERN = re.compile(
     r"(?i)(?:\b(?:invoke|call|run|chain(?:\s+into)?|trigger|delegate\s+to|hand\s+off\s+to|use)\b|"
     r"(?:调用|触发|链入|委派|运行|执行))"
 )
-EXEMPT_TARGET_TAIL_PATTERN = re.compile(
-    r"(?i)^[\s`'\"/「」《》]*"
-    r"(?:(?:the|a|an|any|other|another|sibling|skill|orchestrator|技能|编排器)\s+)*"
-    r"(?:[`'\"/「」《》]*[A-Za-z0-9_-]+[`'\"/「」《》]*"
-    r"(?:\s*(?:,|，)?\s*(?:or|nor|and|/|、|或|和|以及)\s*|\s*[,、/]\s*)"
-    r"(?:(?:the|a|an|any|other|another|sibling|skill|orchestrator|技能|编排器)\s+)*)*"
-    r"[\s`'\"/「」《》]*$"
+TAIL_TOKEN_PATTERN = re.compile(
+    r"\s+|[`'\"「」《》,，、/]|[A-Za-z0-9_-]+|[^\s`'\"「」《》,，、/A-Za-z0-9_-]+"
 )
+EXEMPT_TAIL_FILLERS = frozenset(
+    {"the", "a", "an", "any", "other", "another", "sibling", "skill", "orchestrator", "技能", "编排器"}
+)
+EXEMPT_TAIL_CONNECTORS = frozenset({",", "，", "、", "/", "or", "nor", "and", "或", "和", "以及"})
+EXEMPT_TAIL_WRAPPERS = frozenset({"`", "'", '"', "「", "」", "《", "》"})
+TARGET_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 NON_INVOKING_PREFIX_BOUNDARY_PATTERN = re.compile(
     r"(?i)(?:\b(?:belongs?\s+to|handled\s+by|owned\s+by|instead\s+of|rather\s+than|"
     r"unlike|contrast(?:s|ed)?\s+with|outside\s+(?:this|its|the)\s+scope)\b|"
@@ -1082,15 +1083,41 @@ NON_INVOKING_SUFFIX_BOUNDARY_PATTERN = re.compile(
 )
 
 
+def _is_exempt_target_tail(tail: str) -> bool:
+    """Return True when tail only lists exempt target identifiers and connectors."""
+    tokens = [
+        tok
+        for tok in TAIL_TOKEN_PATTERN.findall(tail)
+        if not tok.isspace() and tok not in EXEMPT_TAIL_WRAPPERS
+    ]
+    index = 0
+    count = len(tokens)
+    while index < count and tokens[index].lower() in EXEMPT_TAIL_FILLERS:
+        index += 1
+    while index < count:
+        if not TARGET_IDENTIFIER_PATTERN.fullmatch(tokens[index]):
+            return False
+        index += 1
+        saw_connector = False
+        while index < count and tokens[index].lower() in EXEMPT_TAIL_CONNECTORS:
+            saw_connector = True
+            index += 1
+        if not saw_connector:
+            return False
+        while index < count and tokens[index].lower() in EXEMPT_TAIL_FILLERS:
+            index += 1
+    return True
+
+
 def _is_non_invoking_orchestrator_mention(clause: str, match_start: int, match_end: int) -> bool:
     """Return True when an orchestrator mention is purely prohibitive or a scope boundary."""
     prefix = clause[:match_start]
     suffix = clause[match_end:]
     prohibitions = list(NON_INVOKING_PROHIBITION_PATTERN.finditer(prefix))
-    if prohibitions and EXEMPT_TARGET_TAIL_PATTERN.fullmatch(prefix[prohibitions[-1].end():]):
+    if prohibitions and _is_exempt_target_tail(prefix[prohibitions[-1].end():]):
         return True
     boundaries = list(NON_INVOKING_PREFIX_BOUNDARY_PATTERN.finditer(prefix))
-    if boundaries and EXEMPT_TARGET_TAIL_PATTERN.fullmatch(prefix[boundaries[-1].end():]):
+    if boundaries and _is_exempt_target_tail(prefix[boundaries[-1].end():]):
         return True
     if NON_INVOKING_SUFFIX_BOUNDARY_PATTERN.match(suffix) and not POSITIVE_INVOCATION_VERB_PATTERN.search(prefix):
         return True
