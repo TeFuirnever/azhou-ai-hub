@@ -49,6 +49,10 @@ LINK_SUPPORTS_DIR_FD = (
     os.link in os.supports_dir_fd and os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd
     and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
 )
+RECEIPT_SUPPORTS_DIR_FD = (
+    os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd and os.rename in os.supports_dir_fd
+    and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+)
 IGNORED_PACKAGE_PARTS = {".git", ".omc", ".omx", ".venv", "__pycache__", "node_modules"}
 HOST_CONFIG_SUFFIXES = {".json", ".toml"}
 HOST_SKILL_PATH_PATTERN = re.compile(r"skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/")
@@ -108,29 +112,67 @@ def _receipt_digest(receipt: dict[str, Any]) -> str:
     return hashlib.sha256(_canonical_json(payload)).hexdigest()
 
 
-def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
-    path = path.expanduser().resolve()
-    target_raw = receipt.get("target")
-    if isinstance(target_raw, str) and target_raw:
-        try:
-            azhou_runtime_state.ensure_private_directory(
-                path.parent,
-                root=Path(target_raw).expanduser().resolve(),
-            )
-        except azhou_runtime_state.StateError as exc:
-            raise PackageError(str(exc)) from exc
-    else:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(path.parent, 0o700)
+def _receipt_bytes(receipt: dict[str, Any]) -> bytes:
     payload = dict(receipt)
     payload["integrity_digest"] = _receipt_digest(payload)
+    return _canonical_json(payload) + b"\n"
+
+
+def _receipt_staging_error(action: str, exc: OSError) -> PackageError:
+    return PackageError(f"cannot {action} the managed receipt: {exc}")
+
+
+def _verify_receipt_directory(path: Path, directory_fd: int) -> None:
+    directory = os.fstat(directory_fd)
+    observed = _path_identity(path.parent)
+    if observed is None or observed[:2] != (directory.st_dev, directory.st_ino):
+        raise PackageError("receipt directory changed while the receipt was being written")
+
+
+def _publish_receipt_through_directory(path: Path, directory_fd: int, content: bytes) -> None:
+    _verify_receipt_directory(path, directory_fd)
+    try:
+        leaf = os.stat(path.name, dir_fd=directory_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        leaf = None
+    if leaf is not None and not stat.S_ISREG(leaf.st_mode):
+        raise PackageError(f"receipt path is not a regular file: {path}")
+    stage = f".{path.name}.stage-{uuid.uuid4().hex}"
+    try:
+        fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
+    except OSError as exc:
+        raise _receipt_staging_error("stage", exc) from exc
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+            info = os.fstat(handle.fileno())
+            written = (info.st_dev, info.st_ino)
+        try:
+            os.replace(stage, path.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        except OSError as exc:
+            raise _receipt_staging_error("publish", exc) from exc
+    finally:
+        try:
+            os.unlink(stage, dir_fd=directory_fd)
+        except OSError:
+            pass
+    _verify_receipt_directory(path, directory_fd)
+    published = _path_identity(path)
+    if published is None or published[:2] != written:
+        raise PackageError("receipt changed while it was being written")
+
+
+def _publish_receipt_through_path(path: Path, content: bytes) -> None:
     fd, stage_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     os.close(fd)
     stage = Path(stage_name)
     try:
         os.chmod(stage, 0o600)
         with stage.open("wb") as handle:
-            handle.write(_canonical_json(payload) + b"\n")
+            handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(stage, path)
@@ -139,6 +181,40 @@ def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
             stage.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
+    path = Path(os.path.abspath(path.expanduser()))
+    target_raw = receipt.get("target")
+    if not isinstance(target_raw, str) or not target_raw:
+        raise PackageError("managed receipt cannot be written without the receipt's explicit target")
+    target = Path(target_raw).expanduser().resolve()
+    path_error = _receipt_path_error(path, target)
+    if path_error:
+        raise PackageError(path_error)
+    content = _receipt_bytes(receipt)
+    try:
+        directory = azhou_runtime_state.state_path(target, "hub", "receipts")
+        leaf = directory / path.name
+        if RECEIPT_SUPPORTS_DIR_FD:
+            with azhou_runtime_state.private_directory_fd(directory, root=target) as directory_fd:
+                _publish_receipt_through_directory(leaf, directory_fd, content)
+        elif os.name == "nt":
+            from azhou_windows_path_guard import PathGuard
+
+            with PathGuard() as guard:
+                azhou_runtime_state.ensure_private_directory(directory, root=target)
+                guard.hold(directory, directory=True)
+                path_error = _receipt_path_error(path, target)
+                if path_error:
+                    raise PackageError(path_error)
+                if leaf.exists() and not leaf.is_file():
+                    raise PackageError(f"receipt path is not a regular file: {leaf}")
+                _publish_receipt_through_path(leaf, content)
+        else:
+            raise PackageError("safe receipt publication is unavailable on this platform")
+    except azhou_runtime_state.StateError as exc:
+        raise PackageError(str(exc)) from exc
 
 
 def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:

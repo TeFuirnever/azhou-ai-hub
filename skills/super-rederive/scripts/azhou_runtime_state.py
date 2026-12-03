@@ -2,19 +2,28 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import tempfile
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 
 SCHEMA_VERSION = "azhou.runtime-state.v1"
 MIGRATION_RECEIPT = ".migration-receipt.json"
 _NAMESPACE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+DIR_FD_SUPPORTED = (
+    os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd
+    and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+)
+_DIRECTORY_FLAGS = (
+    os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+)
 
 
 class StateError(RuntimeError):
@@ -83,10 +92,7 @@ def state_path(root: Path | str, namespace: str, *parts: str | Path) -> Path:
     )
 
 
-def ensure_private_directory(path: Path | str, *, root: Path | str) -> Path:
-    """Create a contained directory tree with user-only permissions."""
-
-    canonical_root = _canonical_root(root)
+def _private_directory_parts(path: Path | str, canonical_root: Path) -> tuple[Path, tuple[str, ...]]:
     raw = Path(path).expanduser()
     if not raw.is_absolute():
         raw = canonical_root / raw
@@ -94,9 +100,79 @@ def ensure_private_directory(path: Path | str, *, root: Path | str) -> Path:
         relative = raw.absolute().relative_to(canonical_root)
     except ValueError as exc:
         raise StateError(f"private directory escapes authorized root: {raw}") from exc
-    destination = _contained_path(canonical_root, relative.parts)
+    return _contained_path(canonical_root, relative.parts), relative.parts
+
+
+def _directory_error(name: str, *, parent_fd: int | None, display: Path, error: OSError) -> StateError:
+    try:
+        info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except OSError:
+        info = None
+    if info is not None and stat.S_ISLNK(info.st_mode):
+        return StateError(f"private directory contains a symlink: {display}")
+    if info is not None and not stat.S_ISDIR(info.st_mode):
+        return StateError(f"private directory ancestor is not a directory: {display}")
+    return StateError(f"cannot secure private directory: {display}: {error}")
+
+
+def _secure_directory_fd(name: str, *, parent_fd: int | None, display: Path) -> int:
+    try:
+        fd = os.open(name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+    except FileNotFoundError:
+        fd = None
+    except OSError as exc:
+        raise _directory_error(name, parent_fd=parent_fd, display=display, error=exc) from exc
+    if fd is None:
+        try:
+            os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise StateError(f"cannot create private directory: {display}") from exc
+        try:
+            fd = os.open(name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+        except OSError as exc:
+            raise _directory_error(name, parent_fd=parent_fd, display=display, error=exc) from exc
+    try:
+        os.fchmod(fd, 0o700)
+    except OSError as exc:
+        os.close(fd)
+        raise StateError(f"cannot secure private directory: {display}") from exc
+    return fd
+
+
+@contextmanager
+def _secured_directory_chain(canonical_root: Path, parts: tuple[str, ...]) -> Iterator[int]:
+    with ExitStack() as stack:
+        fd = os.open(canonical_root, _DIRECTORY_FLAGS)
+        stack.callback(os.close, fd)
+        for index, part in enumerate(parts, 1):
+            fd = _secure_directory_fd(part, parent_fd=fd, display=canonical_root.joinpath(*parts[:index]))
+            stack.callback(os.close, fd)
+        yield fd
+
+
+@contextmanager
+def private_directory_fd(path: Path | str, *, root: Path | str) -> Iterator[int]:
+    """Yield the open descriptor of a contained directory tree with user-only permissions."""
+    if not DIR_FD_SUPPORTED:
+        raise StateError("private directory descriptors are unavailable on this platform")
+    canonical_root = _canonical_root(root)
+    with _secured_directory_chain(canonical_root, _private_directory_parts(path, canonical_root)[1]) as fd:
+        yield fd
+
+
+def ensure_private_directory(path: Path | str, *, root: Path | str) -> Path:
+    """Create a contained directory tree with user-only permissions."""
+
+    canonical_root = _canonical_root(root)
+    destination, parts = _private_directory_parts(path, canonical_root)
+    if DIR_FD_SUPPORTED:
+        with _secured_directory_chain(canonical_root, parts):
+            pass
+        return destination
     cursor = canonical_root
-    for part in relative.parts:
+    for part in parts:
         cursor /= part
         if cursor.is_symlink():
             raise StateError(f"private directory contains a symlink: {cursor}")

@@ -3,11 +3,18 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 import unittest
 from unittest import mock
 
 from scripts import azhou_runtime_state
+
+
+DIR_FDS = (
+    os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd
+    and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+)
 
 
 class AzhouRuntimeStateTest(unittest.TestCase):
@@ -187,6 +194,67 @@ class AzhouRuntimeStateTest(unittest.TestCase):
 
             self.assertFalse((root / ".azhou" / "super-repo-pedant").exists())
             self.assertEqual([], list((root / ".azhou").glob(".super-repo-pedant-migration-*")))
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_private_directory_refuses_a_component_swapped_for_a_symlink_during_creation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            unrelated = root / "unrelated"
+            unrelated.mkdir()
+            (unrelated / "keep.txt").write_text("keep\n", encoding="utf-8")
+            unrelated.chmod(0o755)
+            receipts = root / ".azhou" / "hub" / "receipts"
+            moved = root / "moved-receipts"
+            mkdir = os.mkdir
+
+            def create_then_swap(path, mode=0o777, *, dir_fd=None):
+                mkdir(path, mode, dir_fd=dir_fd)
+                if Path(path).name == "receipts":
+                    receipts.rename(moved)
+                    receipts.symlink_to(unrelated, target_is_directory=True)
+
+            with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=create_then_swap):
+                with self.assertRaises(azhou_runtime_state.StateError):
+                    azhou_runtime_state.ensure_private_directory(receipts, root=root)
+
+            self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
+            self.assertEqual(["keep.txt"], sorted(path.name for path in unrelated.iterdir()))
+            self.assertTrue(receipts.is_symlink())
+            self.assertTrue(moved.is_dir())
+            self.assertEqual([], list(moved.iterdir()))
+
+    def test_private_directory_refuses_a_symlink_that_stays_inside_the_root(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            unrelated = root / "unrelated" / "nested"
+            unrelated.mkdir(parents=True)
+            unrelated.chmod(0o755)
+            unrelated.parent.chmod(0o755)
+            (root / ".azhou" / "hub").mkdir(parents=True)
+            (root / ".azhou" / "hub" / "receipts").symlink_to(unrelated, target_is_directory=True)
+
+            with self.assertRaises(azhou_runtime_state.StateError):
+                azhou_runtime_state.ensure_private_directory(root / ".azhou/hub/receipts", root=root)
+
+            self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
+            self.assertEqual(0o755, stat.S_IMODE(unrelated.parent.stat().st_mode))
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_private_directory_descriptor_secures_existing_directories_without_touching_the_root(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            receipts = root / ".azhou" / "hub" / "receipts"
+            receipts.mkdir(parents=True)
+            root.chmod(0o755)
+            with azhou_runtime_state.private_directory_fd(receipts, root=root) as descriptor:
+                self.assertEqual(receipts.stat().st_ino, os.fstat(descriptor).st_ino)
+                os.mkdir("written-through-the-descriptor", mode=0o700, dir_fd=descriptor)
+            for private_dir in (root / ".azhou", root / ".azhou" / "hub", receipts):
+                self.assertEqual(0o700, stat.S_IMODE(private_dir.stat().st_mode), private_dir)
+            self.assertEqual(0o755, stat.S_IMODE(root.stat().st_mode))
+            self.assertTrue((receipts / "written-through-the-descriptor").is_dir())
+            with azhou_runtime_state.private_directory_fd(receipts, root=root) as reopened:
+                self.assertEqual(1, len(os.listdir(reopened)))
 
 
 if __name__ == "__main__":

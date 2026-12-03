@@ -2518,6 +2518,183 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertEqual(0o700, stat.S_IMODE(private_dir.stat().st_mode), private_dir)
             self.assertEqual(0o600, stat.S_IMODE(receipt.stat().st_mode), receipt)
 
+    def _redirect_receipt_location(self, kind: str, receipt: Path, spare: Path) -> None:
+        unrelated = receipt.parent.parent.parent / f"unrelated-{kind}"
+        unrelated.mkdir()
+        (unrelated / "marker.txt").write_text("unrelated\n", encoding="utf-8")
+        unrelated.chmod(0o755)
+        if kind == "leaf":
+            victim = unrelated / "victim.txt"
+            victim.write_text("precious-data\n", encoding="utf-8")
+            if receipt.parent.exists():
+                receipt.rename(spare / "original-receipt.json")
+            else:
+                receipt.parent.mkdir(parents=True)
+            receipt.symlink_to(victim)
+            return
+        if receipt.parent.exists():
+            receipt.parent.rename(spare / "moved-receipts")
+        receipt.parent.symlink_to(unrelated, target_is_directory=True)
+
+    def _assert_redirected_content_is_untouched(self, receipt: Path, kind: str, spare: Path, receipt_bytes: bytes | None) -> None:
+        unrelated = receipt.parent.parent.parent / f"unrelated-{kind}"
+        self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode), unrelated)
+        expected = ["marker.txt", "victim.txt"] if kind == "leaf" else ["marker.txt"]
+        self.assertEqual(expected, sorted(path.name for path in unrelated.iterdir()))
+        if kind == "leaf":
+            self.assertEqual("precious-data\n", (unrelated / "victim.txt").read_text(encoding="utf-8"))
+        if receipt_bytes is not None:
+            saved = spare / ("original-receipt.json" if kind == "leaf" else "moved-receipts/sample.json")
+            self.assertEqual(receipt_bytes, saved.read_bytes())
+        held = receipt.parent if kind == "leaf" else spare / "moved-receipts"
+        if receipt_bytes is not None or kind == "leaf":
+            self.assertEqual(["sample.json"], sorted(path.name for path in held.iterdir()))
+
+    def _assert_redirected_receipt_fails_closed(self, command: str, mode: str, kind: str) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            if command == "setup":
+                root, _source, installed_root = self._fixture_repo(directory)
+                installed_root.mkdir()
+            else:
+                _root, installed_root, _receipt = self._managed_fixture(directory, mode=mode)
+                root = _root
+            target = installed_root.resolve()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            installed = target / "sample"
+            spare = Path(directory) / "spare"
+            spare.mkdir()
+            receipt_bytes = None if command == "setup" else receipt.read_bytes()
+
+            def redirect() -> None:
+                self._redirect_receipt_location(kind, receipt, spare)
+
+            common = ["--receipt", str(receipt), "--target", str(target)]
+            if command == "setup":
+                argv = ["setup", "--managed", "--skill", "sample", "--mode", mode, *common, "--apply", "--json"]
+                new_receipt = azhou_hub._new_receipt
+
+                def redirect_then_build(*args, **kwargs):
+                    redirect()
+                    return new_receipt(*args, **kwargs)
+
+                with mock.patch.object(azhou_hub, "_new_receipt", side_effect=redirect_then_build):
+                    result, payload = self._json_main(argv, root=root)
+            elif command == "repair":
+                shutil.rmtree(installed) if mode == "copy" else installed.unlink()
+                copy_package, symlink_to = azhou_hub._copy_package, Path.symlink_to
+
+                def copy_then_redirect(source_path: Path, destination: Path) -> None:
+                    copy_package(source_path, destination)
+                    if destination == installed:
+                        redirect()
+
+                def link_then_redirect(self: Path, link_target: Path, *, target_is_directory: bool = False) -> None:
+                    symlink_to(self, link_target, target_is_directory=target_is_directory)
+                    if self == installed:
+                        redirect()
+
+                with mock.patch.object(azhou_hub, "_copy_package", side_effect=copy_then_redirect), \
+                        mock.patch.object(Path, "symlink_to", link_then_redirect):
+                    result, payload = self._json_main(["repair", *common, "--apply", "--json"], root=root)
+            else:
+                publish, redirected = azhou_hub._publish_exclusively, []
+
+                def publish_then_redirect(source_path: Path, destination: Path) -> None:
+                    publish(source_path, destination)
+                    if not redirected and Path(source_path) == installed:
+                        redirected.append(True)
+                        redirect()
+
+                with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=publish_then_redirect):
+                    result, payload = self._json_main(
+                        ["migrate", *common, "--mode", "copy" if mode == "link" else "link", "--apply", "--json"], root=root,
+                    )
+                self.assertEqual([True], redirected)
+
+            self.assertEqual(1, result, payload)
+            self.assertEqual("rolled_back", payload["status"], payload)
+            self.assertFalse(payload["applied"])
+            self.assertIn("symlink", json.dumps(payload))
+            if command == "migrate":
+                self.assertEqual(mode == "link", installed.is_symlink())
+                self.assertEqual((root / "skills/sample/SKILL.md").read_bytes(), (installed / "SKILL.md").read_bytes())
+            else:
+                self.assertFalse(installed.exists() or installed.is_symlink())
+            self._assert_redirected_content_is_untouched(receipt, kind, spare, receipt_bytes)
+            self.assertEqual([], list(target.glob(".sample.*")))
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_receipt_publication_fails_closed_when_its_location_becomes_a_symlink(self) -> None:
+        for command in ("setup", "repair", "migrate"):
+            for mode in ("link", "copy"):
+                for kind in ("directory", "leaf"):
+                    with self.subTest(command=command, mode=mode, kind=kind):
+                        self._assert_redirected_receipt_fails_closed(command, mode, kind)
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_receipt_publication_fails_closed_when_the_receipts_directory_moves_after_it_was_opened(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, target = self._fixture_repo(directory)
+            target = target.resolve()
+            target.mkdir()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            unrelated = target / "unrelated"
+            unrelated.mkdir()
+            moved = Path(directory) / "moved-receipts"
+            fchmod = os.fchmod
+            moved_after_open = []
+
+            def secure_then_move(fd: int, mode: int) -> None:
+                fchmod(fd, mode)
+                if not moved_after_open and receipt.parent.is_dir() and os.fstat(fd).st_ino == receipt.parent.stat().st_ino:
+                    moved_after_open.append(True)
+                    receipt.parent.rename(moved)
+                    receipt.parent.symlink_to(unrelated, target_is_directory=True)
+
+            with mock.patch.object(azhou_hub.os, "fchmod", side_effect=secure_then_move):
+                result, payload = self._json_main(
+                    ["setup", "--managed", "--receipt", str(receipt), "--skill", "sample", "--target", str(target),
+                     "--mode", "copy", "--apply", "--json"],
+                    root=root,
+                )
+
+            self.assertEqual(1, result, payload)
+            self.assertEqual("rolled_back", payload["status"], payload)
+            self.assertEqual([True], moved_after_open)
+            self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+            self.assertEqual([], list(unrelated.iterdir()))
+            self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
+
+    def test_receipt_publication_requires_the_receipt_target(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "installed"
+            with self.assertRaises(azhou_hub.PackageError):
+                azhou_hub._write_receipt(target / "receipt.json", {"schema": azhou_hub.RECEIPT_SCHEMA})
+            self.assertFalse(target.exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_receipt_publication_never_follows_a_symlinked_receipt_leaf(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, target = self._fixture_repo(directory)
+            target = target.resolve()
+            target.mkdir()
+            receipts = target / ".azhou" / "hub" / "receipts"
+            receipts.mkdir(parents=True)
+            victims = target / "unrelated-leaf"
+            victims.mkdir()
+            victims.chmod(0o755)
+            victim = victims / "victim.txt"
+            victim.write_text("precious-data\n", encoding="utf-8")
+            (receipts / "sample.json").symlink_to(victim)
+
+            with self.assertRaises(azhou_hub.PackageError):
+                azhou_hub._write_receipt(receipts / "sample.json", {"schema": azhou_hub.RECEIPT_SCHEMA, "target": str(target)})
+
+            self.assertEqual("precious-data\n", victim.read_text(encoding="utf-8"))
+            self.assertEqual(0o755, stat.S_IMODE(victims.stat().st_mode))
+            self.assertTrue((receipts / "sample.json").is_symlink())
+            self.assertEqual([], list(receipts.glob(".sample.json*")))
+
 
 if __name__ == "__main__":
     unittest.main()
