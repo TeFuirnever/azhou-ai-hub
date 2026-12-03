@@ -245,35 +245,52 @@ function estimatedDuration(start, end) {
   return Number.isFinite(start) && Number.isFinite(end) && start < end ? end - start : null;
 }
 
-function measuredTurnDuration(db, requestScope, rollup, rows, windows) {
+function onlyRequestTurnInWindow(db, scope, { submittedAt, ts }) {
+  const candidates = db.prepare(
+    "SELECT DISTINCT turn_id FROM (" + scope.scopeSql +
+    " AND completed_at > ? AND completed_at <= ? AND turn_id IS NOT NULL) LIMIT 2"
+  ).all(...scope.args, submittedAt, ts);
+  return candidates.length === 1 ? candidates[0].turn_id : null;
+}
+
+function measuredTurnDuration(db, requestScope, rollup, rows, windows, matchedRequests) {
   const requestStarts = rows.map(measuredRequestStart);
   if (!Number.isFinite(rollup.started_at) && !requestStarts.every(Number.isFinite)) return null;
   const starts = [rollup.started_at, ...requestStarts].filter(Number.isFinite);
   const first = starts.reduce((earliest, start) => Math.min(earliest, start), Infinity);
   if (first > rollup.completed_at) return null;
-  const window = windows.find(({ submittedAt, ts }) =>
-    first >= submittedAt && rollup.completed_at > submittedAt && rollup.completed_at <= ts &&
-    [...starts, ...rows.map(row => row.first_token_at)]
-      .every(time => !Number.isFinite(time) || (time >= submittedAt && time <= ts)) &&
-    rows.every(row => row.completed_at > submittedAt && row.completed_at <= ts));
+  const verifiedRequests = matchedRequests && rows.every(row =>
+    attributableRequestStart(row) != null && row.completed_at <= rollup.completed_at);
+  const window = windows.find(({ submittedAt, ts }) => {
+    if (rollup.completed_at <= submittedAt || !rows.every(row =>
+      row.completed_at > submittedAt && row.completed_at <= ts &&
+      (!Number.isFinite(row.first_token_at) || (row.first_token_at >= submittedAt && row.first_token_at <= ts)))) return false;
+    const nativeWithinWindow = first >= submittedAt && rollup.completed_at <= ts && starts.every(time => time <= ts);
+    return nativeWithinWindow || (verifiedRequests && requestStarts.every(time => time >= submittedAt) &&
+      onlyRequestTurnInWindow(db, requestScope, { submittedAt, ts }) === rollup.turn_id);
+  });
   if (!window) return null;
+  const firstInWindow = first >= window.submittedAt ? first
+    : requestStarts.reduce((earliest, start) => Math.min(earliest, start), Infinity);
   const prior = db.prepare(
     "SELECT max(completed_at) AS ended FROM (" + requestScope.scopeSql + " AND turn_id <> ? AND completed_at < ?)"
-  ).get(...requestScope.args, rollup.turn_id, first).ended;
+  ).get(...requestScope.args, rollup.turn_id, firstInWindow).ended;
   return prior == null || prior <= window.submittedAt ? window.ts - window.submittedAt : null;
 }
 
-function attributedTurnStart(rollup, rowsForTurn) {
+function attributedTurnStart(rollup, rowsForTurn, submittedAt) {
   const { started_at, completed_at } = rollup;
-  if (Number.isFinite(started_at) && started_at >= 0 &&
-      (completed_at == null || started_at <= completed_at)) return started_at;
-  if (completed_at == null) return null;
+  const nativeStart = Number.isFinite(started_at) && started_at >= 0 &&
+    (completed_at == null || started_at <= completed_at) ? started_at : null;
+  const preferRequestStart = rollup.status === "completed" && submittedAt != null && nativeStart < submittedAt;
+  if (nativeStart != null && !preferRequestStart) return nativeStart;
+  if (completed_at == null) return nativeStart;
   const rows = rowsForTurn?.(rollup.turn_id) ?? [];
-  if (!requestsMatchTurn(rows, rollup)) return null;
+  if (!requestsMatchTurn(rows, rollup)) return nativeStart;
   let earliest = Infinity;
   for (const row of rows) {
     const start = attributableRequestStart(row);
-    if (start == null || row.completed_at > completed_at) return null;
+    if (start == null || row.completed_at > completed_at) return nativeStart;
     earliest = Math.min(earliest, start);
   }
   return earliest;
@@ -358,7 +375,7 @@ function selectNativeRollup(db, sid, columns, rowsForTurn, {
   for (const rollup of db.prepare(sql + newestFirst).iterate(...args)) {
     if (attributed && rollup.completed_at < attributed.startedAt) break;
     const rows = submitted ? rowsForTurn?.(rollup.turn_id) ?? [] : null;
-    const startedAt = attributedTurnStart(rollup, rows ? () => rows : rowsForTurn);
+    const startedAt = attributedTurnStart(rollup, rows ? () => rows : rowsForTurn, submitted ? since : undefined);
     if (since == null && (startedAt == null || (fallbackStartBound != null && startedAt <= fallbackStartBound))) continue;
     if (submitted && startsBeforeSubmit(startedAt, since, rows)) continue;
     if (prior && rollup.turn_id !== prior.turnId &&
@@ -398,7 +415,7 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, since, subm
   const rowsBefore = before == null || rows.every(row => Number.isFinite(row.completed_at) && row.completed_at < before);
   const matchedRequests = rowsBefore && requestsMatchTurn(rows, rollup);
   const durationMs = requestScope && windows.length && (Number.isFinite(rollup.started_at) || matchedRequests)
-    ? measuredTurnDuration(db, requestScope, rollup, rows, windows) : null;
+    ? measuredTurnDuration(db, requestScope, rollup, rows, windows, matchedRequests) : null;
   const outputTokens = recordedTotal([rollup], "output_tokens");
   const startUpperBound = startedAt == null ? requestStartUpperBound(rows, rollup.completed_at) : null;
   return { turn, startUpperBound, matchedRequests, reasoningTokens: recordedTotal([rollup], "reasoning_tokens"), performance: {
@@ -414,12 +431,26 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, since, subm
   } };
 }
 
-function stopTimingQuery(stop) {
-  return { windows: [stop], since: stop.submittedAt, before: stop.ts + 1, submitted: true, preferStarted: true };
+function hasVerifiedStopTiming(db, sessionId, stop) {
+  const options = { windows: [stop], since: stop.submittedAt, submitted: true, preferStarted: true };
+  const withinStop = queryWorkbenchTurn(db, sessionId, { ...options, before: stop.ts + 1 });
+  if (withinStop.performance?.durationMs != null) return true;
+  const scope = nativeRequestScope(db, sessionId, tableColumns(db, "model_usage"));
+  if (!scope) return false;
+  const turnId = onlyRequestTurnInWindow(db, scope, stop);
+  if (turnId == null) return false;
+  const published = queryWorkbenchTurn(db, sessionId, { ...options, turnId });
+  return published.performance?.durationMs != null;
 }
 
 export function verifyStopTiming(sessionId, stop) {
-  return queryTurn(sessionId, { workbench: stopTimingQuery(stop) }).performance?.durationMs != null;
+  const db = openDb();
+  try {
+    db.exec("BEGIN");
+    return hasVerifiedStopTiming(db, sessionId, stop);
+  } finally {
+    db.close();
+  }
 }
 
 function queryTurn(sessionId, opts = {}) {
@@ -450,7 +481,7 @@ function queryTurn(sessionId, opts = {}) {
       if (!opts.composer) return { sessionId: sid, turnId: null, turn: null, session };
     }
     const state = readTurnState(sid, {
-      verifyStopTiming: (id, stop) => queryWorkbenchTurn(db, id, stopTimingQuery(stop)).performance?.durationMs != null,
+      verifyStopTiming: (id, stop) => hasVerifiedStopTiming(db, id, stop),
     });
     const cutoff = opts.current && !(opts.composer && opts.turnId) ? opts.cutoff ?? turnCutoff(state) : null;
     const submitted = cutoff != null && cutoff === verifiedSubmitAt(state);

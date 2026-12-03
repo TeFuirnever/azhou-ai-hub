@@ -1168,6 +1168,33 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(readSessionState(legacySid).pendingStop, undefined);
   assert.equal((await panelRead(legacySid)).durationMs, null);
 
+  const publishedAfterStopSid = "sess-published-after-stop";
+  const submittedAt = now - 10_000;
+  const stoppedAt = submittedAt + 6232;
+  const nativeTurn = "published-after-stop";
+  runHookAt(submitHook, submittedAt, publishedAfterStopSid);
+  addRequest.run(publishedAfterStopSid, 34, submittedAt + 5072, submittedAt + 6142, 4112, nativeTurn);
+  setLogicalId.run("completed-request", publishedAfterStopSid, submittedAt + 6142);
+  runHookAt(stopHook, stoppedAt, publishedAfterStopSid);
+  addTurnUsage.run(publishedAfterStopSid, nativeTurn, 34, 100, 0, 4112, 1, stoppedAt + 4);
+  db.prepare("UPDATE turn_usage SET started_at = ? WHERE session_id = ? AND turn_id = ?")
+    .run(submittedAt - 4212, publishedAfterStopSid, nativeTurn);
+  const publishedAfterStop = await panelRead(publishedAfterStopSid);
+  assert.equal(publishedAfterStop.state, "complete");
+  assert.equal(publishedAfterStop.durationMs, 6232);
+  assert.equal(publishedAfterStop.outputTokens, 34);
+  assert.equal(publishedAfterStop.effectiveTps, 5.5);
+  assert.equal(publishedAfterStop.generationTps, 31.8);
+  const moveRequestCompletion = db.prepare("UPDATE model_usage SET completed_at = ? WHERE session_id = ? AND turn_id = ?");
+  moveRequestCompletion.run(stoppedAt + 1, publishedAfterStopSid, nativeTurn);
+  assert.equal((await panelRead(publishedAfterStopSid)).durationMs, null);
+  moveRequestCompletion.run(submittedAt + 6142, publishedAfterStopSid, nativeTurn);
+  runHookAt(submitHook, now - 2000, publishedAfterStopSid);
+  const nextWhileRunning = await panelRead(publishedAfterStopSid);
+  assert.equal(nextWhileRunning.state, "running");
+  const { contextUsagePercent, ...completedTurn } = publishedAfterStop;
+  assert.deepEqual(nextWhileRunning.lastCompleted, completedTurn);
+
   for (const [overlapSid, ttft, estimateMs] of [
     ["sess-overlapping-request", 300, 600],
     ["sess-overlap-unknown-start", null, 300],
