@@ -4,8 +4,6 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
-## [2.1.0] - 2026-12-03
-
 - Workbench 0.12.14 shares the session panel and metric formulas across Codex, ZCode, and experimental Antigravity. ZCode now retains whole-turn timing when the host writes the turn summary after the Stop hook and the recorded model requests identify that turn. Panel opening and refresh were checked in all three desktop hosts. [Host verification](docs/support-matrix.md#azhou-agent-workbench)
 - Kept RSS disclosure buttons in place during rapid toggles and made distant in-page links jump directly to their destinations with an arrival highlight. Official website support covers Google Chrome and Safari on desktop. [PR #656](https://github.com/TeFuirnever/azhou-ai-hub/pull/656) · [PR #658](https://github.com/TeFuirnever/azhou-ai-hub/pull/658) · [PR #659](https://github.com/TeFuirnever/azhou-ai-hub/pull/659)
 - Optimized the site social preview and JPEG fallback, removed retired images, and sanitized three showcase PNGs. The Archify retouch received a separate maintainer visual review. The GitHub repository Social Preview is configured separately. [PR #655](https://github.com/TeFuirnever/azhou-ai-hub/pull/655)
@@ -312,8 +310,7 @@ _No `v0.7.0` tag or GitHub release exists; these changes first shipped in the `v
 - Scoped CodeQL write permissions to the analysis job.
 - Secret scanning/push protection, dependency alerts and private vulnerability reporting are repository requirements.
 
-[Unreleased]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.1.0...HEAD
-[2.1.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.0.1...v2.1.0
+[Unreleased]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.0.1...HEAD
 [2.0.1]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v0.12.0...v1.0.0
