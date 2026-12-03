@@ -74,6 +74,8 @@ The [2026-10-25 acceptance record](../evidence/optional-integrations-2026-10-25.
 
 ## Azhou Agent Workbench
 
+Workbench follows the Hub version from 3.0.0. On 2026-12-03, the native managers installed the archived `a212d2ca` candidate. The private receipt binds 10 Codex, 33 ZCode and 14 Antigravity installed files to that archive. [Version synchronization](releasing.md) and [Desktop verification](support-matrix.md#azhou-agent-workbench).
+
 The 0.12.14 candidate authors its performance query and session panel in [the shared Workbench directory](../packages/azhou-agent-inspector/shared/). Its [build script](../packages/azhou-agent-inspector/scripts/build-shared.py) copies the query and the appropriate standard-library loader into each native plugin, then builds each panel from the shared template and that host's bridge. Regenerate after editing either input and run the build script with `--check` to detect drift. Each plugin manager installs a self-contained directory. Antigravity uses the existing Workbench artwork under the [same attribution and license](../packages/azhou-agent-inspector/plugins/antigravity/ARTWORK.md). Update the Hub manifest, all three native manifests, and the ZCode marketplace entry together for shared releases.
 
 On 2026-12-02 the three native managers installed an earlier 0.12.14 candidate in temporary profiles. The private receipt binds source and installed file hashes. The [support matrix](support-matrix.md#azhou-agent-workbench) records which entry points were exercised.

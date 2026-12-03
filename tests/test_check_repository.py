@@ -1030,6 +1030,10 @@ class RepositoryPolicyTest(unittest.TestCase):
         "the release-workflow mock drives a POSIX sh gh shim; the workflow itself runs on ubuntu",
     )
     def test_release_workflow_enforces_ref_and_api_outcomes(self) -> None:
+        release_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, encoding="utf-8",
+        ).strip()
+        release_tag = "v" + (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         cases = (
             ("outside-main", "refs/heads/feature", 2, False),
             ("exists", "refs/heads/main", 1, False),
@@ -1069,8 +1073,8 @@ exit 0
                         "GITHUB_REF": git_ref,
                         "GITHUB_REPOSITORY": "TeFuirnever/azhou-ai-hub",
                         "GITHUB_SERVER_URL": str(temp),
-                        "GITHUB_SHA": "a" * 40,
-                        "RELEASE_TAG": "v0.1.0",
+                        "GITHUB_SHA": release_sha,
+                        "RELEASE_TAG": release_tag,
                         "RUNNER_TEMP": str(temp),
                     }
                 )

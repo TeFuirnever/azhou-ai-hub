@@ -5,18 +5,21 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
 
+from scripts.release_manifest import FIRST_PARTY_FILES
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @unittest.skipIf(os.name == "nt", "draft workflows run on Ubuntu")
 class DraftReleaseTest(unittest.TestCase):
-    tag = "v1.2.3"
+    tag = "v" + (ROOT / "VERSION").read_text().strip()
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -25,9 +28,22 @@ class DraftReleaseTest(unittest.TestCase):
         self.remote = self.root / "owner" / "repo.git"
         self.remote.parent.mkdir()
         self.record = self.root / "gh-calls.jsonl"
-        self.git("init", "-q", "--bare", str(self.remote))
-        tree = self.git("mktree", data="")
-        self.expected = self.git("commit-tree", tree, "-m", "verified candidate")
+        self.checkout = self.root / "checkout"
+        subprocess.run(["git", "init", "-q", str(self.checkout)], check=True)
+        for name in ("VERSION", *FIRST_PARTY_FILES, "packages/pstack-agent-harness/hub-package.json",
+                     "scripts/draft_release.sh", "scripts/release_manifest.py"):
+            destination = self.checkout / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, destination)
+        local_git = ["git", "-C", str(self.checkout), "-c", "user.name=Fixture",
+                     "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run([*local_git, "add", "."], check=True)
+        tree = subprocess.check_output([*local_git, "write-tree"], text=True, encoding="utf-8").strip()
+        self.expected = subprocess.check_output(
+            [*local_git, "commit-tree", tree, "-m", "verified candidate"], text=True, encoding="utf-8",
+        ).strip()
+        subprocess.run([*local_git, "update-ref", "HEAD", self.expected], check=True)
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.checkout), str(self.remote)], check=True)
         self.other = self.git("commit-tree", tree, "-m", "other candidate")
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
@@ -84,7 +100,7 @@ class DraftReleaseTest(unittest.TestCase):
         self.assertIsNotNone(script)
         return subprocess.run(
             ["bash", "-e", "-c", textwrap.dedent(script[1])],
-            cwd=ROOT, env={**self.env, **environment}, capture_output=True, text=True, encoding="utf-8",
+            cwd=self.checkout, env={**self.env, **environment}, capture_output=True, text=True, encoding="utf-8",
         )
 
     def args(self):
@@ -97,6 +113,11 @@ class DraftReleaseTest(unittest.TestCase):
         self.assertIn("--draft", args)
         self.assertEqual(args[args.index("--target") + 1], self.expected)
         self.assertNotIn("--verify-tag", args)
+        manifest_path = self.root / "azhou-hub-release.json"
+        self.assertIn(str(manifest_path), args)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["commit"], self.expected)
+        self.assertEqual(manifest["hub_version"], self.tag)
         self.assertEqual("", self.git("tag", "-l"))
 
     def test_existing_annotated_tag_uses_peeled_commit(self):

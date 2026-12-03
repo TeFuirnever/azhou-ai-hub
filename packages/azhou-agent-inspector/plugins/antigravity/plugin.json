@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "azhou-agent-workbench",
   "displayName": "阿舟 Agent 工作台",
-  "version": "0.12.14",
+  "version": "3.0.0",
   "description": "Experimental Antigravity workspace panel with explicit session-data limits.",
   "license": "MIT"
 }

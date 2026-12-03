@@ -69,4 +69,6 @@ jobs:
               exit 1
             fi
           fi
-          bash scripts/draft_release.sh "$RELEASE_TAG" --title "$RELEASE_TAG" --generate-notes
+          release_manifest="$RUNNER_TEMP/azhou-hub-release.json"
+          python3 scripts/release_manifest.py build "$RELEASE_TAG" --commit "$GITHUB_SHA" >"$release_manifest"
+          bash scripts/draft_release.sh "$RELEASE_TAG" "$release_manifest" --title "$RELEASE_TAG" --generate-notes
