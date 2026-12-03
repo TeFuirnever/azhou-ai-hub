@@ -571,34 +571,52 @@ def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str,
     try:
         receipts = azhou_runtime_state.state_path(target, "hub", "receipts")
     except azhou_runtime_state.StateError as exc:
-        return "fail", str(exc), managed_receipts
+        shown = target.expanduser().resolve() / ".azhou" / "hub" / "receipts"
+        return "fail", f"{exc}. Nothing on disk was changed. {_receipt_chain_step(shown)}", managed_receipts
     if not receipts.exists():
         return "pass", "no checkout-managed receipts in .azhou/hub/receipts", managed_receipts
     if receipts.is_symlink() or not receipts.is_dir():
-        return "fail", ".azhou/hub/receipts is not a safe directory", managed_receipts
+        return "fail", (
+            f".azhou/hub/receipts is not a safe directory: {receipts}. Nothing on disk was changed. "
+            f"{_regular_entry_step(receipts, directory=True)}"
+        ), managed_receipts
     managed = [
         path
         for path in sorted(receipts.iterdir(), key=lambda item: item.name)
         if path.name != azhou_runtime_state.MIGRATION_RECEIPT
     ]
-    if any(path.is_symlink() or not path.is_file() or path.suffix != ".json" for path in managed):
-        return "fail", ".azhou/hub/receipts contains an unsupported entry", managed_receipts
+    unsupported = [path for path in managed if path.is_symlink() or not path.is_file() or path.suffix != ".json"]
+    if unsupported:
+        listed = ", ".join(_shell_words([str(path)]) for path in unsupported)
+        return "fail", (
+            f".azhou/hub/receipts contains an unsupported entry: {listed}. Only regular .json receipts may stay in this "
+            f"directory. Nothing on disk was changed. Move {'it' if len(unsupported) == 1 else 'them'} out of "
+            f"{_shell_words([str(receipts)])} to a directory outside the receipts directory, then run this command again"
+        ), managed_receipts
+    failures: list[str] = []
     for path in managed:
         receipt, error = _load_receipt(path)
         if error or receipt is None:
-            return "fail", f"{path.name}: {error or 'receipt invalid'}", managed_receipts
+            failures.append(f"{path.name}: {error or 'receipt invalid'}")
+            continue
         if Path(receipt["target"]).resolve() != target:
-            return "fail", f"{path.name}: target mismatch", managed_receipts
+            failures.append(f"{path.name}: target mismatch")
+            continue
         if Path(receipt["source_root"]).resolve() != (root / "skills").resolve():
-            return "fail", f"{path.name}: canonical source mismatch", managed_receipts
+            failures.append(f"{path.name}: canonical source mismatch")
+            continue
         item = receipt["skills"][0]
         state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt)
         managed_receipts[item["name"]] = {"receipt": receipt, "state": state, "details": details}
         if receipt.get("lifecycle_state") == "uninstalled":
             if state != "missing":
-                return "fail", f"{path.name}: uninstalled receipt conflicts with destination or source: {details}", managed_receipts
+                failures.append(f"{path.name}: {_uninstalled_conflict_details(path, receipt, target, root)}")
+        elif state == "missing":
+            failures.append(f"{path.name}: {_missing_artifact_details(path, target, root)}")
         elif state != "current":
-            return "fail", f"{path.name}: {details}", managed_receipts
+            failures.append(f"{path.name}: {details}")
+    if failures:
+        return "fail", "; ".join(failures), managed_receipts
     return "pass", f"{len(managed)} checkout-managed receipt(s) verified in .azhou/hub/receipts", managed_receipts
 
 
@@ -1012,7 +1030,7 @@ def setup_skills(
 
     receipt_current = False
     if receipt_path is None:
-        blockers = _default_receipt_blockers(root, target, [row["name"] for row in rows if row["status"] == "planned"])
+        blockers = _default_receipt_blockers(root, target, rows)
         for row in rows:
             if row["name"] in blockers:
                 row["status"], row["details"] = "conflict", blockers[row["name"]]
@@ -1030,7 +1048,7 @@ def setup_skills(
                 row["status"] = "conflict"
                 row["details"] = (
                     receipt_error
-                    or _existing_receipt_details(existing_receipt, receipt_path, target, row["name"])
+                    or _existing_receipt_details(existing_receipt, receipt_path, target, root, row["name"])
                     or "managed receipt already exists; use repair or uninstall"
                 )
         elif current_rows and receipt_exists:
@@ -1442,34 +1460,77 @@ def _receipt_describes(
     )
 
 
-def _uninstalled_receipt_details(receipt_path: Path) -> str:
+def _uninstalled_receipt_details(receipt_path: Path, *, then: str = "run this command again") -> str:
     path = receipt_path.expanduser().resolve()
     return (
         "archive the uninstalled receipt outside the active receipts directory before reinstalling: "
         f"{path} records a completed uninstall of this skill, and no Hub command can repair, switch or remove an "
-        f"installation placed beside it. Nothing on disk was changed. Move {path} out of {path.parent}, then run setup again"
+        f"installation placed beside it. Nothing on disk was changed. Move {_shell_words([str(path)])} out of "
+        f"{_shell_words([str(path.parent)])}, then {then}"
     )
 
 
-def _missing_artifact_details(receipt_path: Path, target: Path) -> str:
+def _uninstalled_conflict_details(receipt_path: Path, receipt: dict[str, Any], target: Path, root: Path) -> str:
+    item = receipt["skills"][0]
+    destination = Path(item["destination"])
+    state, details = _installed_object_state(item, receipt["mode"], destination, canonical_source(root, item["name"]))
+    if state == "missing":
+        return _uninstalled_receipt_details(receipt_path, then="run managed setup again to reinstall")
     path = receipt_path.expanduser().resolve()
     return (
-        f"a managed receipt at {path} records this skill but its files are absent from the target. "
-        f"Nothing on disk was changed. Run repair --receipt {path} --target {target} to restore the managed installation"
+        f"an uninstalled receipt, yet the target still holds {destination}: {details}. Nothing on disk was changed. "
+        "No Hub command removes or replaces content beside an uninstalled receipt: check it for local edits and move it "
+        f"out of the target yourself; before reinstalling, also move {_shell_words([str(path)])} out of "
+        f"{_shell_words([str(path.parent)])}"
     )
 
 
-def _existing_receipt_details(receipt: dict[str, Any] | None, receipt_path: Path, target: Path, name: str) -> str | None:
+def _missing_artifact_details(receipt_path: Path, target: Path, root: Path) -> str:
+    path = receipt_path.expanduser().resolve()
+    preview = _hub_command(root, "repair", "--receipt", str(path), "--target", str(target))
+    return (
+        f"a managed receipt at {path} records this skill but its files are absent from the target. "
+        f"Nothing on disk was changed. Run {preview} to review the repair, then repeat it with --apply to restore "
+        "the managed installation"
+    )
+
+
+def _existing_receipt_details(
+    receipt: dict[str, Any] | None,
+    receipt_path: Path,
+    target: Path,
+    root: Path,
+    name: str,
+) -> str | None:
     if receipt is None:
         return None
     if receipt.get("lifecycle_state") == "uninstalled":
         return _uninstalled_receipt_details(receipt_path)
     if Path(receipt["target"]).resolve() == target and receipt["skills"][0]["name"] == name:
-        return _missing_artifact_details(receipt_path, target)
+        return _missing_artifact_details(receipt_path, target, root)
     return None
 
 
-def _default_receipt_blockers(root: Path, target: Path, names: Iterable[str]) -> dict[str, str]:
+def _managed_destination_details(receipt: dict[str, Any], receipt_path: Path, target: Path, root: Path) -> str | None:
+    """Explain a conflicting destination a receipt owns, or None when the content is not its installation."""
+    item = receipt["skills"][0]
+    state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt)
+    destination = Path(item["destination"])
+    if state == "conflict":
+        owned = _installed_object_state(item, receipt["mode"], destination, canonical_source(root, item["name"]))[0] == "current"
+        return details if owned else None
+    if state != "current":
+        return None
+    path = receipt_path.expanduser().resolve()
+    removal = _hub_command(root, "uninstall", "--receipt", str(path), "--target", str(target))
+    return (
+        f"destination holds the managed {receipt['mode']} installation that {path} records. Nothing on disk was "
+        f"changed. To install here unmanaged, run {removal} to review the removal, repeat it with --apply, move "
+        f"{_shell_words([str(path)])} out of {_shell_words([str(path.parent)])}, then run this command again"
+    )
+
+
+def _default_receipt_blockers(root: Path, target: Path, rows: list[dict[str, str]]) -> dict[str, str]:
     try:
         receipts = azhou_runtime_state.state_path(target, "hub", "receipts")
     except azhou_runtime_state.StateError:
@@ -1477,18 +1538,24 @@ def _default_receipt_blockers(root: Path, target: Path, names: Iterable[str]) ->
     if receipts.is_symlink() or not receipts.is_dir():
         return {}
     blockers: dict[str, str] = {}
-    for name in names:
+    for row in rows:
+        name = row["name"]
+        if row["status"] not in {"planned", "conflict"}:
+            continue
         path = receipts / f"{name}.json"
         if path.is_symlink() or not path.is_file():
             continue
         receipt, error = _load_receipt(path)
         if not _receipt_describes(error, receipt, target, root, None, name):
             continue
-        blockers[name] = (
-            _uninstalled_receipt_details(path)
-            if receipt.get("lifecycle_state") == "uninstalled"
-            else _missing_artifact_details(path, target)
-        )
+        if receipt.get("lifecycle_state") == "uninstalled":
+            blockers[name] = _uninstalled_receipt_details(path)
+        elif row["status"] == "planned":
+            blockers[name] = _missing_artifact_details(path, target, root)
+        else:
+            reason = _managed_destination_details(receipt, path, target, root)
+            if reason:
+                blockers[name] = reason
     return blockers
 
 
@@ -1506,7 +1573,7 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
     if error:
         return _lifecycle_report("fail", [], error=error)
     if receipt.get("lifecycle_state") == "uninstalled":
-        return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path))
+        return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path, then="run managed setup again"))
     target = target.expanduser().resolve()
     if Path(receipt["target"]).resolve() != target:
         return _lifecycle_report("fail", [], error="receipt_invalid: target mismatch")
@@ -1578,7 +1645,7 @@ def repair_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bool)
             if state != "current":
                 raise PackageError(f"repair verification failed: {details}")
             _write_receipt(receipt_path, receipt)
-            row["status"] = "repaired"
+            row["status"], row["details"] = "repaired", "managed artifact restored from its receipt"
         except (OSError, PackageError) as exc:
             restored = _remove_exact_installation(
                 source,
@@ -1620,7 +1687,7 @@ def uninstall_receipt(*, receipt_path: Path, target: Path, root: Path, apply: bo
     for item in receipt["skills"]:
         state, details = _receipt_item_state(item, receipt["mode"], target, root, receipt=receipt)
         if receipt.get("lifecycle_state") == "uninstalled" and state != "missing":
-            state, details = "conflict", "uninstalled receipt conflicts with destination or source"
+            state, details = "conflict", _uninstalled_conflict_details(receipt_path, receipt, target, root)
         if state == "current":
             identity = _receipt_identity(item.get("installed_identity"))
             if identity is None:
@@ -1676,7 +1743,7 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
     if error:
         return _lifecycle_report("fail", [], error=error)
     if receipt.get("lifecycle_state") == "uninstalled":
-        return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path))
+        return _lifecycle_report("fail", [], error=_uninstalled_receipt_details(receipt_path, then="run managed setup again"))
     target = target.expanduser().resolve()
     if Path(receipt["target"]).resolve() != target:
         return _lifecycle_report("fail", [], error="receipt_invalid: target mismatch")
@@ -2376,6 +2443,11 @@ def _shell_words(parts: list[str]) -> str:
 
 def _shell_command(command: list[str]) -> str:
     return "& " + _shell_words(command) if os.name == "nt" else _shell_words(command)
+
+
+def _hub_command(root: Path, *arguments: str) -> str:
+    script = Path(os.path.abspath(root / "scripts" / "azhou_hub.py"))
+    return _shell_command([sys.executable, str(script), *arguments])
 
 
 def _setup_apply_command(root: Path, args: argparse.Namespace, plan_id: str) -> str:

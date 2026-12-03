@@ -2857,7 +2857,8 @@ class AzhouHubCliTest(unittest.TestCase):
                         details = plan["skills"][0]["details"]
                         self.assertIn(str(receipt), details)
                         self.assertIn("Nothing on disk was changed", details)
-                        self.assertIn(f"Move {receipt} out of {receipt.parent}", details)
+                        self.assertIn(f"Move {receipt} out of {receipt.parent}", details.replace("'", ""))
+                        self.assertIn("then run this command again", details)
                         self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
                         self.assertEqual(receipt_bytes, receipt.read_bytes())
 
@@ -2867,7 +2868,7 @@ class AzhouHubCliTest(unittest.TestCase):
 
                 self.assertEqual(1, result)
                 self.assertIn(str(receipt), refused.getvalue())
-                self.assertIn(f"Move {receipt} out of {receipt.parent}", refused.getvalue())
+                self.assertIn(f"Move {receipt} out of {receipt.parent}", refused.getvalue().replace("'", ""))
 
                 receipt.rename(receipt.parent.parent / "archived-sample.json")
                 result, installed = self._json_main(
@@ -2906,15 +2907,22 @@ class AzhouHubCliTest(unittest.TestCase):
                             result = azhou_hub.main(argv, root=root)
                         self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
                         output = stdout.getvalue() + stderr.getvalue()
-                        self.assertIn(f"repair --receipt {receipt} --target {target}", output)
+                        self.assertIn("records this skill but its files are absent from the target", output)
                         self.assertIn("Nothing on disk was changed", output)
+                        self.assertIn("to review the repair, then repeat it with --apply to restore", output)
                         self.assertFalse(installed.exists() or installed.is_symlink())
                         self.assertEqual(receipt_bytes, receipt.read_bytes())
+
+                result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                self.assertEqual(1, result, report)
+                checks = {check["name"]: check for check in report["checks"]}
+                self.assertIn("to review the repair, then repeat it with --apply to restore", checks["target:hub-receipts"]["details"])
 
                 result, repaired = self._json_main(
                     ["repair", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
                 )
                 self.assertEqual(0, result, repaired)
+                self.assertEqual("managed artifact restored from its receipt", repaired["skills"][0]["details"])
                 result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
                 self.assertEqual(0, result, report)
                 checks = {check["name"]: check for check in report["checks"]}
@@ -2940,7 +2948,15 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertEqual(1, result, payload)
                     self.assertIn(str(receipt), payload["error"])
                     self.assertIn("Nothing on disk was changed", payload["error"])
-                    self.assertIn(f"Move {receipt} out of {receipt.parent}", payload["error"])
+                    self.assertIn(f"Move {receipt} out of {receipt.parent}", payload["error"].replace("'", ""))
+                    self.assertIn("then run managed setup again", payload["error"])
+                    self.assertNotIn("then run setup again", payload["error"])
+
+                stream = io.StringIO()
+                with redirect_stdout(stream):
+                    self.assertEqual(1, azhou_hub.main(["repair", *common], root=root))
+                lines = stream.getvalue().splitlines()
+                self.assertTrue(lines[1].startswith("archive the uninstalled receipt"), lines)
 
     def test_unmanaged_conflicts_explain_how_to_clear_the_existing_content(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -3112,9 +3128,124 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(0, azhou_hub.main(["info"]))
         self.assertIn(f"Verify: {command}", text.getvalue())
 
+    def _two_skill_git_fixture(self, directory: str) -> tuple[Path, Path]:
+        root, source, _target = self._fixture_repo(directory)
+        second = root / "skills" / "second"
+        second.mkdir()
+        second.joinpath("SKILL.md").write_text("second\n", encoding="utf-8")
+        self._commit_fixture(root, first=True)
+        return root, source
 
+    def _receipt_row(self, report: dict) -> dict:
+        return next(check for check in report["checks"] if check["name"] == "target:hub-receipts")
 
+    def _command_words(self, command: str) -> list[str]:
+        if os.name == "nt":
+            self.assertTrue(command.startswith("& "), command)
+            return [word.replace("''", "'") for word in re.findall(r"'((?:[^']|'')*)'", command)]
+        return shlex.split(command)
 
+    @unittest.skipUnless(shutil.which("git"), "git is unavailable")
+    def test_doctor_explains_every_stale_managed_install_not_only_the_first(self) -> None:
+        for mode in ("copy", "link"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root, _source = self._two_skill_git_fixture(directory)
+                target = (Path(directory) / "installed").resolve()
+                for name in ("sample", "second"):
+                    result, installed = self._json_main(
+                        ["setup", "--managed", "--skill", name, "--target", str(target), "--mode", mode, "--apply", "--json"],
+                        root=root,
+                    )
+                    self.assertEqual(0, result, installed)
+                for name in ("sample", "second"):
+                    (root / "skills" / name / "SKILL.md").write_text(f"{name} moved on\n", encoding="utf-8")
+                current = self._commit_fixture(root)
+
+                result, report = self._json_main(
+                    ["doctor", "--skill", "sample", "--skill", "second", "--target", str(target), "--json"], root=root,
+                )
+
+                self.assertEqual(1, result, report)
+                checks = {check["name"]: check for check in report["checks"]}
+                for name in ("sample", "second"):
+                    self.assertEqual("pass", checks[f"target:{name}"]["status"], checks)
+                    self.assertIn(
+                        "matches its receipt; the checkout has moved on since install", checks[f"target:{name}"]["details"],
+                    )
+                self.assertEqual("fail", checks["target:hub-receipts"]["status"])
+                details = checks["target:hub-receipts"]["details"]
+                for name in ("sample", "second"):
+                    self.assertIn(f"{name}.json: source digest or path no longer matches receipt", details)
+                self.assertEqual(2, details.count(f"this checkout is at {current}"))
+                self.assertEqual(2, details.count("Nothing on disk was changed"))
+
+    @unittest.skipUnless(shutil.which("git"), "git is unavailable")
+    def test_plain_setup_and_install_route_a_stale_managed_copy_instead_of_calling_it_foreign(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, _target = self._git_fixture_repo(directory)
+            workspace = Path(directory) / "workspace"
+            target = (workspace / ".agents" / "skills").resolve()
+            target.mkdir(parents=True)
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            result, installed = self._json_main(
+                ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                root=root,
+            )
+            self.assertEqual(0, result, installed)
+            installed_from = json.loads(receipt.read_text(encoding="utf-8"))["repo_commit"]
+            current = self._move_fixture_checkout_on(root, source)
+            installed_bytes = (target / "sample" / "SKILL.md").read_bytes()
+
+            result, plan = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root,
+            )
+            self.assertEqual(1, result, plan)
+            self.assertEqual("conflict", plan["skills"][0]["status"])
+            details = plan["skills"][0]["details"]
+            self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", details)
+            self.assertIn(f"check out {installed_from}, run uninstall from that checkout", details)
+            self.assertIn("Nothing on disk was changed", details)
+            self.assertNotIn("move it out of the target", details)
+
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                result = azhou_hub.main(
+                    ["install", "--component", "hub-skills", "--workspace", str(workspace), "--dry-run"], root=root,
+                )
+            self.assertEqual(1, result)
+            self.assertIn(f"check out {installed_from}, run uninstall from that checkout", stdout.getvalue())
+            self.assertIn("Nothing on disk was changed", stdout.getvalue())
+            self.assertNotIn("move it out of the target", stdout.getvalue() + stderr.getvalue())
+            self.assertEqual(installed_bytes, (target / "sample" / "SKILL.md").read_bytes())
+
+    def test_plain_setup_over_a_healthy_managed_installation_names_the_uninstall_route(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+            target, receipt = _target.resolve(), _receipt.resolve()
+
+            result, plan = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "link", "--json"], root=root,
+            )
+            self.assertEqual(1, result, plan)
+            self.assertEqual("conflict", plan["skills"][0]["status"])
+            details = plan["skills"][0]["details"]
+            self.assertIn(f"destination holds the managed copy installation that {receipt} records", details)
+            self.assertIn("Nothing on disk was changed", details)
+            self.assertIn("to review the removal, repeat it with --apply", details)
+            self.assertNotIn("move it out of the target", details)
+            self.assertTrue((target / "sample" / "SKILL.md").is_file())
+
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            receipt.rename(receipt.parent.parent / "archived-sample.json")
+            result, installed = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "link", "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, installed)
+            self.assertEqual("pass", installed["status"])
+            self.assertTrue((target / "sample").is_symlink())
 
     def test_a_rolled_back_setup_reports_every_removed_skill_as_rolled_back(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -3150,9 +3281,147 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertIn("[ROLLED_BACK] sample:", shown.getvalue())
             self.assertNotIn("[INSTALLED]", shown.getvalue())
 
+    def test_printed_repair_step_is_a_complete_command_that_previews_then_applies(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _plain = self._fixture_repo(directory)
+            target = (Path(directory) / "sp ace" / "installed").resolve()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            result, installed = self._json_main(
+                ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                root=root,
+            )
+            self.assertEqual(0, result, installed)
+            shutil.rmtree(target / "sample")
+            plain = ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"]
+
+            result, plan = self._json_main(plain, root=root)
+            self.assertEqual(1, result, plan)
+            details = plan["skills"][0]["details"]
+            self.assertTrue(
+                details.endswith(" to review the repair, then repeat it with --apply to restore the managed installation"),
+                details,
+            )
+            command = details.split("Run ", 1)[1].split(" to review the repair", 1)[0]
+            argv = self._command_words(command)
+            self.assertEqual(
+                [
+                    sys.executable, str(root / "scripts" / "azhou_hub.py"), "repair",
+                    "--receipt", str(receipt), "--target", str(target),
+                ],
+                argv,
+            )
+            self.assertIn(f"--receipt '{receipt}' --target '{target}'", command)
+
+            result, preview = self._json_main([*argv[2:], "--json"], root=root)
+            self.assertEqual(0, result, preview)
+            self.assertEqual("dry_run", preview["status"])
+            self.assertFalse((target / "sample").exists())
+            result, repaired = self._json_main([*argv[2:], "--apply", "--json"], root=root)
+            self.assertEqual(0, result, repaired)
+            self.assertEqual("pass", repaired["status"])
+            self.assertTrue((target / "sample" / "SKILL.md").is_file())
+
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            result, plan = self._json_main(plain, root=root)
+            self.assertEqual(1, result, plan)
+            self.assertIn(
+                f"Move '{receipt}' out of '{receipt.parent}', then run this command again", plan["skills"][0]["details"],
+            )
+
+    def test_doctor_receipt_rows_name_the_entry_and_the_next_step(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+            target, receipt = _target.resolve(), _receipt.resolve()
+            doctor = ["doctor", "--skill", "sample", "--target", str(target), "--json"]
+            shutil.rmtree(target / "sample")
+
+            result, report = self._json_main(doctor, root=root)
+            self.assertEqual(1, result, report)
+            details = self._receipt_row(report)["details"]
+            self.assertIn(
+                f"sample.json: a managed receipt at {receipt} records this skill but its files are absent from the target",
+                details,
+            )
+            self.assertIn("to review the repair, then repeat it with --apply to restore", details)
+
+            result, repaired = self._json_main(
+                ["repair", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, repaired)
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            renamed = receipt.with_name("sample.json.bak")
+            receipt.rename(renamed)
+
+            result, report = self._json_main(doctor, root=root)
+            self.assertEqual(1, result, report)
+            details = self._receipt_row(report)["details"]
+            self.assertIn(f"contains an unsupported entry: {renamed}", details)
+            self.assertIn(
+                f"Move it out of {receipt.parent} to a directory outside the receipts directory, then run this command again",
+                details.replace("'", ""),
+            )
+            self.assertTrue(renamed.is_file())
+
+            archived = receipt.parent / "archive"
+            archived.mkdir()
+            renamed.rename(archived / "sample.json")
+            result, report = self._json_main(doctor, root=root)
+            self.assertEqual(1, result, report)
+            self.assertIn(f"contains an unsupported entry: {archived}", self._receipt_row(report)["details"])
+            self.assertTrue((archived / "sample.json").is_file())
 
 
+    @unittest.skipUnless(shutil.which("git"), "git is unavailable")
+    def test_an_uninstalled_receipt_with_a_moved_on_checkout_points_at_archiving(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, _target = self._git_fixture_repo(directory)
+            target = _target.resolve()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            result, installed = self._json_main(
+                ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                root=root,
+            )
+            self.assertEqual(0, result, installed)
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            self._move_fixture_checkout_on(root, source)
+            uninstall = ["uninstall", "--receipt", str(receipt), "--target", str(target), "--json"]
+            doctor = ["doctor", "--skill", "sample", "--target", str(target), "--json"]
 
+            result, report = self._json_main(doctor, root=root)
+            self.assertEqual(1, result, report)
+            details = self._receipt_row(report)["details"]
+            self.assertIn("archive the uninstalled receipt outside the active receipts directory", details)
+            self.assertIn(
+                f"Move {receipt} out of {receipt.parent}, then run managed setup again to reinstall", details.replace("'", ""),
+            )
+            self.assertNotIn("check out", details)
+
+            result, refused = self._json_main(uninstall, root=root)
+            self.assertEqual(1, result, refused)
+            details = refused["skills"][0]["details"]
+            self.assertIn("archive the uninstalled receipt outside the active receipts directory", details)
+            self.assertIn("Nothing on disk was changed", details)
+
+            shutil.copytree(root / "skills" / "sample", target / "sample")
+            result, refused = self._json_main(uninstall, root=root)
+            self.assertEqual(1, result, refused)
+            details = refused["skills"][0]["details"]
+            self.assertIn(f"an uninstalled receipt, yet the target still holds {target / 'sample'}", details)
+            self.assertIn("Nothing on disk was changed", details)
+            self.assertIn("move it out of the target yourself", details)
+            result, report = self._json_main(doctor, root=root)
+            self.assertEqual(1, result, report)
+            self.assertIn("the target still holds", self._receipt_row(report)["details"])
+            self.assertTrue((target / "sample" / "SKILL.md").is_file())
 
     @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
     def test_refused_receipt_locations_name_the_path_and_the_step_before_anything_changes(self) -> None:
