@@ -151,6 +151,7 @@
         <h1 data-copy="title">阿舟 Agent 工作台</h1>
       </div>
       <button type="button" id="open-dashboard" data-copy="dashboard" hidden>会话仪表盘</button>
+      <button type="button" id="bind-session" data-copy="bindSession" data-copy-aria="bindSessionLabel" aria-label="绑定当前会话" hidden>绑定当前会话</button>
       <button type="button" id="refresh" data-copy="refresh" data-copy-aria="refreshLabel" aria-label="刷新会话数据" hidden>刷新</button>
     </header>
     <p id="state" class="status" role="status">正在读取当前会话…</p>
@@ -206,7 +207,9 @@
       empty: "No turn statistics for this session yet.",
     };
     const english = {
-      title: "Azhou Agent Workbench", dashboard: "Session dashboard", refresh: "Refresh",
+      title: "Azhou Agent Workbench", dashboard: "Session dashboard",
+      bindSession: "Bind current session", bindSessionLabel: "Bind current conversation",
+      refresh: "Refresh",
       refreshLabel: "Refresh session data", metricsLabel: "Performance metrics",
       previousRound: "Data from the previous completed turn", duration: "Turn duration (including tools)",
       throughput: "Output throughput", details: "Performance details", ttftMs: "Time to first token",
@@ -222,11 +225,15 @@
       "zh-CN": {
         loading: "正在刷新…", success: "已刷新。", failure: "刷新失败，请重试。",
         stale: "刷新失败，仍显示上次数据。", dashboardFailure: "无法打开会话仪表盘，请重试。",
+        binding: "正在请求绑定当前会话…", bindSent: "已发送绑定请求，请稍候。",
+        bindFailure: "发送绑定请求失败，请在对话中输入 /azhou-workbench。",
       },
       "en-US": {
         loading: "Refreshing…", success: "Refreshed.", failure: "Refresh failed. Try again.",
         stale: "Refresh failed. Showing the last reading.",
         dashboardFailure: "Could not open the session dashboard. Try again.",
+        binding: "Requesting session binding…", bindSent: "Binding request sent.",
+        bindFailure: "Could not send binding request. Type /azhou-workbench in chat.",
       },
     };
     let feedbackKey = "";

@@ -721,6 +721,8 @@ VENDORED_SKILL_SUBTREES = (
 )
 
 SKILL_BUNDLE_ROOTS = VENDORED_ROOTS + (
+    "packages/azhou-agent-inspector/plugins/antigravity/skills/",
+    "packages/azhou-agent-inspector/plugins/azhou-agent-inspector/skills/",
     "packages/azhou-agent-inspector/plugins/zcode/skills/",
     "packages/pstack-agent-harness/hub-skills/",
 )

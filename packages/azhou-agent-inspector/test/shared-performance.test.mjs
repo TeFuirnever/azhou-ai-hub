@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -44,5 +44,22 @@ test("isolated native plugin bundles compute the same performance metrics", asyn
     }
   } finally {
     rmSync(stage, { recursive: true, force: true });
+  }
+});
+
+test("all native Workbench plugins bundle the azhou-workbench skill", () => {
+  for (const host of ["azhou-agent-inspector", "antigravity", "zcode"]) {
+    const skillUrl = new URL(`../plugins/${host}/skills/azhou-workbench/SKILL.md`, import.meta.url);
+    const text = readFileSync(skillUrl, "utf8");
+    const lines = text.split(/\r?\n/);
+    assert.equal(lines[0], "---", `${host} missing frontmatter start`);
+    const end = lines.indexOf("---", 1);
+    assert.ok(end > 1, `${host} missing frontmatter end`);
+    const frontmatter = lines.slice(1, end).join("\n");
+    assert.match(frontmatter, /^name:\s*azhou-workbench\s*$/m, host);
+    assert.match(frontmatter, /^description:\s*\S+/m, host);
+    const body = lines.slice(end + 1).join("\n");
+    if (host === "zcode") assert.match(body, /token-rate\.mjs/);
+    else assert.match(body, /session_performance/);
   }
 });

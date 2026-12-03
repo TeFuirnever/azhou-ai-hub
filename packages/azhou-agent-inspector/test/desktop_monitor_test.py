@@ -386,3 +386,17 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual(failed["structuredContent"], {"state": "read-error"})
             path.write_text(header, encoding="utf8")
             self.assertEqual(monitor.dispatch("tools/call", meta, home)["structuredContent"], {"state": "empty"})
+
+    def test_codex_plugin_ships_azhou_workbench_skill(self):
+        plugin = Path(__file__).resolve().parents[1] / "plugins" / "azhou-agent-inspector"
+        manifest = json.loads((plugin / ".codex-plugin" / "plugin.json").read_text("utf8"))
+        self.assertEqual("./skills/", manifest.get("skills"))
+        skill = (plugin / "skills" / "azhou-workbench" / "SKILL.md").read_text("utf8")
+        lines = skill.splitlines()
+        self.assertEqual("---", lines[0])
+        end = lines.index("---", 1)
+        frontmatter = "\n".join(lines[1:end])
+        self.assertRegex(frontmatter, r"(?m)^name:\s*azhou-workbench\s*$")
+        self.assertRegex(frontmatter, r"(?m)^description:\s*\S+")
+        body = "\n".join(lines[end + 1:])
+        self.assertIn("session_performance", body)
