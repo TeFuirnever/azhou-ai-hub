@@ -3788,8 +3788,10 @@ class AzhouHubCliTest(unittest.TestCase):
 
     def test_staged_receipt_is_written_through_its_creation_descriptor(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            receipts = Path(directory).resolve()
-            receipt, victim = receipts / "sample.json", receipts / "victim.txt"
+            target = Path(directory).resolve()
+            receipts = target / ".azhou" / "hub" / "receipts"
+            receipts.mkdir(parents=True)
+            receipt, victim = receipts / "sample.json", target / "victim.txt"
             victim.write_text("precious-data\n", encoding="utf-8")
             fsync, swapped = os.fsync, []
 
@@ -3803,7 +3805,7 @@ class AzhouHubCliTest(unittest.TestCase):
 
             with mock.patch.object(os, "fsync", side_effect=swap_stage_then_fsync):
                 with self.assertRaises(azhou_hub.PackageError):
-                    azhou_hub._publish_receipt_through_path(receipt, b"{}\n", target=receipts)
+                    azhou_hub._publish_receipt_through_path(receipt, b"{}\n", target=target)
 
             self.assertEqual("precious-data\n", victim.read_text(encoding="utf-8"))
             self.assertFalse(receipt.exists() or receipt.is_symlink())
@@ -3811,10 +3813,10 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertTrue(planted.is_symlink())
             planted.unlink()
 
-            azhou_hub._publish_receipt_through_path(receipt, b"{}\n", target=receipts)
+            azhou_hub._publish_receipt_through_path(receipt, b"{}\n", target=target)
 
             self.assertEqual(b"{}\n", receipt.read_bytes())
-            self.assertEqual(["sample.json", "victim.txt"], sorted(path.name for path in receipts.iterdir()))
+            self.assertEqual(["sample.json"], sorted(path.name for path in receipts.iterdir()))
             if os.name != "nt":
                 self.assertEqual(0o600, stat.S_IMODE(receipt.stat().st_mode))
 
@@ -4160,7 +4162,9 @@ class AzhouHubCliTest(unittest.TestCase):
 
     def test_path_publication_removes_its_own_receipt_when_the_verification_cannot_read_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            receipts = Path(directory).resolve()
+            target = Path(directory).resolve()
+            receipts = target / ".azhou" / "hub" / "receipts"
+            receipts.mkdir(parents=True)
             receipt = receipts / "sample.json"
             holds, unreadable = azhou_hub._path_holds_content, []
 
@@ -4172,7 +4176,7 @@ class AzhouHubCliTest(unittest.TestCase):
 
             with mock.patch.object(azhou_hub, "_path_holds_content", side_effect=fail_once):
                 with self.assertRaises(azhou_hub.PackageError):
-                    azhou_hub._publish_receipt_through_path(receipt, b"{}\n", target=receipts)
+                    azhou_hub._publish_receipt_through_path(receipt, b"{}\n", target=target)
 
             self.assertEqual([True], unreadable)
             self.assertEqual([], list(receipts.iterdir()))
@@ -4433,6 +4437,94 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertIn(f"could not be verified; the previous receipt could not be put back and is kept as {kept}", str(failed.exception))
                     self.assertEqual(written, receipt.read_bytes())
                     self.assertEqual(original, kept.read_bytes())
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_publication_is_withdrawn_when_an_opened_directory_is_replaced_by_a_symlink_to_itself(self) -> None:
+        for command in ("setup", "repair", "migrate"):
+            for component in ("hub", "receipts"):
+                with self.subTest(command=command, component=component), tempfile.TemporaryDirectory() as directory:
+                    if command == "setup":
+                        root, _source, _target = self._fixture_repo(directory)
+                        target = _target.resolve()
+                        target.mkdir()
+                        receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+                        argv = ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"]
+                        original = None
+                    else:
+                        root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+                        target, receipt = _target.resolve(), _receipt.resolve()
+                        original = receipt.read_bytes()
+                        if command == "repair":
+                            shutil.rmtree(target / "sample")
+                            argv = ["repair", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"]
+                        else:
+                            argv = ["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "link", "--apply", "--json"]
+                    opened = receipt.parent if component == "receipts" else receipt.parent.parent
+                    moved = opened.with_name(f"{opened.name}-moved")
+                    link, swapped = os.link, []
+
+                    def link_then_swap(source, destination, *args, **kwargs):
+                        result = link(source, destination, *args, **kwargs)
+                        if not swapped and str(source).startswith(".sample.json.stage-") and kwargs.get("src_dir_fd") is not None:
+                            swapped.append(True)
+                            opened.rename(moved)
+                            opened.symlink_to(moved.name, target_is_directory=True)
+                        return result
+
+                    with mock.patch.object(os, "link", side_effect=link_then_swap):
+                        result, payload = self._json_main(argv, root=root)
+
+                    self.assertEqual(1, result, payload)
+                    self.assertEqual([True], swapped)
+                    self.assertEqual("rolled_back", payload["status"], payload)
+                    self.assertNotIn("recovery", payload)
+                    self.assertTrue(opened.is_symlink())
+                    self.assertEqual(moved.resolve(), opened.resolve())
+                    held = moved / "receipts" if component == "hub" else moved
+                    self.assertEqual([] if command == "setup" else ["sample.json"], sorted(path.name for path in held.iterdir()))
+                    if original is not None:
+                        self.assertEqual(original, (held / "sample.json").read_bytes())
+                    failure = payload["error"]
+                    self.assertIn(f"contains a symlink: {opened}; the receipt written into it was removed", failure)
+                    self.assertIn(
+                        f"Check {receipt.parent} and every directory above it up to the target: remove any symlink and move any "
+                        "non-directory elsewhere after confirming nothing depends on it, then run this command again",
+                        failure,
+                    )
+                    if command == "setup":
+                        self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                        self.assertIn("nothing from this setup remains on disk. Check ", failure)
+                    elif command == "repair":
+                        self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                        self.assertIn(", and the previous receipt is back in place. The rebuilt files were removed; nothing from this command remains on disk. ", failure)
+                    else:
+                        self.assertTrue((target / "sample" / "SKILL.md").is_file())
+                        self.assertIn(", and the previous receipt is back in place. The mode switch was undone and the previous installation is back in place. ", failure)
+
+    def test_path_publication_is_withdrawn_when_a_directory_above_the_receipts_becomes_a_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            hub, moved = target / ".azhou" / "hub", target / ".azhou" / "hub-moved"
+            link, swapped = os.link, []
+
+            def link_then_swap(source, destination, *args, **kwargs):
+                result = link(source, destination, *args, **kwargs)
+                if not swapped and Path(destination) == receipt:
+                    swapped.append(True)
+                    hub.rename(moved)
+                    hub.symlink_to(moved.name, target_is_directory=True)
+                return result
+
+            with mock.patch.object(os, "link", side_effect=link_then_swap):
+                with self.assertRaises(azhou_hub.ReceiptWriteError) as refused:
+                    self._publish_through_path_guard(receipt, target, b"{}\n", None)
+
+            self.assertEqual([True], swapped)
+            self.assertTrue(hub.is_symlink())
+            self.assertEqual([], list((moved / "receipts").iterdir()))
+            self.assertIn(f"contains a symlink: {hub}; the receipt written by this command was removed", str(refused.exception))
+            self.assertIn("remove any symlink and move any non-directory elsewhere", refused.exception.step)
 
 
 if __name__ == "__main__":

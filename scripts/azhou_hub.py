@@ -131,14 +131,22 @@ def _receipt_staging_error(action: str, exc: Exception) -> PackageError:
     return PackageError(f"cannot {action} the managed receipt: {exc}")
 
 
-def _receipt_directory_in_place(path: Path, directory_fd: int) -> bool:
+def _receipt_directory_in_place(path: Path, directory_fd: int, target: Path) -> bool:
+    """True while ``path.parent`` still is the open directory, reached from ``target`` through real directories only."""
     directory = os.fstat(directory_fd)
     observed = _path_identity(path.parent)
-    return observed is not None and observed[:2] == (directory.st_dev, directory.st_ino)
+    if observed is None or observed[:2] != (directory.st_dev, directory.st_ino):
+        return False
+    try:
+        with azhou_runtime_state.private_directory_fd(target, ".azhou", "hub", "receipts") as reopened:
+            reached = os.fstat(reopened)
+    except azhou_runtime_state.StateError:
+        return False
+    return (reached.st_dev, reached.st_ino) == (directory.st_dev, directory.st_ino)
 
 
-def _verify_receipt_directory(path: Path, directory_fd: int) -> None:
-    if not _receipt_directory_in_place(path, directory_fd):
+def _verify_receipt_directory(path: Path, directory_fd: int, target: Path) -> None:
+    if not _receipt_directory_in_place(path, directory_fd, target):
         raise PackageError("receipt directory changed while the receipt was being written")
 
 
@@ -287,6 +295,7 @@ def _publication_failure(
     backup: str | None,
     published: bool,
     error: Exception,
+    target: Path,
     previous: tuple[int, int, int] | None = None,
 ) -> PackageError:
     """Leave nothing of a failed publication behind, or name exactly what remains and where."""
@@ -314,8 +323,9 @@ def _publication_failure(
         return original
     directory_stat = os.fstat(directory_fd)
     directory_identity = (directory_stat.st_dev, directory_stat.st_ino, directory_stat.st_mode)
-    in_place = _receipt_directory_in_place(path, directory_fd)
+    in_place = _receipt_directory_in_place(path, directory_fd, target)
     observed = None if in_place else _directory_fd_path(directory_fd, directory_identity)
+    problem = None if in_place else _receipt_path_problem(path, target)
     moved = f"the receipts directory was moved from {directory}"
     if observed:
         moved += f" to {_shell_words([observed])}"
@@ -354,6 +364,8 @@ def _publication_failure(
                 f"by this command is no longer on disk.{restored_here}",
                 inspect,
             )
+        if problem:
+            return ReceiptWriteError(f"{problem[0]}; the receipt written into it was removed{restored}", problem[1])
         if observed:
             shown = _shell_words([observed])
             return ReceiptWriteError(
@@ -381,10 +393,10 @@ def _publication_failure(
 
 
 def _publish_receipt_through_directory(
-    path: Path, directory_fd: int, content: bytes, *, replaces: tuple[tuple[int, int, int], str] | None = None
+    path: Path, directory_fd: int, content: bytes, *, target: Path, replaces: tuple[tuple[int, int, int], str] | None = None
 ) -> None:
     """Publish ``content`` at ``path`` below ``directory_fd``; a receipt only ever appears there through an exclusive link."""
-    _verify_receipt_directory(path, directory_fd)
+    _verify_receipt_directory(path, directory_fd, target)
     stage = f".{path.name}.stage-{uuid.uuid4().hex}"
     try:
         descriptor = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
@@ -405,7 +417,7 @@ def _publish_receipt_through_directory(
                 backup = _set_aside_receipt(path, directory_fd, replaces)
             _link_receipt_exclusively(stage, path, directory_fd)
             published = True
-            _verify_receipt_directory(path, directory_fd)
+            _verify_receipt_directory(path, directory_fd, target)
             if _read_receipt_entry(path.name, directory_fd) != content:
                 raise PackageError("receipt changed while it was being written")
             if backup is not None and _holds_identity(_receipt_entry(backup, directory_fd), replaces[0]):
@@ -413,7 +425,7 @@ def _publish_receipt_through_directory(
         except (OSError, PackageError) as exc:
             _remove_receipt_entry(stage, directory_fd)
             raise _publication_failure(
-                path, directory_fd, descriptor, content, backup, published, exc, replaces[0] if replaces else None
+                path, directory_fd, descriptor, content, backup, published, exc, target, replaces[0] if replaces else None
             ) from exc
     finally:
         handle.close()
@@ -497,16 +509,20 @@ def _path_publication_failure(
             kept = None
     if not published and kept is None:
         return original
+    problem = _receipt_path_problem(path, target)
     if withdrawn and kept is None:
-        restored = "" if backup is None else " The previous receipt is back in place."
+        if problem:
+            put_back = ", and the previous receipt is back in place" if backup is not None else ""
+            return ReceiptWriteError(f"{problem[0]}; the receipt written by this command was removed{put_back}", problem[1])
+        put_back = " The previous receipt is back in place." if backup is not None else ""
         return ReceiptWriteError(
-            f"the receipt published at {receipt} could not be verified and the receipt written by this command was removed.{restored}",
+            f"the receipt published at {receipt} could not be verified and the receipt written by this command was removed.{put_back}",
             inspect,
         )
     observation = {
         "receipt": str(path),
         "expected_directory": str(path.parent),
-        "observed_directory": None if _receipt_path_problem(path, target) else str(path.parent),
+        "observed_directory": None if problem else str(path.parent),
         "directory_identity": _identity_payload(_path_identity(path.parent)),
         "record_name": path.name,
         "record_state": ("withdrawn" if withdrawn else "present" if present else "moved") if published else "absent",
@@ -571,6 +587,9 @@ def _publish_receipt_through_path(
                     f"the managed receipt cannot be published exclusively here: {exc}", "Resolve the cause, then run this command again"
                 ) from exc
             published = True
+            problem = _receipt_path_problem(path, target)
+            if problem:
+                raise ReceiptWriteError(*problem)
             if not _path_holds_content(path, content):
                 raise PackageError("receipt changed while it was being written")
             if backup is not None and _holds_identity(_path_identity(backup), replaces[0]):
@@ -618,7 +637,7 @@ def _write_receipt(
     try:
         if RECEIPT_SUPPORTS_DIR_FD:
             with azhou_runtime_state.private_directory_fd(target, ".azhou", "hub", "receipts") as directory_fd:
-                _publish_receipt_through_directory(leaf, directory_fd, content, replaces=replaces)
+                _publish_receipt_through_directory(leaf, directory_fd, content, target=target, replaces=replaces)
         elif os.name == "nt":
             _publish_receipt_behind_path_guard(path, leaf, target, content, replaces)
         else:
