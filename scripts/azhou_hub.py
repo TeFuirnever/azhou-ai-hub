@@ -3277,7 +3277,7 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    interpreter_error = _interpreter_error()
+    interpreter_error = None if argv[:1] == ["version"] else _interpreter_error()
     if interpreter_error:
         print(interpreter_error, file=sys.stderr)
         return 2

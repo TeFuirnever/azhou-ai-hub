@@ -3046,7 +3046,6 @@ class AzhouHubCliTest(unittest.TestCase):
                 ["install", "--component", "hub-skills", "--workspace", str(Path(directory))],
                 ["verify"],
                 ["info", "--json"],
-                ["version", "--json"],
             ):
                 with self.subTest(command=argv[0]):
                     stdout, stderr = io.StringIO(), io.StringIO()
@@ -3063,7 +3062,18 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertIn(f"Run this command again with a Python {newer[0]}.{newer[1]} or newer interpreter", stderr.getvalue())
             self.assertFalse(target.exists())
 
-    def test_cli_refuses_a_real_older_interpreter_at_the_entry(self) -> None:
+    def test_version_keeps_dispatching_on_an_interpreter_below_the_minimum(self) -> None:
+        newer = (sys.version_info.major, sys.version_info.minor + 1)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(azhou_hub, "MIN_PYTHON", newer):
+            self.assertTrue(azhou_hub._interpreter_error())
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                result = azhou_hub.main(["version", "--json"])
+        self.assertEqual(0, result, stderr.getvalue())
+        self.assertEqual("", stderr.getvalue())
+        self.assertEqual("azhou-ai-hub.version.v1", json.loads(stdout.getvalue())["schema_version"])
+
+    def _real_older_interpreter(self) -> str | None:
         def version(executable: str) -> tuple[int, int]:
             probe = subprocess.run(
                 [executable, "-c", "import sys; print(sys.version_info.major, sys.version_info.minor)"],
@@ -3072,7 +3082,7 @@ class AzhouHubCliTest(unittest.TestCase):
             return tuple(map(int, probe.stdout.split())) if probe.returncode == 0 else (99, 0)
 
         candidates = ["/usr/bin/python3", *(shutil.which(f"python3.{minor}") for minor in range(6, 11))]
-        older = next(
+        return next(
             (
                 candidate
                 for candidate in candidates
@@ -3080,6 +3090,9 @@ class AzhouHubCliTest(unittest.TestCase):
             ),
             None,
         )
+
+    def test_cli_refuses_a_real_older_interpreter_at_the_entry(self) -> None:
+        older = self._real_older_interpreter()
         if older is None:
             self.skipTest("no interpreter older than the required minimum is available")
         with tempfile.TemporaryDirectory() as directory:
@@ -3108,6 +3121,37 @@ class AzhouHubCliTest(unittest.TestCase):
                         failure,
                     )
             self.assertFalse(target.exists())
+
+    def test_version_json_on_a_real_older_interpreter_matches_the_current_one(self) -> None:
+        older = self._real_older_interpreter()
+        if older is None:
+            self.skipTest("no interpreter older than the required minimum is available")
+        script = str(azhou_hub.ROOT / "scripts/azhou_hub.py")
+        with tempfile.TemporaryDirectory() as directory:
+            reports = {}
+            for label, executable in (("older", older), ("current", sys.executable)):
+                with self.subTest(interpreter=label):
+                    out, err = Path(directory) / f"{label}.out", Path(directory) / f"{label}.err"
+                    with out.open("wb") as stdout, err.open("wb") as stderr:
+                        process = subprocess.run(
+                            [executable, "-B", script, "version", "--json"],
+                            cwd=directory, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=60, check=False,
+                        )
+                    self.assertEqual(0, process.returncode, err.read_text(encoding="utf-8"))
+                    self.assertEqual(b"", err.read_bytes())
+                    reports[label] = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual("azhou-ai-hub.version.v1", reports["older"]["schema_version"])
+            self.assertEqual(reports["current"], reports["older"])
+
+            shown, shown_err = Path(directory) / "text.out", Path(directory) / "text.err"
+            with shown.open("wb") as stdout, shown_err.open("wb") as stderr:
+                process = subprocess.run(
+                    [older, "-B", script, "version"],
+                    cwd=directory, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=60, check=False,
+                )
+            self.assertEqual(0, process.returncode, shown_err.read_text(encoding="utf-8"))
+            self.assertEqual(b"", shown_err.read_bytes())
+            self.assertIn(f"Commit: {reports['older']['commit']}", shown.read_text(encoding="utf-8"))
 
     def test_doctor_verify_reports_progress_on_stderr_and_keeps_stdout_as_json(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
