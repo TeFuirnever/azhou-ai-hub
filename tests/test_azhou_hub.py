@@ -4426,7 +4426,6 @@ class AzhouHubCliTest(unittest.TestCase):
                         )
 
                 self.assertTrue(unreadable)
-                self.assertEqual([], [path.name for path in receipt.parent.iterdir() if ".stage-" in path.name])
                 if readable_again:
                     self.assertIn(
                         "the receipt written by this command was removed. The previous receipt is back in place.", str(failed.exception),
@@ -4438,6 +4437,7 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertIn(f"could not be verified; the previous receipt could not be put back and is kept as {kept}", str(failed.exception))
                     self.assertEqual(written, receipt.read_bytes())
                     self.assertEqual(original, kept.read_bytes())
+                    self.assertEqual(sorted(["sample.json", kept.name]), sorted(path.name for path in receipt.parent.iterdir()))
 
     @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
     def test_publication_is_withdrawn_when_an_opened_directory_is_replaced_by_a_symlink_to_itself(self) -> None:
@@ -4526,6 +4526,106 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual([], list((moved / "receipts").iterdir()))
             self.assertIn(f"contains a symlink: {hub}; the receipt written by this command was removed", str(refused.exception))
             self.assertIn("remove any symlink and move any non-directory elsewhere", refused.exception.step)
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_update_refuses_when_the_entry_moved_aside_is_no_longer_the_previous_receipt(self) -> None:
+        step = "Stop concurrent changes and inspect the receipts directory manually; do not automatically delete or retry"
+        for take_the_path in (False, True):
+            with self.subTest(take_the_path=take_the_path), tempfile.TemporaryDirectory() as directory:
+                root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+                target, receipt = _target.resolve(), _receipt.resolve()
+                shutil.rmtree(target / "sample")
+                publish, swapped = azhou_hub._publish_exclusively, []
+
+                def move_then_swap(source, destination, *args, **kwargs):
+                    result = publish(source, destination, *args, **kwargs)
+                    if not swapped and source == receipt.name and str(destination).startswith(".sample.json.previous-"):
+                        swapped.append(destination)
+                        parent = kwargs["directory_fd"]
+                        os.unlink(destination, dir_fd=parent)
+                        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=parent)
+                        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                            handle.write("written by someone else\n")
+                        if take_the_path:
+                            receipt.write_text("another process owns this\n", encoding="utf-8")
+                    return result
+
+                with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=move_then_swap):
+                    result, payload = self._json_main(
+                        ["repair", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                    )
+
+                self.assertEqual(1, result, payload)
+                self.assertEqual(1, len(swapped))
+                self.assertIn(f"the receipt at {receipt} changed while the new one was being written", payload["error"])
+                self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                names = sorted(path.name for path in receipt.parent.iterdir())
+                if take_the_path:
+                    self.assertEqual("partial", payload["status"], payload)
+                    self.assertIn(
+                        f"the entry found in its place could not be put back and is kept as {receipt.parent / swapped[0]}",
+                        payload["error"],
+                    )
+                    self.assertIn(f"The rebuilt files were removed; nothing from this command remains on disk. {step}", payload["error"])
+                    self.assertEqual(step, payload["next_action"])
+                    self.assertEqual("displaced", payload["recovery"]["record_state"])
+                    self.assertEqual(swapped[0], payload["recovery"]["record_name"])
+                    self.assertNotIn("retained_receipt", payload["recovery"])
+                    self.assertEqual("another process owns this\n", receipt.read_text(encoding="utf-8"))
+                    self.assertEqual("written by someone else\n", (receipt.parent / swapped[0]).read_text(encoding="utf-8"))
+                    self.assertEqual(sorted(["sample.json", swapped[0]]), names)
+                else:
+                    self.assertEqual("rolled_back", payload["status"], payload)
+                    self.assertNotIn("recovery", payload)
+                    self.assertIn(
+                        "The rebuilt files were removed; nothing from this command remains on disk. Resolve the cause, then run "
+                        "this command again",
+                        payload["error"],
+                    )
+                    self.assertEqual("written by someone else\n", receipt.read_text(encoding="utf-8"))
+                    self.assertEqual(["sample.json"], names)
+
+    def test_path_publication_refuses_when_the_entry_moved_aside_is_no_longer_the_previous_receipt(self) -> None:
+        for take_the_path in (False, True):
+            with self.subTest(take_the_path=take_the_path), tempfile.TemporaryDirectory() as directory:
+                root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+                target, receipt = _target.resolve(), _receipt.resolve()
+                loaded = json.loads(receipt.read_text(encoding="utf-8"))
+                publish, swapped = azhou_hub._publish_exclusively, []
+
+                def move_then_swap(source, destination, *args, **kwargs):
+                    result = publish(source, destination, *args, **kwargs)
+                    if not swapped and Path(source) == receipt and ".previous-" in Path(destination).name:
+                        swapped.append(Path(destination))
+                        Path(destination).unlink()
+                        Path(destination).write_text("written by someone else\n", encoding="utf-8")
+                        if take_the_path:
+                            receipt.write_text("another process owns this\n", encoding="utf-8")
+                    return result
+
+                with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=move_then_swap):
+                    with self.assertRaises(azhou_hub.ReceiptWriteError) as refused:
+                        self._publish_through_path_guard(
+                            receipt, target, b'{"written by this command": true}\n',
+                            (azhou_hub._path_identity(receipt), loaded["integrity_digest"]),
+                        )
+
+                self.assertEqual(1, len(swapped))
+                self.assertIn(f"the receipt at {receipt} changed while the new one was being written", str(refused.exception))
+                names = sorted(path.name for path in receipt.parent.iterdir())
+                if take_the_path:
+                    self.assertIn(f"the entry found in its place could not be put back and is kept as {swapped[0]}", str(refused.exception))
+                    self.assertEqual(
+                        "Stop concurrent changes and inspect the receipts directory manually; do not automatically delete or retry",
+                        refused.exception.step,
+                    )
+                    self.assertEqual("another process owns this\n", receipt.read_text(encoding="utf-8"))
+                    self.assertEqual("written by someone else\n", swapped[0].read_text(encoding="utf-8"))
+                    self.assertEqual(sorted(["sample.json", swapped[0].name]), names)
+                else:
+                    self.assertEqual("Resolve the cause, then run this command again", refused.exception.step)
+                    self.assertEqual("written by someone else\n", receipt.read_text(encoding="utf-8"))
+                    self.assertEqual(["sample.json"], names)
 
 
 if __name__ == "__main__":
