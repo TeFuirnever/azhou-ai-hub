@@ -204,18 +204,17 @@ def _write_receipt(path: Path, receipt: dict[str, Any]) -> None:
         raise ReceiptWriteError(*problem)
     content = _receipt_bytes(receipt)
     shown = target / ".azhou" / "hub" / "receipts"
+    leaf = shown / path.name
     try:
-        directory = azhou_runtime_state.state_path(target, "hub", "receipts")
-        leaf = directory / path.name
         if RECEIPT_SUPPORTS_DIR_FD:
-            with azhou_runtime_state.private_directory_fd(directory, root=target) as directory_fd:
+            with azhou_runtime_state.private_directory_fd(target, ".azhou", "hub", "receipts") as directory_fd:
                 _publish_receipt_through_directory(leaf, directory_fd, content)
         elif os.name == "nt":
             from azhou_windows_path_guard import PathGuard
 
             with PathGuard() as guard:
-                azhou_runtime_state.ensure_private_directory(directory, root=target)
-                guard.hold(directory, directory=True)
+                azhou_runtime_state.ensure_private_directory(shown, root=target)
+                guard.hold(shown, directory=True)
                 problem = _receipt_path_problem(path, target)
                 if problem:
                     raise ReceiptWriteError(*problem)

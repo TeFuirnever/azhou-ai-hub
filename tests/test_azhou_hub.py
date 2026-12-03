@@ -3573,6 +3573,61 @@ class AzhouHubCliTest(unittest.TestCase):
                             )
                 self.assertTrue((target / "sample" / "SKILL.md").is_file())
 
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_receipt_directory_is_reached_through_its_own_components_never_a_resolved_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _target = self._fixture_repo(directory)
+            target = _target.resolve()
+            target.mkdir()
+            receipts = target / ".azhou" / "hub" / "receipts"
+            unrelated = target / "unrelated"
+            unrelated.mkdir()
+            (unrelated / "keep.txt").write_text("keep\n", encoding="utf-8")
+            unrelated.chmod(0o755)
+            armed, swapped = [], []
+            path_problem, resolve, open_ = azhou_hub._receipt_path_problem, Path.resolve, os.open
+
+            def plant_symlink() -> None:
+                receipts.parent.mkdir(parents=True, exist_ok=True)
+                if receipts.is_symlink() or receipts.exists():
+                    receipts.rename(target / "moved-receipts")
+                receipts.symlink_to(unrelated, target_is_directory=True)
+
+            def check_then_arm(*args, **kwargs):
+                problem = path_problem(*args, **kwargs)
+                if (target / "sample").exists():
+                    armed.append(True)
+                return problem
+
+            def resolve_receipts_through_a_planted_symlink(self: Path, *args, **kwargs):
+                if armed and not swapped and self == receipts and (target / "sample").exists():
+                    swapped.append("resolved")
+                    plant_symlink()
+                return resolve(self, *args, **kwargs)
+
+            def open_receipts_after_a_planted_symlink(name, *args, **kwargs):
+                if armed and not swapped and name == "receipts" and kwargs.get("dir_fd") is not None:
+                    swapped.append("opened")
+                    plant_symlink()
+                return open_(name, *args, **kwargs)
+
+            with mock.patch.object(azhou_hub, "_receipt_path_problem", side_effect=check_then_arm), \
+                    mock.patch.object(Path, "resolve", autospec=True, side_effect=resolve_receipts_through_a_planted_symlink), \
+                    mock.patch.object(os, "open", side_effect=open_receipts_after_a_planted_symlink):
+                result, payload = self._json_main(
+                    ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                    root=root,
+                )
+
+            self.assertEqual(1, result, payload)
+            self.assertEqual("rolled_back", payload["status"], payload)
+            self.assertEqual(1, len(swapped))
+            self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+            self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode), unrelated)
+            self.assertEqual(["keep.txt"], sorted(path.name for path in unrelated.iterdir()))
+            self.assertIn("symlink", payload["error"])
+            self.assertIn("then run this command again", payload["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

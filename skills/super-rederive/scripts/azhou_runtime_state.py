@@ -71,6 +71,8 @@ def _contained_path(root: Path, parts: Iterable[str]) -> Path:
         resolved.relative_to(root)
     except ValueError as exc:
         raise StateError(f"runtime-state path escapes authorized root: {candidate}") from exc
+    if os.name != "nt" and resolved != candidate:
+        raise StateError(f"runtime-state path changed while it was being resolved: {candidate}")
     return resolved
 
 
@@ -153,12 +155,11 @@ def _secured_directory_chain(canonical_root: Path, parts: tuple[str, ...]) -> It
 
 
 @contextmanager
-def private_directory_fd(path: Path | str, *, root: Path | str) -> Iterator[int]:
-    """Yield the open descriptor of a contained directory tree with user-only permissions."""
+def private_directory_fd(root: Path | str, *parts: str | Path) -> Iterator[int]:
+    """Yield the open descriptor of ``parts`` below ``root``, each component opened without following symlinks."""
     if not DIR_FD_SUPPORTED:
         raise StateError("private directory descriptors are unavailable on this platform")
-    canonical_root = _canonical_root(root)
-    with _secured_directory_chain(canonical_root, _private_directory_parts(path, canonical_root)[1]) as fd:
+    with _secured_directory_chain(_canonical_root(root), _relative_parts(*parts)) as fd:
         yield fd
 
 

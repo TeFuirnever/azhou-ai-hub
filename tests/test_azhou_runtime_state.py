@@ -248,15 +248,40 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             receipts = root / ".azhou" / "hub" / "receipts"
             receipts.mkdir(parents=True)
             root.chmod(0o755)
-            with azhou_runtime_state.private_directory_fd(receipts, root=root) as descriptor:
+            with azhou_runtime_state.private_directory_fd(root, ".azhou", "hub", "receipts") as descriptor:
                 self.assertEqual(receipts.stat().st_ino, os.fstat(descriptor).st_ino)
                 os.mkdir("written-through-the-descriptor", mode=0o700, dir_fd=descriptor)
             for private_dir in (root / ".azhou", root / ".azhou" / "hub", receipts):
                 self.assertEqual(0o700, stat.S_IMODE(private_dir.stat().st_mode), private_dir)
             self.assertEqual(0o755, stat.S_IMODE(root.stat().st_mode))
             self.assertTrue((receipts / "written-through-the-descriptor").is_dir())
-            with azhou_runtime_state.private_directory_fd(receipts, root=root) as reopened:
+            with azhou_runtime_state.private_directory_fd(root, ".azhou", "hub", "receipts") as reopened:
                 self.assertEqual(1, len(os.listdir(reopened)))
+
+    @unittest.skipIf(os.name == "nt", "POSIX path resolution is purely textual")
+    def test_state_path_refuses_a_component_swapped_for_a_symlink_between_check_and_resolution(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            unrelated = root / "unrelated"
+            unrelated.mkdir()
+            (unrelated / "keep.txt").write_text("keep\n", encoding="utf-8")
+            unrelated.chmod(0o755)
+            receipts = root / ".azhou" / "hub" / "receipts"
+            receipts.mkdir(parents=True)
+            receipts.rename(root / "moved-receipts")
+            receipts.symlink_to(unrelated, target_is_directory=True)
+            is_symlink = Path.is_symlink
+
+            def unchecked_for_receipts(path: Path) -> bool:
+                return False if path == receipts else is_symlink(path)
+
+            with mock.patch.object(Path, "is_symlink", autospec=True, side_effect=unchecked_for_receipts):
+                with self.assertRaises(azhou_runtime_state.StateError) as refused:
+                    azhou_runtime_state.state_path(root, "hub", "receipts")
+
+            self.assertIn("changed while it was being resolved", str(refused.exception))
+            self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
+            self.assertEqual(["keep.txt"], sorted(path.name for path in unrelated.iterdir()))
 
 
 if __name__ == "__main__":
