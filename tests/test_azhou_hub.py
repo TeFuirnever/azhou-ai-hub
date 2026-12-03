@@ -716,7 +716,8 @@ class AzhouHubCliTest(unittest.TestCase):
                 path = root / relevant
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(script if relevant == "scripts/verify.py" else "", encoding="utf-8")
-            return self._json_main(["doctor", "--verify", "--json"], root=root)
+            with redirect_stderr(io.StringIO()):
+                return self._json_main(["doctor", "--verify", "--json"], root=root)
 
     def test_doctor_verification_status_controls_exit_health(self) -> None:
         for child_exit, message, expected in (
@@ -2958,6 +2959,124 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertIn(f"destination symlink resolves to {elsewhere.resolve()}", details)
             self.assertIn("remove that symlink after confirming nothing depends on it, then run this command again", details)
             self.assertTrue(installed.is_symlink())
+
+    def test_cli_refuses_an_older_interpreter_before_any_command_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "installed"
+            newer = (sys.version_info.major, sys.version_info.minor + 1)
+            for argv in (
+                ["setup", "--skill", "super-azhou-info", "--target", str(target), "--apply", "--json"],
+                ["install", "--component", "hub-skills", "--workspace", str(Path(directory))],
+                ["verify"],
+                ["info", "--json"],
+                ["version", "--json"],
+            ):
+                with self.subTest(command=argv[0]):
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with mock.patch.object(azhou_hub, "MIN_PYTHON", newer), redirect_stdout(stdout), redirect_stderr(stderr):
+                        result = azhou_hub.main(argv)
+                    self.assertEqual(2, result)
+                    self.assertEqual("", stdout.getvalue())
+                    self.assertEqual(1, len(stderr.getvalue().splitlines()))
+                    self.assertIn("Nothing was changed", stderr.getvalue())
+                    self.assertIn(f"requires {newer[0]}.{newer[1]}+", stderr.getvalue())
+                    self.assertIn(f"Run the same command again with a Python {newer[0]}.{newer[1]} or newer interpreter", stderr.getvalue())
+            self.assertFalse(target.exists())
+
+    def test_cli_refuses_a_real_older_interpreter_at_the_entry(self) -> None:
+        def version(executable: str) -> tuple[int, int]:
+            probe = subprocess.run(
+                [executable, "-c", "import sys; print(sys.version_info.major, sys.version_info.minor)"],
+                capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
+            )
+            return tuple(map(int, probe.stdout.split())) if probe.returncode == 0 else (99, 0)
+
+        candidates = ["/usr/bin/python3", *(shutil.which(f"python3.{minor}") for minor in range(6, 11))]
+        older = next(
+            (
+                candidate
+                for candidate in candidates
+                if candidate and Path(candidate).is_file() and version(candidate) < azhou_hub.MIN_PYTHON
+            ),
+            None,
+        )
+        if older is None:
+            self.skipTest("no interpreter older than the required minimum is available")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "installed"
+            for argv in (
+                ["setup", "--skill", "super-azhou-info", "--target", str(target), "--apply", "--json"],
+                ["install", "--component", "hub-skills", "--workspace", str(Path(directory))],
+                ["verify"],
+                ["info"],
+            ):
+                with self.subTest(command=argv[0], interpreter=older):
+                    process = subprocess.run(
+                        [older, "-B", str(azhou_hub.ROOT / "scripts/azhou_hub.py"), *argv],
+                        cwd=directory, capture_output=True, text=True, encoding="utf-8", timeout=60, check=False,
+                    )
+                    self.assertEqual(2, process.returncode, process.stdout + process.stderr)
+                    self.assertEqual("", process.stdout)
+                    self.assertNotIn("Traceback", process.stderr)
+                    self.assertEqual(1, len(process.stderr.strip().splitlines()))
+                    self.assertIn(f"requires {azhou_hub.MIN_PYTHON[0]}.{azhou_hub.MIN_PYTHON[1]}+", process.stderr)
+                    self.assertIn(
+                        f"Run the same command again with a Python {azhou_hub.MIN_PYTHON[0]}.{azhou_hub.MIN_PYTHON[1]} or newer interpreter",
+                        process.stderr,
+                    )
+            self.assertFalse(target.exists())
+
+    def test_doctor_verify_reports_progress_on_stderr_and_keeps_stdout_as_json(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relevant in ("README.md", "docs/skill-standard.md", "scripts/verify.py"):
+                path = root / relevant
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(
+                    "print('verification passed', flush=True)\n" if relevant == "scripts/verify.py" else "", encoding="utf-8",
+                )
+            run_doctor, progress = azhou_hub.run_doctor, {}
+
+            def run_doctor_after_progress(**kwargs):
+                progress["stderr"] = stderr.getvalue()
+                return run_doctor(**kwargs)
+
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch.object(azhou_hub, "run_doctor", side_effect=run_doctor_after_progress), \
+                    redirect_stdout(stdout), redirect_stderr(stderr):
+                result = azhou_hub.main(["doctor", "--verify", "--json"], root=root)
+
+            self.assertEqual(0, result, stdout.getvalue() + stderr.getvalue())
+            self.assertEqual(stderr.getvalue(), progress["stderr"])
+            self.assertEqual(1, len(stderr.getvalue().splitlines()))
+            self.assertIn("Running the complete repository verification gate", stderr.getvalue())
+            self.assertIn(f"times out after {azhou_hub.DOCTOR_VERIFY_TIMEOUT_SECONDS}s", stderr.getvalue())
+            payload = json.loads(stdout.getvalue())
+            self.assertTrue(payload["valid"], payload)
+            self.assertEqual("pass", next(c for c in payload["checks"] if c["name"] == "repository_verification")["status"])
+
+            plain, plain_err = io.StringIO(), io.StringIO()
+            with redirect_stdout(plain), redirect_stderr(plain_err):
+                result = azhou_hub.main(["doctor", "--verify"], root=root)
+
+            self.assertEqual(0, result)
+            self.assertEqual(f"Azhou AI Hub doctor: {payload['status']}", plain.getvalue().splitlines()[0])
+            self.assertEqual(stderr.getvalue(), plain_err.getvalue())
+            self.assertNotIn("Running the complete", plain.getvalue())
+
+    def test_info_builds_the_verification_command_from_the_running_interpreter(self) -> None:
+        stream = io.StringIO()
+        with redirect_stdout(stream):
+            self.assertEqual(0, azhou_hub.main(["info", "--json"]))
+        command = json.loads(stream.getvalue())["verification_command"]
+        self.assertNotEqual("python3 scripts/verify.py", command)
+        self.assertTrue(command.startswith(sys.executable), command)
+        if os.name != "nt":
+            self.assertEqual([sys.executable, "scripts/verify.py"], shlex.split(command))
+        text = io.StringIO()
+        with redirect_stdout(text):
+            self.assertEqual(0, azhou_hub.main(["info"]))
+        self.assertIn(f"Verify: {command}", text.getvalue())
 
 
 if __name__ == "__main__":

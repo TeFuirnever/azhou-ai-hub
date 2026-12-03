@@ -618,6 +618,21 @@ def revision_info(root: Path = ROOT) -> dict[str, Any]:
     }
 
 
+def _python_version_details() -> str:
+    version = ".".join(str(part) for part in sys.version_info[:3])
+    return f"{version}; requires {'.'.join(str(part) for part in MIN_PYTHON)}+"
+
+
+def _interpreter_error() -> str | None:
+    if sys.version_info >= MIN_PYTHON:
+        return None
+    required = ".".join(str(part) for part in MIN_PYTHON)
+    return (
+        f"azhou-ai-hub: python {_python_version_details()}. Nothing was changed. "
+        f"Run the same command again with a Python {required} or newer interpreter"
+    )
+
+
 def info_payload(root: Path = ROOT) -> dict[str, Any]:
     return {
         "schema_version": "azhou-ai-hub.info.v1",
@@ -634,7 +649,7 @@ def info_payload(root: Path = ROOT) -> dict[str, Any]:
         "integration_entry": "python scripts/azhou_hub.py integrations list --json",
         "primary_commands": COMMANDS,
         "commands": COMMANDS,
-        "verification_command": "python3 scripts/verify.py",
+        "verification_command": _shell_command([sys.executable, "scripts/verify.py"]),
         "support_matrix": "docs/support-matrix.md",
         "runtime_state": {
             "root": ".azhou",
@@ -2115,13 +2130,7 @@ def run_doctor(
     )
 
     python_ok = sys.version_info >= MIN_PYTHON
-    checks.append(
-        _check(
-            "python",
-            "pass" if python_ok else "fail",
-            f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}; requires {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+",
-        )
-    )
+    checks.append(_check("python", "pass" if python_ok else "fail", _python_version_details()))
     if not (root / ".git").exists():
         checks.append(_check("git_metadata", "warn", "Git metadata unavailable; revision cannot be proven"))
     else:
@@ -2286,6 +2295,14 @@ def _print_doctor(payload: dict[str, Any]) -> None:
         print(f"[{check['status'].upper()}] {check['name']}: {check['details']}")
 
 
+def _shell_command(command: list[str]) -> str:
+    if os.name == "nt":
+        return "& " + " ".join(
+            "'" + re.sub(r"['‘’‚‛]", lambda quote: quote[0] * 2, part) + "'" for part in command
+        )
+    return shlex.join(command)
+
+
 def _setup_apply_command(root: Path, args: argparse.Namespace, plan_id: str) -> str:
     command = [sys.executable, str(root / "scripts/azhou_hub.py"), "setup",
                "--target", str(args.target), "--mode", args.mode]
@@ -2294,11 +2311,7 @@ def _setup_apply_command(root: Path, args: argparse.Namespace, plan_id: str) -> 
     if args.managed:
         command.extend(("--managed", "--receipt", str(args.receipt)))
     command.extend(("--apply", "--plan-id", plan_id))
-    if os.name == "nt":
-        return "& " + " ".join(
-            "'" + re.sub(r"['‘’‚‛]", lambda quote: quote[0] * 2, part) + "'" for part in command
-        )
-    return shlex.join(command)
+    return _shell_command(command)
 
 
 def _print_setup(payload: dict[str, Any], apply_command: str | None = None) -> None:
@@ -2726,6 +2739,10 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    interpreter_error = _interpreter_error()
+    if interpreter_error:
+        print(interpreter_error, file=sys.stderr)
+        return 2
     if argv and argv[0] == "integrations":
         try:
             from . import azhou_integrations
@@ -2763,6 +2780,12 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
         return 0
 
     if args.command == "doctor":
+        if args.verify:
+            print(
+                "Running the complete repository verification gate; the report follows when it finishes "
+                f"(times out after {DOCTOR_VERIFY_TIMEOUT_SECONDS}s).",
+                file=sys.stderr,
+            )
         payload = run_doctor(
             root=root,
             target=args.target,
