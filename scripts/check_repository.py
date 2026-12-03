@@ -1143,6 +1143,7 @@ def _is_non_invoking_orchestrator_mention(clause: str, match_start: int, match_e
     if (
         STANDALONE_SUBJECT_PREFIX_PATTERN.fullmatch(prefix)
         and NON_INVOKING_SUFFIX_BOUNDARY_PATTERN.match(suffix)
+        and not CONDITIONAL_EXCEPTION_SUFFIX_PATTERN.search(suffix)
     ):
         return True
     return False

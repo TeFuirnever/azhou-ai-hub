@@ -1511,6 +1511,12 @@ class InvocationCompositionLawTest(unittest.TestCase):
                 "model-invoked discipline",
                 "如果不调用 super-eli5 就无法继续。\n",
             )
+            self._write_skill(
+                root,
+                "skills/super-grill-me/SKILL.md",
+                "model-invoked discipline",
+                "super-eli5 is out of scope unless the user asks, in which case invoke it.\n",
+            )
             errors = check_invocation_composition_law(root)
             self.assertEqual(
                 [
@@ -1518,6 +1524,7 @@ class InvocationCompositionLawTest(unittest.TestCase):
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-grill-me/SKILL.md: super-eli5",
                 ],
                 errors,
             )
