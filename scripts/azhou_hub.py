@@ -1307,7 +1307,11 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
             for row in skill_plan["skills"]:
                 print(f"  {row['name']}: {row['status']}. {row['details']}")
             if skill_plan["status"] != "dry_run":
-                raise PackageError(skill_plan.get("error", "resolve the skill conflicts shown above"))
+                raise PackageError(
+                    skill_plan.get("error")
+                    or "the project skill directory plan has conflicts, so no skill was installed; resolve each "
+                    "conflicting skill row, then run this command again"
+                )
             copies_needed = any(row["status"] == "planned" for row in skill_plan["skills"])
         if "pstack" in selected:
             import integration_pstack
@@ -1358,6 +1362,7 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
             print(f"Open a new {host} in the project to use the installed skills.")
         return 0
     except (PackageError, integration_common.IntegrationError, OSError, UnicodeError) as exc:
+        sys.stdout.flush()
         print(f"Install blocked: {exc}", file=sys.stderr)
         if completed_skills:
             print("Project skills were installed. Resolve the pstack error and rerun the same selection.", file=sys.stderr)

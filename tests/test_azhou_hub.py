@@ -3376,6 +3376,44 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertIn(f"contains an unsupported entry: {archived}", self._receipt_row(report)["details"])
             self.assertTrue((archived / "sample.json").is_file())
 
+    def test_install_lists_conflicts_before_the_block_notice_and_names_its_own_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _plain = self._fixture_repo(directory)
+            workspace = Path(directory) / "workspace"
+            target = (workspace / ".agents" / "skills").resolve()
+            target.mkdir(parents=True)
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            result, installed = self._json_main(
+                ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                root=root,
+            )
+            self.assertEqual(0, result, installed)
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            receipt_bytes = receipt.read_bytes()
+
+            with tempfile.TemporaryFile("w+", encoding="utf-8") as merged:
+                with os.fdopen(os.dup(merged.fileno()), "w", encoding="utf-8") as buffered_stdout, \
+                        os.fdopen(os.dup(merged.fileno()), "w", encoding="utf-8", buffering=1) as unbuffered_stderr:
+                    with redirect_stdout(buffered_stdout), redirect_stderr(unbuffered_stderr):
+                        result = azhou_hub.main(
+                            ["install", "--component", "hub-skills", "--workspace", str(workspace), "--dry-run"], root=root,
+                        )
+                merged.seek(0)
+                output = merged.read()
+
+            self.assertEqual(1, result, output)
+            lines = output.splitlines()
+            conflict = next(index for index, line in enumerate(lines) if line.startswith("  sample: conflict. "))
+            blocked = next(index for index, line in enumerate(lines) if line.startswith("Install blocked: "))
+            self.assertLess(conflict, blocked, lines)
+            self.assertIn("then run this command again", lines[conflict])
+            self.assertNotIn("then run setup again", output)
+            self.assertIn("no skill was installed", lines[blocked])
+            self.assertEqual(receipt_bytes, receipt.read_bytes())
+            self.assertEqual([".azhou"], sorted(path.name for path in target.iterdir()))
 
     @unittest.skipUnless(shutil.which("git"), "git is unavailable")
     def test_an_uninstalled_receipt_with_a_moved_on_checkout_points_at_archiving(self) -> None:
