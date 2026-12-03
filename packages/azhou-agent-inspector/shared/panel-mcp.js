@@ -27,8 +27,9 @@
     });
 
     async function initializeMcp(appInfo) {
-      await rpc("ui/initialize", {
+      const result = await rpc("ui/initialize", {
         appInfo, protocolVersion: "2026-01-26", appCapabilities: {},
       });
       parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+      return result;
     }

@@ -15,26 +15,56 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
 <script>
   const frame = document.createElement('iframe');
   const idle = document.createElement('iframe');
+  const bindable = document.createElement('iframe');
   const theme = new URLSearchParams(location.search).get('theme') || 'light';
   frame.addEventListener('load', () => { frame.contentDocument.documentElement.style.colorScheme = theme; });
+  bindable.addEventListener('load', () => { bindable.contentDocument.documentElement.style.colorScheme = theme; });
   frame.width = '320'; frame.height = '480'; frame.src = '/panel'; document.body.append(frame);
   idle.src = '/panel'; idle.hidden = true; document.body.append(idle);
+  bindable.width = '320'; bindable.height = '480'; bindable.src = '/panel'; document.body.append(bindable);
   const send = value => frame.contentWindow.postMessage({jsonrpc:'2.0', ...value}, '*');
+  const sendBindable = value => bindable.contentWindow.postMessage({jsonrpc:'2.0', ...value}, '*');
   let token = 'a'.repeat(43);
+  const bindToken = 'c'.repeat(43);
   let unexpectedCalls = 0;
   let refreshId;
   let respond = 'complete';
+  let bindAttempts = 0;
+  const bindMessages = [];
   const versions = new Map();
   window.addEventListener('message', event => {
     const {method, id, params} = event.data || {};
-    if (method && (event.source === frame.contentWindow || event.source === idle.contentWindow) &&
+    const fromKnown = event.source === frame.contentWindow ||
+      event.source === idle.contentWindow ||
+      event.source === bindable.contentWindow;
+    if (method && fromKnown &&
         method !== 'ui/initialize' && method !== 'ui/notifications/initialized' &&
-        !(event.source === frame.contentWindow && method === 'tools/call')) unexpectedCalls++;
-    if (method === 'ui/initialize' && (event.source === frame.contentWindow || event.source === idle.contentWindow)) {
+        !(event.source === frame.contentWindow && method === 'tools/call') &&
+        !(event.source === bindable.contentWindow && (method === 'ui/message' || method === 'tools/call'))) {
+      unexpectedCalls++;
+    }
+    if (method === 'ui/initialize' && fromKnown) {
       versions.set(event.source, params?.appInfo?.version);
     }
     if (event.source === idle.contentWindow && method === 'ui/initialize') {
       idle.contentWindow.postMessage({jsonrpc:'2.0', id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}}, '*');
+    }
+    if (event.source === bindable.contentWindow) {
+      if (method === 'ui/initialize') {
+        sendBindable({id, result:{protocolVersion:'2026-01-26', hostCapabilities:{message:{}}}});
+      }
+      if (method === 'ui/message') {
+        bindAttempts++;
+        bindMessages.push(params);
+        if (bindAttempts === 1) sendBindable({id, result:{isError:true}});
+        else sendBindable({id, result:{}});
+      }
+      if (method === 'tools/call') {
+        if (params?.name !== 'refresh_session' || params?.arguments?.token !== bindToken) {
+          throw Error('bindable refresh binding');
+        }
+        sendBindable({id, result:{structuredContent:{state:'complete', durationMs:1500}}});
+      }
     }
     if (event.source !== frame.contentWindow) return;
     if (method === 'ui/initialize') send({id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}});
@@ -58,16 +88,41 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   }
   async function run() {
     const element = selector => frame.contentDocument?.querySelector(selector);
+    const bindElement = selector => bindable.contentDocument?.querySelector(selector);
     const metric = key => element('[data-metric=' + key + ']');
     const details = () => element('#performance').parentElement;
-    const instruction = '从当前对话请求「打开阿舟 Agent 工作台」后即可刷新。';
+    const instruction = '在当前对话输入 /azhou-workbench 或请求「打开阿舟 Agent 工作台」后即可刷新。';
     await wait(() => idle.contentDocument?.querySelector('#state')?.textContent === instruction &&
       !idle.contentDocument.querySelector('#refresh').hidden, 'manual sidebar initial instructions');
+    if (!idle.contentDocument.querySelector('#bind-session').hidden) {
+      throw Error('bind button shown without message capability');
+    }
     const idleRefresh = idle.contentDocument.querySelector('#refresh');
     idleRefresh.click();
     if (!idleRefresh.disabled || unexpectedCalls) throw Error('unbound manual sidebar sent a request');
+    await wait(() => bindElement('#bind-session') && !bindElement('#bind-session').hidden &&
+      !bindElement('#bind-session').disabled, 'bindable sidebar missing bind button');
+    if (bindMessages.length !== 0) throw Error('ui/message sent automatically before user click');
+    const bindBody = bindElement('body').getBoundingClientRect();
+    if (bindBody.right > 320 || bindBody.left < 0) throw Error('bindable narrow panel overflow');
+    bindElement('#bind-session').click();
+    await wait(() => bindElement('#feedback')?.textContent === '发送绑定请求失败，请在对话中输入 /azhou-workbench。' &&
+      !bindElement('#bind-session').disabled && !bindElement('#bind-session').hidden, 'bind failure did not recover');
+    if (!bindElement('#refresh').disabled) throw Error('bind failure enabled refresh');
+    bindElement('#bind-session').click();
+    await wait(() => bindAttempts === 2 &&
+      bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'bind message ack');
+    const sent = bindMessages[1];
+    if (sent?.role !== 'user' || !Array.isArray(sent?.content) ||
+        sent.content[0]?.type !== 'text' || !sent.content[0]?.text?.includes('/azhou-workbench')) {
+      throw Error('invalid ui/message payload');
+    }
+    sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
+    await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound sidebar state');
+    bindElement('#refresh').click();
+    await wait(() => bindElement('[data-metric=durationMs]')?.textContent === '1.5 秒', 'bindable refresh completed timing');
     await wait(() => element('#state')?.textContent === '本轮进行中，完成后可刷新。', 'running state');
-    if (versions.size !== 2 || [...versions.values()].some(version => version !== ${JSON.stringify(manifest.version)})) {
+    if (versions.size !== 3 || [...versions.values()].some(version => version !== ${JSON.stringify(manifest.version)})) {
       throw Error('Antigravity handshake versions did not match the native manifest');
     }
     if (element('#snapshot').hidden !== true) throw Error('running leaked a timing');
@@ -135,8 +190,10 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
 </script>`;
 const standalone = panel.replace('</body>', `<output id="result" data-result="pending"></output>
 <script>
-  const openedInHost = document.querySelector('#state').textContent.includes('请在 Antigravity 当前对话中请求');
-  const privatePanel = document.querySelector('#snapshot').hidden && document.querySelector('#refresh').hidden;
+  const openedInHost = document.querySelector('#state').textContent.includes('/azhou-workbench');
+  const privatePanel = document.querySelector('#snapshot').hidden &&
+    document.querySelector('#refresh').hidden &&
+    document.querySelector('#bind-session').hidden;
   document.querySelector('#result').dataset.result = openedInHost && privatePanel ? 'pass' : 'fail';
 </script></body>`);
 const server = createServer((request, response) => {

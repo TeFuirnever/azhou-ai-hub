@@ -4,8 +4,8 @@ Azhou AI Hub 的会话性能面板。Codex 和 ZCode 的插件 ID 是 `azhou-age
 
 | 宿主 | 安装 | 使用 |
 |---|---|---|
-| Codex Desktop | `codex plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `codex plugin add azhou-agent-inspector@azhou-agent-tools` | 在会话中调用阿舟 Agent 工作台读取统计。若回复中出现可展开的面板卡片，可从卡片打开侧栏。需要 Python 3 和本地 rollout 记录。 |
-| ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 点击输入框底部的生成速率可打开会话面板，再用「会话仪表盘」查看历史统计。辅助命令包括 `/tps`。需要 Node.js。 |
+| Codex Desktop | `codex plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `codex plugin add azhou-agent-inspector@azhou-agent-tools` | 在会话中调用 `azhou-workbench` skill 或直接请求阿舟 Agent 工作台读取统计。若回复中出现可展开的面板卡片，可从卡片打开侧栏。需要 Python 3 和本地 rollout 记录。 |
+| ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 点击输入框底部的生成速率可打开会话面板，再用「会话仪表盘」查看历史统计；也可通过 `azhou-workbench` skill 或 `/tps`、`/dashboard` 等辅助命令查看。需要 Node.js。 |
 
 Antigravity 的实验性插件入口位于 `plugins/antigravity/`。计时 Hook 从首次模型调用计到本轮空闲结束，涵盖工具等待。计时 Hook 默认开启。启用独立的 Token 用量 Hook 后，工作台才会在每次模型调用结束时临时读取当前会话记录，提取输入、缓存和输出 Token 数。工作台只保存状态和指标。输出数可能包含思考。「模型调用均速」使用模型调用耗时计算，包含思考和等待。记录不可读、不完整、超过 8 MiB 或会话无法确定时，Token 和速率留空。会话或工作区不匹配、事件重叠或计时异常时，耗时也留空。费用和 Context 占用暂时不可用。
 
@@ -18,7 +18,7 @@ agy plugin validate --strict plugins/antigravity
 agy plugin install plugins/antigravity
 ```
 
-在 Antigravity 的 Customizations → Installed → 阿舟 Agent 工作台 → Hooks 中，可关闭计时组 `azhou-workbench-timing`。如需统计 Token，请保持计时组开启，并启用默认关闭的 `azhou-workbench-token-usage`。在 Antigravity 的侧栏插件菜单手动打开时，工作台可能没有当前对话的绑定。若面板提示未绑定或刷新凭据已失效，在当前对话输入「打开阿舟 Agent 工作台」。工具结果会更新侧栏并启用「刷新」。回合结束后点「刷新」查看本轮指标。宿主要求确认 MCP 访问时，请按提示处理。更新后如果仍出现旧面板，可在 Customizations → Installed → 阿舟 Agent 工作台 → MCP 的 workbench 菜单中使用 Restart。2026-12-02 在现有 macOS 用户配置中实测了早期 0.12.14 修订版的调用、刷新及会话切换。 [Antigravity 侧栏入口文档](https://antigravity.google/docs/mcp-apps#entrypoints) · [版本验收记录](../../docs/support-matrix.md#azhou-agent-workbench)
+在 Antigravity 的 Customizations → Installed → 阿舟 Agent 工作台 → Hooks 中，可关闭计时组 `azhou-workbench-timing`。如需统计 Token，请保持计时组开启，并启用默认关闭的 `azhou-workbench-token-usage`。在 Antigravity 的侧栏插件菜单手动打开时，工作台可能没有当前对话的绑定。若宿主向手动打开的侧栏提供 MCP Apps `message` 能力，未绑定面板会显示「绑定当前会话」按钮；否则请在当前对话输入 `/azhou-workbench` 或请求「打开阿舟 Agent 工作台」（也可以直接用 `/azhou-workbench` 作为输入框快捷入口）。工具结果会更新侧栏并启用「刷新」。回合结束后点「刷新」查看本轮指标。宿主要求确认 MCP 访问时，请按提示处理。更新后如果仍出现旧面板，可在 Customizations → Installed → 阿舟 Agent 工作台 → MCP 的 workbench 菜单中使用 Restart。2026-12-02 在现有 macOS 用户配置中实测了早期 0.12.14 修订版的调用、刷新及会话切换。 [Antigravity 侧栏入口文档](https://antigravity.google/docs/mcp-apps#entrypoints) · [版本验收记录](../../docs/support-matrix.md#azhou-agent-workbench)
 
 3.0.0 的 Codex、ZCode 和实验性 Antigravity 会话面板使用同一份模板和计算公式。主指标区显示整轮耗时和输出吞吐，吞吐按整轮耗时计算，包含工具等待。Codex 采用宿主记录的轮次耗时，ZCode 需要已核对的提交到 Stop 计时，Antigravity 的计时范围见上文。展开「性能详情」可查看宿主提供的首字延迟、速率、Token、缓存或 Context。缺少测量值时，主指标显示 `—`，对应详情项省略。
 

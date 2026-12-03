@@ -49,6 +49,17 @@ class AntigravityPluginDefaultsTest(unittest.TestCase):
         self.assertIs(usage["enabled"], False)
         self.assertEqual({"PostInvocation"}, set(usage) - {"enabled"})
 
+    def test_plugin_ships_azhou_workbench_slash_skill(self):
+        skill = (PLUGIN / "skills" / "azhou-workbench" / "SKILL.md").read_text("utf8")
+        lines = skill.splitlines()
+        self.assertEqual("---", lines[0])
+        end = lines.index("---", 1)
+        frontmatter = "\n".join(lines[1:end])
+        self.assertRegex(frontmatter, r"(?m)^name:\s*azhou-workbench\s*$")
+        self.assertRegex(frontmatter, r"(?m)^description:\s*\S+")
+        body = "\n".join(lines[end + 1:])
+        self.assertIn("session_performance", body)
+
 
 @unittest.skipUnless(os.name == "posix" and metrics.fcntl is not None, "requires POSIX state locking")
 class AntigravityTimingTest(unittest.TestCase):
