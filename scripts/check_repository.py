@@ -1050,6 +1050,49 @@ SETUP_VERIFY_PATTERN = re.compile(
     r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
 )
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
+CLAUSE_SPLIT_PATTERN = re.compile(r"(?:[;；。]|\.(?=\s|$))")
+NON_INVOKING_PROHIBITION_PATTERN = re.compile(
+    r"(?i)(?:\b(?:do\s+not|don't|never|must\s+not|cannot|can't|not\s+to|without|avoid|"
+    r"forbid(?:s|den)?|prohibit(?:s|ed)?|refuse(?:s|d)?\s+to)\s+(?:directly\s+|ever\s+)?"
+    r"(?:invoke|invoking|call|calling|run|running|chain(?:ing)?(?:\s+into)?|trigger|triggering|"
+    r"delegate(?:ing)?(?:\s+to)?|use|using|load|loading|activate|activating|hand\s+off\s+to)\b|"
+    r"(?:不得|不要|不可|不应|禁止|不|切勿|避免|拒绝)\s*(?:直接)?(?:调用|触发|链入|委派|运行|执行|启用|转交))"
+)
+POSITIVE_INVOCATION_VERB_PATTERN = re.compile(
+    r"(?i)(?:\b(?:invoke|call|run|chain(?:\s+into)?|trigger|delegate\s+to|hand\s+off\s+to|use)\b|"
+    r"(?:调用|触发|链入|委派|运行|执行))"
+)
+COMMA_POSITIVE_INVOCATION_PATTERN = re.compile(
+    r"(?i)[,，]\s*(?:(?:then|instead)\s+)?(?:invoke|call|run|chain|trigger|delegate|use|hand\s+off|"
+    r"调用|触发|链入|委派|运行|执行)"
+)
+NON_INVOKING_PREFIX_BOUNDARY_PATTERN = re.compile(
+    r"(?i)(?:\b(?:belongs?\s+to|handled\s+by|owned\s+by|instead\s+of|rather\s+than|"
+    r"unlike|contrast(?:s|ed)?\s+with|outside\s+(?:this|its|the)\s+scope)\b|"
+    r"(?:属于|归属|留给|交给|不同于))"
+)
+NON_INVOKING_SUFFIX_BOUNDARY_PATTERN = re.compile(
+    r"(?i)(?:\b(?:stays?\s+outside|is\s+out\s+of\s+scope|owns\b|handles\b)|(?:负责|处理))"
+)
+
+
+def _is_non_invoking_orchestrator_mention(clause: str, match_start: int, match_end: int) -> bool:
+    """Return True when an orchestrator mention is purely prohibitive or a scope boundary."""
+    prefix = clause[:match_start]
+    suffix = clause[match_end:]
+    prohibitions = list(NON_INVOKING_PROHIBITION_PATTERN.finditer(prefix))
+    if prohibitions:
+        tail = prefix[prohibitions[-1].end():]
+        if not COMMA_POSITIVE_INVOCATION_PATTERN.search(tail):
+            return True
+    boundaries = list(NON_INVOKING_PREFIX_BOUNDARY_PATTERN.finditer(prefix))
+    if boundaries:
+        after_boundary = prefix[boundaries[-1].end():]
+        if not POSITIVE_INVOCATION_VERB_PATTERN.search(after_boundary):
+            return True
+    if NON_INVOKING_SUFFIX_BOUNDARY_PATTERN.search(suffix) and not POSITIVE_INVOCATION_VERB_PATTERN.search(prefix):
+        return True
+    return False
 
 
 def check_invocation_composition_law(root: Path) -> list[str]:
@@ -1088,15 +1131,20 @@ def check_invocation_composition_law(root: Path) -> list[str]:
         + "|".join(re.escape(name) for name in orchestrators)
         + r")(?![A-Za-z0-9_-])"
     )
-    orchestrator_set = set(orchestrators)
     for name, (relative, body) in bodies.items():
         cls = invocations[name]
         if name == "super-ask-azhou" or cls not in {"user-invoked orchestrator", "model-invoked discipline"}:
             continue
-        referenced = {
-            hit.group(1)
-            for hit in orchestrator_pattern.finditer(body)
-        } & (orchestrator_set - {name})
+        referenced: set[str] = set()
+        for line in body.splitlines():
+            for clause in CLAUSE_SPLIT_PATTERN.split(line):
+                for hit in orchestrator_pattern.finditer(clause):
+                    target_name = hit.group(1)
+                    if target_name == name:
+                        continue
+                    if _is_non_invoking_orchestrator_mention(clause, hit.start(), hit.end()):
+                        continue
+                    referenced.add(target_name)
         for target_name in sorted(referenced):
             errors.append(
                 f"invocation composition violation ({cls} -> user-invoked orchestrator): {relative}: {target_name}"
