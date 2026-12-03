@@ -2695,6 +2695,270 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertTrue((receipts / "sample.json").is_symlink())
             self.assertEqual([], list(receipts.glob(".sample.json*")))
 
+    def _commit_fixture(self, root: Path, *, first: bool = False) -> str:
+        environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        author = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"]
+        stages = [["init", "-q"]] if first else []
+        stages.extend([["add", "-A"], [*author, "commit", "-q", "-m", "fixture"]])
+        for stage in stages:
+            subprocess.run(["git", *stage], cwd=root, env=environment, check=True, capture_output=True)
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=root, env=environment, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def _git_fixture_repo(self, directory: str) -> tuple[Path, Path, Path]:
+        root, source, target = self._fixture_repo(directory)
+        self._commit_fixture(root, first=True)
+        return root, source, target
+
+    def _move_fixture_checkout_on(self, root: Path, source: Path) -> str:
+        source.joinpath("SKILL.md").write_text("sample moved on\n", encoding="utf-8")
+        return self._commit_fixture(root)
+
+    @unittest.skipUnless(shutil.which("git"), "git is unavailable")
+    def test_doctor_blames_only_the_receipt_row_when_the_checkout_moves_on(self) -> None:
+        for mode in ("copy", "link"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root, source, _target = self._git_fixture_repo(directory)
+                target = _target.resolve()
+                result, installed = self._json_main(
+                    ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", mode, "--apply", "--json"], root=root,
+                )
+                self.assertEqual(0, result, installed)
+                receipt = json.loads((target / ".azhou/hub/receipts/sample.json").read_text(encoding="utf-8"))
+                installed_from = receipt["repo_commit"]
+                self.assertRegex(installed_from, r"^[0-9a-f]{40}$")
+                current = self._move_fixture_checkout_on(root, source)
+                self.assertNotEqual(installed_from, current)
+
+                result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+
+                self.assertEqual(1, result, report)
+                self.assertEqual("unhealthy", report["status"])
+                checks = {check["name"]: check for check in report["checks"]}
+                self.assertEqual("pass", checks["target:sample"]["status"], checks)
+                self.assertIn("matches its receipt; the checkout has moved on since install", checks["target:sample"]["details"])
+                self.assertEqual("fail", checks["target:hub-receipts"]["status"])
+                details = checks["target:hub-receipts"]["details"]
+                self.assertIn("source digest or path no longer matches receipt", details)
+                self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", details)
+                self.assertIn("Nothing on disk was changed", details)
+                self.assertIn(f"check out {installed_from}, run uninstall from that checkout", details)
+                self.assertIn("run managed setup from the updated checkout", details)
+
+    @unittest.skipUnless(shutil.which("git"), "git is unavailable")
+    def test_lifecycle_refusals_name_the_recorded_commit_when_the_checkout_moves_on(self) -> None:
+        for mode in ("copy", "link"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root, source, _target = self._git_fixture_repo(directory)
+                target = _target.resolve()
+                receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+                installed = target / "sample"
+                result, setup = self._json_main(
+                    ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", mode, "--apply", "--json"], root=root,
+                )
+                self.assertEqual(0, result, setup)
+                receipt_bytes = receipt.read_bytes()
+                installed_state = os.readlink(installed) if mode == "link" else (installed / "SKILL.md").read_bytes()
+                installed_from = json.loads(receipt_bytes)["repo_commit"]
+                current = self._move_fixture_checkout_on(root, source)
+                common = ["--receipt", str(receipt), "--target", str(target)]
+                commands = {
+                    "repair": ["repair", *common],
+                    "migrate": ["migrate", *common, "--mode", "copy" if mode == "link" else "link"],
+                    "migrate same mode": ["migrate", *common, "--mode", mode],
+                    "uninstall": ["uninstall", *common],
+                    "managed setup": ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", mode],
+                }
+                for label, argv in commands.items():
+                    with self.subTest(command=label):
+                        result, payload = self._json_main([*argv, "--json"], root=root)
+                        self.assertEqual(1, result, payload)
+                        output = json.dumps(payload)
+                        self.assertIn("source digest or path no longer matches receipt", output)
+                        self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", output)
+                        self.assertIn("Nothing on disk was changed", output)
+                        self.assertIn(f"check out {installed_from}, run uninstall from that checkout", output)
+                        self.assertNotIn("different or unowned content", output)
+                self.assertEqual(receipt_bytes, receipt.read_bytes())
+                self.assertEqual(installed_state, os.readlink(installed) if mode == "link" else (installed / "SKILL.md").read_bytes())
+                self.assertEqual(mode == "link", installed.is_symlink())
+
+                refused = io.StringIO()
+                with redirect_stdout(refused):
+                    result = azhou_hub.main(["uninstall", *common], root=root)
+
+                self.assertEqual(1, result)
+                self.assertIn(f"check out {installed_from}, run uninstall from that checkout", refused.getvalue())
+                self.assertIn("Nothing on disk was changed", refused.getvalue())
+
+    def test_drift_refusals_without_a_recorded_commit_point_at_the_recorded_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            source = root / "skills" / "sample"
+            source.joinpath("SKILL.md").write_text("sample moved on\n", encoding="utf-8")
+
+            result, payload = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--json"], root=root,
+            )
+
+            self.assertEqual(1, result, payload)
+            details = payload["skills"][0]["details"]
+            self.assertIn("source digest or path no longer matches receipt", details)
+            self.assertIn(f"Recover the source that matches the receipt at {source.resolve()}", details)
+            self.assertIn("Nothing on disk was changed", details)
+            self.assertNotIn("None", details)
+
+    def test_plain_setup_refuses_beside_an_uninstalled_managed_receipt(self) -> None:
+        for mode in ("copy", "link"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root, _target, _receipt = self._managed_fixture(directory, mode=mode)
+                target = _target.resolve()
+                receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+                result, removed = self._json_main(
+                    ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+                self.assertEqual(0, result, removed)
+                receipt_bytes = receipt.read_bytes()
+                for requested in ("copy", "link"):
+                    with self.subTest(requested=requested):
+                        result, plan = self._json_main(
+                            ["setup", "--skill", "sample", "--target", str(target), "--mode", requested, "--json"], root=root,
+                        )
+                        self.assertEqual(1, result, plan)
+                        self.assertEqual("fail", plan["status"])
+                        details = plan["skills"][0]["details"]
+                        self.assertIn(str(receipt), details)
+                        self.assertIn("Nothing on disk was changed", details)
+                        self.assertIn(f"Move {receipt} out of {receipt.parent}", details)
+                        self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                        self.assertEqual(receipt_bytes, receipt.read_bytes())
+
+                refused = io.StringIO()
+                with redirect_stdout(refused):
+                    result = azhou_hub.main(["setup", "--skill", "sample", "--target", str(target), "--mode", mode], root=root)
+
+                self.assertEqual(1, result)
+                self.assertIn(str(receipt), refused.getvalue())
+                self.assertIn(f"Move {receipt} out of {receipt.parent}", refused.getvalue())
+
+                receipt.rename(receipt.parent.parent / "archived-sample.json")
+                result, installed = self._json_main(
+                    ["setup", "--skill", "sample", "--target", str(target), "--mode", mode, "--apply", "--json"], root=root,
+                )
+                self.assertEqual(0, result, installed)
+                self.assertEqual("pass", installed["status"])
+                result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                self.assertEqual(0, result, report)
+                checks = {check["name"]: check for check in report["checks"]}
+                self.assertEqual(["pass", "pass"], [checks["target:sample"]["status"], checks["target:hub-receipts"]["status"]], report)
+
+    def test_setup_and_install_direct_a_missing_managed_install_to_repair(self) -> None:
+        for mode in ("copy", "link"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root, _source, _target = self._fixture_repo(directory)
+                target = (Path(directory) / "workspace" / ".agents" / "skills").resolve()
+                target.mkdir(parents=True)
+                receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+                result, setup = self._json_main(
+                    ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", mode, "--apply", "--json"], root=root,
+                )
+                self.assertEqual(0, result, setup)
+                installed = target / "sample"
+                shutil.rmtree(installed) if mode == "copy" else installed.unlink()
+                receipt_bytes = receipt.read_bytes()
+                variants = (
+                    ["setup", "--skill", "sample", "--target", str(target), "--mode", mode, "--json"],
+                    ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", mode, "--json"],
+                    ["install", "--component", "hub-skills", "--workspace", str(target.parent.parent), "--dry-run"],
+                )
+                for argv in variants:
+                    with self.subTest(command=argv[0], managed="--managed" in argv):
+                        stdout, stderr = io.StringIO(), io.StringIO()
+                        with redirect_stdout(stdout), redirect_stderr(stderr):
+                            result = azhou_hub.main(argv, root=root)
+                        self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
+                        output = stdout.getvalue() + stderr.getvalue()
+                        self.assertIn(f"repair --receipt {receipt} --target {target}", output)
+                        self.assertIn("Nothing on disk was changed", output)
+                        self.assertFalse(installed.exists() or installed.is_symlink())
+                        self.assertEqual(receipt_bytes, receipt.read_bytes())
+
+                result, repaired = self._json_main(
+                    ["repair", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+                self.assertEqual(0, result, repaired)
+                result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                self.assertEqual(0, result, report)
+                checks = {check["name"]: check for check in report["checks"]}
+                self.assertEqual(["pass", "pass"], [checks["target:sample"]["status"], checks["target:hub-receipts"]["status"]], report)
+
+    def test_lifecycle_refusals_name_the_uninstalled_receipt_to_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+            target, receipt = _target.resolve(), _receipt.resolve()
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            common = ["--receipt", str(receipt), "--target", str(target)]
+            for argv in (
+                ["repair", *common],
+                ["repair", *common, "--apply"],
+                ["migrate", *common, "--mode", "link"],
+                ["migrate", *common, "--mode", "link", "--apply"],
+            ):
+                with self.subTest(command=argv[0], apply="--apply" in argv):
+                    result, payload = self._json_main([*argv, "--json"], root=root)
+                    self.assertEqual(1, result, payload)
+                    self.assertIn(str(receipt), payload["error"])
+                    self.assertIn("Nothing on disk was changed", payload["error"])
+                    self.assertIn(f"Move {receipt} out of {receipt.parent}", payload["error"])
+
+    def test_unmanaged_conflicts_explain_how_to_clear_the_existing_content(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, target = self._fixture_repo(directory)
+            stale = "installed from an earlier checkout\n"
+            installed = target / "sample"
+            installed.mkdir(parents=True)
+            installed.joinpath("SKILL.md").write_text(stale, encoding="utf-8")
+            for mode in ("copy", "link"):
+                with self.subTest(mode=mode):
+                    result, plan = self._json_main(
+                        ["setup", "--skill", "sample", "--target", str(target), "--mode", mode, "--json"], root=root,
+                    )
+                    self.assertEqual(1, result, plan)
+                    self.assertEqual("conflict", plan["skills"][0]["status"])
+                    details = plan["skills"][0]["details"]
+                    self.assertIn("different or unowned content", details)
+                    self.assertIn("This CLI never overwrites it. Nothing on disk was changed.", details)
+                    self.assertIn("check it for local edits and move it out of the target, then run this command again", details)
+            self.assertEqual(stale, installed.joinpath("SKILL.md").read_text(encoding="utf-8"))
+
+            bulk = root.parent / ".agents" / "skills" / "sample"
+            bulk.mkdir(parents=True)
+            bulk.joinpath("SKILL.md").write_text(stale, encoding="utf-8")
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                result = azhou_hub.main(["install", "--component", "hub-skills", "--workspace", str(root.parent), "--dry-run"], root=root)
+            self.assertEqual(1, result)
+            self.assertIn("check it for local edits and move it out of the target", stdout.getvalue())
+            self.assertIn("Install blocked", stderr.getvalue())
+            self.assertEqual(stale, bulk.joinpath("SKILL.md").read_text(encoding="utf-8"))
+
+            shutil.rmtree(installed)
+            elsewhere = Path(directory) / "elsewhere"
+            elsewhere.mkdir()
+            installed.symlink_to(elsewhere, target_is_directory=True)
+            result, plan = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "link", "--json"], root=root,
+            )
+            self.assertEqual(1, result, plan)
+            details = plan["skills"][0]["details"]
+            self.assertIn(f"destination symlink resolves to {elsewhere.resolve()}", details)
+            self.assertIn("remove that symlink after confirming nothing depends on it, then run this command again", details)
+            self.assertTrue(installed.is_symlink())
+
 
 if __name__ == "__main__":
     unittest.main()
