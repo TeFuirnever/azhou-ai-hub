@@ -1158,16 +1158,20 @@ def setup_skills(
                 if row["status"] == "installed":
                     row["status"], row["details"] = (
                         "rolled_back",
-                        f"canonical package {mode} installed, then removed again when the setup was rolled back: {reason}",
+                        f"canonical package {mode} installed, then removed when the setup was rolled back: {reason}",
                     )
                 else:
-                    row["details"] += " The partly installed artifact was removed again."
+                    row["details"] += " The partly installed artifact was removed too."
             else:
                 failed = True
-                row["details"] += (
-                    " Its installed artifact was left in place because it changed or could not be removed; "
-                    "stop concurrent changes and inspect it manually, do not automatically delete or retry."
-                )
+                left = " Its installed artifact was left in place."
+                if row["status"] == "installed":
+                    row["status"] = "left_in_place"
+                    left = ""
+                    row["details"] = (
+                        f"canonical package {mode} installed; left in place because it changed or could not be removed: {reason}"
+                    )
+                row["details"] += left + " Stop concurrent changes and inspect it manually; do not automatically delete or retry."
         return failed
 
     for row in rows:
@@ -1248,16 +1252,18 @@ def setup_skills(
             rollback_failed = roll_back(f"managed receipt finalization failed: {exc}")
             payload["status"] = "partial" if rollback_failed else "rolled_back"
             payload["applied"] = False
-            payload["error"] = (
-                f"managed receipt finalization failed: {exc}. "
-                + (
-                    "The skills in this plan were installed and removed again; nothing from this setup remains on disk"
-                    if not rollback_failed
-                    else "The skills marked installed or error were left in place because they changed or could not be "
-                    "removed; stop concurrent changes and inspect them manually, do not automatically delete or retry"
+            failure = f"managed receipt finalization failed: {exc}. "
+            if rollback_failed:
+                failure += (
+                    "Some installed skills could not be removed and are left in place, as their rows say. "
+                    "Stop concurrent changes and inspect them manually; do not automatically delete or retry"
                 )
-                + f". {_failure_step(exc)}"
-            )
+            else:
+                failure += (
+                    "The skills in this plan were installed and then removed; nothing from this setup remains on disk. "
+                    f"{_failure_step(exc)}"
+                )
+            payload["error"] = failure
     payload["planId"] = computed_plan_id
     return payload
 

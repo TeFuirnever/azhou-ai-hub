@@ -1350,8 +1350,16 @@ class AzhouHubCliTest(unittest.TestCase):
                 payload = azhou_hub.setup_skills(root=root, target=target, skills=["sample"], mode="copy", dry_run=False, receipt_path=receipt, plan_id=preview["planId"])
             self.assertEqual("partial", payload["status"])
             self.assertEqual("user-owned\n", (target / "sample/SKILL.md").read_text(encoding="utf-8"))
-            self.assertIn("left in place", payload["skills"][0]["details"])
-            self.assertIn("left in place", payload["error"])
+            self.assertEqual("left_in_place", payload["skills"][0]["status"])
+            self.assertIn("left in place because it changed or could not be removed", payload["skills"][0]["details"])
+            self.assertIn("do not automatically delete or retry.", payload["skills"][0]["details"])
+            self.assertIn("Some installed skills could not be removed and are left in place", payload["error"])
+            self.assertNotIn("run this command again", payload["error"])
+            shown = io.StringIO()
+            with redirect_stdout(shown):
+                azhou_hub._print_setup(payload)
+            self.assertIn("[LEFT_IN_PLACE] sample:", shown.getvalue())
+            self.assertNotIn("[INSTALLED]", shown.getvalue())
 
     def test_setup_plan_binds_absolute_canonical_source_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2638,8 +2646,8 @@ class AzhouHubCliTest(unittest.TestCase):
                     azhou_hub._print_lifecycle(command, payload, target)
             if command == "setup":
                 self.assertEqual("rolled_back", payload["skills"][0]["status"], payload)
-                self.assertIn("installed, then removed again", payload["skills"][0]["details"])
-                self.assertIn("nothing from this setup remains on disk. ", failure)
+                self.assertIn("installed, then removed when the setup was rolled back", payload["skills"][0]["details"])
+                self.assertIn("installed and then removed; nothing from this setup remains on disk. ", failure)
                 self.assertIn(f"remains on disk. {'Replace' if kind == 'leaf' else 'Check'} ", failure)
                 self.assertIn("[ROLLED_BACK] sample:", shown.getvalue())
                 self.assertNotIn("[INSTALLED]", shown.getvalue())
@@ -3269,7 +3277,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("rolled_back", payload["status"])
             rows = {row["name"]: row for row in payload["skills"]}
             self.assertEqual("rolled_back", rows["sample"]["status"])
-            self.assertIn("installed, then removed again when the setup was rolled back", rows["sample"]["details"])
+            self.assertIn("installed, then removed when the setup was rolled back", rows["sample"]["details"])
             self.assertIn("disk full", rows["sample"]["details"])
             self.assertEqual("error", rows["second"]["status"])
             self.assertFalse((target / "sample").exists())
@@ -3280,6 +3288,35 @@ class AzhouHubCliTest(unittest.TestCase):
                 azhou_hub._print_setup(payload)
             self.assertIn("[ROLLED_BACK] sample:", shown.getvalue())
             self.assertNotIn("[INSTALLED]", shown.getvalue())
+
+    def test_a_partially_rolled_back_setup_names_the_skill_left_in_place(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, target = self._fixture_repo(directory)
+            second = root / "skills" / "second"
+            second.mkdir()
+            second.joinpath("SKILL.md").write_text("second\n", encoding="utf-8")
+            command = ["setup", "--skill", "sample", "--skill", "second", "--target", str(target), "--mode", "copy"]
+            result, plan = self._json_main([*command, "--json"], root=root)
+            self.assertEqual(0, result, plan)
+            copy_package = azhou_hub._copy_package
+
+            def fail_the_second(source_path: Path, destination: Path) -> None:
+                if destination.name == "second":
+                    (target / "sample" / "SKILL.md").write_text("edited by someone else\n", encoding="utf-8")
+                    raise OSError("disk full")
+                copy_package(source_path, destination)
+
+            with mock.patch.object(azhou_hub, "_copy_package", side_effect=fail_the_second):
+                result, payload = self._json_main([*command, "--apply", "--plan-id", plan["planId"], "--json"], root=root)
+            self.assertEqual(1, result, payload)
+            self.assertEqual("partial", payload["status"])
+            rows = {row["name"]: row for row in payload["skills"]}
+            self.assertEqual("left_in_place", rows["sample"]["status"])
+            self.assertIn("left in place because it changed or could not be removed: disk full", rows["sample"]["details"])
+            self.assertIn("do not automatically delete or retry.", rows["sample"]["details"])
+            self.assertEqual("error", rows["second"]["status"])
+            self.assertEqual("edited by someone else\n", (target / "sample" / "SKILL.md").read_text(encoding="utf-8"))
+            self.assertFalse((target / "second").exists())
 
     def test_printed_repair_step_is_a_complete_command_that_previews_then_applies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
