@@ -294,8 +294,9 @@ def _publication_failure(
     restored_here = "" if backup is None else " The previous receipt is back in place."
     if kept is not None:
         where = moved if not in_place else f"the receipt published at {receipt} could not be verified"
+        retained = _shell_words([str(Path(observed) / kept)]) if observed else f"{_shell_words([kept])} in that directory"
         return ReceiptWriteError(
-            f"{where}; the previous receipt could not be put back and is kept as {_shell_words([kept])} in that directory",
+            f"{where}; the previous receipt could not be put back and is kept as {retained}",
             inspect_moved,
             observation,
         )

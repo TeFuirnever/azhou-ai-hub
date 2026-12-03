@@ -4107,6 +4107,44 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("pass", installed["status"])
             self.assertTrue((target / "sample" / "SKILL.md").is_file())
 
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_repair_keeps_the_previous_receipt_when_the_published_one_is_tampered_with(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+            target, receipt = _target.resolve(), _receipt.resolve()
+            shutil.rmtree(target / "sample")
+            original = receipt.read_bytes()
+            moved = Path(directory) / "moved-receipts"
+            replace, tampered = os.replace, []
+
+            def publish_then_tamper(source, destination, *args, **kwargs):
+                result = replace(source, destination, *args, **kwargs)
+                if not tampered and str(source).startswith(".sample.json.stage-") and kwargs.get("src_dir_fd") is not None:
+                    tampered.append(True)
+                    receipt.parent.rename(moved)
+                    (moved / "sample.json").write_text("tampered while it was being written\n", encoding="utf-8")
+                return result
+
+            with mock.patch.object(os, "replace", side_effect=publish_then_tamper):
+                result, payload = self._json_main(
+                    ["repair", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+
+            self.assertEqual(1, result, payload)
+            self.assertEqual([True], tampered)
+            self.assertEqual("partial", payload["status"], payload)
+            self.assertFalse((target / "sample").exists())
+            kept = next(path for path in moved.iterdir() if path.name.startswith(".sample.json.previous-"))
+            self.assertEqual(original, kept.read_bytes())
+            self.assertEqual("tampered while it was being written\n", (moved / "sample.json").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(["sample.json", kept.name]), sorted(path.name for path in moved.iterdir()))
+            failure = payload["error"]
+            self.assertIn(f"the receipts directory was moved from {receipt.parent} to {moved.resolve()}", failure)
+            self.assertIn(f"the previous receipt could not be put back and is kept as {kept.resolve()}", failure.replace("'", ""))
+            self.assertIn("The rebuilt files were removed. Stop concurrent changes and inspect that directory manually", failure)
+            self.assertEqual(kept.name, payload["recovery"]["retained_receipt"])
+            self.assertEqual("present", payload["recovery"]["record_state"])
+
 
 if __name__ == "__main__":
     unittest.main()
