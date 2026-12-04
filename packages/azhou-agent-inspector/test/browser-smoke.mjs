@@ -828,7 +828,8 @@ try {
         "--dump-dom", `http://127.0.0.1:${port}/${host}`,
       ]);
       const dom = launch.stdout.match(/<output id="smoke-result"[^>]*>[\s\S]*?<\/output>/)?.[0];
-      if (!launch.error && dom) {
+      const verdict = dom?.match(/data-result="(pass|fail)"/)?.[1];
+      if (verdict || (!launch.error && dom)) {
         result = dom;
       } else if (attempt === launchAttempts) {
         throw new Error(`${host} browser smoke: ${attempt} Chrome launches were discarded; the last ${outcome(launch)}`);
