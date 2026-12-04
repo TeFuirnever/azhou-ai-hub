@@ -178,6 +178,15 @@ class AskAzhouRoutingBoundaryTest(unittest.TestCase):
         for left, right in generations:
             with self.subTest(route=left):
                 self.assertRegex(right, r"^`super-imagegen`", f"{left} → {right}")
+        edit_text = " ".join(right for _, right in edits)
+        for left, right in generations:
+            target = re.match(r"`([a-z0-9-]+)`", right).group(1)
+            with self.subTest(route=left, must_not_edit=target):
+                self.assertRegex(
+                    edit_text,
+                    rf"\b(?:do not|don't|never) recommend `{re.escape(target)}`",
+                    "the skill that generates a raster image must be named as not recommended for editing one",
+                )
 
 
 if __name__ == "__main__":
