@@ -274,6 +274,27 @@ test("every place that prints the revision-pinning command says how that downloa
   }
 });
 
+test("the guide and the router guard the non-interactive install command with a real-path check", async () => {
+  const guarded = new Set();
+  for (const relative of DOCUMENTS) {
+    const lines = (await readFile(join(root, relative), "utf8")).split("\n");
+    for (const [index, line] of lines.entries()) {
+      for (const [, url, yes] of line.matchAll(/npx skills add (\S+) --agent codex( -y)?/g)) {
+        if (!yes) continue;
+        guarded.add(relative);
+        const context = nearby(lines, index);
+        assert.match(context, /real path/i,
+          `${relative}:${index + 1}: the non-interactive command for ${url} needs its real-path check within ${NEARBY_LINES} lines`);
+        assert.match(context, /symbolic links?|symlinks?/i,
+          `${relative}:${index + 1}: the real-path check for ${url} must follow symbolic links`);
+      }
+    }
+  }
+  for (const relative of ["docs/installation.md", "skills/super-ask-azhou/SKILL.md"]) {
+    assert.ok(guarded.has(relative), `${relative} must print the non-interactive command it guards`);
+  }
+});
+
 test("the agent procedure reports how an existing copy differs before it is reused", async () => {
   const guide = await readFile(join(root, "docs/installation.md"), "utf8");
   const step = guide.split("\n").find(line => /^\d+\. .*\bsame-named copy\b/.test(line));
