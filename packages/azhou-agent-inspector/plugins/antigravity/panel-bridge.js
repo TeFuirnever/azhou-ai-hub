@@ -20,6 +20,7 @@
     };
     function syncRefreshAvailability() {
       const rebind = ready && canMessage && binding === null && !snapshot.hidden;
+      const focused = document.activeElement;
       refresh.hidden = !ready || rebind;
       refresh.disabled = !canRefresh();
       bindSession.hidden = !(ready && canMessage && binding === null);
@@ -27,6 +28,8 @@
       if (bindingPending) bindSession.setAttribute("aria-disabled", "true");
       else bindSession.removeAttribute("aria-disabled");
       renderBindAction();
+      if (focused === refresh && refresh.hidden && !bindSession.hidden) bindSession.focus();
+      else if (focused === bindSession && bindSession.hidden && !refresh.hidden && !refresh.disabled) refresh.focus();
     }
 
     bindSession.addEventListener("click", async () => {

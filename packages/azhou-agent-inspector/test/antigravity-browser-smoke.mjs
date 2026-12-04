@@ -176,8 +176,13 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     const bindBoundZh = layout(bindable.contentDocument);
     const bindBoundEn = await inEnglish(bindable, () => layout(bindable.contentDocument));
     bindRespond = 'expired';
+    bindElement('#refresh').focus();
+    if (bindable.contentDocument.activeElement !== bindElement('#refresh')) throw Error('Refresh could not take the focus');
     bindElement('#refresh').click();
     await wait(() => bindElement('#feedback')?.textContent === expiredNotice, 'expired refresh did not explain how to recover');
+    if (bindable.contentDocument.activeElement !== bindElement('#bind-session')) {
+      throw Error('expiry hid the focused Refresh button without moving the focus to Rebind');
+    }
     if (bindElement('#snapshot').hidden || bindElement('[data-metric=durationMs]').textContent !== '1.5 秒') {
       throw Error('expired refresh cleared the bindable timing');
     }
@@ -211,10 +216,15 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     await wait(() => bindAttempts === 4 && bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'rebinding after expiry');
     await settle();
     if (bindAttempts !== 4) throw Error('clicking again while waiting sent a second binding request');
+    bindAction.focus();
+    if (bindable.contentDocument.activeElement !== bindAction) throw Error('Rebind could not take the focus');
     bindRespond = 'complete';
     bindToken = 'e'.repeat(43);
     sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
     await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound again after expiry');
+    if (bindable.contentDocument.activeElement !== bindElement('#refresh')) {
+      throw Error('a new binding hid the focused Rebind button without moving the focus to Refresh');
+    }
     if (!bindElement('#snapshot').hidden || bindElement('#feedback').textContent) throw Error('the new session kept the expired timing');
     bindElement('#refresh').click();
     await wait(() => bindElement('[data-metric=durationMs]')?.textContent === '1.5 秒' &&
