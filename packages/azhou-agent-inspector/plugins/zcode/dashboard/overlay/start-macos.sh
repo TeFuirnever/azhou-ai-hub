@@ -77,15 +77,11 @@ release_server() {
         return 0
     fi
     if other_overlay_users; then
-        echo "[start-macos] 悬浮窗服务仍被其他悬浮窗使用,保留(pid ${server_pid})"
+        echo "[start-macos] 悬浮窗服务仍被其他悬浮窗使用,已保留(pid ${server_pid})"
         return 0
     fi
     kill "$server_pid" 2>/dev/null || true
-    if [ "$server_pid" = "$SERVER_PID" ]; then
-        echo "[start-macos] 已停止本次拉起的悬浮窗服务(pid ${server_pid})"
-    else
-        echo "[start-macos] 已停止悬浮窗服务(pid ${server_pid},最后一个悬浮窗已退出)"
-    fi
+    echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})"
     if [ -f "$OWNER_FILE" ]; then
         owner="$(head -n 1 "$OWNER_FILE" 2>/dev/null)" || owner=""
         if [ "$owner" = "$server_pid" ]; then
@@ -105,18 +101,18 @@ probe_server() {
 
 if probe_server; then
     if owner="$(owned_server)"; then
-        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL}(复用已运行的服务,最后一个悬浮窗退出后自动停止)"
+        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由本脚本启动的服务,最后一个悬浮窗退出后自动停止)"
     else
-        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL}(复用已运行的服务,悬浮窗退出后保留)"
+        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用不是本脚本启动的服务,悬浮窗退出后保留)"
     fi
 else
-    echo "[start-macos] 服务未响应(${PROBE_URL}),尝试拉起 ${SERVER_JS}"
+    echo "[start-macos] 服务未响应(${PROBE_URL}),尝试启动 ${SERVER_JS}"
     if [ ! -f "$SERVER_JS" ]; then
-        echo "[start-macos] 错误:overlay/ 下不存在 server.mjs(悬浮窗服务由服务侧提供),无法自动拉起" >&2
+        echo "[start-macos] 错误:overlay/ 下不存在 server.mjs(悬浮窗服务由服务侧提供),无法自动启动" >&2
         exit 1
     fi
     if ! command -v node >/dev/null 2>&1; then
-        echo "[start-macos] 错误:未找到 node,无法拉起悬浮窗服务" >&2
+        echo "[start-macos] 错误:未找到 node,无法启动悬浮窗服务" >&2
         exit 1
     fi
     nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" >"$SERVER_LOG" 2>&1 &
@@ -138,7 +134,7 @@ else
         mkdir -p "$RUN_DIR" 2>/dev/null || true
         echo "$SERVER_PID" > "$OWNER_FILE" 2>/dev/null || true
     fi
-    echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL}(由本次拉起,最后一个悬浮窗退出后自动停止)"
+    echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (本次由本脚本启动,最后一个悬浮窗退出后自动停止)"
 fi
 
 if [ ! -x "$PANEL_BIN" ]; then
