@@ -287,6 +287,8 @@ test("the guide and the router guard the non-interactive install command with a 
           `${relative}:${index + 1}: the non-interactive command for ${url} needs its real-path check within ${NEARBY_LINES} lines`);
         assert.match(context, /symbolic links?|symlinks?/i,
           `${relative}:${index + 1}: the real-path check for ${url} must follow symbolic links`);
+        assert.match(context, /skills-lock\.json/,
+          `${relative}:${index + 1}: the real-path check for ${url} must cover the lock file the command rewrites`);
       }
     }
   }
