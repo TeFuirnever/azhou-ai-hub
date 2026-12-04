@@ -210,7 +210,7 @@ class SkillPackageTest(unittest.TestCase):
             Path(relative).parent.name for relative in BOOK_SKILL_PATHS if (ROOT / relative).is_file()
         }
         repo_examples = {
-            "docs/installation.md": [("super-ask-azhou", ""), ("refactoring", ""), ("super-archify", "")],
+            "docs/installation.md": [("<package-name>", " -y"), ("super-ask-azhou", ""), ("refactoring", ""), ("super-archify", "")],
             "README.md": [("super-ask-azhou", ""), ("refactoring", "")],
             "README.zh-CN.md": [("super-ask-azhou", ""), ("refactoring", "")],
             "skills/super-azhou-setup/references/setup.md": [("super-ask-azhou", "")],

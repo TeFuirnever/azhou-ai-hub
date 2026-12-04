@@ -59,8 +59,14 @@ Review the destinations and remove `--dry-run` to apply. The installer asks for 
 Use this procedure to install one named Hub Skill in the project the user has open.
 
 1. Identify the active agent host and project directory. If either is unclear, ask before changing files. If you cannot inspect or write to the project, give the user the relevant steps from the host guide.
-2. Check whether the host already discovers the requested Skill. If it does, report the installation scope and path when available. Reuse that copy and leave it intact.
-3. If the Skill is missing, use the matching [host route](#choose-your-agent-host). Install only the requested Skill from [Azhou AI Hub](https://github.com/TeFuirnever/azhou-ai-hub) in this project. Keep existing installations, plugins, and host settings intact. For a Foundation Skill (`super-azhou-*`), locate a local Hub checkout before installing. Report the checkout path so the user can provide it when running the skill in their current project. If you cannot locate a checkout, ask for its path. For `super-imagegen`, verify the private `azhou-imagegen` prerequisite before installing. If the host has no confirmed project route, explain the limitation and ask before changing scope.
+2. Check whether the host already discovers the requested Skill and whether the project's skill directory already holds a same-named copy. If either is true, report the installation scope and path when available. Reuse that copy and leave it intact.
+3. If the Skill is missing, use the matching [host route](#choose-your-agent-host). Install only the requested Skill from [Azhou AI Hub](https://github.com/TeFuirnever/azhou-ai-hub) in this project. In Codex, run this non-interactive form from the project directory. Without `-y`, the command asks for the installation scope on the terminal and, when there is no terminal, exits with status 0 without installing.
+
+   ~~~bash
+   npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/<package-name>.tgz --agent codex -y
+   ~~~
+
+   `-y` also replaces a same-named copy in the target directory without asking and drops its local edits, so run it only after step 2 found no copy. If a copy turns up, stop and report its path, scope and differences instead of replacing it. Keep existing installations, plugins, and host settings intact. For a Foundation Skill (`super-azhou-*`), locate a local Hub checkout before installing. Report the checkout path so the user can provide it when running the skill in their current project. If you cannot locate a checkout, ask for its path. For `super-imagegen`, verify the private `azhou-imagegen` prerequisite before installing. If the host has no confirmed project route, explain the limitation and ask before changing scope.
 4. Verify that the host discovers the installed Skill. Report the destination and verification result. If discovery needs a fresh session or cannot be checked, say so and give the next step.
 
 ## First install in Codex
