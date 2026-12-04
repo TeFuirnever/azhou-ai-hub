@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -143,6 +144,26 @@ class AskAzhouRoutingBoundaryTest(unittest.TestCase):
         original = GENERATOR.END_MARKER + "\nUser-authored text\n" + GENERATOR.BEGIN_MARKER
         with self.assertRaisesRegex(GENERATOR.GenerationError, "out of order"):
             GENERATOR.splice(original, "- generated\n", Path("router.md"))
+
+    def test_authored_routes_never_send_editing_an_existing_bitmap_to_a_skill(self):
+        router = (ROOT / "skills" / "super-ask-azhou" / "SKILL.md").read_text(encoding="utf-8")
+        authored = router.split(GENERATOR.BEGIN_MARKER)[0]
+        skills = [name for name, _ in GENERATOR.catalog_entries(ROOT)]
+        routes = []
+        for line in authored.splitlines():
+            left, arrow, right = line.removeprefix("- ").partition("→")
+            if arrow:
+                routes.append((left.strip(), right.strip()))
+        edits = [
+            (left, right)
+            for left, right in routes
+            if re.search(r"\bedit", left, re.IGNORECASE) and re.search(r"raster|bitmap|image", left, re.IGNORECASE)
+        ]
+        self.assertTrue(edits, "the authored routing list must say where editing an existing bitmap goes")
+        for left, right in edits:
+            for name in skills:
+                with self.subTest(route=left, skill=name):
+                    self.assertFalse(right.startswith(f"`{name}`"), f"{left} → {right}")
 
 
 if __name__ == "__main__":

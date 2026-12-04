@@ -38,6 +38,7 @@ When several visual Skills accept the same input, choose by what the user will d
 - Edit the original drawing in Excalidraw later → `super-excalidraw-diagram`.
 - Explain a topic to a reader with no background, using pictures and a few words → `super-eli5`.
 - Generate a raster image → `super-imagegen` when its local prerequisites are available.
+- Edit a bitmap the user already has, such as cropping it, replacing its background or retouching it → no Hub Skill edits a supplied image, so do not recommend `super-imagegen`: it generates a new image from a prompt, and the catalog's "raster images belong to super-imagegen" lines mean that generation. Say so, name that boundary, record the miss (see Unrouted telemetry) and point to a general image editor.
 - Produce a polished diagram in a specific visual format, such as a Wardley map, or convert a draw.io file → `super-diagram-design`.
 - Explore a system or process in interactive HTML, or read a structured one-page explanation → `super-archify`.
 
