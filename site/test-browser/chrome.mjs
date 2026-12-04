@@ -54,7 +54,8 @@ async function startChrome() {
     socket?.close();
     if (!exited()) child.kill("SIGTERM");
     const timer = setTimeout(() => { if (!exited()) child.kill("SIGKILL"); }, 3000);
-    try { await closed; } finally { clearTimeout(timer); }
+    const linger = setTimeout(() => child.stderr.destroy(), 4000);
+    try { await closed; } finally { clearTimeout(timer); clearTimeout(linger); }
     await rm(profile, { recursive: true, force: true });
   };
   try {

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { DOMParser } from "linkedom";
 import downloads from "../lib/downloads.js";
@@ -77,6 +79,22 @@ async function searchFixture() {
 }
 
 try {
+  const realChrome = process.env.CHROME_BIN;
+  const launchers = await mkdtemp(join(tmpdir(), "azhou-site-launcher-"));
+  const launcher = join(launchers, "chrome"), state = join(launchers, "state");
+  await writeFile(launcher, `#!/bin/sh\ncount=$(cat "${state}" 2>/dev/null || echo 0)\ncount=$((count + 1))\necho $count > "${state}"\nif [ "$count" = 1 ]; then sleep 30 & echo $! > "${state}.pid"; fi\nexit 1\n`, { mode: 0o755 });
+  process.env.CHROME_BIN = launcher;
+  const started = Date.now();
+  try {
+    await assert.rejects(launchChrome(), /Chrome start attempt 3 of 3 failed/, "a launcher that exits before Chrome opens CDP must fail every start attempt");
+  } finally {
+    if (realChrome === undefined) delete process.env.CHROME_BIN; else process.env.CHROME_BIN = realChrome;
+    const descendant = Number(await readFile(`${state}.pid`, "utf8").catch(() => ""));
+    if (descendant && Date.now() - started < 30_000) process.kill(descendant, "SIGTERM");
+    await rm(launchers, { recursive: true, force: true });
+  }
+  assert.ok(Date.now() - started < 20_000, `the driver waited ${Date.now() - started} ms for a launcher whose descendant kept its stderr open`);
+  console.log("PASS: a launcher whose descendant holds its stderr does not block the next start attempt");
   browser = await launchChrome();
   console.log(`Browser: ${browser.version.product}`);
   let rehearsed = false, lost;
