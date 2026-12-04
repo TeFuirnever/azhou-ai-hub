@@ -2,7 +2,7 @@
 
 Azhou Cursor Pendant is an experimental macOS menu bar app that follows the mouse across apps. There is no downloadable installer: build it from a local clone of this repository with Swift 6 on macOS 14 or later.
 
-From the repository root, run `./packages/azhou-cursor-pendant/build-app.sh`. It builds, packages and locally signs `Azhou Cursor Pendant.app`, then prints its path: open that app, or follow the guide below to install it in `~/Applications`. Run the tests with `swift test --package-path packages/azhou-cursor-pendant`.
+From the repository root, run `./packages/azhou-cursor-pendant/build-app.sh`. It builds, packages and locally signs `Azhou Cursor Pendant.app`, then prints its path: open that app, or follow the guide below to install it in `~/Applications`.
 
 The rest of this document is in Chinese.
 
