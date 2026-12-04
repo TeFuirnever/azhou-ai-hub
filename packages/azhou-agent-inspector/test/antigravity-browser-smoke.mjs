@@ -35,6 +35,8 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   const versions = new Map();
   const expiredNotice = '刷新凭据已过期，当前指标已保留；请重新执行一次会话查询以恢复刷新。';
   const expiredNoticeEn = 'Refresh credential expired. Metrics kept; run /azhou-workbench again to restore.';
+  const expiredEmptyNotice = '刷新凭据已过期；请重新执行一次会话查询以恢复刷新。';
+  const expiredEmptyNoticeEn = 'Refresh credential expired; run /azhou-workbench again to restore.';
   window.addEventListener('message', event => {
     const {method, id, params} = event.data || {};
     const fromKnown = event.source === frame.contentWindow ||
@@ -149,6 +151,26 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     }
     sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
     await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound sidebar state');
+    bindRespond = 'expired';
+    bindElement('#refresh').click();
+    await wait(() => bindElement('#feedback')?.textContent === expiredEmptyNotice, 'expiry before any turn completed claimed kept metrics');
+    if (!bindElement('#snapshot').hidden || bindElement('#bind-session').hidden ||
+        bindElement('#bind-session').textContent !== '绑定当前会话') {
+      throw Error('expiry before any turn completed kept a snapshot or offered rebinding');
+    }
+    await inEnglish(bindable, () => {
+      if (bindElement('#feedback').textContent !== expiredEmptyNoticeEn) {
+        throw Error('the empty expiry notice did not follow the panel language');
+      }
+    });
+    if (bindElement('#feedback').textContent !== expiredEmptyNotice) throw Error('the empty expiry notice did not return to Chinese');
+    bindRespond = 'complete';
+    bindElement('#bind-session').click();
+    await wait(() => bindAttempts === 3 && bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'binding again after expiry without metrics');
+    bindToken = 'd'.repeat(43);
+    sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
+    await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound again after expiry without metrics');
+    if (!bindElement('#snapshot').hidden || bindElement('#feedback').textContent) throw Error('the new binding kept the empty expiry notice');
     bindElement('#refresh').click();
     await wait(() => bindElement('[data-metric=durationMs]')?.textContent === '1.5 秒', 'bindable refresh completed timing');
     const bindBoundZh = layout(bindable.contentDocument);
@@ -186,11 +208,11 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
       throw Error('rebinding gave no immediate waiting feedback');
     }
     bindAction.click();
-    await wait(() => bindAttempts === 3 && bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'rebinding after expiry');
+    await wait(() => bindAttempts === 4 && bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'rebinding after expiry');
     await settle();
-    if (bindAttempts !== 3) throw Error('clicking again while waiting sent a second binding request');
+    if (bindAttempts !== 4) throw Error('clicking again while waiting sent a second binding request');
     bindRespond = 'complete';
-    bindToken = 'd'.repeat(43);
+    bindToken = 'e'.repeat(43);
     sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
     await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound again after expiry');
     if (!bindElement('#snapshot').hidden || bindElement('#feedback').textContent) throw Error('the new session kept the expired timing');
@@ -202,6 +224,15 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
       throw Error('Antigravity handshake versions did not match the native manifest');
     }
     if (element('#snapshot').hidden !== true) throw Error('running leaked a timing');
+    respond = 'expired';
+    element('#refresh').click();
+    await wait(() => element('#feedback').textContent === expiredEmptyNotice, 'expiry before any turn completed claimed kept metrics');
+    if (!element('#snapshot').hidden) throw Error('expiry before any turn completed showed a snapshot');
+    token = 'e'.repeat(43);
+    send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':token}}});
+    await wait(() => !element('#refresh').disabled, 'bound again after expiry without metrics');
+    if (element('#feedback').textContent || !element('#snapshot').hidden) throw Error('the new binding kept the empty expiry notice');
+    respond = 'complete';
     element('#refresh').click();
     await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'completed timing');
     if (element('#snapshot').hidden) throw Error('completed timing hidden');

@@ -230,6 +230,7 @@
         loading: "正在刷新…", success: "已刷新。", failure: "刷新失败，请重试。",
         stale: "刷新失败，仍显示上次数据。", dashboardFailure: "无法打开会话仪表盘，请重试。",
         expired: "刷新凭据已过期，当前指标已保留；请重新执行一次会话查询以恢复刷新。",
+        expiredEmpty: "刷新凭据已过期；请重新执行一次会话查询以恢复刷新。",
         binding: "正在请求绑定当前会话…", bindSent: "已发送绑定请求，请稍候。",
         bindFailure: "发送绑定请求失败，请在对话中输入 /azhou-workbench。",
       },
@@ -237,6 +238,7 @@
         loading: "Refreshing…", success: "Refreshed.", failure: "Refresh failed. Try again.",
         stale: "Refresh failed. Showing the last reading.",
         expired: "Refresh credential expired. Metrics kept; run /azhou-workbench again to restore.",
+        expiredEmpty: "Refresh credential expired; run /azhou-workbench again to restore.",
         dashboardFailure: "Could not open the session dashboard. Try again.",
         binding: "Requesting session binding…", bindSent: "Binding request sent.",
         bindFailure: "Could not send binding request. Type /azhou-workbench in chat.",
@@ -380,7 +382,7 @@
         if (activeRefresh === current) {
           const data = result?.structuredContent;
           if (data?.state === "expired") {
-            setFeedback("expired");
+            setFeedback(snapshot.hidden ? "expiredEmpty" : "expired");
           } else if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
             throw Error("snapshot unavailable");
           } else if (manual) {
