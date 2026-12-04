@@ -235,6 +235,8 @@ test("every documented command that downloads an over-limit package again carrie
 
 test("every entry that prints the interactive install command also names the installer's third-party skill offer", async t => {
   for (const [page, document] of await builtPages(t)) {
+    assert.doesNotMatch(document.querySelector("main")?.textContent ?? document.documentElement.textContent, /<\/?(?:a|code|em|p|pre|span|strong)\b[^>]*>/,
+      `${page || "/"}: markup in the install notes must render, not print as text`);
     for (const code of document.querySelectorAll("pre code")) {
       const match = COMMAND.exec(code.textContent.trim());
       if (!match || match[3]) continue;
