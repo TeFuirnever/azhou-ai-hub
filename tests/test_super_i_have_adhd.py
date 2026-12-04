@@ -131,6 +131,14 @@ class SuperIHaveAdhdPackageTest(unittest.TestCase):
         self.assertIn(" — ", example)
         self.assertIn("stop adhd mode", example)
 
+    def test_start_rule_and_chat_example_carry_the_same_notice(self) -> None:
+        start = self.brand.split("## Start", 1)[1].split("## Material stages", 1)[0]
+        rule = next(line for line in start.splitlines() if "只告知一次" in line)
+        template = re.search(r"`🧭 合同接管（mode=start, rules=<n>） — ([^`]+)`", rule)
+        self.assertIsNotNone(template)
+        example = next(line for line in self.brand.splitlines() if line.startswith("> 🧭"))
+        self.assertEqual(template.group(1), example.split(" — ", 1)[1])
+
     def test_entry_quotes_the_whole_takeover_line_for_sessions_without_the_brand_layer(self) -> None:
         request = self.text.split("## Request", 1)[1].split("## Output contract", 1)[0]
         self.assertIn("🧭 合同接管（mode=start, rules=<n>） — ", request)

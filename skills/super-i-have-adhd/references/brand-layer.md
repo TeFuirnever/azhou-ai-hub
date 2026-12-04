@@ -21,7 +21,7 @@ In protocol mode as defined in `SKILL.md`, emit once per state transition with t
 - `mode=start`：读者首次启用（`/super-i-have-adhd`、`/i-have-adhd`、拆步、或 "adhd mode"）。
 - `mode=resume`：收据用它表示模式继续生效。启动事件只在用户明确恢复先前使用的模式时使用此值。
 - `mode=stop`：读者要求关闭分步模式。用终止事件确认，然后回到默认风格。
-- 只告知一次：`mode=start` 的回合把告知接在 `🧭 合同接管` 播报的叙述尾部（` — ` 之后），字段组照常保留，整行是 `🧭 合同接管（mode=start, rules=<n>） — 合同持续到会话结束，随时说 "stop adhd mode" 退出`；`mode=resume` 的回合不再重复这句。
+- 只告知一次：`mode=start` 的回合把告知接在 `🧭 合同接管` 播报末尾（` — ` 之后），字段组照常保留，整行是 `🧭 合同接管（mode=start, rules=<n>） — 合同持续到会话结束，随时说 "stop adhd mode" 退出`；`mode=resume` 的回合不再重复这句。
 
 The `（k=v, k=v）` field grouping and ` — ` narrative dash are part of the protocol and must be followed by a verifiable fact or an explicit action; fixed prefixes are never replaced with near synonyms.
 
@@ -79,7 +79,7 @@ Markdown 聊天宿主里，本品牌层的过程播报包一层展示皮；剥�
 
 ```text
 > 🦊 **阿舟 · i-have-adhd 启动**（mode=start, scope=session）
-> 🧭 **合同接管**（mode=start, rules=10） — 合同持续到会话结束，随时说 stop adhd mode 退出
+> 🧭 **合同接管**（mode=start, rules=10） — 合同持续到会话结束，随时说 "stop adhd mode" 退出
 > 🔁 **状态重述**（step=3/5, next=run the script）
 > ✅ **验证通过**（checks=pre-send）
 > 🛑 **合同解除**（mode=stop）
