@@ -57,7 +57,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 
 | Skill | What it helps you do |
 |---|---|
-| [Azhou Info](skills/super-azhou-info/SKILL.md) | Check this Hub checkout, its version, and support information. |
+| [Azhou Info](skills/super-azhou-info/SKILL.md) | Check this Hub checkout's Git revision, runtime and support information. |
 | [Azhou Doctor](skills/super-azhou-doctor/SKILL.md) | Find out why a local Hub installation is not working, without modifying it. |
 | [Azhou Setup](skills/super-azhou-setup/SKILL.md) | Plan, install, update, or remove a skill from a local Hub checkout. |
 | [Azhou Verify](skills/super-azhou-verify/SKILL.md) | Run the full repository verification suite. |

@@ -57,7 +57,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 
 | 技能 | 能帮你做什么 |
 |---|---|
-| [Azhou Info](skills/super-azhou-info/SKILL.md) | 查看 Hub 本地仓库的版本、运行环境和支持情况。 |
+| [Azhou Info](skills/super-azhou-info/SKILL.md) | 查看 Hub 本地仓库的 Git 修订、运行环境和支持情况。 |
 | [Azhou Doctor](skills/super-azhou-doctor/SKILL.md) | 只读排查 Hub 仓库或本地安装的问题。 |
 | [Azhou Setup](skills/super-azhou-setup/SKILL.md) | 用本地 Hub 仓库预览并安装、更新或卸载技能。 |
 | [Azhou Verify](skills/super-azhou-verify/SKILL.md) | 运行完整的仓库检查。 |

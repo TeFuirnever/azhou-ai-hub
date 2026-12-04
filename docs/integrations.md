@@ -115,4 +115,4 @@ Model sheets in automatically loaded rule locations still inject instructions af
 
 ## Azhou Agent Workbench
 
-Run `python scripts/azhou_hub.py integrations azhou-agent-inspector plan --harness codex` to inspect the installation source and fingerprint. Use `zcode` or `antigravity-desktop` for those hosts. Each native plugin manager owns installation. The [package guide](../packages/azhou-agent-inspector/README.md) gives the commands and metrics for each host. The [dated verification](support-matrix.md#azhou-agent-workbench) records the 0.12.14 user-profile installation and observed panel behavior.
+Run `python scripts/azhou_hub.py integrations azhou-agent-inspector plan --harness codex` to inspect the installation source and fingerprint. Use `zcode` or `antigravity-desktop` for those hosts. Each native plugin manager owns installation. The [package guide](../packages/azhou-agent-inspector/README.md) gives the commands and metrics for each host. The [dated verification](support-matrix.md#azhou-agent-workbench) records the user-profile installations, by date and revision, and the observed panel behavior.
