@@ -6,25 +6,37 @@ import library from "../_data/sourceLibrary.js";
 import { startBuiltSite } from "../test-support/built-site.mjs";
 import { launchChrome, until } from "./chrome.mjs";
 
+const RELAUNCH_LIMIT = 2;
 const server = await startBuiltSite();
-let browser;
+let browser, relaunches = 0;
 let passed = 0;
 const feed = `${site.siteUrl}/library/rss.xml`;
 const statusSelector = '#rss-all [role="status"]';
 const isOpen = async (page, selector = "#rss-all") => Object.hasOwn(await page.attributes(selector), "open");
 
 async function check(name, options, path, body) {
-  const page = await browser.page(server.origin, options);
-  try {
-    await page.navigate(server.url(path));
-    await body(page);
-    assert.deepEqual(page.exceptions, [], `${name}: page JavaScript exceptions`);
-    assert.deepEqual(page.responses.filter(response => response.url.startsWith(server.origin) && response.status >= 400)
-      .map(response => [response.status, response.url]), [], `${name}: failed local resources`);
-    console.log(`PASS: ${name}`);
-    passed++;
-  } finally {
-    await page.close();
+  for (let attempt = 1; ; attempt++) {
+    browser ??= await launchChrome();
+    let page;
+    try {
+      page = await browser.page(server.origin, options);
+      await page.navigate(server.url(path));
+      await body(page);
+      assert.deepEqual(page.exceptions, [], `${name}: page JavaScript exceptions`);
+      assert.deepEqual(page.responses.filter(response => response.url.startsWith(server.origin) && response.status >= 400)
+        .map(response => [response.status, response.url]), [], `${name}: failed local resources`);
+      console.log(`PASS: ${name}`);
+      passed++;
+      return;
+    } catch (error) {
+      if (!error.browserLost || relaunches >= RELAUNCH_LIMIT) throw error;
+      relaunches++;
+      console.log(`RETRY: ${name} on a new Chrome (attempt ${attempt + 1}; ${error.message.split("\n").slice(0, 2).join(" ")})`);
+    } finally {
+      await page?.close();
+    }
+    await browser.close();
+    browser = undefined;
   }
 }
 
@@ -879,7 +891,7 @@ try {
       }
     });
   }
-  console.log(`Browser smoke passed: ${passed} scenarios`);
+  console.log(`Browser smoke passed: ${passed} scenarios${relaunches ? ` after ${relaunches} Chrome relaunch${relaunches > 1 ? "es" : ""}` : ""}`);
 } finally {
   await browser?.close();
   await server.close();

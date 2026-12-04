@@ -15,30 +15,52 @@ export async function until(predicate, description, timeout = 10_000) {
   throw new Error(`Timed out: ${description}`);
 }
 
-export async function launchChrome() {
+const START_ATTEMPTS = 3;
+const browserLost = message => Object.assign(new Error(message), { browserLost: true });
+
+async function startChrome() {
   const profile = await mkdtemp(join(tmpdir(), "azhou-site-browser-"));
   const desktopPointer = "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
   const args = ["--headless", "--no-first-run", "--disable-background-networking",
-    "--disable-dev-shm-usage", "--remote-debugging-port=0", desktopPointer, `--user-data-dir=${profile}`, "about:blank"];
+    "--disable-dev-shm-usage", "--remote-debugging-port=0", desktopPointer, `--user-data-dir=${profile}`,
+    "--enable-logging=stderr", "--vmodule=shutdown_signal_handlers_posix=1", "about:blank"];
   if (process.getuid?.() === 0) args.push("--no-sandbox");
   const child = spawn(process.env.CHROME_BIN || "google-chrome", args, { stdio: ["ignore", "ignore", "pipe"] });
-  let exited = false, startupError, stderr = "", socket;
-  const closed = new Promise(resolve => child.once("close", () => { exited = true; resolve(); }));
+  let exitCode = null, exitSignal = null, startupError, stderrText = "", socket;
+  const stderrLines = [], closed = new Promise(resolve => child.once("close", resolve));
+  child.on("exit", (code, signal) => { exitCode = code; exitSignal = signal; });
   child.once("error", error => { startupError = error; });
-  child.stderr.on("data", bytes => { stderr = (stderr + bytes).slice(-8000); });
+  child.stderr.on("data", bytes => {
+    stderrText += bytes;
+    const lines = stderrText.split("\n");
+    stderrText = lines.pop();
+    for (const line of lines) {
+      const text = line.replace(/^\[[^\]]*\]\s*/, "").trim();
+      if (!text) continue;
+      const key = text.replace(/\d+/g, "#"), seen = stderrLines.find(entry => entry.key === key);
+      if (seen) seen.count += 1;
+      else stderrLines.push({ key, text, count: 1 });
+    }
+  });
+  const diagnostics = () => [
+    exitSignal ? `Chrome was killed by ${exitSignal}.` : exitCode === null ? "Chrome has not reported an exit." : `Chrome exited with code ${exitCode}.`,
+    stderrLines.length ? `Chrome stderr (repeats collapsed):\n${stderrLines.map(line =>
+      line.text + (line.count > 1 ? ` (logged ${line.count} times)` : "")).join("\n").slice(-8000)}` : "Chrome stderr was empty.",
+  ].join("\n");
+  const exited = () => exitCode !== null || exitSignal !== null;
   const pending = new Map(), listeners = new Set();
   let sequence = 0;
   const close = async () => {
     socket?.close();
-    if (!exited) child.kill("SIGTERM");
-    const timer = setTimeout(() => { if (!exited) child.kill("SIGKILL"); }, 3000);
+    if (!exited()) child.kill("SIGTERM");
+    const timer = setTimeout(() => { if (!exited()) child.kill("SIGKILL"); }, 3000);
     try { await closed; } finally { clearTimeout(timer); }
     await rm(profile, { recursive: true, force: true });
   };
   try {
     const endpoint = await until(async () => {
-      if (startupError) throw startupError;
-      if (exited) throw new Error(`Chrome exited before opening CDP: ${stderr}`);
+      if (startupError) throw Object.assign(new Error(`Chrome could not be started: ${startupError.message}`), { fatal: true });
+      if (exited()) throw new Error("Chrome exited before opening CDP.");
       try {
         const [port, path] = (await readFile(join(profile, "DevToolsActivePort"), "utf8")).trim().split("\n");
         return port && path ? `ws://127.0.0.1:${port}${path}` : false;
@@ -66,15 +88,15 @@ export async function launchChrome() {
         for (const listener of listeners) listener(message);
       }
     });
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", () => setTimeout(() => {
       for (const request of pending.values()) {
         clearTimeout(request.timer);
-        request.reject(new Error(`Chrome disconnected during ${request.method}`));
+        request.reject(browserLost(`Chrome disconnected during ${request.method}.\n${diagnostics()}`));
       }
       pending.clear();
-    });
+    }, 50));
     const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-      if (socket.readyState !== WebSocket.OPEN) return reject(new Error(`Chrome is not connected: ${method}`));
+      if (socket.readyState !== WebSocket.OPEN) return reject(browserLost(`Chrome is not connected: ${method}.\n${diagnostics()}`));
       const id = ++sequence;
       const timer = setTimeout(() => {
         pending.delete(id);
@@ -144,7 +166,8 @@ export async function launchChrome() {
               assert.equal(result.errorText, undefined, `Navigation failed: ${url}`);
               await until(() => loaded.has(result.loaderId), `page load: ${url}`);
               await until(async () => {
-                try { return (await attributes("html")).lang; } catch { return false; }
+                try { return (await attributes("html")).lang; }
+                catch (error) { if (error.browserLost) throw error; return false; }
               }, `document loaded: ${url}`);
               await command("Page.bringToFront");
             },
@@ -187,7 +210,9 @@ export async function launchChrome() {
             async box(selector) { return (await command("DOM.getBoxModel", { nodeId: await node(selector) })).model; },
             async close() {
               listeners.delete(listener);
-              await send("Target.disposeBrowserContext", { browserContextId });
+              await send("Target.disposeBrowserContext", { browserContextId }).catch(error => {
+                if (socket.readyState === WebSocket.OPEN) throw error;
+              });
             },
           };
         } catch (error) {
@@ -197,7 +222,21 @@ export async function launchChrome() {
       },
     };
   } catch (error) {
+    const report = diagnostics();
     await close();
-    throw error;
+    throw error.fatal ? error : new Error(`${error.message}\n${report}`, { cause: error });
   }
+}
+
+export async function launchChrome() {
+  const failures = [];
+  for (let attempt = 1; attempt <= START_ATTEMPTS; attempt++) {
+    try {
+      return await startChrome();
+    } catch (error) {
+      failures.push(`Chrome start attempt ${attempt} of ${START_ATTEMPTS} failed: ${error.message}`);
+      if (error.fatal) break;
+    }
+  }
+  throw new Error(failures.join("\n\n"));
 }
