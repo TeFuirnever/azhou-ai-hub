@@ -79,7 +79,7 @@ async function searchFixture() {
 try {
   browser = await launchChrome();
   console.log(`Browser: ${browser.version.product}`);
-  let rehearsed = false;
+  let rehearsed = false, lost;
   await check("Chrome lost during a page load is retried", { width: 1200 }, site.routes.en.home, async page => {
     if (rehearsed) return;
     rehearsed = true;
@@ -89,11 +89,11 @@ try {
     await until(() => page.responses.some(response => response.url === url), "the slowed navigation to commit");
     await delay(500);
     await browser.close();
-    const error = await navigation;
-    assert.ok(error?.browserLost, `a browser lost during a page load must be reported as lost: ${error?.message ?? "the navigation finished"}`);
-    assert.match(error.message, /while waiting for page load/);
-    throw error;
+    lost = await navigation;
+    throw lost ?? new Error("the navigation finished although the browser was closed");
   });
+  assert.ok(lost?.browserLost, `a browser lost during a page load must be reported as lost: ${lost?.message ?? "the navigation finished"}`);
+  assert.match(lost.message, /while waiting for page load/);
   assert.equal(relaunches, 1, "a browser lost during a page load must be retried on a new Chrome");
   relaunches = 0;
   let failedOnALostBrowser = false;
