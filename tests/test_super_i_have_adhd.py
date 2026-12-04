@@ -111,6 +111,26 @@ class SuperIHaveAdhdPackageTest(unittest.TestCase):
             self.assertIn(rule, delta)
         self.assertEqual(5, len(re.findall(r"^\d\. \*\*", delta, re.MULTILINE)))
 
+    def test_engaging_turn_announces_persistence_and_the_stop_phrase_once(self) -> None:
+        request = self.text.split("## Request", 1)[1].split("## Output contract", 1)[0]
+        start = self.brand.split("## Start", 1)[1].split("## Material stages", 1)[0]
+        for surface, section, persistence, once in (
+            ("SKILL.md", request, "until the session ends", "tell the reader once"),
+            ("brand-layer.md", start, "会话结束", "不再重复"),
+        ):
+            with self.subTest(surface=surface):
+                self.assertIn("🧭 合同接管", section)
+                self.assertIn("stop adhd mode", section)
+                self.assertIn(persistence, section)
+                self.assertIn(once, section)
+        notices = [line for line in start.splitlines() if "🧭 合同接管" in line and "stop adhd mode" in line]
+        self.assertEqual(1, len(notices))
+        for token in ("mode=start", "mode=resume", " — "):
+            self.assertIn(token, notices[0])
+        example = next(line for line in self.brand.splitlines() if line.startswith("> 🧭"))
+        self.assertIn(" — ", example)
+        self.assertIn("stop adhd mode", example)
+
     def test_provenance_pins_the_frozen_source(self) -> None:
         self.assertIn(f"Immutable commit | `{UPSTREAM_COMMIT}`", self.provenance)
         self.assertIn(f"Upstream source SHA-256 | `{UPSTREAM_SKILL_SHA256}`", self.provenance)
