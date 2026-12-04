@@ -99,15 +99,26 @@ runs_overlay_server() {
     local command_line
     command_line="$(ps -p "$1" -o command= 2>/dev/null)" || return 1
     case "$command_line" in
-        *"$SERVER_JS"*" --port ${PORT}"*) return 0 ;;
+        *"${2:-$SERVER_JS}"*" --port ${PORT}"*) return 0 ;;
     esac
     return 1
 }
 
+owner_pid() {
+    local record
+    record="$(first_line "$OWNER_FILE")"
+    printf '%s\n' "${record%% *}"
+}
+
 owned_server() {
-    local owner
-    owner="$(first_line "$OWNER_FILE")"
-    if [ -n "$owner" ] && alive "$owner" && runs_overlay_server "$owner"; then
+    local record owner server
+    record="$(first_line "$OWNER_FILE")"
+    owner="${record%% *}"
+    server="${record#* }"
+    if [ "$server" = "$record" ]; then
+        server="$SERVER_JS"
+    fi
+    if [ -n "$owner" ] && alive "$owner" && runs_overlay_server "$owner" "$server"; then
         printf '%s\n' "$owner"
         return 0
     fi
@@ -137,7 +148,7 @@ release_server() {
         rm -f "${USERS_DIR}/$$" 2>/dev/null || true
         if [ -n "$SERVER_PID" ] && alive "$SERVER_PID" && runs_overlay_server "$SERVER_PID"; then
             server_pid="$SERVER_PID"
-        elif [ -n "$SERVER_PID" ] && [ "$(first_line "$OWNER_FILE")" = "$SERVER_PID" ]; then
+        elif [ -n "$SERVER_PID" ] && [ "$(owner_pid)" = "$SERVER_PID" ]; then
             rm -f "$OWNER_FILE"
         fi
         if [ -z "$server_pid" ]; then
@@ -152,7 +163,7 @@ release_server() {
             else
                 echo "[start-macos] 已停止没有就绪的悬浮窗服务(pid ${server_pid})"
             fi
-            if [ "$(first_line "$OWNER_FILE")" = "$server_pid" ]; then
+            if [ "$(owner_pid)" = "$server_pid" ]; then
                 rm -f "$OWNER_FILE"
             fi
         fi
@@ -201,9 +212,9 @@ JOINED="yes"
 reused=""
 if probe_server; then
     if owned_server >/dev/null; then
-        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由本脚本启动的服务,最后一个悬浮窗退出后自动停止)"
+        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由启动器启动的服务,最后一个悬浮窗退出后自动停止)"
     else
-        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用不是本脚本启动的服务,悬浮窗退出后保留)"
+        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用不是启动器启动的服务,悬浮窗退出后保留)"
     fi
 else
     echo "[start-macos] 服务未响应(${PROBE_URL}),尝试启动 ${SERVER_JS}"
@@ -216,9 +227,9 @@ else
         exit 1
     fi
     if unresponsive="$(owned_server)"; then
-        echo "[start-macos] 由本脚本启动的悬浮窗服务(pid ${unresponsive})没有响应,等它恢复……"
+        echo "[start-macos] 由启动器启动的悬浮窗服务(pid ${unresponsive})没有响应,等它恢复……"
         if wait_for_server 32; then
-            echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由本脚本启动的服务,最后一个悬浮窗退出后自动停止)"
+            echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由启动器启动的服务,最后一个悬浮窗退出后自动停止)"
             reused="yes"
         else
             echo "[start-macos] 它没有恢复,先停止它再启动新的服务(pid ${unresponsive})"
@@ -233,7 +244,7 @@ else
     if [ -z "$reused" ]; then
         nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" >"$SERVER_LOG" 2>&1 &
         SERVER_PID=$!
-        record "$OWNER_FILE" "$SERVER_PID"
+        record "$OWNER_FILE" "$SERVER_PID $SERVER_JS"
         echo "[start-macos] 服务启动中(日志:${SERVER_LOG})……"
         if ! wait_for_server 32; then
             echo "[start-macos] 错误:服务在等待窗口内未就绪,请查看日志:${SERVER_LOG}" >&2
