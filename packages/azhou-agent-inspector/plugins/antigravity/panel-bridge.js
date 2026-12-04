@@ -12,7 +12,8 @@
     const requestSnapshot = async () => {
       const current = binding;
       const result = await rpc("tools/call", { name: "refresh_session", arguments: { token: current.token } });
-      if (current === binding && result?.structuredContent?.state === "unbound") {
+      const state = result?.structuredContent?.state;
+      if (current === binding && (state === "unbound" || state === "expired")) {
         binding = null;
         syncRefreshAvailability();
       }

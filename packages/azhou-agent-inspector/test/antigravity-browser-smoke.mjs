@@ -25,13 +25,16 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   const send = value => frame.contentWindow.postMessage({jsonrpc:'2.0', ...value}, '*');
   const sendBindable = value => bindable.contentWindow.postMessage({jsonrpc:'2.0', ...value}, '*');
   let token = 'a'.repeat(43);
-  const bindToken = 'c'.repeat(43);
+  let bindToken = 'c'.repeat(43);
   let unexpectedCalls = 0;
   let refreshId;
   let respond = 'complete';
+  let bindRespond = 'complete';
   let bindAttempts = 0;
   const bindMessages = [];
   const versions = new Map();
+  const expiredNotice = '刷新凭据已过期，当前指标已保留；请重新执行一次会话查询以恢复刷新。';
+  const expiredNoticeEn = 'The refresh credential has expired. The current metrics are kept; run the session query again to restore refresh.';
   window.addEventListener('message', event => {
     const {method, id, params} = event.data || {};
     const fromKnown = event.source === frame.contentWindow ||
@@ -63,7 +66,8 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
         if (params?.name !== 'refresh_session' || params?.arguments?.token !== bindToken) {
           throw Error('bindable refresh binding');
         }
-        sendBindable({id, result:{structuredContent:{state:'complete', durationMs:1500}}});
+        sendBindable(bindRespond === 'expired' ? {id, result:{isError:true, structuredContent:{state:'expired'}}}
+          : {id, result:{structuredContent:{state:'complete', durationMs:1500}}});
       }
     }
     if (event.source !== frame.contentWindow) return;
@@ -78,7 +82,7 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
       } else if (respond === 'failed') {
         send({id, result:{isError:true, structuredContent:{state:'read-error'}}});
       } else if (respond === 'expired') {
-        send({id, result:{structuredContent:{state:'unbound'}}});
+        send({id, result:{isError:true, structuredContent:{state:'expired'}}});
       }
     }
   });
@@ -121,6 +125,25 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound sidebar state');
     bindElement('#refresh').click();
     await wait(() => bindElement('[data-metric=durationMs]')?.textContent === '1.5 秒', 'bindable refresh completed timing');
+    bindRespond = 'expired';
+    bindElement('#refresh').click();
+    await wait(() => bindElement('#feedback')?.textContent === expiredNotice, 'expired refresh did not explain how to recover');
+    if (bindElement('#snapshot').hidden || bindElement('[data-metric=durationMs]').textContent !== '1.5 秒') {
+      throw Error('expired refresh cleared the bindable timing');
+    }
+    if (!bindElement('#refresh').disabled || bindElement('#bind-session').hidden || bindElement('#bind-session').disabled) {
+      throw Error('expired refresh did not replace Refresh with rebinding');
+    }
+    bindElement('#bind-session').click();
+    await wait(() => bindAttempts === 3 && bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'rebinding after expiry');
+    bindRespond = 'complete';
+    bindToken = 'd'.repeat(43);
+    sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
+    await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound again after expiry');
+    if (!bindElement('#snapshot').hidden || bindElement('#feedback').textContent) throw Error('the new session kept the expired timing');
+    bindElement('#refresh').click();
+    await wait(() => bindElement('[data-metric=durationMs]')?.textContent === '1.5 秒' &&
+      bindElement('#feedback')?.textContent === '已刷新。', 'refresh did not recover after rebinding');
     await wait(() => element('#state')?.textContent === '本轮进行中，完成后可刷新。', 'running state');
     if (versions.size !== 3 || [...versions.values()].some(version => version !== ${JSON.stringify(manifest.version)})) {
       throw Error('Antigravity handshake versions did not match the native manifest');
@@ -166,9 +189,26 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     await wait(() => !details().hidden, 'final fixture usage');
     respond = 'expired';
     element('#refresh').click();
-    await wait(() => element('#state').textContent === instruction, 'expired binding recovery');
-    if (!element('#refresh').disabled || !element('#snapshot').hidden || element('#feedback').textContent) {
-      throw Error('expired binding kept refresh or timing active');
+    await wait(() => element('#feedback').textContent === expiredNotice, 'expired refresh did not explain how to recover');
+    if (element('#snapshot').hidden || metric('durationMs')?.textContent !== '1.5 秒' || details().hidden ||
+        metric('outputTokensPerSecond').textContent !== '42.5 tok/s') {
+      throw Error('expired refresh cleared the retained timing or usage');
+    }
+    if (!element('#refresh').disabled || !element('#bind-session').hidden) {
+      throw Error('expired refresh kept Refresh active or offered messaging without the host capability');
+    }
+    frame.contentWindow.setPanelLanguage('en-US', {duration: 'Turn duration', unavailable: 'No session timing available.'});
+    if (element('#feedback').textContent !== expiredNoticeEn || element('#snapshot').hidden) {
+      throw Error('the expired notice did not follow the panel language');
+    }
+    frame.contentWindow.setPanelLanguage('zh-CN', {duration: '耗时（首次模型调用至空闲，含工具）', unavailable: '暂无可用的会话耗时。'});
+    if (element('#feedback').textContent !== expiredNotice || metric('durationMs')?.textContent !== '1.5 秒') {
+      throw Error('the expired notice or timing did not return to Chinese');
+    }
+    send({method:'ui/notifications/tool-input', params:{arguments:{}}});
+    await wait(() => element('#snapshot').hidden, 'a new session query did not clear the retained timing');
+    if (element('#feedback').textContent || !element('#refresh').disabled || !details().hidden) {
+      throw Error('a new session query kept the expired notice, usage or binding');
     }
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:999000}}});
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -180,7 +220,8 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
       !element('#refresh').disabled, 'trusted initial read error did not allow retry');
     respond = 'complete';
     element('#refresh').click();
-    await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'trusted refresh after expiry');
+    await wait(() => metric('durationMs')?.textContent === '1.5 秒' && element('#feedback').textContent === '已刷新。',
+      'trusted refresh after expiry');
     if (unexpectedCalls || !idle.contentDocument.querySelector('#snapshot').hidden) {
       throw Error('binding leaked into the manual sidebar');
     }
