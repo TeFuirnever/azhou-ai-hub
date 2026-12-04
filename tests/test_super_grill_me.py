@@ -32,7 +32,7 @@ GL2_SENTENCE = (
     "not checked from an independent context window."
 )
 GL2_SENTENCE_SHA256 = "bacd5f8414ebbf1992c588ad608a674b2a3bc702c44d6f18c74098b1c8247d74"
-LOCAL_SKILL_SHA256 = "d942059ca5f200461d835a5fea63d40ae937a5fad3b4397f3de81bd6336e989f"
+LOCAL_SKILL_SHA256 = "e48bed0db202ee083e810bab8696489e3298f42570db21108f1a98b92c6db15b"
 NOTHING_NAMED_ANCHOR = "🔒 阿舟暂停这一项（reason=nothing-named）"
 SHOWCASE_SHIPPED_SHA256 = "1675128a0270a7c197beea639f0a218b50c8257ad4892850444b4ab399aa6461"
 DECLARED_CHECK_RECEIPT_FIELDS = {
@@ -139,10 +139,10 @@ class SuperGrillMePackageTest(unittest.TestCase):
         layer = (PACKAGE / "references" / "brand-layer.md").read_text(encoding="utf-8")
         local = entry[: entry.index(SPAN_OPEN_START)]
         self.assertIn("A sub-agent or tool result is not the reader's answer", local)
-        self.assertIn("does not re-send the startup line, add a question, or start the next round", local)
+        self.assertIn("do not re-send the startup line, emit `🔢 回合发出`, add a question, or start the next round", local)
         self.assertIn("follow only from the reader's new answer", local)
         start = layer.split("## Start", 1)[1].split("## 启动行取值纪律", 1)[0]
-        for boundary in ("后台回传不是读者的答复", "不重发启动行", "不插播新题", "只由读者的新答复触发"):
+        for boundary in ("后台回传不是读者的答复", "不重发启动行", "不发 `🔢 回合发出`", "不插播新题", "只由读者的新答复触发"):
             self.assertIn(boundary, start)
 
     def test_provenance_moves_with_the_local_brand_additions(self) -> None:
