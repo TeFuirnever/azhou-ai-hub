@@ -274,6 +274,14 @@ test("every place that prints the revision-pinning command says how that downloa
   }
 });
 
+test("the agent procedure reports how an existing copy differs before it is reused", async () => {
+  const guide = await readFile(join(root, "docs/installation.md"), "utf8");
+  const step = guide.split("\n").find(line => /^\d+\. .*\bsame-named copy\b/.test(line));
+  assert.ok(step, "docs/installation.md must keep the agent step that looks for a same-named copy");
+  assert.match(step, /differs|differences/, "the step must ask how the copy differs from the published package");
+  assert.match(step, /only after .*host loads/, "the step must reuse the copy only after the host loads it");
+});
+
 test("the documented verification snippet verifies this build and cleans up after itself", async t => {
   const server = await startBuiltSite();
   t.after(() => server.close());
