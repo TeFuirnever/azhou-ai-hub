@@ -128,6 +128,7 @@ class SuperLavishPackageTest(unittest.TestCase):
                 self.assertNotIn("is ignored at the repository root", text)
                 self.assertIn("git check-ignore -q .lavish/", text)
                 self.assertIn("ignore rules", text)
+                self.assertIn("unless the user explicitly selects a sanitized file for version control", text)
 
     def test_check_ignore_judges_the_artifact_directory_before_it_exists(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
