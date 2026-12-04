@@ -10,12 +10,16 @@ PROBE_URL="${BASE_URL}/api/live"
 SERVER_JS="${SCRIPT_DIR}/server.mjs"
 SERVER_LOG="/tmp/zcode-tps-overlay-server.log"
 BUILD_SCRIPT="${SCRIPT_DIR}/build-macos.sh"
-PANEL_BIN="${SCRIPT_DIR}/build/OverlayPanel.app/Contents/MacOS/OverlayPanel"
+PANEL_SOURCE="${SCRIPT_DIR}/OverlayPanel.swift"
+PANEL_BUILD="${SCRIPT_DIR}/build"
+PANEL_BIN="${PANEL_BUILD}/OverlayPanel.app/Contents/MacOS/OverlayPanel"
+PANEL_STAMP="${PANEL_BUILD}/source.sha256"
 RUN_DIR="${TMPDIR:-/tmp}"
 RUN_DIR="${RUN_DIR%/}/zcode-tps-overlay-${PORT}-$(id -u)"
 OWNER_FILE="${RUN_DIR}/server.pid"
 USERS_DIR="${RUN_DIR}/launchers"
 LIFECYCLE_LOCK="${RUN_DIR}/lifecycle.lock"
+BUILD_LOCK="${RUN_DIR}/build.lock"
 SERVER_PID=""
 PANEL_PID=""
 JOINED=""
@@ -31,6 +35,7 @@ first_line() {
 
 if ! mkdir -p "$RUN_DIR" 2>/dev/null || [ ! -w "$RUN_DIR" ]; then
     LIFECYCLE_LOCK=""
+    BUILD_LOCK=""
 fi
 
 take_lock() {
@@ -239,13 +244,34 @@ else
 fi
 drop_lock "$LIFECYCLE_LOCK"
 
-if [ ! -x "$PANEL_BIN" ]; then
-    echo "[start-macos] 面板未编译,调用 ${BUILD_SCRIPT}……"
-    bash "$BUILD_SCRIPT"
-fi
-if [ ! -x "$PANEL_BIN" ]; then
-    echo "[start-macos] 错误:编译后仍未找到可执行文件 ${PANEL_BIN}" >&2
-    exit 1
+panel_fingerprint() {
+    shasum -a 256 "$PANEL_SOURCE" "$BUILD_SCRIPT" | shasum -a 256 | cut -c1-64
+}
+
+panel_is_current() {
+    [ -x "$PANEL_BIN" ] && [ "$(first_line "$PANEL_STAMP")" = "$(panel_fingerprint)" ]
+}
+
+if ! panel_is_current; then
+    if [ -x "$PANEL_BIN" ]; then
+        echo "[start-macos] 面板源码或构建脚本有变化,重新编译……"
+    else
+        echo "[start-macos] 面板未编译,调用 ${BUILD_SCRIPT}……"
+    fi
+    if ! take_lock "$BUILD_LOCK" 900; then
+        echo "[start-macos] 错误:另一个悬浮窗正在编译面板,等待超时" >&2
+        exit 1
+    fi
+    if ! panel_is_current; then
+        fingerprint="$(panel_fingerprint)"
+        bash "$BUILD_SCRIPT"
+        if [ ! -x "$PANEL_BIN" ]; then
+            echo "[start-macos] 错误:编译后仍未找到可执行文件 ${PANEL_BIN}" >&2
+            exit 1
+        fi
+        record "$PANEL_STAMP" "$fingerprint"
+    fi
+    drop_lock "$BUILD_LOCK"
 fi
 
 echo "[start-macos] 启动悬浮面板:${PANEL_BIN}"
