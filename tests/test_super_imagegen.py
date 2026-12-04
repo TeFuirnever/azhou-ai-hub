@@ -174,9 +174,15 @@ class SuperImagegenPackageTest(unittest.TestCase):
         hold_index = next(index for index, item in enumerate(items) if "reference image" in item)
         route = items[hold_index + 1]
         self.assertIn("installed production skills", route)
-        self.assertIn("none of them covers this request", route)
+        self.assertIn("none covers this request", route)
         self.assertIn("separate option the user chooses", route)
         self.assertIn("next_action", route)
+
+    def test_reference_hold_judges_the_route_without_a_search_of_other_skills(self) -> None:
+        route = self._routing_item("That hold names a route")
+        self.assertIn("judged from the harness skill list", route)
+        self.assertIn("without opening their files or the private install", route)
+        self.assertIn("the list does not say", route)
 
     def test_routing_step_is_written_as_short_nested_items(self) -> None:
         lines = [line.strip() for line in self._step(1, "Route the request.").splitlines() if line.strip()]
