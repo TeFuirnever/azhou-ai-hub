@@ -97,7 +97,7 @@ Repo Pedant 的[演进保护](skills/super-repo-pedant/references/evolution-cont
 <summary>在 Codex 里手动安装一套规则</summary>
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
 </details>

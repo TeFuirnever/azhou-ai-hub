@@ -126,10 +126,10 @@ Hub contributors use the book skills tracked under `.agents/skills/` in their ch
 In another project, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm.
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
-Open a new Codex session in the same project and look for `$refactoring`. Use `npx skills list --agent codex` to confirm the installed name and scope if the skill is missing. For a specific Hub revision, write `TeFuirnever/azhou-ai-hub@<commit>` as the source. For an existing Skills CLI install, use its [current scope when you update or remove it](#upgrade-or-uninstall).
+Open a new Codex session in the same project and look for `$refactoring`. Use `npx skills list --agent codex` to confirm the installed name and scope if the skill is missing. The archive follows Hub's default branch; [verify a copy against the published digest](#verify-what-you-installed). To pin a Hub revision, install from the repository source with its full commit hash instead: `npx skills add TeFuirnever/azhou-ai-hub@<full-commit-hash> --skill refactoring --agent codex`. For an existing Skills CLI install, use its [current scope when you update or remove it](#upgrade-or-uninstall).
 
 ## Package-manager install
 
@@ -138,10 +138,10 @@ Find the package name in the [skill catalog](https://tefuirnever.github.io/azhou
 The four `super-azhou-*` skills require a local Hub checkout to run. `super-imagegen` requires the private `azhou-imagegen` skill. In a terminal opened in your agent's project folder, run this example with the chosen package name.
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill super-archify --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-archify.tgz --agent codex
 ~~~
 
-This example installs Super Archify for Codex in the current project. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. Skills CLI resolves the default branch. Check the installed files if you need to verify a revision.
+This example installs Super Archify for Codex in the current project. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. The website builds each archive from its current default branch commit, so [verify the installed copy](#verify-what-you-installed) when you need to confirm a revision.
 
 ## Alternate installer
 
@@ -155,20 +155,23 @@ Open a new chat in the project and [try Ask Azhou](#first-install-in-codex). The
 
 ## Verify what you installed
 
-Package-manager installs resolve the mutable default branch and carry no repository receipt, so verify the installed content instead of trusting the install step.
+The Hub website builds every download archive from its current default branch commit, and package-manager installs carry no repository receipt, so verify the installed content against the archive instead of trusting the install step.
 
-**Tag-snapshot comparison (works on every host).** Set `TAG` to the published version you installed. Run the comparison in a POSIX shell, such as Git Bash on Windows.
+**Archive comparison (works on every host).** Download the archive and the published digest list, confirm that they match, then compare the extracted package with the installed copy. Run the comparison in a POSIX shell, such as Git Bash on Windows.
 
 ~~~bash
-TAG=v2.0.1
-SKILL=super-ask-azhou
+NAME=super-ask-azhou
 SKILLS_HOME=/absolute/path/to/installed/skills
-SNAPSHOT=$(mktemp -d)
-git clone --depth 1 --branch "$TAG" https://github.com/TeFuirnever/azhou-ai-hub "$SNAPSHOT" &&
-  diff -r "$SNAPSHOT/skills/$SKILL" "$SKILLS_HOME/$SKILL" && echo identical
+WORK=$(mktemp -d)
+cd "$WORK"
+curl -fsSLO https://tefuirnever.github.io/azhou-ai-hub/downloads/manifest.sha256
+curl -fsSLO "https://tefuirnever.github.io/azhou-ai-hub/downloads/$NAME.tgz"
+grep " $NAME.tgz$" manifest.sha256 | sha256sum -c - &&
+  tar -xzf "$NAME.tgz" &&
+  diff -r "skills/$NAME" "$SKILLS_HOME/$NAME" && echo identical
 ~~~
 
-Set `SKILLS_HOME` to the parent directory of the installed skill. Use the destination shown by the package manager. The comparison reports changed and extra files. Release notes list the affected skills, and the tag snapshot supplies the reference files.
+Set `NAME` to the installed package name and `SKILLS_HOME` to its parent directory. Use the destination shown by the package manager. For an Agent Rules Book, compare `.agents/skills/$NAME` instead. On macOS without `sha256sum`, use `shasum -a 256 -c -`. The comparison reports changed and extra files.
 
 **Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you specify `--managed`; ordinary setup does not. Set `SKILL` to the installed package name, then check the skill and any managed receipts in the target:
 
@@ -375,7 +378,7 @@ The list example targets Codex. The project check reports upstream updates and l
 
 ### Update or remove a Skills CLI install
 
-Before updating, inspect the installed files and save any local edits you want to keep. For a user-wide install, compare the folder with the source revision you installed. Save the installed folder first if you cannot identify that revision. An update can replace the installed files. Run it only for the intended scope.
+Before updating, inspect the installed files and save any local edits you want to keep. For a user-wide install, first [compare the folder with the downloaded archive](#verify-what-you-installed), because the user-wide check does not report local edits. An update can replace the installed files. Run it only for the intended scope.
 
 ~~~bash
 npx skills update --project super-ask-azhou

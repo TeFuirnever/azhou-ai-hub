@@ -26,7 +26,7 @@ Hub keeps its maintained edition under `.agents/skills/`. Contributors use it di
 With Node.js and npm, run this from your project directory to install the Hub edition for Codex. Replace `refactoring` with any skill name above. Select the current project if the installer asks for a scope.
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
-Open a new session in that project and confirm the skill appears before invoking it. The installer uses Hub's default branch. To match a particular Hub checkout exactly, append `@<commit>` to the repository name. See [installation and updates](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#install-agent-rules-books).
+Open a new session in that project and confirm the skill appears before invoking it. The archive follows Hub's default branch; [verify a copy against the published digest](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#verify-what-you-installed). To pin a Hub revision, install from the repository source with its full commit hash: `npx skills add TeFuirnever/azhou-ai-hub@<full-commit-hash> --skill refactoring --agent codex`. See [installation and updates](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#install-agent-rules-books).

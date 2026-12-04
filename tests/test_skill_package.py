@@ -210,20 +210,22 @@ class SkillPackageTest(unittest.TestCase):
             Path(relative).parent.name for relative in BOOK_SKILL_PATHS if (ROOT / relative).is_file()
         }
         repo_examples = {
-            "docs/installation.md": ["refactoring", "super-archify"],
-            "README.md": ["refactoring"],
-            "README.zh-CN.md": ["refactoring"],
-            "skills/super-azhou-setup/references/setup.md": [],
+            "docs/installation.md": [("super-ask-azhou", ""), ("refactoring", ""), ("super-archify", "")],
+            "README.md": [("super-ask-azhou", ""), ("refactoring", "")],
+            "README.zh-CN.md": [("super-ask-azhou", ""), ("refactoring", "")],
+            "skills/super-azhou-setup/references/setup.md": [("super-ask-azhou", "")],
         }
+        other_source = re.compile(r"^[ \t]*npx skills add (?!https://tefuirnever\.github\.io/azhou-ai-hub/downloads/)", re.MULTILINE)
         for relative, expected in repo_examples.items():
             text = (ROOT / relative).read_text(encoding="utf-8")
             commands = re.findall(
-                r"^[ \t]*npx skills add (?:TeFuirnever/azhou-ai-hub --skill ([a-z0-9-]+)"
-                r"|https://tefuirnever\.github\.io/azhou-ai-hub/downloads/(super-ask-azhou)\.tgz) --agent codex$",
+                r"^[ \t]*npx skills add https://tefuirnever\.github\.io/azhou-ai-hub/downloads/"
+                r"([a-z0-9<>-]+)\.tgz --agent codex( -y)?$",
                 text, re.MULTILINE,
             )
-            self.assertEqual([("", "super-ask-azhou"), *((name, "") for name in expected)], commands, relative)
-            self.assertTrue({repo or download for repo, download in commands}.issubset(installable), relative)
+            self.assertEqual(expected, commands, relative)
+            self.assertNotRegex(text, other_source, relative)
+            self.assertLessEqual({name for name, _ in commands} - {"<package-name>"}, installable, relative)
         for relative in ("README.md", "README.zh-CN.md"):
             text = (ROOT / relative).read_text(encoding="utf-8")
             rows = re.findall(

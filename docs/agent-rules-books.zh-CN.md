@@ -26,7 +26,7 @@ Hub 维护的版本在 `.agents/skills/`。开发 Hub 时，直接使用当前 c
 准备好 Node.js 和 npm 后，在自己的项目目录运行下面的命令，为 Codex 安装 Hub 维护的版本。把 `refactoring` 换成上面任意一个规则名即可。如果安装器询问安装范围，请选当前项目。
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
-在同一项目里打开新会话，确认能找到该技能后再调用。安装器默认从 Hub 的默认分支取规则。要与某个 Hub checkout 的版本完全一致，在仓库名后加 `@<commit>`。[安装和更新说明](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#install-agent-rules-books)
+在同一项目里打开新会话，确认能找到该技能后再调用。归档跟随 Hub 的默认分支；可[对照发布摘要核对已安装副本](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#verify-what-you-installed)。要固定到某个 Hub 修订，改从仓库源安装并写完整提交哈希：`npx skills add TeFuirnever/azhou-ai-hub@<full-commit-hash> --skill refactoring --agent codex`。详见[安装和更新说明（英文）](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#install-agent-rules-books)。

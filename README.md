@@ -97,7 +97,7 @@ Use engineering books to guide design, refactoring, and reviews. [Browse the 14 
 <summary>Install a single rule manually in Codex</summary>
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
 </details>
