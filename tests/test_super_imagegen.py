@@ -148,10 +148,12 @@ class SuperImagegenPackageTest(unittest.TestCase):
 
     def test_routing_gives_the_run_area_a_private_default_and_names_run_dir(self) -> None:
         landing = self._routing_item("private run area")
-        self.assertIn("--run-dir", landing)
         self.assertIn("`.azhou/super-imagegen/`", landing)
+        self.assertIn("use `--run-dir` to place that run directory elsewhere", landing)
+        self.assertIn("single-seed runs only", landing)
         ignore = self._routing_item("git check-ignore")
         self.assertIn("git check-ignore -q .azhou/super-imagegen/", ignore)
+        self.assertIn("before the first write there", ignore)
         self.assertIn("ignore rules", ignore)
 
     def test_routing_stops_a_plain_request_that_carries_a_reference_image(self) -> None:
@@ -162,14 +164,19 @@ class SuperImagegenPackageTest(unittest.TestCase):
 
     def test_reference_hold_stops_before_the_doctor_gate_and_leaves_nothing_behind(self) -> None:
         hold = self._routing_item("reference image")
-        self.assertIn("before the doctor gate", hold)
-        self.assertIn("before any other call to the private CLI", hold)
-        self.assertIn("(`--help` included)", hold)
-        self.assertIn("before any file or directory is written", hold)
-        for side_effect in ("no run area", "no prompt file", "no `--ref` call", "no probe with a placeholder receipt"):
+        self.assertIn("before the doctor gate, any private CLI call (`--help` or `--ref` included), or any file/directory write", hold)
+        for side_effect in ("no run area", "no prompt file", "no probe with a placeholder receipt"):
             self.assertIn(side_effect, hold)
-        self.assertIn("naming the private CLI does not change this", hold)
+        self.assertIn("Naming the private CLI does not override this", hold)
         self.assertIn("only a prepared candidate request does", hold)
+
+    def test_reference_hold_keeps_cli_flags_in_the_stop_boundary_only(self) -> None:
+        hold = self._routing_item("reference image")
+        self.assertIn("write:", hold)
+        explanation = hold.split("write:", 1)[1]
+        for flag in ("--help", "--ref"):
+            with self.subTest(flag=flag):
+                self.assertNotIn(flag, explanation)
 
     def test_reference_hold_names_a_route_the_user_can_take(self) -> None:
         items = self._routing_items()
@@ -178,13 +185,18 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("installed production skills", route)
         self.assertIn("none covers this request", route)
         self.assertIn("separate option the user chooses", route)
+        self.assertIn("never the default", route)
         self.assertIn("next_action", route)
 
     def test_reference_hold_judges_the_route_without_a_search_of_other_skills(self) -> None:
         route = self._routing_item("That hold names a route")
-        self.assertIn("judged from the harness skill list", route)
+        self.assertIn("judged only from the harness skill list", route)
         self.assertIn("without opening their files or the private install", route)
         self.assertIn("the list does not say", route)
+
+    def test_completion_gate_scopes_the_private_output_location_to_plain_images(self) -> None:
+        gate = self._routing_item("The completion gate")
+        self.assertIn("for plain images, both the private `--out` and the requested delivery path", gate)
 
     def test_routing_step_is_written_as_short_nested_items(self) -> None:
         lines = [line.strip() for line in self._step(1, "Route the request.").splitlines() if line.strip()]
