@@ -144,8 +144,8 @@ layout: base.njk
           {{ installActions("super-ask-azhou", zh, installGuide, site) }}
           <details>
             <summary>{{ '安装后试一下' if zh else 'Try it after installing' }}</summary>
-            <p>{{ '在同一项目开一个新会话。在 Codex 粘贴下面的问题，看到推荐 Super Archify，就可以开始用了。' if zh else 'Open a new chat in the same project. Paste the example in Codex. Ask Azhou should recommend Super Archify.' }}</p>
-            {{ termBlock("try-prompt", '复制试用问题' if zh else 'Copy example question', '$super-ask-azhou 我有一段 Mermaid，想把它做成可以交互查看的架构图。该用哪个 Hub 技能？' if zh else '$super-ask-azhou I have a Mermaid diagram and want to turn it into an interactive architecture diagram. Which Hub Skill should I use?') }}
+            <p>{{ '在同一项目的 Codex、Claude Code 或 ZCode 里打开新会话，粘贴下面的问题。Ask Azhou 应推荐 Archify（super-archify）。' if zh else 'Open a new chat in the same project in Codex, Claude Code or ZCode and paste the question. Ask Azhou should recommend Archify (super-archify).' }}</p>
+            {{ termBlock("try-prompt", '复制试用问题' if zh else 'Copy example question', '我有一段 Mermaid，想把它做成可以交互查看的架构图。该用哪个 Hub 技能？请用 Ask Azhou 来推荐。' if zh else 'I have a Mermaid diagram and want to turn it into an interactive architecture diagram. Which Hub Skill should I use? Use Ask Azhou to recommend one.') }}
             <p><a href="{{ site.routes[lang].skills | url }}#super-archify">{{ '查看 Archify 安装方式' if zh else 'See how to install Archify' }}</a></p>
           </details>
           <details>
@@ -200,7 +200,7 @@ layout: base.njk
           </div>
           <button class="btn btn-outline cursor-pendant-toggle" type="button" data-cursor-pendant-toggle aria-pressed="false" hidden><img src="{{ '/assets/cursors/grab@2x.png' | url }}" width="20" height="20" alt="" aria-hidden="true">{{ '试玩跟随挂件' if zh else 'Try the cursor pendant' }}</button>
           <span class="cursor-pendant-hint">{{ '把鼠标移到上方卡片里' if zh else 'Move your mouse over the cards above' }}</span>
-          <p class="pendant-note"><a href="{{ site.blobBase }}/packages/azhou-cursor-pendant/README.md">{{ '安装 macOS 桌面跟随挂件' if zh else 'Install the macOS desktop pendant' }}</a>
+          <p class="pendant-note"><a href="{{ site.blobBase }}/packages/azhou-cursor-pendant/README.md">{{ '从本地仓库构建实验版 macOS 桌面跟随挂件（需 Swift 6）' if zh else 'Build the experimental macOS desktop pendant locally (Swift 6)' }}</a>
             <span>{{ '切到其他应用，阿舟也会跟着鼠标。' if zh else 'Azhou follows your pointer across apps.' }}</span></p>
         </div>
       </div>
