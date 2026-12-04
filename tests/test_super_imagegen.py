@@ -163,8 +163,10 @@ class SuperImagegenPackageTest(unittest.TestCase):
     def test_reference_hold_stops_before_the_doctor_gate_and_leaves_nothing_behind(self) -> None:
         hold = self._routing_item("reference image")
         self.assertIn("before the doctor gate", hold)
+        self.assertIn("before any other call to the private CLI", hold)
+        self.assertIn("(`--help` included)", hold)
         self.assertIn("before any file or directory is written", hold)
-        for side_effect in ("no run area", "no prompt file", "no CLI call with `--ref`", "no probe with a placeholder receipt"):
+        for side_effect in ("no run area", "no prompt file", "no `--ref` call", "no probe with a placeholder receipt"):
             self.assertIn(side_effect, hold)
         self.assertIn("naming the private CLI does not change this", hold)
         self.assertIn("only a prepared candidate request does", hold)
