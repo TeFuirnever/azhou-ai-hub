@@ -34,7 +34,7 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   const bindMessages = [];
   const versions = new Map();
   const expiredNotice = '刷新凭据已过期，当前指标已保留；请重新执行一次会话查询以恢复刷新。';
-  const expiredNoticeEn = 'The refresh credential expired. Metrics are kept; run /azhou-workbench again to restore refresh.';
+  const expiredNoticeEn = 'Refresh credential expired. Metrics kept; run /azhou-workbench again to restore.';
   window.addEventListener('message', event => {
     const {method, id, params} = event.data || {};
     const fromKnown = event.source === frame.contentWindow ||
@@ -127,6 +127,12 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
         bindElement('#bind-session').getAttribute('aria-label') !== '绑定当前会话') {
       throw Error('the unbound bind action lost its name');
     }
+    await inEnglish(bindable, () => {
+      const action = bindElement('#bind-session');
+      if (action.textContent !== 'Bind current session' || action.getAttribute('aria-label') !== 'Bind current session') {
+        throw Error('the English bind action and its accessible name do not match');
+      }
+    });
     const bindBody = bindElement('body').getBoundingClientRect();
     if (bindBody.right > 320 || bindBody.left < 0) throw Error('bindable narrow panel overflow');
     bindElement('#bind-session').click();
@@ -165,7 +171,7 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     }
     const bindExpiredEn = await inEnglish(bindable, () => {
       const action = bindElement('#bind-session');
-      if (action.textContent !== 'Rebind' || action.getAttribute('aria-label') !== 'Rebind current conversation' ||
+      if (action.textContent !== 'Rebind' || action.getAttribute('aria-label') !== 'Rebind current session' ||
           bindElement('#feedback').textContent !== expiredNoticeEn) {
         throw Error('the rebind action or the expired notice did not follow the panel language');
       }
@@ -175,7 +181,14 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
       throw Error('expiry moved the retained metrics in English: ' + JSON.stringify({bindBoundEn, bindExpiredEn}));
     }
     bindAction.click();
+    if (bindAction.disabled !== true || bindAction.getAttribute('aria-disabled') !== 'true' ||
+        bindElement('#feedback').textContent !== '正在请求绑定当前会话…') {
+      throw Error('rebinding gave no immediate waiting feedback');
+    }
+    bindAction.click();
     await wait(() => bindAttempts === 3 && bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'rebinding after expiry');
+    await settle();
+    if (bindAttempts !== 3) throw Error('clicking again while waiting sent a second binding request');
     bindRespond = 'complete';
     bindToken = 'd'.repeat(43);
     sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
