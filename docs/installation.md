@@ -202,7 +202,7 @@ The check reports whether the installed Codex CLI finds the Skill in that projec
 
 ## Checkout-assisted setup
 
-Examples invoke the unversioned `python` interpreter (Python ≥3.11 required). If your system only installs a versioned name — common on macOS — substitute it in the examples, or add the unversioned name via `brew install python`.
+Examples invoke the unversioned `python` interpreter and need Python 3.11 or later. If `python` is not on your PATH, as is common on macOS, [create the environment from the contributor setup](../CONTRIBUTING.md#start) once and run the examples inside it.
 
 Run these commands from your local Hub checkout. Set `SKILL` to the package name on your skill card or the name Ask Azhou recommended. Set `SKILLS_HOME` to [the directory your agent host scans](#choose-your-agent-host). Preview the install first.
 
@@ -412,7 +412,7 @@ An agent session can run removal without an interactive confirmation. For a user
 
 For a manual copy, review local changes before replacing the whole skill directory with the intended snapshot. For an unmanaged symlink, update its source checkout and rerun verification.
 
-For a checkout-managed artifact, inspect before applying:
+For a checkout-managed artifact, inspect before applying. Run the commands from a checkout that still matches the receipt: they revalidate the source, target and installed content, and fail closed when any of them has drifted.
 
 Set `RECEIPT` to the exact path reported by Setup.
 
