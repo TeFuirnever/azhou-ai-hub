@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { parseHTML } from "linkedom";
@@ -269,5 +269,50 @@ test("every place that prints the revision-pinning command says how that downloa
         `${relative}:${index + 1}: the pinned-revision command needs its failure mode (${PIN_FAILURE}) within ${NEARBY_LINES} lines`);
     }
   }
+});
+
+test("the documented verification snippet verifies this build and cleans up after itself", async t => {
+  const server = await startBuiltSite();
+  t.after(() => server.close());
+  const guide = await readFile(join(root, "docs/installation.md"), "utf8");
+  const snippet = [...guide.matchAll(/~~~bash\n([\s\S]*?)\n~~~/g)].map(([, body]) => body)
+    .find(body => body.includes("downloads/manifest.sha256") && body.includes("diff -r"));
+  assert.ok(snippet, "docs/installation.md must keep the archive comparison snippet");
+  const home = await mkdtemp(join(tmpdir(), "azhou-snippet-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const [scratch, project, unpacked, bin] = [join(home, "tmp"), join(home, "project"), join(home, "unpacked"), join(home, "bin")];
+  for (const dir of [scratch, project, unpacked, bin]) await mkdir(dir);
+  execFileSync("tar", ["-xzf", join(directory, "super-ask-azhou.tgz"), "-C", unpacked]);
+  const checker = spawnSync("sha256sum", ["--version"], { stdio: "ignore" }).error ? "shasum -a 256" : "sha256sum";
+  const mktemp = spawnSync("sh", ["-c", "command -v mktemp"], { encoding: "utf8" }).stdout.trim();
+  assert.ok(mktemp, "mktemp must be on PATH");
+  await writeFile(join(bin, "mktemp"), `#!/bin/sh\nexec "${mktemp}" -d "$SNIPPET_TMP/tmp.XXXXXXXXXX"\n`, { mode: 0o755 });
+  const script = join(home, "snippet.sh");
+  await writeFile(script, `${snippet
+    .replaceAll(PUBLIC_SITE, server.url().replace(/\/$/, ""))
+    .replace("SKILLS_HOME=/absolute/path/to/installed/skills", `SKILLS_HOME=${join(unpacked, "skills")}`)
+    .replaceAll("sha256sum", checker)}\n`);
+  const run = () => new Promise(resolve => {
+    const child = spawn("sh", ["-c", '. "$1"; echo "snippet status: $?"; echo "shell pwd: $(pwd)"; echo "WORK is ${WORK:-unset}"', "sh", script],
+      { cwd: project, env: { ...process.env, SNIPPET_TMP: scratch, PATH: `${bin}${delimiter}${process.env.PATH}` } });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", chunk => { stdout += chunk; });
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.on("close", status => resolve({ status, stdout, stderr, reported: stdout.match(/shell pwd: (.*)/)?.[1] }));
+  });
+  const intact = await run();
+  assert.equal(intact.status, 0, intact.stderr);
+  assert.match(intact.stdout, /snippet status: 0/, intact.stdout);
+  assert.match(intact.stdout, /^identical$/m);
+  assert.equal(intact.reported && await realpath(intact.reported), await realpath(project), "the snippet must leave the shell where it was");
+  assert.match(intact.stdout, /WORK is unset/, "the snippet must not leave its variables in the shell");
+  assert.deepEqual(await readdir(scratch), [], "the snippet must remove its temp dir");
+  await appendFile(join(unpacked, "skills", "super-ask-azhou", "SKILL.md"), "\nlocal edit\n");
+  const edited = await run();
+  assert.equal(edited.status, 0, edited.stderr);
+  assert.match(edited.stdout, /snippet status: [1-9]/, edited.stdout);
+  assert.doesNotMatch(edited.stdout, /^identical$/m);
+  assert.deepEqual(await readdir(scratch), [], "the snippet must remove its temp dir after a failed comparison");
 });
 
