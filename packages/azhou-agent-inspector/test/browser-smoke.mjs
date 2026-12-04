@@ -5,10 +5,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { readMcpPanel } from "./mcp-panel-fixture.mjs";
 
-const run = promisify(execFile);
 const codex = new URL("../plugins/azhou-agent-inspector/", import.meta.url);
 const zcode = new URL("../plugins/zcode/dashboard/", import.meta.url);
 const [panelArt, wallpaper, dashboard, artwork, zcodeWallpaper, manifest, overlay, zcodePerformance] = await Promise.all([
@@ -797,18 +795,48 @@ const server = createServer((request, response) => {
   response.end(body);
 });
 const profile = await mkdtemp(join(tmpdir(), "azhou-browser-smoke-"));
+const launchTimeout = 30_000;
+const launchAttempts = 3;
+const launchChrome = args => new Promise(resolve => {
+  const started = Date.now();
+  const child = execFile(process.env.CHROME_BIN || "google-chrome", args, { maxBuffer: 4_000_000 },
+    (error, stdout, stderr) => { clearTimeout(timer); resolve({ error, stdout, stderr, elapsed: Date.now() - started }); });
+  const timer = setTimeout(() => {
+    child.kill("SIGKILL");
+    child.stdout.destroy();
+    child.stderr.destroy();
+  }, launchTimeout);
+});
+const outcome = ({ error, stdout, stderr, elapsed }) => {
+  const pageLoad = stderr.split("\n").find(line => /Page load (failed|timed out)|renderer (destruction|termination)/.test(line))
+    ?.replace(/^.*\] /, "");
+  const ending = !error ? "exited with 0" : error.signal ? `was killed by ${error.signal}`
+    : Number.isInteger(error.code) ? `exited with ${error.code}` : `could not start (${error.code})`;
+  return `Chrome ${ending} after ${(elapsed / 1000).toFixed(1)}s with ${stdout.length} chars of DOM` + (pageLoad ? `, ${pageLoad}` : "");
+};
 try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address();
   for (const host of ["codex", "codex-standalone", "zcode", "performance", "overlay"]) {
-    const { stdout } = await run(process.env.CHROME_BIN || "google-chrome", [
-      "--headless", "--no-first-run", "--disable-background-networking",
-      `--user-data-dir=${join(profile, host)}`, `--virtual-time-budget=${host === "zcode" ? 60_000 : 18_000}`,
-      "--dump-dom", `http://127.0.0.1:${port}/${host}`,
-    ], { timeout: 30_000, maxBuffer: 4_000_000 });
-    const result = stdout.match(/<output id="smoke-result"[^>]*>[\s\S]*?<\/output>/)?.[0];
-    assert.match(result ?? "", /data-result="pass"/, `${host} browser smoke: ${result ?? "no DOM result"}`);
+    let result;
+    for (let attempt = 1; !result; attempt++) {
+      const launch = await launchChrome([
+        "--headless", "--no-first-run", "--disable-background-networking",
+        `--user-data-dir=${join(profile, `${host}-${attempt}`)}`,
+        `--virtual-time-budget=${host === "zcode" ? 60_000 : 18_000}`,
+        "--dump-dom", `http://127.0.0.1:${port}/${host}`,
+      ]);
+      const dom = launch.stdout.match(/<output id="smoke-result"[^>]*>[\s\S]*?<\/output>/)?.[0];
+      if (!launch.error && dom) {
+        result = dom;
+      } else if (attempt === launchAttempts) {
+        throw new Error(`${host} browser smoke: ${attempt} Chrome launches were discarded; the last ${outcome(launch)}`);
+      } else {
+        console.log(`RETRY: ${host} browser smoke attempt ${attempt} of ${launchAttempts} was discarded (${outcome(launch)})`);
+      }
+    }
+    assert.match(result, /data-result="pass"/, `${host} browser smoke: ${result}`);
     console.log(`PASS: ${host} browser smoke`);
   }
 } finally {
