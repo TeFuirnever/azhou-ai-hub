@@ -39,10 +39,11 @@ module.exports = function (eleventyConfig) {
     }
     return content.innerHTML;
   });
-  eleventyConfig.on("eleventy.before", async () => {
-    await downloads.publish({ repository: join(__dirname, ".."), directory: resolve(__dirname, output, "downloads") });
+  eleventyConfig.on("eleventy.before", async ({ directories }) => {
+    await downloads.publish({ repository: join(__dirname, ".."), directory: resolve(directories.output, "downloads") });
   });
-  eleventyConfig.on("eleventy.after", async ({ dir }) => {
+  eleventyConfig.on("eleventy.after", async ({ directories }) => {
+    const target = resolve(directories.output);
     const { renderFeed } = await import("./lib/rss.mjs");
     const { libraryAgentFiles } = await import("./lib/library-agent.mjs");
     const feeds = [
@@ -52,7 +53,7 @@ module.exports = function (eleventyConfig) {
       })),
     ];
     for (const feed of feeds) {
-      const file = join(dir.output, feed.path, "rss.xml");
+      const file = join(target, feed.path, "rss.xml");
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, renderFeed({
         title: feed.name, link: siteUrl + feed.path, self: siteUrl + feed.path + "rss.xml",
@@ -62,13 +63,13 @@ module.exports = function (eleventyConfig) {
       }));
     }
     for (const [path, contents] of Object.entries(libraryAgentFiles(library, siteUrl))) {
-      const file = join(dir.output, path);
+      const file = join(target, path);
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, contents);
     }
     if (library.entries.length) {
       execFileSync(join(__dirname, "node_modules", ".bin", "pagefind"),
-        ["--site", dir.output, "--glob", "**/library/articles/**/*.html", "--force-language", "zh"],
+        ["--site", target, "--glob", "**/library/articles/**/*.html", "--force-language", "zh"],
         { stdio: "inherit" });
     }
   });

@@ -358,3 +358,26 @@ test("the first-install walkthrough names one Skills CLI version", async () => {
   const versions = new Set([...section.matchAll(/Skills CLI (\d+\.\d+\.\d+)/g)].map(([, version]) => version));
   assert.equal(versions.size, 1, `the first-install walkthrough names ${versions.size} Skills CLI versions: ${[...versions].join(", ")}`);
 });
+
+test("a build that writes to another output directory keeps the archives, the manifest and the feeds with the pages", async t => {
+  const home = await mkdtemp(join(tmpdir(), "azhou-output-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const output = join(home, "site-out");
+  const shared = [join(directory, "manifest.sha256"), join(built, "library", "rss.xml")];
+  const before = new Map(await Promise.all(shared.map(async file => [file, (await stat(file)).mtimeMs])));
+  execFileSync(process.execPath, [join(root, "site/node_modules/@11ty/eleventy/cmd.cjs"), "--output", output],
+    { cwd: join(root, "site"), stdio: "pipe" });
+  for (const file of ["index.html", "zh/index.html", "library/rss.xml", "library/agent.md", "pagefind/pagefind-entry.json",
+    "downloads/manifest.sha256", ...packages.map(({ name }) => `downloads/${name}.tgz`)]) {
+    assert.ok(existsSync(join(output, file)), `the chosen output directory must hold ${file}`);
+  }
+  assert.equal(await readFile(join(output, "downloads", "manifest.sha256"), "utf8"),
+    await readFile(join(directory, "manifest.sha256"), "utf8"), "the manifest must list the same archives as the default build");
+  for (const { name } of packages) {
+    assert.ok((await readFile(join(output, "downloads", `${name}.tgz`))).equals(await readFile(join(directory, `${name}.tgz`))),
+      `${name}.tgz in the chosen output directory must be the archive this build publishes`);
+  }
+  for (const [file, mtime] of before) {
+    assert.equal((await stat(file)).mtimeMs, mtime, `${file} must not be rewritten by a build that writes elsewhere`);
+  }
+});
