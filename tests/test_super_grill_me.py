@@ -32,9 +32,14 @@ GL2_SENTENCE = (
     "not checked from an independent context window."
 )
 GL2_SENTENCE_SHA256 = "bacd5f8414ebbf1992c588ad608a674b2a3bc702c44d6f18c74098b1c8247d74"
-LOCAL_SKILL_SHA256 = "9e7ab0a3b7ca62460a214a89f82b1ab019294fac9d36bb22bfc4963401e4e593"
+LOCAL_SKILL_SHA256 = "d942059ca5f200461d835a5fea63d40ae937a5fad3b4397f3de81bd6336e989f"
 NOTHING_NAMED_ANCHOR = "🔒 阿舟暂停这一项（reason=nothing-named）"
 SHOWCASE_SHIPPED_SHA256 = "1675128a0270a7c197beea639f0a218b50c8257ad4892850444b4ab399aa6461"
+DECLARED_CHECK_RECEIPT_FIELDS = {
+    "frontier-empty": "frontier:",
+    "facts-checked": "facts_checked:",
+    "reader-confirmed": "confirmed_by:",
+}
 
 SPAN_OPEN_START = "Interview the user relentlessly"
 SPAN_FACTS_START = "Finding _facts_ is your job"
@@ -113,6 +118,39 @@ class SuperGrillMePackageTest(unittest.TestCase):
         entry = (PACKAGE / "SKILL.md").read_text(encoding="utf-8")
         heading, = re.findall(r"^\| a round is issued \| `([^`]+)` \|$", layer, re.MULTILINE)
         self.assertEqual(entry.count(heading), 1)
+
+    def test_local_sections_declare_light_checks_and_no_default_external_scan(self) -> None:
+        entry = (PACKAGE / "SKILL.md").read_text(encoding="utf-8")
+        layer = (PACKAGE / "references" / "brand-layer.md").read_text(encoding="utf-8")
+        for surface, text in (("SKILL.md", entry[: entry.index(SPAN_OPEN_START)]), ("brand-layer.md", layer)):
+            with self.subTest(surface=surface):
+                declared = re.split("declared checks are", text, maxsplit=1, flags=re.IGNORECASE)[1]
+                declared = declared.split("\n\n", 1)[0]
+                for check in DECLARED_CHECK_RECEIPT_FIELDS:
+                    self.assertIn(f"`{check}`", declared)
+                self.assertIn("starts no external heavy scan", text)
+                self.assertIn("unless the reader asks for one", text)
+        receipt = re.findall(r"```text\n(.*?)```", layer, re.DOTALL)[1]
+        for field in DECLARED_CHECK_RECEIPT_FIELDS.values():
+            self.assertIn(field, receipt)
+
+    def test_local_sections_keep_background_results_from_advancing_a_round(self) -> None:
+        entry = (PACKAGE / "SKILL.md").read_text(encoding="utf-8")
+        layer = (PACKAGE / "references" / "brand-layer.md").read_text(encoding="utf-8")
+        local = entry[: entry.index(SPAN_OPEN_START)]
+        self.assertIn("A sub-agent or tool result is not the reader's answer", local)
+        self.assertIn("does not re-send the startup line, add a question, or start the next round", local)
+        self.assertIn("follow only from the reader's new answer", local)
+        start = layer.split("## Start", 1)[1].split("## 启动行取值纪律", 1)[0]
+        for boundary in ("后台回传不是读者的答复", "不重发启动行", "不插播新题", "只由读者的新答复触发"):
+            self.assertIn(boundary, start)
+
+    def test_provenance_moves_with_the_local_brand_additions(self) -> None:
+        provenance = (PACKAGE / "references" / "provenance.md").read_text(encoding="utf-8")
+        for check in DECLARED_CHECK_RECEIPT_FIELDS:
+            self.assertIn(f"`{check}`", provenance)
+        self.assertIn("round boundary", provenance)
+        self.assertIn("tests/test_super_grill_me.py", provenance)
 
     def test_repository_gate_accepts_the_package(self) -> None:
         errors = [error for error in check_skill_brand_contract(ROOT) if "super-grill-me" in error]

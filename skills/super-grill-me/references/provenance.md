@@ -29,8 +29,10 @@ The upstream grilling instruction body is retained verbatim except for one sente
 | M1 | Neutral frontmatter for both entries | upstream `name`, `description` of both entries; `disable-model-invocation` on grill-me | `name: super-grill-me`; the description opens `Azhou skill.`, keeps both upstream trigger sentences verbatim, adds a renamed-from line for both names, a Use-when clause, and the boundary with `super-brainstorming`; `invocation: both` follows the upstream documents, which describe a reader who types `/grill-me` or `/grilling` and a model that reaches for grilling on its own |
 | M2 | Entry and protocol in one package | the one body line of grill-me | the upstream forwarder is not reproduced; this package carries the interview itself, so nothing depends on a sibling directory |
 | M3 | Sub-agent degradation sentence | the final sentence of the "Finding _facts_" paragraph | one appended sentence: on a harness without sub-agents, look the fact up yourself and say that it was not checked from an independent context window |
-| M4 | Azhou brand layer | none | the identity anchor and Brand protocol after the H1 title, one hub-authored paragraph for the nothing-named hold, and the round-based stage protocol in [brand-layer](brand-layer.md) |
+| M4 | Azhou brand layer | none | the identity anchor and Brand protocol after the H1 title, one hub-authored paragraph for the nothing-named hold, and the round-based stage protocol in [brand-layer](brand-layer.md); the same local section names the three declared checks (`frontier-empty`, `facts-checked`, `reader-confirmed`), keeps external heavy scans off by default, and sets the round boundary: a sub-agent or tool result is not the reader's answer and never advances a round |
 | M5 | UI metadata not imported | both `agents/openai.yaml` files | not vendored; recorded in [upstream-compatibility](upstream-compatibility.md) |
+
+The upstream anchors above stay byte-identical. A change to these local sections moves the local entry digest pinned in `tests/test_super_grill_me.py` and this table in the same commit.
 
 ## Showcase scene
 
@@ -67,4 +69,4 @@ Expected SHA-256: `0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07d
 
 ## Fidelity classification
 
-Classification: `adapted`. The package keeps the upstream interview protocol verbatim and extends it. The upstream forwarder entry and the protocol are merged into one package, one sentence adds a declared fallback for harnesses without sub-agents, and the Azhou brand layer adds the stage protocol and stable receipt. Both upstream names keep working as triggers. Skill-standard §2.3.
+Classification: `adapted`. The package keeps the upstream interview protocol verbatim and extends it. The upstream forwarder entry and the protocol are merged into one package, one sentence adds a declared fallback for harnesses without sub-agents, and the Azhou brand layer adds the stage protocol, the declared checks with their round boundary, and the stable receipt. Both upstream names keep working as triggers. Skill-standard §2.3.

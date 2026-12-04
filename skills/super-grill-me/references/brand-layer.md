@@ -20,6 +20,7 @@ Emit once when the interview opens or when an active interview resumes after the
 
 - `mode=start`：技能开始工作的第一回合。请求里没有可拷问的对象时也发这一行，scope 写 `unresolved`。
 - `mode=resume`：访谈已打开并继续进行。普通对话只在用户明确暂停或访谈实际受阻后恢复时播报启动。协议模式每次续轮都播报启动。两种展示模式的续轮终态收据都用此值。补上首次缺失的主题时用 `mode=start`。
+- 后台回传不是读者的答复：子代理或工具的结果在读者答复当前轮之前返回时，由它开启的回合不算「继续访谈」——不重发启动行、不发 `🔢 回合发出`、不插播新题，也不进入下一轮；查到的事实先留起，等读者答复当前轮后再并入下一轮一次发出（早于第 1 轮发出的，并入第 1 轮）。`mode=resume` 与 `round=<k+1>` 只由读者的新答复触发。
 
 ## 启动行取值纪律
 
@@ -41,6 +42,8 @@ Use at most one anchor per material stage.
 | current attempt failed | `❌ 验证失败（check=<id>, impact=<fact>）` |
 
 `🔢 回合发出` fires once per round and counts the questions in that round. `🔍 事实查证` names whether the facts came from a sub-agent or from a self-check. `🧹 前沿清空` is the skill's own completion rule made observable; it does not mean the reader confirmed anything. The interview ends in one terminal outcome, and each one ends with one stable receipt: a completed interview, a hold, or a failure. A turn that ends waiting for the reader, for answers or for a confirmation, is not a terminal outcome and carries no receipt. The success anchor is the last stage event and only after every declared check passed.
+
+Declared checks are `frontier-empty`, `facts-checked`, and `reader-confirmed`. Each is a self-check against the design tree and the reader's own messages in this conversation: `frontier-empty` holds when no decision is left unasked, `facts-checked` when every fact a question needed was looked up in this conversation or named as unchecked, and `reader-confirmed` when the shared understanding was confirmed by the reader's own message. This interview starts no external heavy scan by default: no background review, critic, or completeness workflow runs unless the reader asks for one. A check that does not hold is written into `verification` and `holds`; it never launches a repair scan.
 
 ## Status dictionary
 
@@ -73,7 +76,7 @@ holds: <named holds or none>
 next_action: <one concrete action or none>
 ```
 
-Receipts prove current truth; they do not replace the interview or the reader's confirmation. `complete` requires `frontier: empty`, `confirmed_by` other than `none`, and `holds: none`. A run that stops because nothing was named reports `status: hold`, `scope: unresolved`, `frontier: unopened`, `rounds: 0`, and a `holds` entry that says nothing was named. `self_checked_facts` counts the facts looked up without a sub-agent, so a reader can see which facts were not checked from an independent context window. `failed` names one executable repair. Paths in receipts stay relative; machine-local absolute paths never enter the receipt.
+Receipts prove current truth; they do not replace the interview or the reader's confirmation. `complete` requires `frontier: empty`, `confirmed_by` other than `none`, and `holds: none`. A run that stops because nothing was named reports `status: hold`, `scope: unresolved`, `frontier: unopened`, `rounds: 0`, and a `holds` entry that says nothing was named. `self_checked_facts` counts the facts looked up without a sub-agent, so a reader can see which facts were not checked from an independent context window. `verification` carries each declared check with its result; a check that did not hold is a named hold, not a background scan. `failed` names one executable repair. Paths in receipts stay relative; machine-local absolute paths never enter the receipt.
 
 ## 聊天展示层（S1）
 

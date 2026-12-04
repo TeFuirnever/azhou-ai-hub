@@ -28,6 +28,10 @@ Read the brand layer when opening the interview. When the design tree opens, emi
 
 If the request names nothing to grill, the startup line carries `scope=unresolved`. Ask what is to be grilled and stop there. That exit is a hold. Emit `🔒 阿舟暂停这一项（reason=nothing-named）` and end with the stable receipt.
 
+The declared checks are `frontier-empty`, `facts-checked`, and `reader-confirmed`, each a self-check against the design tree and the reader's own messages in this conversation. This interview starts no external heavy scan — no background review, critic, or completeness workflow — unless the reader asks for one; a check that does not hold is written into `verification` and `holds`, never turned into a scan of its own.
+
+A sub-agent or tool result is not the reader's answer. Until the reader has answered the current round, a result that comes back does not re-send the startup line, add a question, or start the next round: hold what it found and merge it into the next round once the reader replies, or into the first round when it returns before that round is sent. `mode=resume` and `round=<k+1>` follow only from the reader's new answer.
+
 
 Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
