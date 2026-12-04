@@ -6,14 +6,13 @@ description: 默认查看 Token 速率,也可查看业务 TPS、延迟分位数�
 
 执行步骤：
 
-1. 无参数时默认查看 **Token 速率**(真实数据),运行 token 速率脚本;第一行输出可直接展示,`--json` 的输出用来取模型名:
+1. 无参数时默认查看 **Token 速率**(真实数据),运行 token 速率脚本的 `--json`,只运行这一次;模型、速率与累计都取自这一份输出:
 
    ```!
-   node "${ZCODE_PLUGIN_ROOT}/scripts/token-rate.mjs"
    node "${ZCODE_PLUGIN_ROOT}/scripts/token-rate.mjs" --json
    ```
 
-   需要其他视角时给上面的命令加参数:`--turn --current` 是最新一问(本问)的即时统计;`--sessions` 是**所有会话**总览(每会话一行:速率/累计/生成中/活跃/空闲),适合用户问"各个会话都多快 / 哪些在跑"。
+   `latest` 是最近一次已完成的模型请求:`model` 是模型名,`tokPerSec` 是速率(tok/s,`null` 表示这次无法测速),`ttftMs` 是首字耗时,`outputTokens` 与 `reasoningTokens` 是输出与思考 token 数,`genMs` 是生成耗时,`completedAt` 是完成时间(毫秒时间戳,按本地时间展示)。`session` 是所在会话的统计:`avg` 与 `max` 是近 `samples` 次的平均与峰值速率,`totalOutput` 加 `totalReasoning` 是累计输出 token;`latest` 为 `null` 时没有已完成的模型请求。需要其他视角时给上面的命令加参数:`--turn --current` 是最新一问(本问)的即时统计;`--sessions` 是**所有会话**总览(每会话一行:速率/累计/生成中/活跃/空闲),适合用户问"各个会话都多快 / 哪些在跑"。
 2. 仅当用户明确要看 **业务 TPS**(QPS、接口延迟、错误率、CPU、内存),或说明已配置 `metrics_url` 时,才调用 MCP 工具 `tps_snapshot`(即时快照)。
 3. 只给数字参数(如 `/tps 10`)或要求采样观察业务 TPS 时,改用 `tps_watch` 并把 seconds 设为该数字(2-30 之间),展示采样统计(平均/峰值)。采样观察的是业务 TPS 而不是 Token 速率,回答的第一句先说明这一点。
 4. 要在浏览器查看会话仪表盘，运行 `node (插件目录)/dashboard/server.mjs`，再打开 `http://127.0.0.1:7423`。页面每秒刷新最新活动会话的统计。
