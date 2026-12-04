@@ -255,3 +255,19 @@ test("every entry that prints the interactive install command also names the ins
   }
 });
 
+test("every place that prints the revision-pinning command says how that download can fail", async t => {
+  for (const [page, document] of await builtPages(t)) {
+    const text = document.querySelector("article")?.textContent ?? "";
+    if (!PIN_COMMAND.test(text)) continue;
+    assert.ok(text.includes(PIN_FAILURE), `${page || "/"}: the pinned-revision command needs its failure mode (${PIN_FAILURE})`);
+  }
+  for (const relative of DOCUMENTS) {
+    const lines = (await readFile(join(root, relative), "utf8")).split("\n");
+    for (const [index, line] of lines.entries()) {
+      if (!PIN_COMMAND.test(line)) continue;
+      assert.ok(nearby(lines, index).includes(PIN_FAILURE),
+        `${relative}:${index + 1}: the pinned-revision command needs its failure mode (${PIN_FAILURE}) within ${NEARBY_LINES} lines`);
+    }
+  }
+});
+
