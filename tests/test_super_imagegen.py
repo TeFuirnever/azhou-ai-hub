@@ -126,6 +126,33 @@ class SuperImagegenPackageTest(unittest.TestCase):
             "it does not search development checkouts", "does not search development checkouts"
         ))
 
+    def _step(self, number: int, title: str) -> str:
+        match = re.search(rf"^{number}\. \*\*{re.escape(title)}\*\*(.*)$", self.text, re.MULTILINE)
+        self.assertIsNotNone(match, title)
+        return match.group(1)
+
+    def test_handoff_delivers_the_metadata_stripped_export_by_default(self) -> None:
+        handoff = self._step(4, "Verify and hand off.")
+        self.assertIn("is internal evidence", handoff)
+        self.assertIn("deliver the metadata-stripped export copy at the requested path", handoff)
+        self.assertIn("is never the delivered file", handoff)
+        self.assertNotIn("unless the user explicitly selects a sanitized copy", self.text)
+        self.assertIn("the engine-written original", self.text.split("## Authorization boundaries", 1)[1])
+
+    def test_routing_gives_the_run_area_a_private_default_and_names_run_dir(self) -> None:
+        route = self._step(1, "Route the request.")
+        self.assertIn("--run-dir", route)
+        self.assertIn("`.azhou/super-imagegen/`", route)
+        self.assertIn("git check-ignore -q .azhou/super-imagegen/", route)
+        self.assertIn("ignore rules", route)
+
+    def test_routing_stops_a_plain_request_that_carries_a_reference_image(self) -> None:
+        route = self._step(1, "Route the request.")
+        stop = route[route.index("reference image") : route.index("A prepared candidate request")]
+        self.assertIn("stops here with a named hold", stop)
+        self.assertIn("generates without a reference", stop)
+        self.assertIn("never drop the reference", stop)
+
     def test_brand_contract_is_present(self) -> None:
         contract = SKILL_BRAND_CONTRACTS["skills/super-imagegen/SKILL.md"]
         self.assertIn(f"🦊 阿舟 · {contract['display_name']}", self.text)
