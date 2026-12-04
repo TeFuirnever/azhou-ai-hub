@@ -34,7 +34,7 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
   const bindMessages = [];
   const versions = new Map();
   const expiredNotice = '刷新凭据已过期，当前指标已保留；请重新执行一次会话查询以恢复刷新。';
-  const expiredNoticeEn = 'The refresh credential has expired. The current metrics are kept; run the session query again to restore refresh.';
+  const expiredNoticeEn = 'The refresh credential expired. Metrics are kept; run /azhou-workbench again to restore refresh.';
   window.addEventListener('message', event => {
     const {method, id, params} = event.data || {};
     const fromKnown = event.source === frame.contentWindow ||
@@ -90,6 +90,22 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     for (let i=0; i<attempts; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
     throw Error(label);
   }
+  const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+  const copy = {duration: 'Turn duration', unavailable: 'No session timing available.'};
+  const copyZh = {duration: '耗时（首次模型调用至空闲，含工具）', unavailable: '暂无可用的会话耗时。'};
+  async function inEnglish(panel, check) {
+    panel.contentWindow.setPanelLanguage('en-US', copy);
+    await settle();
+    try { return check(); } finally { panel.contentWindow.setPanelLanguage('zh-CN', copyZh); await settle(); }
+  }
+  function layout(doc) {
+    const box = selector => doc.querySelector(selector).getBoundingClientRect();
+    return {header: box('header').height, state: box('#state').top, feedback: box('#feedback').height, summary: box('.summary').top};
+  }
+  function keptInPlace(bound, expired) {
+    return bound.header === expired.header && bound.state === expired.state &&
+      expired.summary - bound.summary === expired.feedback - bound.feedback;
+  }
   async function run() {
     const element = selector => frame.contentDocument?.querySelector(selector);
     const bindElement = selector => bindable.contentDocument?.querySelector(selector);
@@ -107,6 +123,10 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     await wait(() => bindElement('#bind-session') && !bindElement('#bind-session').hidden &&
       !bindElement('#bind-session').disabled, 'bindable sidebar missing bind button');
     if (bindMessages.length !== 0) throw Error('ui/message sent automatically before user click');
+    if (bindElement('#bind-session').textContent !== '绑定当前会话' ||
+        bindElement('#bind-session').getAttribute('aria-label') !== '绑定当前会话') {
+      throw Error('the unbound bind action lost its name');
+    }
     const bindBody = bindElement('body').getBoundingClientRect();
     if (bindBody.right > 320 || bindBody.left < 0) throw Error('bindable narrow panel overflow');
     bindElement('#bind-session').click();
@@ -125,16 +145,36 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound sidebar state');
     bindElement('#refresh').click();
     await wait(() => bindElement('[data-metric=durationMs]')?.textContent === '1.5 秒', 'bindable refresh completed timing');
+    const bindBoundZh = layout(bindable.contentDocument);
+    const bindBoundEn = await inEnglish(bindable, () => layout(bindable.contentDocument));
     bindRespond = 'expired';
     bindElement('#refresh').click();
     await wait(() => bindElement('#feedback')?.textContent === expiredNotice, 'expired refresh did not explain how to recover');
     if (bindElement('#snapshot').hidden || bindElement('[data-metric=durationMs]').textContent !== '1.5 秒') {
       throw Error('expired refresh cleared the bindable timing');
     }
-    if (!bindElement('#refresh').disabled || bindElement('#bind-session').hidden || bindElement('#bind-session').disabled) {
+    const bindExpiredZh = layout(bindable.contentDocument);
+    if (!keptInPlace(bindBoundZh, bindExpiredZh)) {
+      throw Error('expiry moved the retained metrics: ' + JSON.stringify({bindBoundZh, bindExpiredZh}));
+    }
+    const bindAction = bindElement('#bind-session');
+    if (bindAction.hidden || bindAction.disabled || bindAction.textContent !== '重新绑定' ||
+        bindAction.getAttribute('aria-label') !== '重新绑定当前会话' ||
+        !bindElement('#refresh').hidden || !bindElement('#refresh').disabled) {
       throw Error('expired refresh did not replace Refresh with rebinding');
     }
-    bindElement('#bind-session').click();
+    const bindExpiredEn = await inEnglish(bindable, () => {
+      const action = bindElement('#bind-session');
+      if (action.textContent !== 'Rebind' || action.getAttribute('aria-label') !== 'Rebind current conversation' ||
+          bindElement('#feedback').textContent !== expiredNoticeEn) {
+        throw Error('the rebind action or the expired notice did not follow the panel language');
+      }
+      return layout(bindable.contentDocument);
+    });
+    if (!keptInPlace(bindBoundEn, bindExpiredEn)) {
+      throw Error('expiry moved the retained metrics in English: ' + JSON.stringify({bindBoundEn, bindExpiredEn}));
+    }
+    bindAction.click();
     await wait(() => bindAttempts === 3 && bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'rebinding after expiry');
     bindRespond = 'complete';
     bindToken = 'd'.repeat(43);
@@ -187,6 +227,8 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500,
       inputTokens:1024, cacheReadTokens:300, outputTokens:120, outputTokensPerSecond:42.5}, _meta:{'azhou/refresh_token':token}}});
     await wait(() => !details().hidden, 'final fixture usage');
+    const manualBoundZh = layout(frame.contentDocument);
+    const manualBoundEn = await inEnglish(frame, () => layout(frame.contentDocument));
     respond = 'expired';
     element('#refresh').click();
     await wait(() => element('#feedback').textContent === expiredNotice, 'expired refresh did not explain how to recover');
@@ -194,14 +236,24 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
         metric('outputTokensPerSecond').textContent !== '42.5 tok/s') {
       throw Error('expired refresh cleared the retained timing or usage');
     }
-    if (!element('#refresh').disabled || !element('#bind-session').hidden) {
+    if (!element('#refresh').disabled || element('#refresh').hidden || !element('#bind-session').hidden) {
       throw Error('expired refresh kept Refresh active or offered messaging without the host capability');
     }
-    frame.contentWindow.setPanelLanguage('en-US', {duration: 'Turn duration', unavailable: 'No session timing available.'});
-    if (element('#feedback').textContent !== expiredNoticeEn || element('#snapshot').hidden) {
-      throw Error('the expired notice did not follow the panel language');
+    const manualExpiredZh = layout(frame.contentDocument);
+    if (!keptInPlace(manualBoundZh, manualExpiredZh)) {
+      throw Error('expiry moved the retained metrics in the manual sidebar: ' +
+        JSON.stringify({manualBoundZh, manualExpiredZh}));
     }
-    frame.contentWindow.setPanelLanguage('zh-CN', {duration: '耗时（首次模型调用至空闲，含工具）', unavailable: '暂无可用的会话耗时。'});
+    await inEnglish(frame, () => {
+      if (element('#feedback').textContent !== expiredNoticeEn || element('#snapshot').hidden) {
+        throw Error('the expired notice did not follow the panel language');
+      }
+      const manualExpiredEn = layout(frame.contentDocument);
+      if (!keptInPlace(manualBoundEn, manualExpiredEn)) {
+        throw Error('expiry moved the retained metrics in the manual sidebar in English: ' +
+          JSON.stringify({manualBoundEn, manualExpiredEn}));
+      }
+    });
     if (element('#feedback').textContent !== expiredNotice || metric('durationMs')?.textContent !== '1.5 秒') {
       throw Error('the expired notice or timing did not return to Chinese');
     }

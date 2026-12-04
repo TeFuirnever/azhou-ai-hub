@@ -151,7 +151,7 @@
         <h1 data-copy="title">阿舟 Agent 工作台</h1>
       </div>
       <button type="button" id="open-dashboard" data-copy="dashboard" hidden>会话仪表盘</button>
-      <button type="button" id="bind-session" data-copy="bindSession" data-copy-aria="bindSessionLabel" aria-label="绑定当前会话" hidden>绑定当前会话</button>
+      <button type="button" id="bind-session" aria-label="绑定当前会话" hidden>绑定当前会话</button>
       <button type="button" id="refresh" data-copy="refresh" data-copy-aria="refreshLabel" aria-label="刷新会话数据" hidden>刷新</button>
     </header>
     <p id="state" class="status" role="status">正在读取当前会话…</p>
@@ -195,6 +195,7 @@
     const snapshot = document.querySelector("#snapshot");
     const round = document.querySelector("#round");
     const refresh = document.querySelector("#refresh");
+    const bindSession = document.querySelector("#bind-session");
     const feedback = document.querySelector("#feedback");
     const zhNotices = { ...notices };
     const enNotices = {
@@ -208,7 +209,6 @@
     };
     const english = {
       title: "Azhou Agent Workbench", dashboard: "Session dashboard",
-      bindSession: "Bind current session", bindSessionLabel: "Bind current conversation",
       refresh: "Refresh",
       refreshLabel: "Refresh session data", metricsLabel: "Performance metrics",
       previousRound: "Data from the previous completed turn", duration: "Turn duration (including tools)",
@@ -221,6 +221,10 @@
     const translatable = Array.from(document.querySelectorAll("[data-copy], [data-copy-aria]"), node => ({
       node, text: node.textContent, label: node.getAttribute("aria-label"),
     }));
+    const bindCopy = {
+      "zh-CN": { bind: "绑定当前会话", label: "绑定当前会话", rebind: "重新绑定", rebindLabel: "重新绑定当前会话" },
+      "en-US": { bind: "Bind current session", label: "Bind current conversation", rebind: "Rebind", rebindLabel: "Rebind current conversation" },
+    };
     const feedbackCopy = {
       "zh-CN": {
         loading: "正在刷新…", success: "已刷新。", failure: "刷新失败，请重试。",
@@ -232,7 +236,7 @@
       "en-US": {
         loading: "Refreshing…", success: "Refreshed.", failure: "Refresh failed. Try again.",
         stale: "Refresh failed. Showing the last reading.",
-        expired: "The refresh credential has expired. The current metrics are kept; run the session query again to restore refresh.",
+        expired: "The refresh credential expired. Metrics are kept; run /azhou-workbench again to restore refresh.",
         dashboardFailure: "Could not open the session dashboard. Try again.",
         binding: "Requesting session binding…", bindSent: "Binding request sent.",
         bindFailure: "Could not send binding request. Type /azhou-workbench in chat.",
@@ -294,11 +298,19 @@
       if (displayedSnapshot !== undefined) acceptSnapshot(displayedSnapshot, false);
       else state.textContent = language === "en-US" ? "Reading the current session…" : "正在读取当前会话…";
       renderFeedback();
+      renderBindAction();
     }
     function renderFeedback() {
       const text = feedbackCopy[language][feedbackKey] ?? "";
       if (feedback.textContent !== text) feedback.textContent = text;
     }
+    function renderBindAction() {
+      const copy = bindCopy[language];
+      const rebind = !bindSession.hidden && !snapshot.hidden;
+      bindSession.textContent = rebind ? copy.rebind : copy.bind;
+      bindSession.setAttribute("aria-label", rebind ? copy.rebindLabel : copy.label);
+    }
+    renderBindAction();
     function setFeedback(key) {
       clearTimeout(feedbackReset);
       clearTimeout(feedbackRetire);
@@ -437,7 +449,6 @@
     notices.unbound = "在当前对话输入 /azhou-workbench 或请求「打开阿舟 Agent 工作台」后即可刷新。";
     notices.unavailable = "暂无可用的会话耗时。";
 
-    const bindSession = document.querySelector("#bind-session");
     let ready = false;
     let canMessage = false;
     let bindingPending = false;
@@ -454,12 +465,14 @@
       return result;
     };
     function syncRefreshAvailability() {
-      refresh.hidden = !ready;
+      const rebind = ready && canMessage && binding === null && !snapshot.hidden;
+      refresh.hidden = !ready || rebind;
       refresh.disabled = !canRefresh();
       bindSession.hidden = !(ready && canMessage && binding === null);
       bindSession.disabled = bindingPending;
       if (bindingPending) bindSession.setAttribute("aria-disabled", "true");
       else bindSession.removeAttribute("aria-disabled");
+      renderBindAction();
     }
 
     bindSession.addEventListener("click", async () => {

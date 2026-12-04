@@ -3,7 +3,6 @@
     notices.unbound = "在当前对话输入 /azhou-workbench 或请求「打开阿舟 Agent 工作台」后即可刷新。";
     notices.unavailable = "暂无可用的会话耗时。";
 
-    const bindSession = document.querySelector("#bind-session");
     let ready = false;
     let canMessage = false;
     let bindingPending = false;
@@ -20,12 +19,14 @@
       return result;
     };
     function syncRefreshAvailability() {
-      refresh.hidden = !ready;
+      const rebind = ready && canMessage && binding === null && !snapshot.hidden;
+      refresh.hidden = !ready || rebind;
       refresh.disabled = !canRefresh();
       bindSession.hidden = !(ready && canMessage && binding === null);
       bindSession.disabled = bindingPending;
       if (bindingPending) bindSession.setAttribute("aria-disabled", "true");
       else bindSession.removeAttribute("aria-disabled");
+      renderBindAction();
     }
 
     bindSession.addEventListener("click", async () => {
