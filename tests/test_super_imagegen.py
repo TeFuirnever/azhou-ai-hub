@@ -127,9 +127,16 @@ class SuperImagegenPackageTest(unittest.TestCase):
         ))
 
     def _step(self, number: int, title: str) -> str:
-        match = re.search(rf"^{number}\. \*\*{re.escape(title)}\*\*(.*)$", self.text, re.MULTILINE)
+        match = re.search(rf"^{number}\. \*\*{re.escape(title)}\*\*(.*?)(?=^\d+\. \*\*|\Z)", self.text, re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(match, title)
         return match.group(1)
+
+    def _routing_items(self) -> list[str]:
+        lines = [line.strip() for line in self._step(1, "Route the request.").splitlines() if line.strip().startswith("- ")]
+        return [line[2:] for line in lines]
+
+    def _routing_item(self, needle: str) -> str:
+        return next(item for item in self._routing_items() if needle in item)
 
     def test_handoff_delivers_the_metadata_stripped_export_by_default(self) -> None:
         handoff = self._step(4, "Verify and hand off.")
@@ -140,18 +147,25 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("the engine-written original", self.text.split("## Authorization boundaries", 1)[1])
 
     def test_routing_gives_the_run_area_a_private_default_and_names_run_dir(self) -> None:
-        route = self._step(1, "Route the request.")
-        self.assertIn("--run-dir", route)
-        self.assertIn("`.azhou/super-imagegen/`", route)
-        self.assertIn("git check-ignore -q .azhou/super-imagegen/", route)
-        self.assertIn("ignore rules", route)
+        landing = self._routing_item("private run area")
+        self.assertIn("--run-dir", landing)
+        self.assertIn("`.azhou/super-imagegen/`", landing)
+        ignore = self._routing_item("git check-ignore")
+        self.assertIn("git check-ignore -q .azhou/super-imagegen/", ignore)
+        self.assertIn("ignore rules", ignore)
 
     def test_routing_stops_a_plain_request_that_carries_a_reference_image(self) -> None:
-        route = self._step(1, "Route the request.")
-        stop = route[route.index("reference image") : route.index("A prepared candidate request")]
-        self.assertIn("stops here with a named hold", stop)
-        self.assertIn("generates without a reference", stop)
-        self.assertIn("never drop the reference", stop)
+        hold = self._routing_item("reference image")
+        self.assertIn("stops here with a named hold", hold)
+        self.assertIn("generates without a reference", hold)
+        self.assertIn("never drop the reference", hold)
+
+    def test_routing_step_is_written_as_short_nested_items(self) -> None:
+        lines = [line.strip() for line in self._step(1, "Route the request.").splitlines() if line.strip()]
+        self.assertGreaterEqual(len(lines) - 1, 7)
+        for line in lines:
+            with self.subTest(head=line[:48]):
+                self.assertLessEqual(len(line), 720)
 
     def test_brand_contract_is_present(self) -> None:
         contract = SKILL_BRAND_CONTRACTS["skills/super-imagegen/SKILL.md"]
