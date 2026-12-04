@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,11 @@ const { archives, manifest, packages } = downloads.catalog();
 const PUBLIC_SITE = "https://tefuirnever.github.io/azhou-ai-hub";
 const { SKILLS_CLI } = downloads;
 const COMMAND = /^((?:SKILLS_[A-Z_]+=\d+ )*)npx skills add (\S+) --agent codex( -y)?$/;
+const ANY_COMMAND = /^((?:SKILLS_[A-Z_]+=\d+ )*)npx skills (add|check|update|remove|list)\b(.*)$/;
+const PIN_COMMAND = /npx skills add TeFuirnever\/azhou-ai-hub@<full-commit-hash> --skill [a-z0-9-]+ --agent codex/g;
+const THIRD_PARTY_OFFER = "find-skills";
+const PIN_FAILURE = "SKILLS_GIT_CLONE_FAILED";
+const NEARBY_LINES = 8;
 const PAGES = ["", "zh/", "skills/", "zh/skills/", "agent-rules-books/", "zh/agent-rules-books/"];
 const DOCUMENTS = [
   "README.md", "README.zh-CN.md", "docs/installation.md",
@@ -25,6 +30,14 @@ const DOCUMENTS = [
 ];
 const git = args => execFileSync("git", args, { cwd: root });
 const numbers = size => `compressed ${size.compressed}, extracted ${size.extracted}`;
+const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const prefixFor = name => Object.entries(downloads.overridesFor(name, measured[name]) ?? {}).map(([key, value]) => `${key}=${value}`).join(" ");
+const nearby = (lines, index) => lines.slice(Math.max(0, index - NEARBY_LINES), index + NEARBY_LINES + 1).join("\n");
+const builtPages = async t => {
+  const server = await startBuiltSite();
+  t.after(() => server.close());
+  return Promise.all(PAGES.map(async page => [page, parseHTML(await readFile(join(built, page, "index.html"), "utf8")).document]));
+};
 
 function committed(sources) {
   return git(["ls-tree", "-r", "-z", "HEAD", "--", ...sources]).toString().split("\0").filter(Boolean)
@@ -189,3 +202,34 @@ test("a package that outgrows the overrides stops the build with its measured si
   assert.throws(() => downloads.overridesFor("grown", { compressed: 37_000_000, extracted: 32_593_104 }),
     /grown needs larger Skills CLI overrides: compressed 37000000 and extracted 32593104/);
 });
+
+function commandTarget(action, rest) {
+  if (action === "add") return packageName(rest.trim().split(/\s+/)[0]);
+  const name = /\s--(?:project|global)\s([a-z0-9-]+)(?:\s|$)/.exec(rest)?.[1];
+  return archives[name] ? name : undefined;
+}
+
+test("every documented command that downloads an over-limit package again carries its size overrides", async () => {
+  await publishedSizes();
+  const guide = await readFile(join(root, "docs/installation.md"), "utf8");
+  for (const [name, size] of Object.entries(measured)) {
+    const prefix = prefixFor(name);
+    if (!prefix) continue;
+    for (const action of ["check", "update"]) {
+      assert.match(guide, new RegExp(`^${escaped(prefix)} npx skills ${action} --project ${name}$`, "m"),
+        `docs/installation.md must print ${action} for ${name} with its size overrides (${numbers(size)})`);
+    }
+  }
+  for (const relative of DOCUMENTS) {
+    const lines = (await readFile(join(root, relative), "utf8")).split("\n");
+    for (const [index, line] of lines.entries()) {
+      const match = ANY_COMMAND.exec(line.trim());
+      if (!match || !["add", "check", "update"].includes(match[2])) continue;
+      const name = commandTarget(match[2], match[3]);
+      if (!name || !downloads.overridesFor(name, measured[name])) continue;
+      assert.equal(match[1].trim(), prefixFor(name),
+        `${relative}:${index + 1}: ${match[2]} downloads ${name} again, so it needs the size overrides`);
+    }
+  }
+});
+

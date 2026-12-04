@@ -155,7 +155,7 @@ Skills CLI turns down a download larger than 10 MB and an archive that extracts 
 SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-excalidraw-diagram.tgz --agent codex
 ~~~
 
-The overrides apply to that one command only. PowerShell does not take the prefix: set `SKILLS_DOWNLOAD_MAX_BYTES=40000000` and `SKILLS_EXTRACT_MAX_BYTES=40000000` in the environment first, then run the command without them.
+The overrides apply to the one command they are written in front of. Skills CLI checks the limits again whenever a command downloads the package, so `npx skills check` and `npx skills update` need the same two values for this package; see [Check a Skills CLI install](#check-a-skills-cli-install) and [Update or remove a Skills CLI install](#update-or-remove-a-skills-cli-install). PowerShell does not take the prefix: set `SKILLS_DOWNLOAD_MAX_BYTES=40000000` and `SKILLS_EXTRACT_MAX_BYTES=40000000` in the environment first, then run the command without them.
 
 ## Alternate installer
 
@@ -390,12 +390,24 @@ npx skills check --project super-ask-azhou
 
 The list example targets Codex. The project check reports upstream updates and local changes for the selected lock-tracked skill. For a user-wide install, add `--global` to `list` and replace `--project` with `--global` in `check`. In Skills CLI 1.9.1, the user-wide check can report that a skill is up to date even when its installed files have local edits.
 
+A check downloads the package again to compare it with its source. A package above Skills CLI's size limits therefore needs the same two overrides in front of `check`:
+
+~~~bash
+SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills check --project super-excalidraw-diagram
+~~~
+
 ### Update or remove a Skills CLI install
 
 Before updating, inspect the installed files and save any local edits you want to keep. For a user-wide install, first [compare the folder with the downloaded archive](#verify-what-you-installed), because the user-wide check does not report local edits. An update can replace the installed files. Run it only for the intended scope.
 
 ~~~bash
 npx skills update --project super-ask-azhou
+~~~
+
+`update` downloads the package again. Put the same two overrides in front of it for a package above the limits. The same applies to `npx skills update -y`, which updates every skill installed in the project:
+
+~~~bash
+SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills update --project super-excalidraw-diagram
 ~~~
 
 Before removing, list the skills across all hosts in this scope from a terminal. Confirm the skill name and path. If you may need the same revision again, record the source revision or save the installed files.
