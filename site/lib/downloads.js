@@ -2,7 +2,7 @@
 
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { mkdir, readdir, readFile, rm, writeFile } = require("node:fs/promises");
+const { mkdir, readFile, rm, writeFile } = require("node:fs/promises");
 const { join } = require("node:path");
 
 const CATALOG_ENTRY = /^- `([a-z0-9-]+)`/gm;
@@ -93,8 +93,13 @@ async function publish({ repository, directory }) {
     digests.push(`${createHash("sha256").update(bytes).digest("hex")}  ${archive}`);
   }
   const expected = new Set(packages.map(({ name }) => `${name}.tgz`));
-  for (const file of await readdir(directory)) {
-    if (!expected.has(file) && file !== MANIFEST) await rm(join(directory, file), { recursive: true, force: true });
+  const previous = await readFile(join(directory, MANIFEST), "utf8").catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  });
+  const published = new Set(Array.from(previous.matchAll(/^[0-9a-f]{64}  ([^/\s]+)$/gm), ([, file]) => file));
+  for (const file of published) {
+    if (!expected.has(file)) await rm(join(directory, file), { recursive: true, force: true });
   }
   await writeFile(join(directory, MANIFEST), `${digests.join("\n")}\n`);
   return { archives, sizes: Object.fromEntries(sizes) };

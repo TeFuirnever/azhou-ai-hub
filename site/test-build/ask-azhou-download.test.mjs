@@ -379,10 +379,16 @@ test("the first-install walkthrough names one Skills CLI version", async () => {
   assert.equal(versions.size, 1, `the first-install walkthrough names ${versions.size} Skills CLI versions: ${[...versions].join(", ")}`);
 });
 
-test("a build that writes to another output directory keeps the archives, the manifest and the feeds with the pages", async t => {
+test("a build that writes to another output directory keeps the archives, the manifest and the feeds with the pages and leaves other files alone", async t => {
   const home = await mkdtemp(join(tmpdir(), "azhou-output-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const output = join(home, "site-out");
+  const retired = join(output, "downloads", "retired-skill.tgz");
+  await mkdir(join(output, "downloads"), { recursive: true });
+  await writeFile(retired, "an archive that the previous build published and this build no longer does");
+  await writeFile(join(output, "downloads", "notes.txt"), "a file the site build did not make");
+  await writeFile(join(output, "downloads", "manifest.sha256"),
+    `${createHash("sha256").update(await readFile(retired)).digest("hex")}  retired-skill.tgz\n`);
   const shared = [join(directory, "manifest.sha256"), join(built, "library", "rss.xml")];
   const before = new Map(await Promise.all(shared.map(async file => [file, (await stat(file)).mtimeMs])));
   execFileSync(process.execPath, [join(root, "site/node_modules/@11ty/eleventy/cmd.cjs"), "--output", output],
@@ -391,6 +397,10 @@ test("a build that writes to another output directory keeps the archives, the ma
     "downloads/manifest.sha256", ...packages.map(({ name }) => `downloads/${name}.tgz`)]) {
     assert.ok(existsSync(join(output, file)), `the chosen output directory must hold ${file}`);
   }
+  const kept = join(output, "downloads", "notes.txt");
+  assert.ok(existsSync(kept), "a build must keep the files in downloads/ that it did not generate");
+  assert.equal(await readFile(kept, "utf8"), "a file the site build did not make");
+  assert.equal(existsSync(retired), false, "an archive that the previous manifest listed and this build no longer publishes must be removed");
   assert.equal(await readFile(join(output, "downloads", "manifest.sha256"), "utf8"),
     await readFile(join(directory, "manifest.sha256"), "utf8"), "the manifest must list the same archives as the default build");
   for (const { name } of packages) {
