@@ -22,6 +22,10 @@ alive() {
     kill -0 "$1" 2>/dev/null
 }
 
+first_line() {
+    head -n 1 "$1" 2>/dev/null || true
+}
+
 runs_overlay_server() {
     local command_line
     command_line="$(ps -p "$1" -o command= 2>/dev/null)" || return 1
@@ -33,7 +37,7 @@ runs_overlay_server() {
 
 owned_server() {
     local owner
-    owner="$(head -n 1 "$OWNER_FILE" 2>/dev/null)" || return 1
+    owner="$(first_line "$OWNER_FILE")"
     if [ -n "$owner" ] && alive "$owner" && runs_overlay_server "$owner"; then
         printf '%s\n' "$owner"
         return 0
@@ -58,49 +62,63 @@ other_overlay_users() {
 }
 
 release_server() {
-    local server_pid="" owner=""
+    trap - EXIT
+    local server_pid=""
     rm -f "${USERS_DIR}/$$" 2>/dev/null || true
-    if [ -n "$SERVER_PID" ]; then
-        owner="$(head -n 1 "$OWNER_FILE" 2>/dev/null)" || owner=""
-        if [ "$owner" = "$SERVER_PID" ]; then
-            if alive "$SERVER_PID" && runs_overlay_server "$SERVER_PID"; then
-                server_pid="$SERVER_PID"
-            else
-                rm -f "$OWNER_FILE"
-            fi
-        fi
+    if [ -n "$SERVER_PID" ] && alive "$SERVER_PID" && runs_overlay_server "$SERVER_PID"; then
+        server_pid="$SERVER_PID"
+    elif [ -n "$SERVER_PID" ] && [ "$(first_line "$OWNER_FILE")" = "$SERVER_PID" ]; then
+        rm -f "$OWNER_FILE"
     fi
     if [ -z "$server_pid" ]; then
         server_pid="$(owned_server)" || server_pid=""
     fi
-    if [ -z "$server_pid" ] || ! runs_overlay_server "$server_pid"; then
-        return 0
-    fi
-    if other_overlay_users; then
+    if [ -n "$server_pid" ] && other_overlay_users; then
         echo "[start-macos] 悬浮窗服务仍被其他悬浮窗使用,已保留(pid ${server_pid})"
-        return 0
-    fi
-    kill "$server_pid" 2>/dev/null || true
-    echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})"
-    if [ -f "$OWNER_FILE" ]; then
-        owner="$(head -n 1 "$OWNER_FILE" 2>/dev/null)" || owner=""
-        if [ "$owner" = "$server_pid" ]; then
+    elif [ -n "$server_pid" ]; then
+        kill "$server_pid" 2>/dev/null || true
+        if [ -n "$PANEL_PID" ]; then
+            echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})"
+        else
+            echo "[start-macos] 已停止没有就绪的悬浮窗服务(pid ${server_pid})"
+        fi
+        if [ "$(first_line "$OWNER_FILE")" = "$server_pid" ]; then
             rm -f "$OWNER_FILE"
         fi
     fi
     return 0
 }
 
-mkdir -p "$USERS_DIR" 2>/dev/null || true
-echo "$$" > "${USERS_DIR}/$$" 2>/dev/null || true
-trap release_server EXIT
-
 probe_server() {
     curl -fsS --max-time 2 "$PROBE_URL" >/dev/null 2>&1
 }
 
+wait_for_server() {
+    local tries="$1"
+    for _ in $(seq 1 "$tries"); do
+        if probe_server; then
+            return 0
+        fi
+        if [ -n "$SERVER_PID" ] && ! alive "$SERVER_PID"; then
+            return 1
+        fi
+        sleep 0.25
+    done
+    return 1
+}
+
+stop_panel_then_exit() {
+    kill -TERM "$PANEL_PID" 2>/dev/null || true
+    exit "$1"
+}
+
+mkdir -p "$USERS_DIR" 2>/dev/null || true
+echo "$$" > "${USERS_DIR}/$$" 2>/dev/null || true
+trap release_server EXIT
+
+reused=""
 if probe_server; then
-    if owner="$(owned_server)"; then
+    if owned_server >/dev/null; then
         echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由本脚本启动的服务,最后一个悬浮窗退出后自动停止)"
     else
         echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用不是本脚本启动的服务,悬浮窗退出后保留)"
@@ -115,26 +133,33 @@ else
         echo "[start-macos] 错误:未找到 node,无法启动悬浮窗服务" >&2
         exit 1
     fi
-    nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" >"$SERVER_LOG" 2>&1 &
-    SERVER_PID=$!
-    echo "[start-macos] 服务启动中(日志:${SERVER_LOG})……"
-    ready=0
-    for _ in $(seq 1 32); do
-        if probe_server; then
-            ready=1
-            break
+    if unresponsive="$(owned_server)"; then
+        echo "[start-macos] 由本脚本启动的悬浮窗服务(pid ${unresponsive})没有响应,等它恢复……"
+        if wait_for_server 32; then
+            echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由本脚本启动的服务,最后一个悬浮窗退出后自动停止)"
+            reused="yes"
+        else
+            echo "[start-macos] 它没有恢复,先停止它再启动新的服务(pid ${unresponsive})"
+            kill "$unresponsive" 2>/dev/null || true
+            for _ in $(seq 1 20); do
+                alive "$unresponsive" || break
+                sleep 0.1
+            done
+            rm -f "$OWNER_FILE"
         fi
-        sleep 0.25
-    done
-    if [ "$ready" -ne 1 ]; then
-        echo "[start-macos] 错误:服务在等待窗口内未就绪,请查看日志:${SERVER_LOG}" >&2
-        exit 1
     fi
-    if alive "$SERVER_PID" && ! owned_server >/dev/null; then
+    if [ -z "$reused" ]; then
+        nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" >"$SERVER_LOG" 2>&1 &
+        SERVER_PID=$!
         mkdir -p "$RUN_DIR" 2>/dev/null || true
         echo "$SERVER_PID" > "$OWNER_FILE" 2>/dev/null || true
+        echo "[start-macos] 服务启动中(日志:${SERVER_LOG})……"
+        if ! wait_for_server 32; then
+            echo "[start-macos] 错误:服务在等待窗口内未就绪,请查看日志:${SERVER_LOG}" >&2
+            exit 1
+        fi
+        echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (本次由本脚本启动,最后一个悬浮窗退出后自动停止)"
     fi
-    echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (本次由本脚本启动,最后一个悬浮窗退出后自动停止)"
 fi
 
 if [ ! -x "$PANEL_BIN" ]; then
@@ -149,10 +174,6 @@ fi
 echo "[start-macos] 启动悬浮面板:${PANEL_BIN}"
 "$PANEL_BIN" "$@" &
 PANEL_PID=$!
-stop_panel_then_exit() {
-    kill -TERM "$PANEL_PID" 2>/dev/null
-    exit "$1"
-}
 trap 'stop_panel_then_exit 129' HUP
 trap 'stop_panel_then_exit 130' INT
 trap 'stop_panel_then_exit 143' TERM
