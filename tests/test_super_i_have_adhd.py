@@ -131,6 +131,13 @@ class SuperIHaveAdhdPackageTest(unittest.TestCase):
         self.assertIn(" — ", example)
         self.assertIn("stop adhd mode", example)
 
+    def test_entry_quotes_the_whole_takeover_line_for_sessions_without_the_brand_layer(self) -> None:
+        request = self.text.split("## Request", 1)[1].split("## Output contract", 1)[0]
+        self.assertIn("🧭 合同接管（mode=start, rules=<n>） — ", request)
+        start = self.brand.split("## Start", 1)[1].split("## Material stages", 1)[0]
+        self.assertIn("字段组", start)
+        self.assertIn("🧭 合同接管（mode=start, rules=<n>） — ", start)
+
     def test_provenance_pins_the_frozen_source(self) -> None:
         self.assertIn(f"Immutable commit | `{UPSTREAM_COMMIT}`", self.provenance)
         self.assertIn(f"Upstream source SHA-256 | `{UPSTREAM_SKILL_SHA256}`", self.provenance)
