@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { DOMParser } from "linkedom";
-import downloads from "../_data/downloads.js";
+import downloads from "../lib/downloads.js";
 import site from "../_data/site.js";
 import library from "../_data/sourceLibrary.js";
 import { startBuiltSite } from "../test-support/built-site.mjs";
@@ -203,7 +203,7 @@ try {
     });
     const skillsPath = site.routes[lang].skills;
 
-    const installCommand = `npx skills add ${site.siteUrl}${downloads().archives["super-ask-azhou"]} --agent codex`;
+    const installCommand = `npx skills add ${site.siteUrl}${downloads.catalog().archives["super-ask-azhou"]} --agent codex`;
     for (const entry of [`${site.routes[lang].home}#install`, `${skillsPath}#super-ask-azhou`]) {
       await check(`${lang}: copy the Ask Azhou download command from ${entry} at ${width}px`, { width }, entry, async page => {
         const manual = '[data-manual-install="super-ask-azhou"]';

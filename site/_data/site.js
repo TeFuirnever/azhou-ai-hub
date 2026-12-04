@@ -16,6 +16,7 @@ const siteUrl = `${siteOrigin.origin}/${REPO_NAME}`;
 
 module.exports = {
   githubUrl,
+  install: require("../lib/downloads"),
   siteUrl,
   blobBase: `${githubUrl}/blob/main`,
   treeBase: `${githubUrl}/tree/main`,

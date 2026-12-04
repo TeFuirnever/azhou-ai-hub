@@ -209,23 +209,30 @@ class SkillPackageTest(unittest.TestCase):
         installable = set(shipped) | {
             Path(relative).parent.name for relative in BOOK_SKILL_PATHS if (ROOT / relative).is_file()
         }
+        excalidraw = "SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 "
         repo_examples = {
-            "docs/installation.md": [("<package-name>", " -y"), ("super-ask-azhou", ""), ("refactoring", ""), ("super-archify", "")],
-            "README.md": [("super-ask-azhou", ""), ("refactoring", "")],
-            "README.zh-CN.md": [("super-ask-azhou", ""), ("refactoring", "")],
-            "skills/super-azhou-setup/references/setup.md": [("super-ask-azhou", "")],
+            "docs/installation.md": [
+                ("", "<package-name>", " -y"), ("", "super-ask-azhou", ""), ("", "refactoring", ""),
+                ("", "super-archify", ""), (excalidraw, "super-excalidraw-diagram", ""),
+            ],
+            "README.md": [("", "super-ask-azhou", ""), ("", "refactoring", "")],
+            "README.zh-CN.md": [("", "super-ask-azhou", ""), ("", "refactoring", "")],
+            "skills/super-azhou-setup/references/setup.md": [("", "super-ask-azhou", "")],
         }
-        other_source = re.compile(r"^[ \t]*npx skills add (?!https://tefuirnever\.github\.io/azhou-ai-hub/downloads/)", re.MULTILINE)
+        other_source = re.compile(
+            r"^[ \t]*(?:SKILLS_[A-Z_]+=\d+ )*npx skills add (?!https://tefuirnever\.github\.io/azhou-ai-hub/downloads/)",
+            re.MULTILINE,
+        )
         for relative, expected in repo_examples.items():
             text = (ROOT / relative).read_text(encoding="utf-8")
             commands = re.findall(
-                r"^[ \t]*npx skills add https://tefuirnever\.github\.io/azhou-ai-hub/downloads/"
+                r"^[ \t]*((?:SKILLS_[A-Z_]+=\d+ )*)npx skills add https://tefuirnever\.github\.io/azhou-ai-hub/downloads/"
                 r"([a-z0-9<>-]+)\.tgz --agent codex( -y)?$",
                 text, re.MULTILINE,
             )
             self.assertEqual(expected, commands, relative)
             self.assertNotRegex(text, other_source, relative)
-            self.assertLessEqual({name for name, _ in commands} - {"<package-name>"}, installable, relative)
+            self.assertLessEqual({name for _, name, _ in commands} - {"<package-name>"}, installable, relative)
         for relative in ("README.md", "README.zh-CN.md"):
             text = (ROOT / relative).read_text(encoding="utf-8")
             rows = re.findall(

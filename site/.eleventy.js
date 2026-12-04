@@ -2,13 +2,14 @@
 
 const { RenderPlugin } = require("@11ty/eleventy");
 const { execFileSync } = require("node:child_process");
-const { createHash } = require("node:crypto");
-const { mkdir, readdir, readFile, rm, writeFile } = require("node:fs/promises");
+const { mkdir, writeFile } = require("node:fs/promises");
 const { dirname, join, resolve } = require("node:path");
 const { parseHTML } = require("linkedom");
-const downloads = require("./_data/downloads");
 const { pathPrefix, siteUrl } = require("./_data/site");
 const library = require("./_data/sourceLibrary");
+const downloads = require("./lib/downloads");
+
+const output = process.env.AZHOU_LIBRARY_PREVIEW === "1" ? ".cache/site-preview" : "_site";
 
 module.exports = function (eleventyConfig) {
   eleventyConfig.addPlugin(RenderPlugin);
@@ -23,7 +24,6 @@ module.exports = function (eleventyConfig) {
     "../assets/cursors/azhou-double-hug/Azhou-Double-Hug-3.6.2.cape": "./assets/Azhou-Double-Hug-3.6.2.cape",
     "./assets": "./assets",
   });
-  eleventyConfig.addNunjucksGlobal("archives", downloads().archives);
   eleventyConfig.addNunjucksFilter("scriptJson", (data) => JSON.stringify(data).replaceAll("<", "\\u003c"));
   eleventyConfig.addNunjucksFilter("skillGuideLinks", (html, source) => {
     const { document } = parseHTML(`<main>${html}</main>`);
@@ -39,26 +39,10 @@ module.exports = function (eleventyConfig) {
     }
     return content.innerHTML;
   });
+  eleventyConfig.on("eleventy.before", async () => {
+    await downloads.publish({ repository: join(__dirname, ".."), directory: resolve(__dirname, output, "downloads") });
+  });
   eleventyConfig.on("eleventy.after", async ({ dir }) => {
-    const { packages, manifest } = downloads();
-    const directory = resolve(dir.output, "downloads");
-    const repository = join(__dirname, "..");
-    await mkdir(directory, { recursive: true });
-    const digests = [];
-    for (const { name, sources } of packages) {
-      const archive = `${name}.tgz`;
-      try {
-        execFileSync("git", ["archive", "--format=tar.gz", `--output=${join(directory, archive)}`, "HEAD", ...sources], { cwd: repository });
-      } catch (error) {
-        throw new Error(`Cannot package ${name} for download: ${String(error.stderr || error.message).trim()}`, { cause: error });
-      }
-      digests.push(`${createHash("sha256").update(await readFile(join(directory, archive))).digest("hex")}  ${archive}`);
-    }
-    const expected = new Set(packages.map(({ name }) => `${name}.tgz`));
-    for (const file of await readdir(directory)) {
-      if (!expected.has(file)) await rm(join(directory, file), { recursive: true, force: true });
-    }
-    await writeFile(join(dir.output, manifest.slice(1)), `${digests.join("\n")}\n`);
     const { renderFeed } = await import("./lib/rss.mjs");
     const { libraryAgentFiles } = await import("./lib/library-agent.mjs");
     const feeds = [
@@ -94,7 +78,7 @@ module.exports = function (eleventyConfig) {
     templateFormats: ["njk"],
     dir: {
       input: "./",
-      output: process.env.AZHOU_LIBRARY_PREVIEW === "1" ? ".cache/site-preview" : "_site",
+      output,
       includes: "_includes",
       data: "_data",
     },

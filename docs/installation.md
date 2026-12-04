@@ -66,7 +66,7 @@ Use this procedure to install one named Hub Skill in the project the user has op
    npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/<package-name>.tgz --agent codex -y
    ~~~
 
-   `-y` also replaces a same-named copy in the target directory without asking and drops its local edits, so run it only after step 2 found no copy. If a copy turns up, stop and report its path, scope and differences instead of replacing it. Keep existing installations, plugins, and host settings intact. For a Foundation Skill (`super-azhou-*`), locate a local Hub checkout before installing. Report the checkout path so the user can provide it when running the skill in their current project. If you cannot locate a checkout, ask for its path. For `super-imagegen`, verify the private `azhou-imagegen` prerequisite before installing. If the host has no confirmed project route, explain the limitation and ask before changing scope.
+   `-y` also replaces a same-named copy in the target directory without asking and drops its local edits, so run it only after step 2 found no copy. If a copy turns up, stop and report its path, scope and differences instead of replacing it. Keep the size overrides the skill's catalog card puts in front of the command; a package above Skills CLI's limits fails without them. Keep existing installations, plugins, and host settings intact. For a Foundation Skill (`super-azhou-*`), locate a local Hub checkout before installing. Report the checkout path so the user can provide it when running the skill in their current project. If you cannot locate a checkout, ask for its path. For `super-imagegen`, verify the private `azhou-imagegen` prerequisite before installing. If the host has no confirmed project route, explain the limitation and ask before changing scope.
 4. Verify that the host discovers the installed Skill. Report the destination and verification result. If discovery needs a fresh session or cannot be checked, say so and give the next step.
 
 ## First install in Codex
@@ -148,6 +148,14 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-archif
 ~~~
 
 This example installs Super Archify for Codex in the current project. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. The website builds each archive from its current default branch commit, so [verify the installed copy](#verify-what-you-installed) when you need to confirm a revision.
+
+Skills CLI turns down a download larger than 10 MB and an archive that extracts to more than 25 MB. `super-excalidraw-diagram` is about 26 MB, so the [skill catalog](https://tefuirnever.github.io/azhou-ai-hub/skills/#super-excalidraw-diagram) and this guide put two size overrides in front of its command:
+
+~~~bash
+SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-excalidraw-diagram.tgz --agent codex
+~~~
+
+The overrides apply to that one command only. PowerShell does not take the prefix: set `SKILLS_DOWNLOAD_MAX_BYTES=40000000` and `SKILLS_EXTRACT_MAX_BYTES=40000000` in the environment first, then run the command without them.
 
 ## Alternate installer
 
