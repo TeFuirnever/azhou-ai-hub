@@ -160,6 +160,24 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("generates without a reference", hold)
         self.assertIn("never drop the reference", hold)
 
+    def test_reference_hold_stops_before_the_doctor_gate_and_leaves_nothing_behind(self) -> None:
+        hold = self._routing_item("reference image")
+        self.assertIn("before the doctor gate", hold)
+        self.assertIn("before any file or directory is written", hold)
+        for side_effect in ("no run area", "no prompt file", "no CLI call with `--ref`", "no probe with a placeholder receipt"):
+            self.assertIn(side_effect, hold)
+        self.assertIn("naming the private CLI does not change this", hold)
+        self.assertIn("only a prepared candidate request does", hold)
+
+    def test_reference_hold_names_a_route_the_user_can_take(self) -> None:
+        items = self._routing_items()
+        hold_index = next(index for index, item in enumerate(items) if "reference image" in item)
+        route = items[hold_index + 1]
+        self.assertIn("installed production skills", route)
+        self.assertIn("none of them covers this request", route)
+        self.assertIn("separate option the user chooses", route)
+        self.assertIn("next_action", route)
+
     def test_routing_step_is_written_as_short_nested_items(self) -> None:
         lines = [line.strip() for line in self._step(1, "Route the request.").splitlines() if line.strip()]
         self.assertGreaterEqual(len(lines) - 1, 7)
