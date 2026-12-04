@@ -162,8 +162,22 @@ class AskAzhouRoutingBoundaryTest(unittest.TestCase):
         self.assertTrue(edits, "the authored routing list must say where editing an existing bitmap goes")
         for left, right in edits:
             for name in skills:
-                with self.subTest(route=left, skill=name):
-                    self.assertFalse(right.startswith(f"`{name}`"), f"{left} → {right}")
+                for mention in re.finditer(rf"`{re.escape(name)}`", right):
+                    with self.subTest(route=left, skill=name):
+                        self.assertRegex(
+                            right[:mention.start()],
+                            r"\b(?:do not|don't|never) recommend\s*$",
+                            f"{left} → {right}",
+                        )
+        generations = [
+            (left, right)
+            for left, right in routes
+            if re.search(r"\bgenerate", left, re.IGNORECASE) and re.search(r"raster|bitmap|image", left, re.IGNORECASE)
+        ]
+        self.assertTrue(generations, "the authored routing list must say where generating a raster image goes")
+        for left, right in generations:
+            with self.subTest(route=left):
+                self.assertRegex(right, r"^`super-imagegen`", f"{left} → {right}")
 
 
 if __name__ == "__main__":
