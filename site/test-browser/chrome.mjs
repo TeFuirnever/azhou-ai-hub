@@ -49,7 +49,7 @@ async function startChrome() {
   ].join("\n");
   const exited = () => exitCode !== null || exitSignal !== null;
   const pending = new Map(), listeners = new Set();
-  let sequence = 0;
+  let sequence = 0, disconnectReport = null;
   const close = async () => {
     socket?.close();
     if (!exited()) child.kill("SIGTERM");
@@ -89,9 +89,10 @@ async function startChrome() {
       }
     });
     socket.addEventListener("close", () => setTimeout(() => {
+      disconnectReport = diagnostics();
       for (const request of pending.values()) {
         clearTimeout(request.timer);
-        request.reject(browserLost(`Chrome disconnected during ${request.method}.\n${diagnostics()}`));
+        request.reject(browserLost(`Chrome disconnected during ${request.method}.\n${disconnectReport}`));
       }
       pending.clear();
     }, 50));
@@ -105,6 +106,10 @@ async function startChrome() {
       pending.set(id, { resolve, reject, timer, method });
       socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
+    const whileConnected = (predicate, description) => until(() => {
+      if (disconnectReport) throw browserLost(`Chrome disconnected while waiting for ${description}.\n${disconnectReport}`);
+      return predicate();
+    }, description);
     return {
       close,
       version: await send("Browser.getVersion"),
@@ -164,8 +169,8 @@ async function startChrome() {
               assert.equal(new URL(url).origin, origin, "Browser smoke navigation stays on its local server");
               const result = await command("Page.navigate", { url });
               assert.equal(result.errorText, undefined, `Navigation failed: ${url}`);
-              await until(() => loaded.has(result.loaderId), `page load: ${url}`);
-              await until(async () => {
+              await whileConnected(() => loaded.has(result.loaderId), `page load: ${url}`);
+              await whileConnected(async () => {
                 try { return (await attributes("html")).lang; }
                 catch (error) { if (error.browserLost) throw error; return false; }
               }, `document loaded: ${url}`);

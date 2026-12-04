@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { DOMParser } from "linkedom";
 import downloads from "../lib/downloads.js";
 import site from "../_data/site.js";
@@ -77,6 +78,23 @@ async function searchFixture() {
 try {
   browser = await launchChrome();
   console.log(`Browser: ${browser.version.product}`);
+  let rehearsed = false;
+  await check("Chrome lost during a page load is retried", { width: 1200 }, site.routes.en.home, async page => {
+    if (rehearsed) return;
+    rehearsed = true;
+    await page.command("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 1024, uploadThroughput: -1 });
+    const url = server.url(site.routes.zh.home);
+    const navigation = page.navigate(url).catch(error => error);
+    await until(() => page.responses.some(response => response.url === url), "the slowed navigation to commit");
+    await delay(500);
+    await browser.close();
+    const error = await navigation;
+    assert.ok(error?.browserLost, `a browser lost during a page load must be reported as lost: ${error?.message ?? "the navigation finished"}`);
+    assert.match(error.message, /while waiting for page load/);
+    throw error;
+  });
+  assert.equal(relaunches, 1, "a browser lost during a page load must be retried on a new Chrome");
+  relaunches = 0;
   await check("desktop navigation glides through the gap between links", { width: 1200 }, site.routes.en.home, async page => {
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
     const [first, second] = await page.evaluate(`Array.from(document.querySelectorAll('.site-head nav a')).slice(1, 3).map(a => {
