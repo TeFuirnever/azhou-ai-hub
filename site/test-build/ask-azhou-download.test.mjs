@@ -303,6 +303,24 @@ test("the agent procedure reports how an existing copy differs before it is reus
   assert.match(step, /only after .*host loads/, "the step must reuse the copy only after the host loads it");
 });
 
+test("the try-it note on the home page sends each host to its install route first", async t => {
+  for (const [page, document] of await builtPages(t)) {
+    if (!["", "zh/"].includes(page)) continue;
+    const zh = page === "zh/";
+    const note = [...document.querySelectorAll("details")]
+      .find(details => details.firstElementChild?.textContent.trim() === (zh ? "安装后试一下" : "Try it after installing"));
+    assert.ok(note, `${page || "/"}: the home page must keep the try-it note`);
+    const text = note.textContent;
+    for (const host of ["Codex", "Claude Code", "ZCode"]) {
+      assert.ok(text.includes(host), `${page || "/"}: the try-it note must still name ${host}`);
+    }
+    assert.ok(note.querySelector('a[href$="docs/installation.md#choose-your-agent-host"]'),
+      `${page || "/"}: the try-it note must link to the host table of the installation guide`);
+    assert.match(text, zh ? /确认当前宿主能找到/ : /check that the host finds it/,
+      `${page || "/"}: the try-it note must ask to confirm that the current host finds Ask Azhou`);
+  }
+});
+
 test("the documented verification snippet verifies this build and cleans up after itself", async t => {
   const server = await startBuiltSite();
   t.after(() => server.close());
