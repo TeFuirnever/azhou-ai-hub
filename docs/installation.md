@@ -408,7 +408,7 @@ Before updating, inspect the installed files and save any local edits you want t
 npx skills update --project super-ask-azhou
 ~~~
 
-`update` downloads the package again. Put the same two overrides in front of it for a package above the limits. The same applies to `npx skills update -y`, which updates every skill installed in the project:
+`update` downloads the package again. A package above Skills CLI's size limits therefore needs the same two overrides in front of `update` and of `npx skills update -y`, which updates every skill installed in the project:
 
 ~~~bash
 SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills update --project super-excalidraw-diagram
