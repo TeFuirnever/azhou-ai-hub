@@ -31,9 +31,10 @@ async function check(name, options, path, body) {
       passed++;
       return;
     } catch (error) {
-      if (!error.browserLost || relaunches >= RELAUNCH_LIMIT) throw error;
+      const failure = error.browserLost ? error : await browser.lost(error, 2000);
+      if (!failure.browserLost || relaunches >= RELAUNCH_LIMIT) throw failure;
       relaunches++;
-      console.log(`RETRY: ${name} on a new Chrome (attempt ${attempt + 1}; ${error.message.split("\n").slice(0, 2).join(" ")})`);
+      console.log(`RETRY: ${name} on a new Chrome (attempt ${attempt + 1}; ${failure.message.split("\n").slice(0, 2).join(" ")})`);
     } finally {
       await page?.close();
     }
@@ -94,6 +95,15 @@ try {
     throw error;
   });
   assert.equal(relaunches, 1, "a browser lost during a page load must be retried on a new Chrome");
+  relaunches = 0;
+  let failedOnALostBrowser = false;
+  await check("a failed step on a browser that has gone away is retried", { width: 1200 }, site.routes.en.home, async page => {
+    if (failedOnALostBrowser) return;
+    failedOnALostBrowser = true;
+    await browser.close();
+    throw new Error("staged step failure");
+  });
+  assert.equal(relaunches, 1, "a failed step on a browser that has gone away must be retried on a new Chrome");
   relaunches = 0;
   await check("desktop navigation glides through the gap between links", { width: 1200 }, site.routes.en.home, async page => {
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });

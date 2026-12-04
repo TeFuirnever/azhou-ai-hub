@@ -113,6 +113,13 @@ async function startChrome() {
     return {
       close,
       version: await send("Browser.getVersion"),
+      async lost(error, grace) {
+        const gone = await until(() => exited() || socket.readyState !== WebSocket.OPEN, "Chrome to go away", grace)
+          .then(() => true, () => false);
+        if (!gone) return error;
+        await delay(50);
+        return browserLost(`${error.message}\n${diagnostics()}`);
+      },
       async page(origin, { javascript = true, width = 1200 } = {}) {
         const { browserContextId } = await send("Target.createBrowserContext");
         try {
