@@ -73,7 +73,7 @@ Use this procedure to install one named Hub Skill in the project the user has op
 
 Use Ask Azhou to choose a Hub Skill for a task. Before starting, sign in to Codex and open a terminal in the folder you normally open as a Codex project. You need internet access for installation and Node.js with `npx`. Skills CLI 1.10.1, used to verify the installation step below, requires Node.js 22.20 or later.
 
-1. **Install in this project.** Run the following in the terminal and confirm the installation: keep **Project** as the scope and answer **Yes**. The installer then asks once whether to add the third-party `find-skills` skill for all your projects; choose **No** unless you want it. It shows where it put Ask Azhou.
+1. **Install in this project.** Run the following in the terminal and confirm the installation: keep **Project** as the scope and answer **Yes**. The installer then asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it. It shows where it put Ask Azhou.
 
    ~~~bash
    npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-azhou.tgz --agent codex
@@ -129,7 +129,7 @@ If Ask Azhou is missing from a project, [choose the installation route for your 
 
 Hub contributors use the book skills tracked under `.agents/skills/` in their checkout. If a book skill is missing, check the current branch and restore the tracked files from the intended revision.
 
-In another project, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm. The installer asks the prompts of the [first install](#first-install-in-codex), including whether to add the third-party `find-skills` skill; answer No to that one unless you want it.
+In another project, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm. Confirm the project install as in the [first install](#first-install-in-codex). The installer asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it.
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
@@ -147,7 +147,7 @@ The four `super-azhou-*` skills require a local Hub checkout to run. `super-imag
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-archify.tgz --agent codex
 ~~~
 
-This example installs Archify (`super-archify`) for Codex in the current project. The installer asks the prompts of the [first install](#first-install-in-codex), including whether to add the third-party `find-skills` skill; answer No to that one unless you want it. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. The website builds each archive from its current default branch commit, so [verify the installed copy](#verify-what-you-installed) when you need to confirm a revision.
+This example installs Archify (`super-archify`) for Codex in the current project. Confirm the project install as in the [first install](#first-install-in-codex). The installer asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. The website builds each archive from its current default branch commit, so [verify the installed copy](#verify-what-you-installed) when you need to confirm a revision.
 
 Skills CLI turns down a download larger than 10 MB and an archive that extracts to more than 25 MB. `super-excalidraw-diagram` is about 26 MB, so the [skill catalog](https://tefuirnever.github.io/azhou-ai-hub/skills/#super-excalidraw-diagram) and this guide put two size overrides in front of its command:
 

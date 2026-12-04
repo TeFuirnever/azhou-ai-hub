@@ -22,7 +22,7 @@
       {% endif %}
       {{ copyControl(commandId, '复制安装命令' if zh else 'Copy install command') }}
       <pre class="wrap-text"><code id="{{ commandId }}" data-archive-bytes="{{ size.compressed if size else '' }}" data-extracted-bytes="{{ size.extracted if size else '' }}">{{ site.install.command(skillName) }}</code></pre>
-      <p>{{ (('安装器会询问是否为所有项目添加第三方 <code>find-skills</code> 技能，不需要就选 No。') if zh else ('The installer asks whether to add the third-party <code>find-skills</code> skill to all your projects; answer No unless you want it.')) | safe }}</p>
+      <p>{{ (('安装器会询问是否为所有项目添加第三方 <code>find-skills</code> 技能，不需要就选 <strong>No</strong>。') if zh else ('The installer asks whether to add the third-party <code>find-skills</code> skill to all your projects; choose <strong>No</strong> unless you want it.')) | safe }}</p>
     {% endif %}
     <p><a href="{{ installGuide }}#check-that-your-host-finds-the-skill" hreflang="en">{{ 'Agent 找不到已安装的技能（英文）' if zh else 'Your agent cannot find an installed skill' }}</a></p>
   </details>
