@@ -29,7 +29,7 @@ Check the [Excalidraw runtime requirements](skills/super-excalidraw-diagram/refe
 
 ### First install in Codex
 
-Sign in to Codex. Run this from your project with Node.js 22.20 or later, then confirm the project install when prompted.
+Sign in to Codex. Run this from your project with Node.js 22.20 or later, then confirm the project install when prompted: keep **Project** as the scope and answer **Yes**. Skills CLI then asks once whether to add the third-party `find-skills` skill for all your projects; choose **No** unless you want it.
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-azhou.tgz --agent codex

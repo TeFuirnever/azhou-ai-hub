@@ -29,7 +29,7 @@ Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installati
 
 ### 在 Codex 里首次安装
 
-登录 Codex，在项目目录用 Node.js 22.20 或更新版本运行下面的命令，按提示确认安装到当前项目。
+登录 Codex，在项目目录用 Node.js 22.20 或更新版本运行下面的命令，按提示确认安装到当前项目：安装范围保持 **Project**，确认时选 **Yes**。随后 Skills CLI 会询问一次是否为所有项目添加第三方 `find-skills` 技能，不需要就选 **No**。
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-azhou.tgz --agent codex
