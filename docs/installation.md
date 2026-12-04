@@ -71,9 +71,9 @@ Use this procedure to install one named Hub Skill in the project the user has op
 
 ## First install in Codex
 
-Use Ask Azhou to choose a Hub Skill for a task. Before starting, sign in to Codex and open a terminal in the folder you normally open as a Codex project. You need internet access for installation and Node.js with `npx`. Skills CLI 1.9.1, used to verify this walkthrough, requires Node.js 22.20 or later.
+Use Ask Azhou to choose a Hub Skill for a task. Before starting, sign in to Codex and open a terminal in the folder you normally open as a Codex project. You need internet access for installation and Node.js with `npx`. Skills CLI 1.10.1, used to verify the installation step below, requires Node.js 22.20 or later.
 
-1. **Install in this project.** Run the following in the terminal and confirm the installation: keep **Project** as the scope and answer **Yes**. The installer then asks once whether to add the third-party `find-skills` skill for all your projects (Skills CLI 1.10.0); choose **No** unless you want it. It shows where it put Ask Azhou.
+1. **Install in this project.** Run the following in the terminal and confirm the installation: keep **Project** as the scope and answer **Yes**. The installer then asks once whether to add the third-party `find-skills` skill for all your projects; choose **No** unless you want it. It shows where it put Ask Azhou.
 
    ~~~bash
    npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-azhou.tgz --agent codex

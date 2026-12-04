@@ -316,3 +316,9 @@ test("the documented verification snippet verifies this build and cleans up afte
   assert.deepEqual(await readdir(scratch), [], "the snippet must remove its temp dir after a failed comparison");
 });
 
+test("the first-install walkthrough names one Skills CLI version", async () => {
+  const guide = await readFile(join(root, "docs/installation.md"), "utf8");
+  const section = (guide.split("## First install in Codex\n")[1] ?? "").split("\n## ")[0];
+  const versions = new Set([...section.matchAll(/Skills CLI (\d+\.\d+\.\d+)/g)].map(([, version]) => version));
+  assert.equal(versions.size, 1, `the first-install walkthrough names ${versions.size} Skills CLI versions: ${[...versions].join(", ")}`);
+});
