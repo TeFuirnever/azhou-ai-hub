@@ -15,8 +15,11 @@ RUN_DIR="${TMPDIR:-/tmp}"
 RUN_DIR="${RUN_DIR%/}/zcode-tps-overlay-${PORT}-$(id -u)"
 OWNER_FILE="${RUN_DIR}/server.pid"
 USERS_DIR="${RUN_DIR}/launchers"
+LIFECYCLE_LOCK="${RUN_DIR}/lifecycle.lock"
 SERVER_PID=""
 PANEL_PID=""
+JOINED=""
+HELD_LOCKS=()
 
 alive() {
     kill -0 "$1" 2>/dev/null
@@ -24,6 +27,67 @@ alive() {
 
 first_line() {
     head -n 1 "$1" 2>/dev/null || true
+}
+
+if ! mkdir -p "$RUN_DIR" 2>/dev/null || [ ! -w "$RUN_DIR" ]; then
+    LIFECYCLE_LOCK=""
+fi
+
+take_lock() {
+    local dir="$1" attempts="${2:-300}" holder="" attempt mtime
+    [ -n "$dir" ] || return 0
+    for attempt in $(seq 1 "$attempts"); do
+        if mkdir "$dir" 2>/dev/null; then
+            if ! echo "$$" > "$dir/pid" 2>/dev/null; then
+                HELD_LOCKS+=("$dir")
+                return 0
+            fi
+            sleep 0.1
+            if [ "$(first_line "$dir/pid")" = "$$" ]; then
+                HELD_LOCKS+=("$dir")
+                return 0
+            fi
+            continue
+        fi
+        holder="$(first_line "$dir/pid")"
+        if [ -z "$holder" ]; then
+            mtime="$(stat -f %m "$dir" 2>/dev/null)" || mtime=""
+            if [ -n "$mtime" ] && [ "$mtime" -lt "$(($(date +%s) - 5))" ]; then
+                rm -rf "$dir" 2>/dev/null || true
+            fi
+        elif ! alive "$holder"; then
+            rm -rf "$dir" 2>/dev/null || true
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
+holds_lock() {
+    local dir
+    [ -n "$1" ] || return 0
+    for dir in ${HELD_LOCKS[@]+"${HELD_LOCKS[@]}"}; do
+        [ "$dir" = "$1" ] && return 0
+    done
+    return 1
+}
+
+drop_lock() {
+    local dir="$1" kept=() item
+    [ -n "$dir" ] || return 0
+    if [ "$(first_line "$dir/pid")" = "$$" ]; then
+        rm -rf "$dir" 2>/dev/null || true
+    fi
+    for item in ${HELD_LOCKS[@]+"${HELD_LOCKS[@]}"}; do
+        if [ "$item" != "$dir" ]; then
+            kept+=("$item")
+        fi
+    done
+    HELD_LOCKS=("${kept[@]+"${kept[@]}"}")
+}
+
+record() {
+    { printf '%s\n' "$2" > "${1%/*}/.$$.tmp" && mv -f "${1%/*}/.$$.tmp" "$1"; } 2>/dev/null || true
 }
 
 runs_overlay_server() {
@@ -63,29 +127,36 @@ other_overlay_users() {
 
 release_server() {
     trap - EXIT
-    local server_pid=""
-    rm -f "${USERS_DIR}/$$" 2>/dev/null || true
-    if [ -n "$SERVER_PID" ] && alive "$SERVER_PID" && runs_overlay_server "$SERVER_PID"; then
-        server_pid="$SERVER_PID"
-    elif [ -n "$SERVER_PID" ] && [ "$(first_line "$OWNER_FILE")" = "$SERVER_PID" ]; then
-        rm -f "$OWNER_FILE"
-    fi
-    if [ -z "$server_pid" ]; then
-        server_pid="$(owned_server)" || server_pid=""
-    fi
-    if [ -n "$server_pid" ] && other_overlay_users; then
-        echo "[start-macos] 悬浮窗服务仍被其他悬浮窗使用,已保留(pid ${server_pid})"
-    elif [ -n "$server_pid" ]; then
-        kill "$server_pid" 2>/dev/null || true
-        if [ -n "$PANEL_PID" ]; then
-            echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})"
-        else
-            echo "[start-macos] 已停止没有就绪的悬浮窗服务(pid ${server_pid})"
-        fi
-        if [ "$(first_line "$OWNER_FILE")" = "$server_pid" ]; then
+    local server_pid="" dir
+    if [ -n "$JOINED" ] && { holds_lock "$LIFECYCLE_LOCK" || take_lock "$LIFECYCLE_LOCK"; }; then
+        rm -f "${USERS_DIR}/$$" 2>/dev/null || true
+        if [ -n "$SERVER_PID" ] && alive "$SERVER_PID" && runs_overlay_server "$SERVER_PID"; then
+            server_pid="$SERVER_PID"
+        elif [ -n "$SERVER_PID" ] && [ "$(first_line "$OWNER_FILE")" = "$SERVER_PID" ]; then
             rm -f "$OWNER_FILE"
         fi
+        if [ -z "$server_pid" ]; then
+            server_pid="$(owned_server)" || server_pid=""
+        fi
+        if [ -n "$server_pid" ] && other_overlay_users; then
+            echo "[start-macos] 悬浮窗服务仍被其他悬浮窗使用,已保留(pid ${server_pid})"
+        elif [ -n "$server_pid" ]; then
+            kill "$server_pid" 2>/dev/null || true
+            if [ -n "$PANEL_PID" ]; then
+                echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})"
+            else
+                echo "[start-macos] 已停止没有就绪的悬浮窗服务(pid ${server_pid})"
+            fi
+            if [ "$(first_line "$OWNER_FILE")" = "$server_pid" ]; then
+                rm -f "$OWNER_FILE"
+            fi
+        fi
+    elif [ -n "$JOINED" ]; then
+        echo "[start-macos] 另一个悬浮窗长时间占着协调锁,本次不回收悬浮窗服务" >&2
     fi
+    for dir in ${HELD_LOCKS[@]+"${HELD_LOCKS[@]}"}; do
+        drop_lock "$dir"
+    done
     return 0
 }
 
@@ -112,9 +183,15 @@ stop_panel_then_exit() {
     exit "$1"
 }
 
-mkdir -p "$USERS_DIR" 2>/dev/null || true
-echo "$$" > "${USERS_DIR}/$$" 2>/dev/null || true
 trap release_server EXIT
+
+if ! take_lock "$LIFECYCLE_LOCK"; then
+    echo "[start-macos] 错误:另一个悬浮窗正在启动或退出,等待超时" >&2
+    exit 1
+fi
+mkdir -p "$USERS_DIR" 2>/dev/null || true
+record "${USERS_DIR}/$$" "$$"
+JOINED="yes"
 
 reused=""
 if probe_server; then
@@ -151,8 +228,7 @@ else
     if [ -z "$reused" ]; then
         nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" >"$SERVER_LOG" 2>&1 &
         SERVER_PID=$!
-        mkdir -p "$RUN_DIR" 2>/dev/null || true
-        echo "$SERVER_PID" > "$OWNER_FILE" 2>/dev/null || true
+        record "$OWNER_FILE" "$SERVER_PID"
         echo "[start-macos] 服务启动中(日志:${SERVER_LOG})……"
         if ! wait_for_server 32; then
             echo "[start-macos] 错误:服务在等待窗口内未就绪,请查看日志:${SERVER_LOG}" >&2
@@ -161,6 +237,7 @@ else
         echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (本次由本脚本启动,最后一个悬浮窗退出后自动停止)"
     fi
 fi
+drop_lock "$LIFECYCLE_LOCK"
 
 if [ ! -x "$PANEL_BIN" ]; then
     echo "[start-macos] 面板未编译,调用 ${BUILD_SCRIPT}……"
