@@ -182,13 +182,14 @@ The Hub website builds every download archive from its current default branch co
   cd "$WORK" &&
     curl -fsSLO https://tefuirnever.github.io/azhou-ai-hub/downloads/manifest.sha256 &&
     curl -fsSLO "https://tefuirnever.github.io/azhou-ai-hub/downloads/$NAME.tgz" &&
-    grep " $NAME.tgz$" manifest.sha256 | sha256sum -c - &&
+    grep " $NAME.tgz$" manifest.sha256 |
+      if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -; else shasum -a 256 -c -; fi &&
     tar -xzf "$NAME.tgz" &&
     diff -r "skills/$NAME" "$SKILLS_HOME/$NAME" && echo identical
 )
 ~~~
 
-Set `NAME` to the installed package name and `SKILLS_HOME` to its parent directory, inside the parentheses. Use the destination shown by the package manager. For an Agent Rules Book, compare `.agents/skills/$NAME` instead. On macOS without `sha256sum`, use `shasum -a 256 -c -`. The comparison reports changed and extra files. The parentheses keep the variables and the directory change out of your shell, and the trap removes the temporary directory when the block exits.
+Set `NAME` to the installed package name and `SKILLS_HOME` to its parent directory (the destination shown by the package manager). For an Agent Rules Book, replace `skills/$NAME` with `.agents/skills/$NAME`. The comparison reports changed and extra files.
 
 **Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you specify `--managed`; ordinary setup does not. Set `SKILL` to the installed package name, then check the skill and any managed receipts in the target:
 

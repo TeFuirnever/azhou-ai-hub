@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -285,33 +286,37 @@ test("the documented verification snippet verifies this build and cleans up afte
   const [scratch, project, unpacked, bin] = [join(home, "tmp"), join(home, "project"), join(home, "unpacked"), join(home, "bin")];
   for (const dir of [scratch, project, unpacked, bin]) await mkdir(dir);
   execFileSync("tar", ["-xzf", join(directory, "super-ask-azhou.tgz"), "-C", unpacked]);
-  const checker = spawnSync("sha256sum", ["--version"], { stdio: "ignore" }).error ? "shasum -a 256" : "sha256sum";
   const mktemp = spawnSync("sh", ["-c", "command -v mktemp"], { encoding: "utf8" }).stdout.trim();
   assert.ok(mktemp, "mktemp must be on PATH");
   await writeFile(join(bin, "mktemp"), `#!/bin/sh\nexec "${mktemp}" -d "$SNIPPET_TMP/tmp.XXXXXXXXXX"\n`, { mode: 0o755 });
   const script = join(home, "snippet.sh");
   await writeFile(script, `${snippet
     .replaceAll(PUBLIC_SITE, server.url().replace(/\/$/, ""))
-    .replace("SKILLS_HOME=/absolute/path/to/installed/skills", `SKILLS_HOME=${join(unpacked, "skills")}`)
-    .replaceAll("sha256sum", checker)}\n`);
-  const run = () => new Promise(resolve => {
+    .replace("SKILLS_HOME=/absolute/path/to/installed/skills", `SKILLS_HOME=${join(unpacked, "skills")}`)}\n`);
+  const run = path => new Promise(resolve => {
     const child = spawn("sh", ["-c", '. "$1"; echo "snippet status: $?"; echo "shell pwd: $(pwd)"; echo "WORK is ${WORK:-unset}"', "sh", script],
-      { cwd: project, env: { ...process.env, SNIPPET_TMP: scratch, PATH: `${bin}${delimiter}${process.env.PATH}` } });
+      { cwd: project, env: { ...process.env, SNIPPET_TMP: scratch, PATH: path } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", chunk => { stdout += chunk; });
     child.stderr.on("data", chunk => { stderr += chunk; });
     child.on("close", status => resolve({ status, stdout, stderr, reported: stdout.match(/shell pwd: (.*)/)?.[1] }));
   });
-  const intact = await run();
-  assert.equal(intact.status, 0, intact.stderr);
-  assert.match(intact.stdout, /snippet status: 0/, intact.stdout);
-  assert.match(intact.stdout, /^identical$/m);
-  assert.equal(intact.reported && await realpath(intact.reported), await realpath(project), "the snippet must leave the shell where it was");
-  assert.match(intact.stdout, /WORK is unset/, "the snippet must not leave its variables in the shell");
-  assert.deepEqual(await readdir(scratch), [], "the snippet must remove its temp dir");
+  const onPath = (path, name) => spawnSync("sh", ["-c", `command -v ${name}`], { env: { ...process.env, PATH: path }, stdio: "ignore" }).status === 0;
+  const without = `${bin}${delimiter}${(process.env.PATH ?? "").split(delimiter).filter(dir => !existsSync(join(dir, "sha256sum"))).join(delimiter)}`;
+  const paths = [["the PATH as is", `${bin}${delimiter}${process.env.PATH}`]];
+  if (["curl", "grep", "tar", "diff", "shasum"].every(tool => onPath(without, tool)) && !onPath(without, "sha256sum")) paths.push(["a PATH without sha256sum", without]);
+  for (const [label, path] of paths) {
+    const intact = await run(path);
+    assert.equal(intact.status, 0, `${label}: ${intact.stderr}`);
+    assert.match(intact.stdout, /snippet status: 0/, `${label}: ${intact.stdout}`);
+    assert.match(intact.stdout, /^identical$/m, `${label}: ${intact.stdout}`);
+    assert.equal(intact.reported && await realpath(intact.reported), await realpath(project), `${label}: the snippet must leave the shell where it was`);
+    assert.match(intact.stdout, /WORK is unset/, `${label}: the snippet must not leave its variables in the shell`);
+    assert.deepEqual(await readdir(scratch), [], `${label}: the snippet must remove its temp dir`);
+  }
   await appendFile(join(unpacked, "skills", "super-ask-azhou", "SKILL.md"), "\nlocal edit\n");
-  const edited = await run();
+  const edited = await run(paths[0][1]);
   assert.equal(edited.status, 0, edited.stderr);
   assert.match(edited.stdout, /snippet status: [1-9]/, edited.stdout);
   assert.doesNotMatch(edited.stdout, /^identical$/m);
