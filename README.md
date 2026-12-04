@@ -100,6 +100,8 @@ Use engineering books to guide design, refactoring, and reviews. [Browse the 14 
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
+The installer asks whether to add the third-party `find-skills` skill to all your projects; answer **No** unless you want it.
+
 </details>
 
 ## Integrations

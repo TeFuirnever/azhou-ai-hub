@@ -23,7 +23,7 @@ Hub keeps its maintained edition under `.agents/skills/`. Contributors use it di
 
 ### Install the rules in another project
 
-With Node.js and npm, run this from your project directory to install the Hub edition for Codex. Replace `refactoring` with any skill name above. Select the current project if the installer asks for a scope.
+With Node.js and npm, run this from your project directory to install the Hub edition for Codex. Replace `refactoring` with any skill name above. Select the current project if the installer asks for a scope. The installer then asks whether to add the third-party `find-skills` skill to all your projects; answer No unless you want it.
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex

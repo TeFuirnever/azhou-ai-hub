@@ -100,6 +100,8 @@ Repo Pedant 的[演进保护](skills/super-repo-pedant/references/evolution-cont
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
+安装器会询问是否为所有项目添加第三方 `find-skills` 技能，不需要就选 **No**。
+
 </details>
 
 ## 集成

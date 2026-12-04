@@ -129,7 +129,7 @@ If Ask Azhou is missing from a project, [choose the installation route for your 
 
 Hub contributors use the book skills tracked under `.agents/skills/` in their checkout. If a book skill is missing, check the current branch and restore the tracked files from the intended revision.
 
-In another project, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm.
+In another project, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm. The installer asks the prompts of the [first install](#first-install-in-codex), including whether to add the third-party `find-skills` skill; answer No to that one unless you want it.
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
@@ -147,7 +147,7 @@ The four `super-azhou-*` skills require a local Hub checkout to run. `super-imag
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-archify.tgz --agent codex
 ~~~
 
-This example installs Super Archify for Codex in the current project. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. The website builds each archive from its current default branch commit, so [verify the installed copy](#verify-what-you-installed) when you need to confirm a revision.
+This example installs Super Archify for Codex in the current project. The installer asks the prompts of the [first install](#first-install-in-codex), including whether to add the third-party `find-skills` skill; answer No to that one unless you want it. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. The website builds each archive from its current default branch commit, so [verify the installed copy](#verify-what-you-installed) when you need to confirm a revision.
 
 Skills CLI turns down a download larger than 10 MB and an archive that extracts to more than 25 MB. `super-excalidraw-diagram` is about 26 MB, so the [skill catalog](https://tefuirnever.github.io/azhou-ai-hub/skills/#super-excalidraw-diagram) and this guide put two size overrides in front of its command:
 

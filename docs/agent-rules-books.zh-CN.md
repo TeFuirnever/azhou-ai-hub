@@ -23,7 +23,7 @@ Hub 维护的版本在 `.agents/skills/`。开发 Hub 时，直接使用当前 c
 
 ### 在其他项目安装
 
-准备好 Node.js 和 npm 后，在自己的项目目录运行下面的命令，为 Codex 安装 Hub 维护的版本。把 `refactoring` 换成上面任意一个规则名即可。如果安装器询问安装范围，请选当前项目。
+准备好 Node.js 和 npm 后，在自己的项目目录运行下面的命令，为 Codex 安装 Hub 维护的版本。把 `refactoring` 换成上面任意一个规则名即可。如果安装器询问安装范围，请选当前项目。随后会询问是否为所有项目添加第三方 `find-skills` 技能，不需要就选 No。
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex

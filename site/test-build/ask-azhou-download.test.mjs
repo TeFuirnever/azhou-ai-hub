@@ -233,3 +233,25 @@ test("every documented command that downloads an over-limit package again carrie
   }
 });
 
+test("every entry that prints the interactive install command also names the installer's third-party skill offer", async t => {
+  for (const [page, document] of await builtPages(t)) {
+    for (const code of document.querySelectorAll("pre code")) {
+      const match = COMMAND.exec(code.textContent.trim());
+      if (!match || match[3]) continue;
+      const scope = code.closest("details") ?? code.closest("article") ?? document;
+      assert.ok(scope.textContent.includes(THIRD_PARTY_OFFER),
+        `${page || "/"}: the block that prints the interactive command for ${packageName(match[2])} must name the ${THIRD_PARTY_OFFER} offer`);
+    }
+  }
+  for (const relative of DOCUMENTS) {
+    const lines = (await readFile(join(root, relative), "utf8")).split("\n");
+    for (const [index, line] of lines.entries()) {
+      for (const [, , url, yes] of line.matchAll(/((?:SKILLS_[A-Z_]+=\d+ )*)npx skills add (\S+) --agent codex( -y)?/g)) {
+        if (yes || url.includes("<")) continue;
+        assert.ok(nearby(lines, index).includes(THIRD_PARTY_OFFER),
+          `${relative}:${index + 1}: the interactive command for ${packageName(url)} needs the ${THIRD_PARTY_OFFER} offer within ${NEARBY_LINES} lines`);
+      }
+    }
+  }
+});
+
