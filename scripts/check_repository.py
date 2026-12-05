@@ -1026,15 +1026,27 @@ SETUP_EXTERNAL_FLOOR = re.compile(
     r"[^\n]{0,80}\d+(?:\.\d+)*"
 )
 SETUP_COMMAND = re.compile(
-    r"(?im)(?:^\s*(?:python|python3|node|git|npx|npm|treehouse)\s+[^\n]*"
-    r"(?:--version|--check|--help|\b(?:doctor|verify|check|info|version|setup)\b)[^\n]*|"
-    r"`[^`\n]*(?:--version|--check|--help|command -v|doctor|smoke|verify)[^`\n]*`)"
+    r"(?im)(?:^[ \t]*(?:python|python3|node|git|npx|npm|treehouse)\s+[^\n;`]*"
+    r"(?:--version|--check|--help|\b(?:doctor|verify|check|info|version|setup)\b)[^\n;`]*|"
+    r"`(?:python|python3|node|git|npx|npm|treehouse)\s+[^`\n]*"
+    r"(?:--version|--check|--help|\b(?:doctor|verify|check|info|version|setup)\b)[^`\n]*`|"
+    r"`command -v\s+[^`\n]+`)"
 )
 HISTORY_CONTRACTS = {
-    "super-arch-doc": (r"观察|提取", r"隐私", r"机制|失败", r"契约升级|候选"),
-    "super-excalidraw-diagram": (r"证据来源", r"隐私", r"失败|分类", r"promotion|升级"),
-    "super-repo-pedant": (r"collect", r"privacy", r"failure", r"promot"),
-    "super-session-insights": (r"prior_report|previous structured reflection", r"never opens a path", r"missing|correction", r"authorization.*promotion contract"),
+    "super-arch-doc": (
+        r"提取观察", r"原始对话[^\n]+不入 Git", r"\| 案例 \| 机制 \| 状态 \|", r"不直接改 live 文件",
+    ),
+    "super-excalidraw-diagram": (
+        r"可比较运行至少记录", r"原始对话[^\n]+留在 Git 外", r"观察分类为一个机制", r"形成候选前必须",
+    ),
+    "super-repo-pedant": (
+        r"collect comparable runs", r"keep raw conversations[^\n]+out of Git",
+        r"convert only reviewed evidence into typed", r"ordinary mechanisms need two independent failing sessions",
+    ),
+    "super-session-insights": (
+        r"explicitly supply a previous structured reflection", r"never opens a path named by the result",
+        r"if the old report is missing, record the user's correction", r"requires its own authorization[^\n]+promotion contract",
+    ),
 }
 CLAUSE_SPLIT_PATTERN = re.compile(r"(?:[;；。]|\.(?=\s|$))")
 NON_INVOKING_PROHIBITION_PATTERN = re.compile(

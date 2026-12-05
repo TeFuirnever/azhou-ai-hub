@@ -1521,6 +1521,16 @@ class SkillSetupContractTest(unittest.TestCase):
             )
             self.assertTrue(any("verification command" in error for error in check_skill_setup_contract(root)))
 
+    def test_bare_help_flag_is_not_a_verification_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\nNode 20 required; verification: `--help`.\n", encoding="utf-8"
+            )
+            self.assertTrue(any("verification command" in error for error in check_skill_setup_contract(root)))
+
     def test_history_contract_cannot_be_replaced_with_tbd(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1528,6 +1538,15 @@ class SkillSetupContractTest(unittest.TestCase):
             package.mkdir(parents=True)
             (package / "history-evolution.md").write_text("# TBD\n", encoding="utf-8")
             self.assertTrue(check_skill_setup_contract(root))
+
+    def test_history_keywords_alone_are_not_a_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-arch-doc/references"
+            package.mkdir(parents=True)
+            shutil.copy(ROOT / "skills/super-arch-doc/references/setup.md", package / "setup.md")
+            (package / "history-evolution.md").write_text("# History\n观察 隐私 机制 候选\n", encoding="utf-8")
+            self.assertTrue(any("history-evolution missing" in error for error in check_skill_setup_contract(root)))
 
     def test_new_setup_and_history_contracts_need_registration(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
