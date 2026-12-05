@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -98,39 +99,50 @@ class VerifyFinalVerdictTest(unittest.TestCase):
     """
 
     def test_unit_test_output_streams_before_process_finishes_and_reports_skips(self) -> None:
-        child = "import time; print('progress', flush=True); time.sleep(2); print('OK (skipped=3)', flush=True)"
-        script = (
-            "import json, os, sys\n"
-            "from unittest.mock import patch\n"
-            "from scripts.verify import run_gates\n"
-            f"command = [sys.executable, '-u', '-c', {child!r}]\n"
-            "with patch('scripts.verify.commands', return_value=[('unit tests', command)]):\n"
-            " print('RESULT', json.dumps(run_gates(sys.executable, environment=os.environ.copy())))\n"
-        )
-        process = subprocess.Popen(
-            [sys.executable, "-u", "-c", script], cwd=ROOT,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-        )
-        lines: queue.Queue[str] = queue.Queue()
-        assert process.stdout is not None
-        def read_output() -> None:
-            for line in process.stdout:
-                lines.put(line)
-        reader = threading.Thread(target=read_output, daemon=True)
-        reader.start()
-        try:
-            self.assertIn("unit tests", lines.get(timeout=1.5))
-            self.assertEqual("progress\n", lines.get(timeout=1.5))
-            self.assertIsNone(process.poll(), "progress must arrive before the test process exits")
-            self.assertEqual(0, process.wait(timeout=5))
-            reader.join(timeout=2)
-            remaining = "".join(list(lines.queue))
-            self.assertIn('"skipped": 3', remaining)
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-            process.stdout.close()
+        with tempfile.TemporaryDirectory() as directory:
+            release = Path(directory) / "release"
+            child = (
+                "from pathlib import Path\nimport time\nprint('progress', flush=True)\n"
+                f"while not Path({str(release)!r}).exists(): time.sleep(0.05)\n"
+                "print('OK (skipped=3)', flush=True)\n"
+            )
+            script = (
+                "import json, os, sys\n"
+                "from unittest.mock import patch\n"
+                "from scripts.verify import run_gates\n"
+                f"command = [sys.executable, '-u', '-c', {child!r}]\n"
+                "with patch('scripts.verify.commands', return_value=[('unit tests', command)]):\n"
+                " print('RESULT', json.dumps(run_gates(sys.executable, environment=os.environ.copy())))\n"
+            )
+            process = subprocess.Popen(
+                [sys.executable, "-u", "-c", script], cwd=ROOT,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+            )
+            lines: queue.Queue[str] = queue.Queue()
+            assert process.stdout is not None
+            def read_output() -> None:
+                for line in process.stdout:
+                    lines.put(line)
+            reader = threading.Thread(target=read_output, daemon=True)
+            reader.start()
+            try:
+                self.assertIn("unit tests", lines.get(timeout=20))
+                self.assertEqual("progress\n", lines.get(timeout=20))
+                self.assertIsNone(process.poll(), "progress must arrive before the test process exits")
+                release.touch()
+                self.assertEqual(0, process.wait(timeout=20))
+                reader.join(timeout=2)
+                remaining = "".join(list(lines.queue))
+                self.assertIn('"skipped": 3', remaining)
+            finally:
+                release.touch()
+                if process.poll() is None:
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                process.stdout.close()
 
     def test_comment_baseline_can_be_selected_or_disabled(self) -> None:
         from scripts.verify import commands
@@ -226,6 +238,15 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             {line for line in err.splitlines() if line.startswith("FAILED:")},
         )
         self.assertEqual(len(commands(sys.executable)), len(runner.calls))
+
+    def test_failed_gate_reports_a_runnable_command_before_the_verdict(self) -> None:
+        interpreter = str(ROOT / "python with spaces")
+        code, out, _ = run_main(["--python", interpreter], FakeRunner(codes={"unittest": 1}))
+        command = [interpreter, "-m", "unittest", "discover", "-s", "tests"]
+        expected = subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
+        self.assertEqual(1, code)
+        self.assertIn(f"Rerun unit tests: {expected}", out)
+        self.assertTrue(out.rstrip().endswith("verification FAILED (1 of " + str(GATE_COUNT) + " gates failed: unit tests)"))
 
     def test_multiple_failures_aggregate_into_one_line(self) -> None:
         runner = FakeRunner(codes={"unittest": 2, "excalidraw": 3})
