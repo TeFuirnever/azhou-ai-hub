@@ -155,7 +155,7 @@ Skills CLI turns down a download larger than 10 MB and an archive that extracts 
 SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-excalidraw-diagram.tgz --agent codex
 ~~~
 
-The overrides apply to the one command they are written in front of. Skills CLI checks the limits again whenever a command downloads the package, so `npx skills check` and `npx skills update` need the same two values for this package; see [Check a Skills CLI install](#check-a-skills-cli-install) and [Update or remove a Skills CLI install](#update-or-remove-a-skills-cli-install). PowerShell does not take the prefix: set `SKILLS_DOWNLOAD_MAX_BYTES=40000000` and `SKILLS_EXTRACT_MAX_BYTES=40000000` in the environment first, then run the command without them.
+The overrides apply to the one command they are written in front of. Skills CLI checks the limits again whenever a command downloads the package, so `npx skills check` and `npx skills update --project` need the same two values for this package; see [Check a Skills CLI install](#check-a-skills-cli-install) and [Update or remove a Skills CLI install](#update-or-remove-a-skills-cli-install). PowerShell does not take the prefix: set `SKILLS_DOWNLOAD_MAX_BYTES=40000000` and `SKILLS_EXTRACT_MAX_BYTES=40000000` in the environment first, then run the command without them.
 
 ## Alternate installer
 
@@ -408,7 +408,7 @@ Before updating, inspect the installed files and save any local edits you want t
 npx skills update --project super-ask-azhou
 ~~~
 
-`update` downloads the package again. A package above Skills CLI's size limits therefore needs the same two overrides in front of `update` and of `npx skills update --project -y`, which updates every skill installed in the project. Keep `--project` in that command: without it, `update -y` in a directory that has no project skills updates the user-wide skills without asking:
+`update` downloads the package again. A package above Skills CLI's size limits therefore needs the same two overrides in front of `update` and of `npx skills update --project -y`, which updates every skill installed in the project. Keep `--project` in that command. Without it, `update -y` in a directory that has no project skills updates the user-wide skills without asking, and so does `update` without `-y` when it runs without a terminal, as inside an agent session:
 
 ~~~bash
 SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills update --project super-excalidraw-diagram

@@ -30,7 +30,7 @@ const DOCUMENTS = [
   "docs/agent-rules-books.md", "docs/agent-rules-books.zh-CN.md", "skills/super-ask-azhou/SKILL.md",
 ];
 const git = args => execFileSync("git", args, { cwd: root });
-const numbers = size => `compressed ${size.compressed}, extracted ${size.extracted}`;
+const numbers = size => `compressed ${size.compressed}, extracted ${size.extracted}, entries ${size.entries}`;
 const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const prefixFor = name => Object.entries(downloads.overridesFor(name, measured[name]) ?? {}).map(([key, value]) => `${key}=${value}`).join(" ");
 const nearby = (lines, index) => lines.slice(Math.max(0, index - NEARBY_LINES), index + NEARBY_LINES + 1).join("\n");
@@ -58,6 +58,14 @@ async function unpackedFiles(folder, prefix = "") {
   return files.sort((a, b) => a.localeCompare(b));
 }
 
+async function unpackedEntries(folder) {
+  let entries = 0;
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    entries += 1 + (entry.isDirectory() ? await unpackedEntries(join(folder, entry.name)) : 0);
+  }
+  return entries;
+}
+
 function packageName(url) {
   return Object.keys(archives).find(name => [`${site.siteUrl}${archives[name]}`, `${PUBLIC_SITE}${archives[name]}`].includes(url));
 }
@@ -66,26 +74,30 @@ function shownCommand(name, url = `${site.siteUrl}${archives[name]}`, yes = fals
   return downloads.commandFor(downloads.overridesFor(name, measured[name]), url, { yes });
 }
 
-let measured, measuring;
-const publishedSizes = () => measuring ??= (async () => {
+async function measureSizes(from) {
   const sizes = {};
   const unpacked = await mkdtemp(join(tmpdir(), "azhou-downloads-"));
   try {
     for (const { name } of packages) {
-      const file = join(directory, `${name}.tgz`);
+      const file = join(from, `${name}.tgz`);
       const target = join(unpacked, name);
       await mkdir(target);
       execFileSync("tar", ["-xzf", file, "-C", target]);
       let extracted = 0;
       for (const path of await unpackedFiles(target)) extracted += (await readFile(join(target, path))).length;
-      sizes[name] = { compressed: (await stat(file)).size, extracted };
+      sizes[name] = { compressed: (await stat(file)).size, entries: await unpackedEntries(target), extracted };
     }
   } finally {
     await rm(unpacked, { recursive: true, force: true });
   }
+  return sizes;
+}
+
+let measured, measuring;
+const publishedSizes = () => measuring ??= measureSizes(directory).then(sizes => {
   measured = sizes;
   return sizes;
-})();
+});
 
 test("the site serves exactly the committed bytes of every Hub Skill and Agent Rules Book package", async t => {
   const server = await startBuiltSite();
@@ -162,8 +174,6 @@ test("every install command the site shows downloads an archive from this build 
             `${name}: the published size (${numbers(size)}) exceeds a Skills CLI default limit `
             + `(download ${SKILLS_CLI.downloadLimit}, extract ${SKILLS_CLI.extractLimit}) but the card prints no override`);
         }
-        assert.equal(Number(code.getAttribute("data-archive-bytes")), size.compressed, `${name}: the size behind the command must be the published archive size`);
-        assert.equal(Number(code.getAttribute("data-extracted-bytes")), size.extracted, `${name}: the extracted size behind the command must be the published archive size`);
       } else {
         const manual = card.querySelector("[data-manual-install]");
         assert.ok(!manual || manual.querySelector('a[href$="#checkout-assisted-setup"]'),
@@ -172,6 +182,32 @@ test("every install command the site shows downloads an archive from this build 
     }
     if (page.includes("agent-rules-books")) {
       assert.ok([...shown].some(name => books.has(name)), `${page} must show an Agent Rules Book install command`);
+    }
+  }
+});
+
+test("a skill card explains the size overrides exactly when its package is above a Skills CLI limit, naming only the two default limits", async () => {
+  await publishedSizes();
+  const limits = [SKILLS_CLI.downloadLimit, SKILLS_CLI.extractLimit].map(limit => `${Math.round(limit / 1_048_576)} MB`);
+  const above = new Set(packages.filter(({ name }) => downloads.overridesFor(name, measured[name])).map(({ name }) => name));
+  for (const page of PAGES) {
+    const { document } = parseHTML(await readFile(join(built, page, "index.html"), "utf8"));
+    const manuals = [...document.querySelectorAll("details[data-manual-install]")];
+    assert.equal(document.querySelectorAll("[data-install-overrides]").length,
+      manuals.filter(manual => above.has(manual.getAttribute("data-manual-install"))).length,
+      `${page || "/"}: exactly the cards of the packages above a Skills CLI limit explain the overrides`);
+    for (const manual of manuals) {
+      const name = manual.getAttribute("data-manual-install");
+      const note = manual.querySelector("[data-install-overrides]");
+      if (!above.has(name)) {
+        assert.equal(note, null, `${page || "/"}: ${name} is within every Skills CLI limit, so its card must not explain overrides`);
+        continue;
+      }
+      assert.ok(note, `${page || "/"}: ${name} is above a Skills CLI limit, so its card must explain the overrides`);
+      assert.deepEqual(note.textContent.match(/\d+ MB/g), limits,
+        `${page || "/"}: ${name}: the note may state only Skills CLI's default download and extraction limits`);
+      assert.ok(note.textContent.includes("npx skills check"), `${page || "/"}: ${name}: the note must keep the reminder for check`);
+      assert.ok(note.textContent.includes("npx skills update --project"), `${page || "/"}: ${name}: the update reminder must name its scope`);
     }
   }
 });
@@ -197,11 +233,33 @@ test("a package prints the same install command in the docs, the router and on t
 });
 
 test("a package that outgrows the overrides stops the build with its measured size", () => {
-  assert.equal(downloads.overridesFor("small", { compressed: 1_000, extracted: 2_000 }), null);
-  assert.equal(downloads.overridesFor("at-the-limits", { compressed: SKILLS_CLI.downloadLimit, extracted: SKILLS_CLI.extractLimit }), null);
-  assert.deepEqual(downloads.overridesFor("large", { compressed: 26_142_738, extracted: 32_593_104 }), SKILLS_CLI.overrides);
-  assert.throws(() => downloads.overridesFor("grown", { compressed: 37_000_000, extracted: 32_593_104 }),
+  assert.equal(downloads.overridesFor("small", { compressed: 1_000, extracted: 2_000, entries: 1 }), null);
+  assert.equal(downloads.overridesFor("at-the-limits", { compressed: SKILLS_CLI.downloadLimit, extracted: SKILLS_CLI.extractLimit, entries: SKILLS_CLI.entryLimit }), null);
+  assert.deepEqual(downloads.overridesFor("large", { compressed: 26_142_738, extracted: 32_593_104, entries: 717 }), SKILLS_CLI.overrides);
+  assert.throws(() => downloads.overridesFor("grown", { compressed: 37_000_000, extracted: 32_593_104, entries: 717 }),
     /grown needs larger Skills CLI overrides: compressed 37000000 and extracted 32593104/);
+});
+
+test("an archive with more entries than Skills CLI extracts stops the build, and so does a size the build did not count", () => {
+  const crowded = entries => ({ compressed: 1_000, extracted: 2_000, entries });
+  assert.equal(downloads.overridesFor("full", crowded(SKILLS_CLI.entryLimit)), null);
+  assert.throws(() => downloads.overridesFor("crowded", crowded(SKILLS_CLI.entryLimit + 1)),
+    new RegExp(`crowded has ${SKILLS_CLI.entryLimit + 1} archive entries.*\\(SKILLS_EXTRACT_MAX_FILES\\)`));
+  assert.throws(() => downloads.overridesFor("uncounted", { compressed: 1_000, extracted: 2_000 }), /uncounted has undefined archive entries/);
+});
+
+test("the build counts every file and directory of each archive it publishes, and the largest stays within what Skills CLI extracts", async t => {
+  const output = await mkdtemp(join(tmpdir(), "azhou-entries-"));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const { sizes } = await downloads.publish({ repository: root, directory: output });
+  const counted = await measureSizes(output);
+  let largest = ["", 0];
+  for (const { name } of packages) {
+    assert.equal(sizes[name].entries, counted[name].entries, `${name}: the build must count the entries the way Skills CLI does`);
+    if (sizes[name].entries > largest[1]) largest = [name, sizes[name].entries];
+  }
+  assert.ok(largest[1] <= SKILLS_CLI.entryLimit,
+    `${largest[0]} has ${largest[1]} archive entries, above the ${SKILLS_CLI.entryLimit} that Skills CLI extracts by default (SKILLS_EXTRACT_MAX_FILES)`);
 });
 
 function commandTarget(action, rest) {
@@ -234,17 +292,16 @@ test("every documented command that downloads an over-limit package again carrie
   }
 });
 
-test("an update command the docs print names its scope, and the project-wide update keeps --project", async t => {
+test("every npx skills update that the docs or a page mentions names its scope, and the project-wide update keeps --project", async t => {
   const sources = (await builtPages(t)).map(([page, document]) => [page || "/", document.querySelector("main")?.textContent ?? ""]);
   for (const relative of DOCUMENTS) sources.push([relative, await readFile(join(root, relative), "utf8")]);
   let wide = false;
   for (const [label, text] of sources) {
     for (const match of text.matchAll(/npx skills update((?: --?[\w-]+| [\w./:@=-]+)*)/g)) {
       const options = match[1].trim().split(/\s+/).filter(Boolean);
-      if (options.length === 0) continue;
       const at = `${label}:${text.slice(0, match.index).split("\n").length}`;
       assert.ok(options.some(option => ["--project", "-p", "--global", "-g"].includes(option)),
-        `${at}: npx skills update ${match[1].trim()} must name --project or --global`);
+        `${at}: npx skills update${match[1]} must name --project or --global`);
       wide ||= label === "docs/installation.md" && options.join(" ") === "--project -y";
     }
   }

@@ -8,12 +8,15 @@ const { join } = require("node:path");
 const ARCHIVE_NAME = /^[a-z0-9-]+\.tgz$/;
 const CATALOG_ENTRY = /^- `([a-z0-9-]+)`/gm;
 const MANIFEST = "manifest.sha256";
+const TAR_OUTPUT = { maxBuffer: 256 * 1024 * 1024 };
 const SKILLS_CLI = Object.freeze({
   downloadLimit: 10_485_760,
   extractLimit: 26_214_400,
+  entryLimit: 1000,
   overrides: Object.freeze({ SKILLS_DOWNLOAD_MAX_BYTES: 40_000_000, SKILLS_EXTRACT_MAX_BYTES: 40_000_000 }),
   headroom: 0.1,
-  basis: "skills 1.10.0, published 2026-12-02, caps a download and its extraction at these byte counts; 1.9.1 caps the download too",
+  basis: "skills 1.10.0, published 2026-12-02, caps a download and its extraction at these byte counts; 1.9.1 caps the download too; "
+    + "1.10.1 counts every archive entry, files and directories alike, in list-state.mjs incrementEntry and extractTar (SKILLS_EXTRACT_MAX_FILES)",
 });
 
 let listed;
@@ -50,6 +53,12 @@ function catalog() {
 }
 
 function overridesFor(name, size) {
+  if (!(size.entries <= SKILLS_CLI.entryLimit)) {
+    throw new Error(
+      `site/lib/downloads.js: ${name} has ${size.entries} archive entries, above the ${SKILLS_CLI.entryLimit} that Skills CLI extracts `
+      + `by default (SKILLS_EXTRACT_MAX_FILES); ${SKILLS_CLI.basis}`
+    );
+  }
   if (size.compressed <= SKILLS_CLI.downloadLimit && size.extracted <= SKILLS_CLI.extractLimit) return null;
   const measured = [
     ["SKILLS_DOWNLOAD_MAX_BYTES", size.compressed],
@@ -87,7 +96,8 @@ async function publish({ repository, directory }) {
     const bytes = await readFile(file);
     const size = {
       compressed: bytes.length,
-      extracted: execFileSync("tar", ["-xOzf", file], { maxBuffer: 256 * 1024 * 1024 }).length,
+      entries: execFileSync("tar", ["-tzf", file], TAR_OUTPUT).toString().split("\n").filter(Boolean).length,
+      extracted: execFileSync("tar", ["-xOzf", file], TAR_OUTPUT).length,
     };
     overridesFor(name, size);
     sizes.set(name, size);
@@ -115,14 +125,11 @@ module.exports = {
   SKILLS_CLI,
   catalog,
   commandFor,
-  limitMb: Math.round(SKILLS_CLI.downloadLimit / 1_048_576),
   overridesFor,
   publish,
-  size: name => sizes.get(name) ?? null,
   overrides: name => (sizes.has(name) ? overridesFor(name, sizes.get(name)) : null),
-  megabytes: name => Math.round(sizes.get(name).compressed / 1_000_000),
-  command(name, { yes = false } = {}) {
+  command(name) {
     const overrides = sizes.has(name) ? overridesFor(name, sizes.get(name)) : null;
-    return commandFor(overrides, `${require("../_data/site").siteUrl}${catalog().archives[name]}`, { yes });
+    return commandFor(overrides, `${require("../_data/site").siteUrl}${catalog().archives[name]}`);
   },
 };
