@@ -465,6 +465,8 @@ test("a build that writes to another output directory keeps the archives, the ma
     `${createHash("sha256").update(await readFile(retired)).digest("hex")}  retired-skill.tgz\n`);
   const shared = [join(directory, "manifest.sha256"), join(built, "library", "rss.xml")];
   const before = new Map(await Promise.all(shared.map(async file => [file, (await stat(file)).mtimeMs])));
+  const published = join(home, "published");
+  await downloads.publish({ repository: root, directory: published });
   execFileSync(process.execPath, [join(root, "site/node_modules/@11ty/eleventy/cmd.cjs"), "--output", output],
     { cwd: join(root, "site"), stdio: "pipe" });
   for (const file of ["index.html", "zh/index.html", "library/rss.xml", "library/agent.md", "pagefind/pagefind-entry.json",
@@ -476,10 +478,10 @@ test("a build that writes to another output directory keeps the archives, the ma
   assert.equal(await readFile(kept, "utf8"), "a file the site build did not make");
   assert.equal(existsSync(retired), false, "an archive that the previous manifest listed and this build no longer publishes must be removed");
   assert.equal(await readFile(join(output, "downloads", "manifest.sha256"), "utf8"),
-    await readFile(join(directory, "manifest.sha256"), "utf8"), "the manifest must list the same archives as the default build");
+    await readFile(join(published, "manifest.sha256"), "utf8"), "the manifest must equal a publication of the same commit");
   for (const { name } of packages) {
-    assert.ok((await readFile(join(output, "downloads", `${name}.tgz`))).equals(await readFile(join(directory, `${name}.tgz`))),
-      `${name}.tgz in the chosen output directory must be the archive this build publishes`);
+    assert.ok((await readFile(join(output, "downloads", `${name}.tgz`))).equals(await readFile(join(published, `${name}.tgz`))),
+      `${name}.tgz in the chosen output directory must equal the same commit published on its own`);
   }
   for (const [file, mtime] of before) {
     assert.equal((await stat(file)).mtimeMs, mtime, `${file} must not be rewritten by a build that writes elsewhere`);
@@ -517,6 +519,8 @@ test("a build retires only the unchanged archive files its previous manifest pub
     `${await sha256(userFiles[3][0])}  linked.tgz`,
     `${"2".repeat(64)}  ..`,
   ].join("\n") + "\n");
+  const published = join(home, "published");
+  await downloads.publish({ repository: root, directory: published });
   execFileSync(process.execPath, [join(root, "site/node_modules/@11ty/eleventy/cmd.cjs"), "--output", output],
     { cwd: join(root, "site"), stdio: "pipe" });
   assert.equal(existsSync(stale), false, "an unchanged archive that the previous manifest listed and this build no longer publishes must be removed");
@@ -529,5 +533,5 @@ test("a build retires only the unchanged archive files its previous manifest pub
     assert.ok(existsSync(join(output, file)), `a listed name that is not an archive must not cost ${file}`);
   }
   assert.equal(await readFile(join(folder, "manifest.sha256"), "utf8"),
-    await readFile(join(directory, "manifest.sha256"), "utf8"), "the manifest must list the same archives as the default build");
+    await readFile(join(published, "manifest.sha256"), "utf8"), "the manifest must equal a publication of the same commit");
 });

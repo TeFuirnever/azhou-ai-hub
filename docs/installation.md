@@ -60,7 +60,7 @@ Use this procedure to install one named Hub Skill in the project the user has op
 
 1. Identify the active agent host and project directory. If either is unclear, ask before changing files. If you cannot inspect or write to the project, give the user the relevant steps from the host guide.
 2. Check whether the host already discovers the requested Skill and whether the project's skill directory already holds a same-named copy. If either is true, do not install: report the installation scope, the copy's path and how it differs from the published package, and leave it intact. Reuse that copy only after confirming that the host loads it.
-3. If the Skill is missing and step 2 found no copy, use the matching [host route](#choose-your-agent-host). Install only the requested Skill from [Azhou AI Hub](https://github.com/TeFuirnever/azhou-ai-hub) in this project. In Codex, run this non-interactive form from the project directory. Without `-y`, the command asks for the installation scope on the terminal and, when there is no terminal, exits with status 0 without installing.
+3. If the Skill is missing and step 2 found no copy, use the matching [host route](#choose-your-agent-host). Install only the requested Skill from [Azhou AI Hub](https://github.com/TeFuirnever/azhou-ai-hub) in this project. In Codex, run this non-interactive form from the project directory. Without `-y`, the command asks for the installation scope on the terminal and, when there is no terminal, exits with status 0 without installing. The exception is a session that Skills CLI detects as an agent session: there it skips every prompt and installs, with or without `-y`.
 
    ~~~bash
    npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/<package-name>.tgz --agent codex -y
@@ -156,6 +156,8 @@ SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills 
 ~~~
 
 The overrides apply to the one command they are written in front of. Skills CLI checks the limits again whenever a command downloads the package, so `npx skills check` and `npx skills update --project` need the same two values for this package; see [Check a Skills CLI install](#check-a-skills-cli-install) and [Update or remove a Skills CLI install](#update-or-remove-a-skills-cli-install). PowerShell does not take the prefix: set `SKILLS_DOWNLOAD_MAX_BYTES=40000000` and `SKILLS_EXTRACT_MAX_BYTES=40000000` in the environment first, then run the command without them.
+
+Skills CLI 1.10.1 stops an archive download that is still running after 30 seconds, and no setting extends it. On a slow link, `add`, `check` and `update` for this package fail with `The operation was aborted due to timeout`. Retry on a faster network, or install from the repository source with a raised clone time limit, as the [First install in Codex](#first-install-in-codex) section does.
 
 ## Alternate installer
 
