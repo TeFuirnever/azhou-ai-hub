@@ -128,7 +128,7 @@ class SuperLavishPackageTest(unittest.TestCase):
                 self.assertNotIn("is ignored at the repository root", text)
                 self.assertIn("check the artifact's own path before writing it", text)
                 self.assertIn("`git check-ignore -q <path>` exits 0", text)
-                self.assertIn("`git ls-files -- <path>` prints nothing", text)
+                self.assertIn("`git --literal-pathspecs ls-files -- <path>` exits 0 and prints nothing", text)
                 self.assertIn("already tracked", text)
                 self.assertIn("ignore rules", text)
                 self.assertIn("unless the user explicitly selects a sanitized file for version control", text)
@@ -145,6 +145,13 @@ class SuperLavishPackageTest(unittest.TestCase):
                 self.assertIn("even where Git reports it as not ignored", tracked)
                 self.assertIn("under another path that passes the same two checks", tracked)
                 self.assertIn("hold the write when the request leaves no such path", tracked)
+
+    def test_artifact_preflight_stops_on_symlinks_and_git_errors(self) -> None:
+        for text in (self.text, self.setup):
+            self.assertIn("symbolic link in any existing path component", text)
+            self.assertIn("exit 1 alone means not ignored", text)
+            self.assertIn("an exit other than 0 or 1, or a failed `git ls-files`", text)
+            self.assertIn("stop before writing", text)
 
     def test_artifact_path_checks_see_an_ignored_directory_before_it_exists_and_a_tracked_file_inside_one(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
