@@ -149,28 +149,34 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("the engine-written original", self.text.split("## Authorization boundaries", 1)[1])
 
     def test_routing_gives_the_run_area_a_private_default_and_names_run_dir(self) -> None:
-        landing = self._routing_item("private run area")
+        landing = self._routing_item("private paths")
         self.assertIn("`.azhou/super-imagegen/`", landing)
         self.assertIn("use `--run-dir` to place that run directory elsewhere", landing)
         self.assertIn("single-seed runs only", landing)
+        self.assertIn("A prompt file this entry writes goes under `.azhou/super-imagegen/` as well", landing)
 
-    def test_run_area_must_land_inside_the_authorized_root_without_symlinks(self) -> None:
+    def test_every_private_path_must_land_inside_the_authorized_root_without_symlinks(self) -> None:
         gate = next((item for item in self._routing_items() if "symbolic link" in item), "")
-        self.assertIn("Before any write, prove where the run area lands", gate)
+        self.assertIn("Before any write, prove where each private path lands", gate)
+        for path in ("the private `--out`", "wherever `--run-dir` puts it", "any prompt file this entry writes"):
+            self.assertIn(path, gate)
         self.assertIn("inside the root authorized for this request", gate)
         self.assertIn("no symbolic link from that root down", gate)
         self.assertIn("stops this attempt with a named hold and no write", gate)
 
-    def test_git_gate_stops_before_the_first_write_when_the_run_area_is_not_private(self) -> None:
+    def test_git_gate_covers_every_private_path_inside_the_work_tree(self) -> None:
         gate = self._routing_item("git check-ignore")
-        self.assertIn("`git check-ignore -q .azhou/super-imagegen/` exits 0", gate)
-        self.assertIn("`git ls-files -- .azhou/super-imagegen/` prints nothing", gate)
+        self.assertIn("for each private path inside it", gate)
+        self.assertIn("`git check-ignore -q <path>` exits 0", gate)
+        self.assertIn("with a trailing slash for a directory that does not exist yet", gate)
+        self.assertIn("`git ls-files -- <path>` prints nothing", gate)
         self.assertIn("stop before the write with a named hold", gate)
+        self.assertIn("which path failed", gate)
         self.assertIn("leave the project's ignore rules alone", gate)
         self.assertIn("names a location outside the Git work tree", gate)
         self.assertNotIn("name it in the reply", gate)
 
-    def test_git_gate_commands_tell_an_unignored_area_from_a_tracked_file_inside_an_ignored_one(self) -> None:
+    def test_git_gate_commands_judge_a_missing_directory_by_its_trailing_slash_and_see_tracked_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
 
@@ -187,6 +193,7 @@ class SuperImagegenPackageTest(unittest.TestCase):
             self.assertEqual(1, git("check-ignore", "-q", ".azhou/super-imagegen/").returncode)
             (root / ".gitignore").write_text(".azhou/\n", encoding="utf-8")
             self.assertEqual(0, git("check-ignore", "-q", ".azhou/super-imagegen/").returncode)
+            self.assertEqual(0, git("check-ignore", "-q", ".azhou/super-imagegen/fox.png").returncode)
             self.assertEqual("", git("ls-files", "--", ".azhou/super-imagegen/").stdout)
             tracked = root / ".azhou" / "super-imagegen" / "old-receipt.json"
             tracked.parent.mkdir(parents=True)
@@ -197,6 +204,11 @@ class SuperImagegenPackageTest(unittest.TestCase):
                 [".azhou/super-imagegen/old-receipt.json"],
                 git("ls-files", "--", ".azhou/super-imagegen/").stdout.split(),
             )
+            self.assertEqual([".azhou/super-imagegen/old-receipt.json"], git("ls-files", "--", ".azhou/super-imagegen/old-receipt.json").stdout.split())
+            (root / ".gitignore").write_text("*.run/\n", encoding="utf-8")
+            self.assertEqual(1, git("check-ignore", "-q", "exports/private.run").returncode)
+            self.assertEqual(0, git("check-ignore", "-q", "exports/private.run/").returncode)
+            self.assertEqual(1, git("check-ignore", "-q", "exports/").returncode)
 
     def test_routing_stops_a_plain_request_that_carries_a_reference_image(self) -> None:
         hold = self._routing_item("reference image")
