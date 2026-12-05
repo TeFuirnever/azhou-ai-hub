@@ -3786,6 +3786,32 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(0, result, installed)
             self.assertEqual(["sample.json"], sorted(path.name for path in (target / ".azhou" / "hub" / "receipts").iterdir()))
 
+    @unittest.skipUnless(azhou_hub.RECEIPT_SUPPORTS_DIR_FD, "directory descriptor publication unavailable")
+    def test_receipt_stage_replaced_by_identical_file_is_not_published_or_deleted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve() / "target"
+            target.mkdir()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            content = b'{"same": true}\n'
+            original_fsync = os.fsync
+            staged = []
+
+            def swap_after_fsync(descriptor: int) -> None:
+                original_fsync(descriptor)
+                stage = next(receipt.parent.glob(".sample.json.stage-*"))
+                stage.rename(receipt.parent / "moved-original")
+                stage.write_bytes(content)
+                stage.chmod(0o600)
+                staged.append(stage)
+
+            with azhou_runtime_state.private_directory_fd(target, ".azhou", "hub", "receipts") as directory_fd:
+                with mock.patch.object(os, "fsync", side_effect=swap_after_fsync):
+                    with self.assertRaises(azhou_hub.PackageError):
+                        azhou_hub._publish_receipt_through_directory(receipt, directory_fd, content, target=target)
+            self.assertFalse(receipt.exists())
+            self.assertEqual(content, staged[0].read_bytes())
+            self.assertEqual(content, (receipt.parent / "moved-original").read_bytes())
+
     def test_staged_receipt_is_written_through_its_creation_descriptor(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory).resolve()

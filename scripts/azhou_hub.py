@@ -403,33 +403,41 @@ def _publish_receipt_through_directory(
     except OSError as exc:
         raise _receipt_staging_error("stage", exc) from exc
     handle, published, backup = os.fdopen(descriptor, "wb"), False, None
+    stage_identity = None
     try:
         os.fchmod(descriptor, 0o600)
+        created = os.fstat(descriptor)
+        stage_identity = (created.st_dev, created.st_ino, created.st_mode)
         handle.write(content)
         handle.flush()
         os.fsync(descriptor)
         try:
-            if _read_receipt_entry(stage, directory_fd) != content:
+            if not _holds_identity(_receipt_entry(stage, directory_fd), stage_identity) or _read_receipt_entry(stage, directory_fd) != content:
                 raise ReceiptWriteError(
-                    "receipt staging file changed while the receipt was being written", "Resolve the cause, then run this command again"
+                    "receipt staging file changed while the receipt was being written",
+                    "Stop concurrent changes and inspect the receipts directory manually; do not automatically delete or retry",
                 )
             if replaces is not None:
                 backup = _set_aside_receipt(path, directory_fd, replaces)
             _link_receipt_exclusively(stage, path, directory_fd)
             published = True
             _verify_receipt_directory(path, directory_fd, target)
-            if _read_receipt_entry(path.name, directory_fd) != content:
+            if not _holds_identity(_receipt_entry(path.name, directory_fd), stage_identity) or _read_receipt_entry(path.name, directory_fd) != content:
                 raise PackageError("receipt changed while it was being written")
             if backup is not None and _holds_identity(_receipt_entry(backup, directory_fd), replaces[0]):
                 _remove_receipt_entry(backup, directory_fd)
         except (OSError, PackageError) as exc:
-            _remove_receipt_entry(stage, directory_fd)
+            if _holds_identity(_receipt_entry(stage, directory_fd), stage_identity):
+                _remove_receipt_entry(stage, directory_fd)
             raise _publication_failure(
                 path, directory_fd, descriptor, content, backup, published, exc, target, replaces[0] if replaces else None
             ) from exc
     finally:
-        handle.close()
-        _remove_receipt_entry(stage, directory_fd)
+        try:
+            if _holds_identity(_receipt_entry(stage, directory_fd), stage_identity):
+                _remove_receipt_entry(stage, directory_fd)
+        finally:
+            handle.close()
 
 
 def _link_through_path(source: Path, destination: Path) -> None:
