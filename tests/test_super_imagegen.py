@@ -164,6 +164,13 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("named hold that names a usable path", check)
         self.assertIn("No inference runs", check)
 
+    def test_run_area_is_kept_private_in_its_file_modes(self) -> None:
+        modes = next((item for item in self._routing_items() if "umask 077" in item), "")
+        self.assertIn("create the run area's directories as `0700`", modes)
+        self.assertIn("write any file of your own there as `0600`", modes)
+        self.assertIn("run the generation command under `umask 077`", modes)
+        self.assertIn("check those modes after the run", modes)
+
     def test_every_private_path_must_land_inside_the_authorized_root_without_symlinks(self) -> None:
         gate = next((item for item in self._routing_items() if "symbolic link" in item), "")
         self.assertIn("Before any write, prove where each private path lands", gate)
