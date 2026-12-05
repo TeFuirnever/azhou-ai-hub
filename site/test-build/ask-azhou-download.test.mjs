@@ -20,7 +20,7 @@ const PUBLIC_SITE = "https://tefuirnever.github.io/azhou-ai-hub";
 const { SKILLS_CLI } = downloads;
 const COMMAND = /^((?:SKILLS_[A-Z_]+=\d+ )*)npx skills add (\S+) --agent codex( -y)?$/;
 const ANY_COMMAND = /^((?:SKILLS_[A-Z_]+=\d+ )*)npx skills (add|check|update|remove|list)\b(.*)$/;
-const PIN_COMMAND = /npx skills add TeFuirnever\/azhou-ai-hub@<full-commit-hash> --skill [a-z0-9-]+ --agent codex/g;
+const PIN_COMMAND = /npx skills add TeFuirnever\/azhou-ai-hub@<full-commit-hash> --skill [a-z0-9-]+ --agent codex/;
 const THIRD_PARTY_OFFER = "find-skills";
 const PIN_FAILURE = "SKILLS_GIT_CLONE_FAILED";
 const NEARBY_LINES = 8;

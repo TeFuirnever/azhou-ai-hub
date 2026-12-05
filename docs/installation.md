@@ -66,7 +66,7 @@ Use this procedure to install one named Hub Skill in the project the user has op
    npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/<package-name>.tgz --agent codex -y
    ~~~
 
-   `-y` replaces a same-named copy in the target directory without asking and drops its local edits. The command writes into the project's `.agents/skills/` and updates `skills-lock.json` in the project directory. Before running it, resolve the real path of the skills directory, or of the nearest existing directory above it, and of `skills-lock.json` if it exists, following symbolic links, and run it only when both resolve inside the project directory: a linked file or directory takes the write outside the project, where every project sharing it is changed. Keep the size overrides the skill's catalog card puts in front of the command; a package above Skills CLI's limits fails without them. Keep existing installations, plugins, and host settings intact. For a Foundation Skill (`super-azhou-*`), locate a local Hub checkout before installing. Report the checkout path so the user can provide it when running the skill in their current project. If you cannot locate a checkout, ask for its path. For `super-imagegen`, verify the private `azhou-imagegen` prerequisite before installing. If the host has no confirmed project route, explain the limitation and ask before changing scope.
+   `-y` replaces a same-named copy in the target directory without asking and drops its local edits. The command writes into the project's `.agents/skills/` and updates `skills-lock.json` in the project directory. Before running it, resolve the real path of the skills directory, or of the nearest existing directory above it, and of `skills-lock.json` if it exists, following symbolic links, and run it only when both resolve inside the project directory: a linked file or directory takes the write outside the project, where every project sharing it is changed. Keep the size overrides in front of the command; a package above Skills CLI's limits fails without them (`super-excalidraw-diagram`; its prefixed command is in [Package-manager install](#package-manager-install)). Keep existing installations, plugins, and host settings intact. For a Foundation Skill (`super-azhou-*`), locate a local Hub checkout before installing. Report the checkout path so the user can provide it when running the skill in their current project. If you cannot locate a checkout, ask for its path. For `super-imagegen`, verify the private `azhou-imagegen` prerequisite before installing. If the host has no confirmed project route, explain the limitation and ask before changing scope.
 4. Verify that the host discovers the installed Skill. Report the destination and verification result. If discovery needs a fresh session or cannot be checked, say so and give the next step.
 
 ## First install in Codex
@@ -157,7 +157,7 @@ SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills 
 
 The overrides apply to the one command they are written in front of. Skills CLI checks the limits again whenever a command downloads the package, so `npx skills check` and `npx skills update --project` need the same two values for this package; see [Check a Skills CLI install](#check-a-skills-cli-install) and [Update or remove a Skills CLI install](#update-or-remove-a-skills-cli-install). PowerShell does not take the prefix: set `SKILLS_DOWNLOAD_MAX_BYTES=40000000` and `SKILLS_EXTRACT_MAX_BYTES=40000000` in the environment first, then run the command without them.
 
-Skills CLI 1.10.1 stops an archive download that is still running after 30 seconds, and no setting extends it. On a slow link, `add`, `check` and `update` for this package fail with `The operation was aborted due to timeout`. Retry on a faster network, or install from the repository source with a raised clone time limit, as the [First install in Codex](#first-install-in-codex) section does.
+Skills CLI 1.10.1 stops an archive download that is still running after 30 seconds, and no setting extends it. On a slow link, `add`, `check` and `update` for this package fail with `The operation was aborted due to timeout`. Retry on a faster network, or install from the repository source with a larger `SKILLS_CLONE_TIMEOUT_MS`, as the [Install Agent Rules Books](#install-agent-rules-books) section does.
 
 ## Alternate installer
 
@@ -193,10 +193,11 @@ The Hub website builds every download archive from its current default branch co
 
 Set `NAME` to the installed package name and `SKILLS_HOME` to its parent directory (the destination shown by the package manager). For an Agent Rules Book, replace `skills/$NAME` with `.agents/skills/$NAME`. The comparison reports changed and extra files.
 
-**Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you specify `--managed`; ordinary setup does not. Set `SKILL` to the installed package name, then check the skill and any managed receipts in the target:
+**Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you specify `--managed`; ordinary setup does not. Set `SKILL` to the installed package name and `SKILLS_HOME` to its parent directory, then check the skill and any managed receipts in the target:
 
 ~~~bash
 SKILL=super-ask-azhou
+SKILLS_HOME=/absolute/path/to/installed/skills
 python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json
 ~~~
 
