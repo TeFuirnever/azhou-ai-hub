@@ -602,7 +602,17 @@ def public_files(root: Path = ROOT) -> list[Path]:
 
 def check_required(root: Path) -> list[str]:
     required = (*REQUIRED_PATHS, *sorted(BOOK_SKILL_PATHS))
-    return [f"required public file missing: {name}" for name in required if not (root / name).is_file()]
+    errors = [f"required public file missing: {name}" for name in required if not (root / name).is_file()]
+    template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+    if template.is_file():
+        try:
+            content = template.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            errors.append(f"cannot read pull request template: {exc}")
+        else:
+            if not re.search(r"(?im)^\s*-\s*\[experience review\]\([^)]+\)", content):
+                errors.append("pull request template missing Experience review entry: .github/PULL_REQUEST_TEMPLATE.md")
+    return errors
 
 
 def check_treehouse_config(root: Path) -> list[str]:
@@ -1004,6 +1014,28 @@ SETUP_VERIFY_PATTERN = re.compile(
     r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
 )
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
+INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-frontend-design", "super-grill-me", "super-i-have-adhd"})
+EXTERNAL_SETUP_PACKAGES = frozenset({
+    "super-arch-doc", "super-archify", "super-azhou-doctor", "super-azhou-info",
+    "super-azhou-setup", "super-azhou-verify", "super-brainstorming", "super-diagram-design",
+    "super-excalidraw-diagram", "super-gh-axi", "super-imagegen", "super-lavish",
+    "super-rederive", "super-repo-pedant",
+})
+SETUP_EXTERNAL_FLOOR = re.compile(
+    r"(?i)\b(?:python|node(?:\.js)?|git|chromium|chrome|treehouse|gh-axi|lavish-axi|bun|npm)"
+    r"[^\n]{0,80}\d+(?:\.\d+)*"
+)
+SETUP_COMMAND = re.compile(
+    r"(?im)(?:^\s*(?:python|python3|node|git|npx|npm|treehouse)\s+[^\n]*"
+    r"(?:--version|--check|--help|\b(?:doctor|verify|check|info|version|setup)\b)[^\n]*|"
+    r"`[^`\n]*(?:--version|--check|--help|command -v|doctor|smoke|verify)[^`\n]*`)"
+)
+HISTORY_CONTRACTS = {
+    "super-arch-doc": (r"观察|提取", r"隐私", r"机制|失败", r"契约升级|候选"),
+    "super-excalidraw-diagram": (r"证据来源", r"隐私", r"失败|分类", r"promotion|升级"),
+    "super-repo-pedant": (r"collect", r"privacy", r"failure", r"promot"),
+    "super-session-insights": (r"prior_report|previous structured reflection", r"never opens a path", r"missing|correction", r"authorization.*promotion contract"),
+}
 CLAUSE_SPLIT_PATTERN = re.compile(r"(?:[;；。]|\.(?=\s|$))")
 NON_INVOKING_PROHIBITION_PATTERN = re.compile(
     r"(?i)(?:\b(?:do\s+not|don't|never|must\s+not|should\s+not|shouldn't|cannot|can't|avoid|"
@@ -1173,6 +1205,11 @@ def check_skill_setup_contract(root: Path) -> list[str]:
             for candidate in scripts_dir.rglob("*")
         )
         setup_path = pkg_dir / "references" / "setup.md"
+        package = pkg_dir.name
+        if package in EXTERNAL_SETUP_PACKAGES | INSTRUCTION_ONLY_SETUP_PACKAGES and not setup_path.is_file():
+            errors.append(f"skill requires references/setup.md: {relative}")
+        if setup_path.is_file() and package not in EXTERNAL_SETUP_PACKAGES | INSTRUCTION_ONLY_SETUP_PACKAGES:
+            errors.append(f"skill setup classification missing: {relative}")
         if has_non_python_script and not setup_path.is_file():
             errors.append(
                 f"skill with non-Python runtime scripts requires references/setup.md: {relative}"
@@ -1195,7 +1232,23 @@ def check_skill_setup_contract(root: Path) -> list[str]:
                         errors.append(
                             f"skill setup reference missing verification or smoke check guidance: {setup_rel}"
                         )
+                    if package in EXTERNAL_SETUP_PACKAGES:
+                        if not SETUP_EXTERNAL_FLOOR.search(setup_text):
+                            errors.append(f"skill setup reference missing an external runtime version: {setup_rel}")
+                        if not SETUP_COMMAND.search(setup_text):
+                            errors.append(f"skill setup reference missing a verification command: {setup_rel}")
+                    if package in INSTRUCTION_ONLY_SETUP_PACKAGES:
+                        if not re.search(r"(?i)verification equals loading", setup_text):
+                            errors.append(f"instruction-only setup missing loading verification: {setup_rel}")
+                        if not re.search(r"(?i)instruction-only", setup_text) or not re.search(
+                            r"(?i)(?:no|zero)[^\n.]{0,40}runtime dependency", setup_text
+                        ):
+                            errors.append(f"instruction-only setup missing dependency boundary: {setup_rel}")
         history_path = pkg_dir / "references" / "history-evolution.md"
+        if package in HISTORY_CONTRACTS and not history_path.is_file():
+            errors.append(f"skill requires references/history-evolution.md: {relative}")
+        if history_path.is_file() and package not in HISTORY_CONTRACTS:
+            errors.append(f"skill history-evolution contract is not registered: {relative}")
         if history_path.is_file():
             try:
                 history_text = history_path.read_text(encoding="utf-8")
@@ -1206,6 +1259,9 @@ def check_skill_setup_contract(root: Path) -> list[str]:
                     errors.append(
                         f"skill history-evolution reference is empty: {history_path.relative_to(root).as_posix()}"
                     )
+                for label, pattern in zip(("evidence", "privacy", "failure", "promotion"), HISTORY_CONTRACTS.get(package, ())):
+                    if not re.search(pattern, history_text, re.IGNORECASE | re.DOTALL):
+                        errors.append(f"skill history-evolution missing {label} boundary: {history_path.relative_to(root).as_posix()}")
     return errors
 
 
@@ -1407,7 +1463,12 @@ def check_skill_brand_contract(root: Path) -> list[str]:
 
         combined = skill
         brand_relative = contract.get("brand_path")
+        unexpected_brand = skill_path.parent / "references" / "brand-layer.md"
+        if not brand_relative and (unexpected_brand.exists() or "references/brand-layer.md" in skill):
+            errors.append(f"skill brand layer is not registered: {relative}")
         if brand_relative:
+            if "](references/brand-layer.md)" not in skill:
+                errors.append(f"skill brand layer is not linked from: {relative}")
             brand_path = root / brand_relative
             if not brand_path.is_file():
                 errors.append(f"skill brand layer missing: {brand_relative}")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -182,11 +183,12 @@ class SkillPlatformViewTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             view = self.real_view()
-            mutated = view.replace(
-                "supported with filesystem tools<br>supported after package dependencies",
-                "supported everywhere out of the box<br>supported after package dependencies",
-                1,
-            )
+            rows = view.splitlines()
+            index = next(i for i, row in enumerate(rows) if row.startswith("| super-eli5 |"))
+            cells = rows[index].split("|")
+            cells[2] = " supported everywhere out of the box "
+            rows[index] = "|".join(cells)
+            mutated = "\n".join(rows) + "\n"
             self.assertNotEqual(view, mutated)
             self.write_fixture(root, mutated)
             errors = check_skill_platform_view(root)
@@ -202,11 +204,7 @@ class SkillPlatformViewTest(unittest.TestCase):
     def test_skill_set_drift_fails_the_gate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            mutated = self.real_view().replace(
-                "| super-ask-azhou | supported by a configured skill root |",
-                "| retired-skill | supported by a configured skill root |",
-                1,
-            )
+            mutated = self.real_view().replace("| super-ask-azhou |", "| retired-skill |", 1)
             self.assertNotIn("| retired-skill |", self.real_view())
             self.assertIn("| retired-skill |", mutated)
             self.write_fixture(root, mutated)
@@ -217,11 +215,14 @@ class SkillPlatformViewTest(unittest.TestCase):
     def test_map_entry_without_a_matrix_row_fails_the_gate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            mutated = self.real_view().replace(
-                "Eli5 zero-background picture explainer |",
-                "Eli5 fictional capability row |",
-                1,
-            )
+            rows = self.real_view().splitlines()
+            index = next(i for i, row in enumerate(rows) if row.startswith("| super-eli5 |") and "<br>" in row and row.count("|") == 3)
+            cells = rows[index].split("|")
+            fragments = cells[2].strip().split("<br>")
+            fragments[-1] = "Eli5 fictional capability row"
+            cells[2] = " " + "<br>".join(fragments) + " "
+            rows[index] = "|".join(cells)
+            mutated = "\n".join(rows) + "\n"
             self.assertNotIn("Eli5 fictional capability row", self.real_view())
             self.write_fixture(root, mutated)
             errors = check_skill_platform_view(root)
@@ -236,11 +237,11 @@ class SkillPlatformViewTest(unittest.TestCase):
     def test_fragment_outside_governing_rows_fails_the_gate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            mutated = self.real_view().replace(
-                "(evidence/eli5-load-explain-zcode-2026-09-03.md)",
-                "(evidence/retired-skill-fragment-2026-01-01.md)",
-                1,
-            )
+            view = self.real_view()
+            row = next(row for row in view.splitlines() if row.startswith("| super-eli5 |") and row.count("|") > 3)
+            evidence = re.search(r"\(evidence/[^)]+\.md\)", row)
+            self.assertIsNotNone(evidence, "the live view needs a receipt for this mutation")
+            mutated = view.replace(evidence.group(), "(evidence/retired-skill-fragment-2026-01-01.md)", 1)
             self.assertNotIn(
                 "retired-skill-fragment-2026-01-01.md)",
                 self.real_view(),
@@ -1491,6 +1492,80 @@ class InvocationCompositionLawTest(unittest.TestCase):
 class SkillSetupContractTest(unittest.TestCase):
     def test_live_repository_passes_setup_contract(self) -> None:
         self.assertEqual([], check_skill_setup_contract(ROOT))
+
+    def test_external_dependency_cannot_be_replaced_by_a_placeholder(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-rederive"
+            (package / "references").mkdir(parents=True)
+            (package / "references/setup.md").write_text(
+                "# Setup\nGit is required. None of the verification steps are documented yet.\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(check_skill_setup_contract(root))
+
+    def test_external_dependency_without_scripts_requires_setup(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "skills/super-gh-axi").mkdir(parents=True)
+            self.assertTrue(check_skill_setup_contract(root))
+
+    def test_install_command_is_not_a_verification_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\nRequires Node 20. Verification will be added later.\n"
+                "```sh\nnpm install example\n```\n", encoding="utf-8"
+            )
+            self.assertTrue(any("verification command" in error for error in check_skill_setup_contract(root)))
+
+    def test_history_contract_cannot_be_replaced_with_tbd(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-session-insights/references"
+            package.mkdir(parents=True)
+            (package / "history-evolution.md").write_text("# TBD\n", encoding="utf-8")
+            self.assertTrue(check_skill_setup_contract(root))
+
+    def test_new_setup_and_history_contracts_need_registration(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-ask-azhou/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text("# Setup\nPython 3.11\n`python --version`\n", encoding="utf-8")
+            (package / "history-evolution.md").write_text("# History\n", encoding="utf-8")
+            errors = check_skill_setup_contract(root)
+            self.assertTrue(any("setup classification missing" in error for error in errors))
+            self.assertTrue(any("history-evolution contract is not registered" in error for error in errors))
+
+    def test_unregistered_brand_layer_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-azhou-info"
+            (package / "references").mkdir(parents=True)
+            shutil.copy(ROOT / "skills/super-azhou-info/SKILL.md", package / "SKILL.md")
+            (package / "references/brand-layer.md").write_text("# Brand\n", encoding="utf-8")
+            self.assertTrue(any("brand" in error for error in check_skill_brand_contract(root)))
+
+    def test_registered_brand_layer_requires_a_link_from_skill(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-grill-me"
+            (package / "references").mkdir(parents=True)
+            skill = (ROOT / "skills/super-grill-me/SKILL.md").read_text(encoding="utf-8")
+            (package / "SKILL.md").write_text(skill.replace("](references/brand-layer.md)", "](removed.md)"), encoding="utf-8")
+            shutil.copy(ROOT / "skills/super-grill-me/references/brand-layer.md", package / "references/brand-layer.md")
+            self.assertTrue(any("brand layer is not linked" in error for error in check_skill_brand_contract(root)))
+
+    def test_pr_template_must_keep_experience_review_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            template.write_text("## Evidence\n- Test results\n", encoding="utf-8")
+            self.assertTrue(any("experience review" in error.lower() for error in check_required(root)))
 
     def test_missing_floor_missing_verify_and_missing_setup_for_js_script_fail(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
