@@ -1424,6 +1424,12 @@ def setup_skills(
 
     target = target.expanduser().resolve()
     if receipt_path is not None:
+        if receipt_path.name.casefold() == azhou_runtime_state.MIGRATION_RECEIPT.casefold():
+            return _setup_failure(
+                target, mode,
+                f"{receipt_path.name} is reserved for migration metadata. Nothing on disk was changed. "
+                "Choose another receipt name and run this command again",
+            )
         receipt_error = _receipt_path_error(receipt_path, target)
         if receipt_error:
             return _setup_failure(target, mode, receipt_error)
@@ -2070,10 +2076,17 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
         return []
     found: list[tuple[Path, dict[str, Any]]] = []
     for path in entries:
-        if path.name == azhou_runtime_state.MIGRATION_RECEIPT or path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not path.is_file():
             continue
         receipt, error = _load_receipt(path)
-        if _receipt_describes(error, receipt, target, root, None, name):
+        uninstalled_for_target = bool(
+            not error
+            and receipt is not None
+            and receipt.get("lifecycle_state") == "uninstalled"
+            and Path(receipt["target"]).resolve() == target
+            and receipt["skills"][0]["name"] == name
+        )
+        if uninstalled_for_target or _receipt_describes(error, receipt, target, root, None, name):
             found.append((path, receipt))
     return found
 

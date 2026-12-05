@@ -4011,6 +4011,67 @@ class AzhouHubCliTest(unittest.TestCase):
                 result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
                 self.assertEqual(0, result, report)
 
+    def test_uninstalled_receipt_from_another_checkout_blocks_plain_reinstall(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            other = Path(directory) / "other-checkout"
+            other_source = other / "skills" / "sample"
+            other_source.mkdir(parents=True)
+            (other_source / "SKILL.md").write_text("different checkout\n", encoding="utf-8")
+            before = receipt.read_bytes()
+            result, report = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"], root=other,
+            )
+            self.assertEqual(1, result, report)
+            self.assertIn("records a completed uninstall", str(report))
+            self.assertEqual(before, receipt.read_bytes())
+            self.assertFalse((target / "sample").exists())
+
+    def test_reserved_migration_name_cannot_be_used_for_new_managed_receipts(self) -> None:
+        for name in (azhou_runtime_state.MIGRATION_RECEIPT, azhou_runtime_state.MIGRATION_RECEIPT.upper()):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root, _source, target = self._fixture_repo(directory)
+                receipt = target / ".azhou" / "hub" / "receipts" / name
+                result, report = self._json_main(
+                    ["setup", "--managed", "--receipt", str(receipt), "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root,
+                )
+                self.assertEqual(1, result, report)
+                self.assertFalse(target.exists())
+
+    def test_migration_metadata_does_not_block_plain_setup(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, target = self._fixture_repo(directory)
+            receipt = target / ".azhou" / "hub" / "receipts" / azhou_runtime_state.MIGRATION_RECEIPT
+            receipt.parent.mkdir(parents=True)
+            receipt.write_text(json.dumps({"schemaVersion": "migration-metadata"}), encoding="utf-8")
+            result, report = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root,
+            )
+            self.assertEqual(0, result, report)
+            self.assertEqual("dry_run", report["status"])
+
+    def test_historical_uninstalled_receipt_at_reserved_name_still_blocks_reinstall(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            reserved = receipt.with_name(azhou_runtime_state.MIGRATION_RECEIPT)
+            receipt.rename(reserved)
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(reserved), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            before = reserved.read_bytes()
+            result, report = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"], root=root,
+            )
+            self.assertEqual(1, result, report)
+            self.assertIn("records a completed uninstall", str(report))
+            self.assertEqual(before, reserved.read_bytes())
+            self.assertFalse((target / "sample").exists())
+
     def _checkout_fixture(self, root: Path, commit: str) -> None:
         environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         subprocess.run(["git", "checkout", "-q", commit], cwd=root, env=environment, check=True, capture_output=True)
