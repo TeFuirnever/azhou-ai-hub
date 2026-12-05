@@ -234,6 +234,23 @@ test("every documented command that downloads an over-limit package again carrie
   }
 });
 
+test("an update command the docs print names its scope, and the project-wide update keeps --project", async t => {
+  const sources = (await builtPages(t)).map(([page, document]) => [page || "/", document.querySelector("main")?.textContent ?? ""]);
+  for (const relative of DOCUMENTS) sources.push([relative, await readFile(join(root, relative), "utf8")]);
+  let wide = false;
+  for (const [label, text] of sources) {
+    for (const match of text.matchAll(/npx skills update((?: --?[\w-]+| [\w./:@=-]+)*)/g)) {
+      const options = match[1].trim().split(/\s+/).filter(Boolean);
+      if (options.length === 0) continue;
+      const at = `${label}:${text.slice(0, match.index).split("\n").length}`;
+      assert.ok(options.some(option => ["--project", "-p", "--global", "-g"].includes(option)),
+        `${at}: npx skills update ${match[1].trim()} must name --project or --global`);
+      wide ||= label === "docs/installation.md" && options.join(" ") === "--project -y";
+    }
+  }
+  assert.ok(wide, "docs/installation.md must print the project-wide update as npx skills update --project -y");
+});
+
 test("every entry that prints the interactive install command also names the installer's third-party skill offer", async t => {
   for (const [page, document] of await builtPages(t)) {
     assert.doesNotMatch(document.querySelector("main")?.textContent ?? document.documentElement.textContent, /<\/?(?:a|code|em|p|pre|span|strong)\b[^>]*>/,
