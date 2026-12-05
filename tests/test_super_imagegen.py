@@ -13,6 +13,8 @@ from __future__ import annotations
 import hashlib
 import re
 import struct
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -151,10 +153,6 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("`.azhou/super-imagegen/`", landing)
         self.assertIn("use `--run-dir` to place that run directory elsewhere", landing)
         self.assertIn("single-seed runs only", landing)
-        ignore = self._routing_item("git check-ignore")
-        self.assertIn("git check-ignore -q .azhou/super-imagegen/", ignore)
-        self.assertIn("before the first write there", ignore)
-        self.assertIn("ignore rules", ignore)
 
     def test_run_area_must_land_inside_the_authorized_root_without_symlinks(self) -> None:
         gate = next((item for item in self._routing_items() if "symbolic link" in item), "")
@@ -162,6 +160,42 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("inside the root authorized for this request", gate)
         self.assertIn("no symbolic link from that root down", gate)
         self.assertIn("stops this attempt with a named hold and no write", gate)
+
+    def test_git_gate_stops_before_the_first_write_when_the_run_area_is_not_private(self) -> None:
+        gate = self._routing_item("git check-ignore")
+        self.assertIn("`git check-ignore -q .azhou/super-imagegen/` exits 0", gate)
+        self.assertIn("`git ls-files -- .azhou/super-imagegen/` prints nothing", gate)
+        self.assertIn("stop before the write with a named hold", gate)
+        self.assertIn("leave the project's ignore rules alone", gate)
+        self.assertIn("names a location outside the Git work tree", gate)
+        self.assertNotIn("name it in the reply", gate)
+
+    def test_git_gate_commands_tell_an_unignored_area_from_a_tracked_file_inside_an_ignored_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+
+            git("init", "-q")
+            self.assertEqual(1, git("check-ignore", "-q", ".azhou/super-imagegen/").returncode)
+            (root / ".gitignore").write_text(".azhou/\n", encoding="utf-8")
+            self.assertEqual(0, git("check-ignore", "-q", ".azhou/super-imagegen/").returncode)
+            self.assertEqual("", git("ls-files", "--", ".azhou/super-imagegen/").stdout)
+            tracked = root / ".azhou" / "super-imagegen" / "old-receipt.json"
+            tracked.parent.mkdir(parents=True)
+            tracked.write_text("{}\n", encoding="utf-8")
+            git("add", "-f", ".azhou/super-imagegen/old-receipt.json")
+            git("commit", "-q", "-m", "track a receipt")
+            self.assertEqual(
+                [".azhou/super-imagegen/old-receipt.json"],
+                git("ls-files", "--", ".azhou/super-imagegen/").stdout.split(),
+            )
 
     def test_routing_stops_a_plain_request_that_carries_a_reference_image(self) -> None:
         hold = self._routing_item("reference image")
