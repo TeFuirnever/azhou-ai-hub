@@ -35,7 +35,7 @@ $ARGUMENTS
 
 Resolve explicit control actions from the user message and invocation arguments first. When the reader asks to stop, apply the exit even if `$ARGUMENTS` contains the exit phrase or a follow-up task. Otherwise a call to `/super-i-have-adhd` (or `/i-have-adhd`) engages the mode. Shape any supplied task immediately. An empty invocation enables the mode for the ongoing conversation.
 
-In the turn that engages the contract, tell the reader once by appending the notice to the `🧭 合同接管` broadcast with its field group kept, so the line reads `🧭 合同接管（mode=start, rules=<n>） — <notice>`: the contract now stays on until the session ends, and saying "stop adhd mode" ends it. Later turns do not repeat this.
+In the turn that engages the contract, tell the reader once through the `🧭 合同接管` fields, so the line reads `🧭 合同接管（mode=start, rules=<n>, until=session-end, exit=stop adhd mode）`: the contract now stays on until the session ends, and saying "stop adhd mode" ends it. Later turns send `mode=resume` without `until` and `exit` and do not repeat this.
 
 ## Output contract (frozen upstream instructions)
 

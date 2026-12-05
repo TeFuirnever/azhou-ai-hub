@@ -47,9 +47,16 @@ PACKAGE_WHITELIST = (
     "references/setup.md",
 )
 
+START_TAKEOVER = "🧭 合同接管（mode=start, rules=<n>, until=session-end, exit=stop adhd mode）"
+RESUME_TAKEOVER = "🧭 合同接管（mode=resume, rules=<n>）"
+
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _peel(line: str) -> str:
+    return line.replace("> ", "", 1).replace("**", "")
 
 
 def _frozen_slice(text: str) -> str:
@@ -116,7 +123,7 @@ class SuperIHaveAdhdPackageTest(unittest.TestCase):
         start = self.brand.split("## Start", 1)[1].split("## Material stages", 1)[0]
         for surface, section, persistence, once in (
             ("SKILL.md", request, "until the session ends", "tell the reader once"),
-            ("brand-layer.md", start, "会话结束", "不再重复"),
+            ("brand-layer.md", start, "until=session-end", "不再重复"),
         ):
             with self.subTest(surface=surface):
                 self.assertIn("🧭 合同接管", section)
@@ -125,26 +132,42 @@ class SuperIHaveAdhdPackageTest(unittest.TestCase):
                 self.assertIn(once, section)
         notices = [line for line in start.splitlines() if "🧭 合同接管" in line and "stop adhd mode" in line]
         self.assertEqual(1, len(notices))
-        for token in ("mode=start", "mode=resume", " — "):
+        for token in ("mode=start", "mode=resume", "exit=stop adhd mode"):
             self.assertIn(token, notices[0])
-        example = next(line for line in self.brand.splitlines() if line.startswith("> 🧭"))
-        self.assertIn(" — ", example)
-        self.assertIn("stop adhd mode", example)
+        example = _peel(next(line for line in self.brand.splitlines() if line.startswith("> 🧭")))
+        self.assertIn("exit=stop adhd mode", example)
 
-    def test_start_rule_and_chat_example_carry_the_same_notice(self) -> None:
+    def test_start_rule_stage_table_and_chat_example_carry_the_same_takeover_event(self) -> None:
         start = self.brand.split("## Start", 1)[1].split("## Material stages", 1)[0]
-        rule = next(line for line in start.splitlines() if "只告知一次" in line)
-        template = re.search(r"`🧭 合同接管（mode=start, rules=<n>） — ([^`]+)`", rule)
-        self.assertIsNotNone(template)
-        example = next(line for line in self.brand.splitlines() if line.startswith("> 🧭"))
-        self.assertEqual(template.group(1), example.split(" — ", 1)[1])
+        row = next(line for line in self.brand.splitlines() if line.startswith("| contract engaged"))
+        example = _peel(next(line for line in self.brand.splitlines() if line.startswith("> 🧭")))
+        self.assertIn(START_TAKEOVER, start)
+        self.assertIn(START_TAKEOVER, row)
+        self.assertIn(RESUME_TAKEOVER, row)
+        self.assertEqual(START_TAKEOVER.replace("<n>", "10"), example)
+
+    def test_takeover_events_keep_to_the_structured_stage_shape(self) -> None:
+        start = self.brand.split("## Start", 1)[1].split("## Material stages", 1)[0]
+        row = next(line for line in self.brand.splitlines() if line.startswith("| contract engaged"))
+        example = _peel(next(line for line in self.brand.splitlines() if line.startswith("> 🧭")))
+        request = self.text.split("## Request", 1)[1].split("## Output contract", 1)[0]
+        for surface, text in (("rule", start), ("stage table", row), ("chat example", example), ("entry", request)):
+            with self.subTest(surface=surface):
+                self.assertTrue(re.findall(r"🧭 合同接管（[^（）]+）", text))
+                self.assertNotIn("） — ", text)
+        fields = dict(part.split("=", 1) for part in re.search(r"（([^（）]+)）", example).group(1).split(", "))
+        self.assertEqual(("mode", "rules", "until", "exit"), tuple(fields))
+        self.assertEqual(("start", "10", "session-end", "stop adhd mode"), tuple(fields.values()))
+        for value in fields.values():
+            for forbidden in (", ", "（", "）"):
+                self.assertNotIn(forbidden, value)
 
     def test_entry_quotes_the_whole_takeover_line_for_sessions_without_the_brand_layer(self) -> None:
         request = self.text.split("## Request", 1)[1].split("## Output contract", 1)[0]
-        self.assertIn("🧭 合同接管（mode=start, rules=<n>） — ", request)
         start = self.brand.split("## Start", 1)[1].split("## Material stages", 1)[0]
+        self.assertIn(START_TAKEOVER, request)
         self.assertIn("字段组", start)
-        self.assertIn("🧭 合同接管（mode=start, rules=<n>） — ", start)
+        self.assertIn(START_TAKEOVER, start)
 
     def test_provenance_pins_the_frozen_source(self) -> None:
         self.assertIn(f"Immutable commit | `{UPSTREAM_COMMIT}`", self.provenance)
