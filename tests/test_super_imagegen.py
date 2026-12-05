@@ -156,6 +156,13 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("before the first write there", ignore)
         self.assertIn("ignore rules", ignore)
 
+    def test_run_area_must_land_inside_the_authorized_root_without_symlinks(self) -> None:
+        gate = next((item for item in self._routing_items() if "symbolic link" in item), "")
+        self.assertIn("Before any write, prove where the run area lands", gate)
+        self.assertIn("inside the root authorized for this request", gate)
+        self.assertIn("no symbolic link from that root down", gate)
+        self.assertIn("stops this attempt with a named hold and no write", gate)
+
     def test_routing_stops_a_plain_request_that_carries_a_reference_image(self) -> None:
         hold = self._routing_item("reference image")
         self.assertIn("stops here with a named hold", hold)
