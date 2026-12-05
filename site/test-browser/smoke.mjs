@@ -1,30 +1,47 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { DOMParser } from "linkedom";
+import downloads from "../lib/downloads.js";
 import site from "../_data/site.js";
 import library from "../_data/sourceLibrary.js";
 import { startBuiltSite } from "../test-support/built-site.mjs";
 import { launchChrome, until } from "./chrome.mjs";
 
+const RELAUNCH_LIMIT = 2;
 const server = await startBuiltSite();
-let browser;
+let browser, relaunches = 0;
 let passed = 0;
 const feed = `${site.siteUrl}/library/rss.xml`;
 const statusSelector = '#rss-all [role="status"]';
 const isOpen = async (page, selector = "#rss-all") => Object.hasOwn(await page.attributes(selector), "open");
 
 async function check(name, options, path, body) {
-  const page = await browser.page(server.origin, options);
-  try {
-    await page.navigate(server.url(path));
-    await body(page);
-    assert.deepEqual(page.exceptions, [], `${name}: page JavaScript exceptions`);
-    assert.deepEqual(page.responses.filter(response => response.url.startsWith(server.origin) && response.status >= 400)
-      .map(response => [response.status, response.url]), [], `${name}: failed local resources`);
-    console.log(`PASS: ${name}`);
-    passed++;
-  } finally {
-    await page.close();
+  for (let attempt = 1; ; attempt++) {
+    browser ??= await launchChrome();
+    let page;
+    try {
+      page = await browser.page(server.origin, options);
+      await page.navigate(server.url(path));
+      await body(page);
+      assert.deepEqual(page.exceptions, [], `${name}: page JavaScript exceptions`);
+      assert.deepEqual(page.responses.filter(response => response.url.startsWith(server.origin) && response.status >= 400)
+        .map(response => [response.status, response.url]), [], `${name}: failed local resources`);
+      console.log(`PASS: ${name}`);
+      passed++;
+      return;
+    } catch (error) {
+      const failure = error.browserLost ? error : await browser.lost(error, 2000);
+      if (!failure.browserLost || relaunches >= RELAUNCH_LIMIT) throw failure;
+      relaunches++;
+      console.log(`RETRY: ${name} on a new Chrome (attempt ${attempt + 1}; ${failure.message.split("\n").slice(0, 2).join(" ")})`);
+    } finally {
+      await page?.close();
+    }
+    await browser.close();
+    browser = undefined;
   }
 }
 
@@ -62,8 +79,50 @@ async function searchFixture() {
 }
 
 try {
+  const realChrome = process.env.CHROME_BIN;
+  const launchers = await mkdtemp(join(tmpdir(), "azhou-site-launcher-"));
+  const launcher = join(launchers, "chrome"), state = join(launchers, "state");
+  await writeFile(launcher, `#!/bin/sh\ncount=$(cat "${state}" 2>/dev/null || echo 0)\ncount=$((count + 1))\necho $count > "${state}"\nif [ "$count" = 1 ]; then sleep 30 & echo $! > "${state}.pid"; fi\nexit 1\n`, { mode: 0o755 });
+  process.env.CHROME_BIN = launcher;
+  const started = Date.now();
+  try {
+    await assert.rejects(launchChrome(), /Chrome start attempt 3 of 3 failed/, "a launcher that exits before Chrome opens CDP must fail every start attempt");
+  } finally {
+    if (realChrome === undefined) delete process.env.CHROME_BIN; else process.env.CHROME_BIN = realChrome;
+    const descendant = Number(await readFile(`${state}.pid`, "utf8").catch(() => ""));
+    if (descendant && Date.now() - started < 30_000) process.kill(descendant, "SIGTERM");
+    await rm(launchers, { recursive: true, force: true });
+  }
+  assert.ok(Date.now() - started < 20_000, `the driver waited ${Date.now() - started} ms for a launcher whose descendant kept its stderr open`);
+  console.log("PASS: a launcher whose descendant holds its stderr does not block the next start attempt");
   browser = await launchChrome();
   console.log(`Browser: ${browser.version.product}`);
+  let rehearsed = false, lost;
+  await check("Chrome lost during a page load is retried", { width: 1200 }, site.routes.en.home, async page => {
+    if (rehearsed) return;
+    rehearsed = true;
+    await page.command("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 1024, uploadThroughput: -1 });
+    const url = server.url(site.routes.zh.home);
+    const navigation = page.navigate(url).catch(error => error);
+    await until(() => page.responses.some(response => response.url === url), "the slowed navigation to commit");
+    await delay(500);
+    await browser.close();
+    lost = await navigation;
+    throw lost ?? new Error("the navigation finished although the browser was closed");
+  });
+  assert.ok(lost?.browserLost, `a browser lost during a page load must be reported as lost: ${lost?.message ?? "the navigation finished"}`);
+  assert.match(lost.message, /while waiting for page load/);
+  assert.equal(relaunches, 1, "a browser lost during a page load must be retried on a new Chrome");
+  relaunches = 0;
+  let failedOnALostBrowser = false;
+  await check("a failed step on a browser that has gone away is retried", { width: 1200 }, site.routes.en.home, async page => {
+    if (failedOnALostBrowser) return;
+    failedOnALostBrowser = true;
+    await browser.close();
+    throw new Error("staged step failure");
+  });
+  assert.equal(relaunches, 1, "a failed step on a browser that has gone away must be retried on a new Chrome");
+  relaunches = 0;
   await check("desktop navigation glides through the gap between links", { width: 1200 }, site.routes.en.home, async page => {
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
     const [first, second] = await page.evaluate(`Array.from(document.querySelectorAll('.site-head nav a')).slice(1, 3).map(a => {
@@ -190,7 +249,7 @@ try {
     });
     const skillsPath = site.routes[lang].skills;
 
-    const installCommand = `npx skills add ${site.siteUrl}${site.askAzhouDownloadPath} --agent codex`;
+    const installCommand = `npx skills add ${site.siteUrl}${downloads.catalog().archives["super-ask-azhou"]} --agent codex`;
     for (const entry of [`${site.routes[lang].home}#install`, `${skillsPath}#super-ask-azhou`]) {
       await check(`${lang}: copy the Ask Azhou download command from ${entry} at ${width}px`, { width }, entry, async page => {
         const manual = '[data-manual-install="super-ask-azhou"]';
@@ -879,7 +938,7 @@ try {
       }
     });
   }
-  console.log(`Browser smoke passed: ${passed} scenarios`);
+  console.log(`Browser smoke passed: ${passed} scenarios${relaunches ? ` after ${relaunches} Chrome relaunch${relaunches > 1 ? "es" : ""}` : ""}`);
 } finally {
   await browser?.close();
   await server.close();

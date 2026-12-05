@@ -16,8 +16,8 @@ const siteUrl = `${siteOrigin.origin}/${REPO_NAME}`;
 
 module.exports = {
   githubUrl,
+  install: require("../lib/downloads"),
   siteUrl,
-  askAzhouDownloadPath: "/downloads/super-ask-azhou.tgz",
   blobBase: `${githubUrl}/blob/main`,
   treeBase: `${githubUrl}/tree/main`,
   pathPrefix: `/${REPO_NAME}/`,

@@ -59,15 +59,21 @@ Review the destinations and remove `--dry-run` to apply. The installer asks for 
 Use this procedure to install one named Hub Skill in the project the user has open.
 
 1. Identify the active agent host and project directory. If either is unclear, ask before changing files. If you cannot inspect or write to the project, give the user the relevant steps from the host guide.
-2. Check whether the host already discovers the requested Skill. If it does, report the installation scope and path when available. Reuse that copy and leave it intact.
-3. If the Skill is missing, use the matching [host route](#choose-your-agent-host). Install only the requested Skill from [Azhou AI Hub](https://github.com/TeFuirnever/azhou-ai-hub) in this project. Keep existing installations, plugins, and host settings intact. For a Foundation Skill (`super-azhou-*`), locate a local Hub checkout before installing. Report the checkout path so the user can provide it when running the skill in their current project. If you cannot locate a checkout, ask for its path. For `super-imagegen`, verify the private `azhou-imagegen` prerequisite before installing. If the host has no confirmed project route, explain the limitation and ask before changing scope.
+2. Check whether the host already discovers the requested Skill and whether the project's skill directory already holds a same-named copy. If either is true, do not install: report the installation scope, the copy's path and how it differs from the published package, and leave it intact. Reuse that copy only after confirming that the host loads it.
+3. If the Skill is missing and step 2 found no copy, use the matching [host route](#choose-your-agent-host). Install only the requested Skill from [Azhou AI Hub](https://github.com/TeFuirnever/azhou-ai-hub) in this project. In Codex, run this non-interactive form from the project directory. Without `-y`, the command asks for the installation scope on the terminal and, when there is no terminal, exits with status 0 without installing. The exception is a session that Skills CLI detects as an agent session: there it skips every prompt and installs, with or without `-y`.
+
+   ~~~bash
+   npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/<package-name>.tgz --agent codex -y
+   ~~~
+
+   `-y` replaces a same-named copy in the target directory without asking and drops its local edits. The command writes into the project's `.agents/skills/` and updates `skills-lock.json` in the project directory. Before running it, resolve the real path of the skills directory, or of the nearest existing directory above it, and of `skills-lock.json` if it exists, following symbolic links, and run it only when both resolve inside the project directory: a linked file or directory takes the write outside the project, where every project sharing it is changed. Keep the size overrides in front of the command; a package above Skills CLI's limits fails without them (`super-excalidraw-diagram`; its prefixed command is in [Package-manager install](#package-manager-install)). Keep existing installations, plugins, and host settings intact. For a Foundation Skill (`super-azhou-*`), locate a local Hub checkout before installing. Report the checkout path so the user can provide it when running the skill in their current project. If you cannot locate a checkout, ask for its path. For `super-imagegen`, verify the private `azhou-imagegen` prerequisite before installing. If the host has no confirmed project route, explain the limitation and ask before changing scope.
 4. Verify that the host discovers the installed Skill. Report the destination and verification result. If discovery needs a fresh session or cannot be checked, say so and give the next step.
 
 ## First install in Codex
 
-Use Ask Azhou to choose a Hub Skill for a task. Before starting, sign in to Codex and open a terminal in the folder you normally open as a Codex project. You need internet access for installation and Node.js with `npx`. Skills CLI 1.9.1, used to verify this walkthrough, requires Node.js 22.20 or later.
+Use Ask Azhou to choose a Hub Skill for a task. Before starting, sign in to Codex and open a terminal in the folder you normally open as a Codex project. You need internet access for installation and Node.js with `npx`. Skills CLI 1.10.1, used to verify the installation step below, requires Node.js 22.20 or later.
 
-1. **Install in this project.** Run the following in the terminal and confirm the installation. The installer shows where it put Ask Azhou.
+1. **Install in this project.** Run the following in the terminal and confirm the installation: keep **Project** as the scope and answer **Yes**. The installer then asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it. It shows where it put Ask Azhou.
 
    ~~~bash
    npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-azhou.tgz --agent codex
@@ -123,13 +129,13 @@ If Ask Azhou is missing from a project, [choose the installation route for your 
 
 Hub contributors use the book skills tracked under `.agents/skills/` in their checkout. If a book skill is missing, check the current branch and restore the tracked files from the intended revision.
 
-In another project, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm.
+In another project, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm. Confirm the project install as in the [first install](#first-install-in-codex). The installer asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it.
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
-Open a new Codex session in the same project and look for `$refactoring`. Use `npx skills list --agent codex` to confirm the installed name and scope if the skill is missing. For a specific Hub revision, write `TeFuirnever/azhou-ai-hub@<commit>` as the source. For an existing Skills CLI install, use its [current scope when you update or remove it](#upgrade-or-uninstall).
+Open a new Codex session in the same project and look for `$refactoring`. Use `npx skills list --agent codex` to confirm the installed name and scope if the skill is missing. The archive follows Hub's default branch; [verify a copy against the published digest](#verify-what-you-installed). To pin a Hub revision, install from the repository source with its full commit hash: `npx skills add TeFuirnever/azhou-ai-hub@<full-commit-hash> --skill refactoring --agent codex`. That downloads a full repository snapshot and can take minutes on a slow network; if it runs past Skills CLI's five-minute limit, 1.10.1 reports `[SKILLS_GIT_CLONE_FAILED]` with `Remote branch … not found`. Retry on a faster network, put `SKILLS_CLONE_TIMEOUT_MS=900000` in front of the command, or install the `.tgz` and verify it against the published digest. For an existing Skills CLI install, use its [current scope when you update or remove it](#upgrade-or-uninstall).
 
 ## Package-manager install
 
@@ -138,10 +144,20 @@ Find the package name in the [skill catalog](https://tefuirnever.github.io/azhou
 The four `super-azhou-*` skills require a local Hub checkout to run. `super-imagegen` requires the private `azhou-imagegen` skill. In a terminal opened in your agent's project folder, run this example with the chosen package name.
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill super-archify --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-archify.tgz --agent codex
 ~~~
 
-This example installs Super Archify for Codex in the current project. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. Skills CLI resolves the default branch. Check the installed files if you need to verify a revision.
+This example installs Archify (`super-archify`) for Codex in the current project. Confirm the project install as in the [first install](#first-install-in-codex). The installer asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it. For another host, follow its [installation route](#choose-your-agent-host). Use the original scope when updating. The website builds each archive from its current default branch commit, so [verify the installed copy](#verify-what-you-installed) when you need to confirm a revision.
+
+Skills CLI turns down a download larger than 10 MB and an archive that extracts to more than 25 MB. `super-excalidraw-diagram` is about 26 MB, so the [skill catalog](https://tefuirnever.github.io/azhou-ai-hub/skills/#super-excalidraw-diagram) and this guide put two size overrides in front of its command:
+
+~~~bash
+SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-excalidraw-diagram.tgz --agent codex
+~~~
+
+The overrides apply to the one command they are written in front of. Skills CLI checks the limits again whenever a command downloads the package, so `npx skills check` and `npx skills update --project` need the same two values for this package; see [Check a Skills CLI install](#check-a-skills-cli-install) and [Update or remove a Skills CLI install](#update-or-remove-a-skills-cli-install). PowerShell does not take the prefix: set `SKILLS_DOWNLOAD_MAX_BYTES=40000000` and `SKILLS_EXTRACT_MAX_BYTES=40000000` in the environment first, then run the command without them.
+
+Skills CLI 1.10.1 stops an archive download that is still running after 30 seconds, and no setting extends it. On a slow link, `add`, `check` and `update` for this package fail with `The operation was aborted due to timeout`. Retry on a faster network, or install from the repository source with a larger `SKILLS_CLONE_TIMEOUT_MS`, as the [Install Agent Rules Books](#install-agent-rules-books) section does.
 
 ## Alternate installer
 
@@ -155,25 +171,33 @@ Open a new chat in the project and [try Ask Azhou](#first-install-in-codex). The
 
 ## Verify what you installed
 
-Package-manager installs resolve the mutable default branch and carry no repository receipt, so verify the installed content instead of trusting the install step.
+The Hub website builds every download archive from its current default branch commit, and package-manager installs carry no repository receipt, so verify the installed content against the archive instead of trusting the install step.
 
-**Tag-snapshot comparison (works on every host).** Set `TAG` to the published version you installed. Run the comparison in a POSIX shell, such as Git Bash on Windows.
+**Archive comparison (works on every host).** Download the archive and the published digest list, confirm that they match, then compare the extracted package with the installed copy. Run the comparison in a POSIX shell, such as Git Bash on Windows.
 
 ~~~bash
-TAG=v2.0.1
-SKILL=super-ask-azhou
-SKILLS_HOME=/absolute/path/to/installed/skills
-SNAPSHOT=$(mktemp -d)
-git clone --depth 1 --branch "$TAG" https://github.com/TeFuirnever/azhou-ai-hub "$SNAPSHOT" &&
-  diff -r "$SNAPSHOT/skills/$SKILL" "$SKILLS_HOME/$SKILL" && echo identical
+(
+  NAME=super-ask-azhou
+  SKILLS_HOME=/absolute/path/to/installed/skills
+  WORK=$(mktemp -d) || exit 1
+  trap 'rm -rf "$WORK"' EXIT
+  cd "$WORK" &&
+    curl -fsSLO https://tefuirnever.github.io/azhou-ai-hub/downloads/manifest.sha256 &&
+    curl -fsSLO "https://tefuirnever.github.io/azhou-ai-hub/downloads/$NAME.tgz" &&
+    grep " $NAME.tgz$" manifest.sha256 |
+      if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -; else shasum -a 256 -c -; fi &&
+    tar -xzf "$NAME.tgz" &&
+    diff -r "skills/$NAME" "$SKILLS_HOME/$NAME" && echo identical
+)
 ~~~
 
-Set `SKILLS_HOME` to the parent directory of the installed skill. Use the destination shown by the package manager. The comparison reports changed and extra files. Release notes list the affected skills, and the tag snapshot supplies the reference files.
+Set `NAME` to the installed package name and `SKILLS_HOME` to its parent directory (the destination shown by the package manager). For an Agent Rules Book, replace `skills/$NAME` with `.agents/skills/$NAME`. The comparison reports changed and extra files.
 
-**Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you specify `--managed`; ordinary setup does not. Set `SKILL` to the installed package name, then check the skill and any managed receipts in the target:
+**Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you specify `--managed`; ordinary setup does not. Set `SKILL` to the installed package name and `SKILLS_HOME` to its parent directory, then check the skill and any managed receipts in the target:
 
 ~~~bash
 SKILL=super-ask-azhou
+SKILLS_HOME=/absolute/path/to/installed/skills
 python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json
 ~~~
 
@@ -193,7 +217,7 @@ The check reports whether the installed Codex CLI finds the Skill in that projec
 
 ## Checkout-assisted setup
 
-Examples invoke the unversioned `python` interpreter (Python ≥3.11 required). If your system only installs a versioned name — common on macOS — substitute it in the examples, or add the unversioned name via `brew install python`.
+Examples invoke the unversioned `python` interpreter and need Python 3.11 or later. If `python` is not on your PATH, as is common on macOS, [create the environment from the contributor setup](../CONTRIBUTING.md#start) once and run the examples inside it.
 
 Run these commands from your local Hub checkout. Set `SKILL` to the package name on your skill card or the name Ask Azhou recommended. Set `SKILLS_HOME` to [the directory your agent host scans](#choose-your-agent-host). Preview the install first.
 
@@ -373,12 +397,24 @@ npx skills check --project super-ask-azhou
 
 The list example targets Codex. The project check reports upstream updates and local changes for the selected lock-tracked skill. For a user-wide install, add `--global` to `list` and replace `--project` with `--global` in `check`. In Skills CLI 1.9.1, the user-wide check can report that a skill is up to date even when its installed files have local edits.
 
+A check downloads the package again to compare it with its source. A package above Skills CLI's size limits therefore needs the same two overrides in front of `check`:
+
+~~~bash
+SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills check --project super-excalidraw-diagram
+~~~
+
 ### Update or remove a Skills CLI install
 
-Before updating, inspect the installed files and save any local edits you want to keep. For a user-wide install, compare the folder with the source revision you installed. Save the installed folder first if you cannot identify that revision. An update can replace the installed files. Run it only for the intended scope.
+Before updating, inspect the installed files and save any local edits you want to keep. For a user-wide install, first [compare the folder with the downloaded archive](#verify-what-you-installed), because the user-wide check does not report local edits. An update can replace the installed files. Run it only for the intended scope.
 
 ~~~bash
 npx skills update --project super-ask-azhou
+~~~
+
+`update` downloads the package again. A package above Skills CLI's size limits therefore needs the same two overrides in front of `update` and of `npx skills update --project -y`, which updates every skill installed in the project. Keep `--project` in that command. Without it, `update -y` in a directory that has no project skills updates the user-wide skills without asking, and so does `update` without `-y` when it runs without a terminal, as inside an agent session:
+
+~~~bash
+SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills update --project super-excalidraw-diagram
 ~~~
 
 Before removing, list the skills across all hosts in this scope from a terminal. Confirm the skill name and path. If you may need the same revision again, record the source revision or save the installed files.
@@ -403,7 +439,7 @@ An agent session can run removal without an interactive confirmation. For a user
 
 For a manual copy, review local changes before replacing the whole skill directory with the intended snapshot. For an unmanaged symlink, update its source checkout and rerun verification.
 
-For a checkout-managed artifact, inspect before applying:
+For a checkout-managed artifact, inspect before applying. Run the commands from a checkout that still matches the receipt: they revalidate the source, target and installed content, and fail closed when any of them has drifted.
 
 Set `RECEIPT` to the exact path reported by Setup.
 
@@ -419,11 +455,11 @@ If managed migration returns `partial`, stop concurrent changes and inspect the 
 
 Add `--apply` only after reviewing the JSON plan. There is no force overwrite, cross-root migration, hook cleanup or receipt-less adoption.
 
-### Unreleased checkout upgrade: exclusive publication
+### Checkout upgrade: exclusive publication
 
-The unpublished Antigravity support candidate changes checkout Setup, copy repair and managed migration relative to checkout `36234bb5f60ecb444121579d668178f581db0234`. Earlier code used a replace operation; the candidate requires an atomic no-replace rename. On a platform or filesystem without it, these operations can fail even if they previously succeeded. No released version is assigned to this change yet.
+Hub <code>v3.0.0</code> changed checkout Setup, copy repair and managed migration relative to checkout `36234bb5f60ecb444121579d668178f581db0234`. Earlier code used a replace operation; <code>v3.0.0</code> requires an atomic no-replace rename. On a platform or filesystem without it, these operations can fail even if they previously succeeded.
 
-Before upgrading, preserve the source revision, receipt and any local changes. From the candidate checkout, run the relevant JSON preview above and review the target and receipt. Apply only after review, then run `python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json` to check the result. If the operation reports the rename is unavailable, retain the existing installation and receipt; for a separate installation, choose a project on a filesystem that supports the operation and use the [project setup steps](#try-antigravity-desktop) with its own target and receipt. If a result is `partial`, follow the backup inspection guidance above before taking further action. A simulated unavailable API preserved an old managed link and receipt; a subsequent migration on the maintainer's macOS filesystem passed. Other platforms and filesystems remain unverified.
+Before upgrading, preserve the source revision, receipt and any local changes. From the upgraded checkout, run the relevant JSON preview above and review the target and receipt. Apply only after review, then run `python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --json` to check the result. If the operation reports the rename is unavailable, retain the existing installation and receipt; for a separate installation, choose a project on a filesystem that supports the operation and use the [project setup steps](#try-antigravity-desktop) with its own target and receipt. If a result is `partial`, follow the backup inspection guidance above before taking further action. A simulated unavailable API preserved an old managed link and receipt; a subsequent migration on the maintainer's macOS filesystem passed. Other platforms and filesystems remain unverified.
 
 To move a managed installation to changed package bytes, use the checkout that still matches the old receipt to dry-run and apply `uninstall`. After confirming removal, archive that receipt outside the active receipts directory. Update the source checkout, run managed `setup` for the new revision, and verify the new install with `doctor`. For rollback, keep the old revision and use the same sequence in reverse with a fresh receipt. If the old source already drifted, inspect with `doctor` and recover the receipt's exact source at its recorded path before using this sequence.
 

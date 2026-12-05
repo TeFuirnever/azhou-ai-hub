@@ -1,5 +1,11 @@
 # 阿舟跟随挂件 · Azhou Cursor Pendant
 
+Azhou Cursor Pendant is an experimental macOS menu bar app that follows the mouse across apps. There is no downloadable installer: build it from a local clone of this repository with Swift 6 on macOS 14 or later.
+
+From the repository root, run `./packages/azhou-cursor-pendant/build-app.sh`. It builds, packages and locally signs `Azhou Cursor Pendant.app`, then prints its path: open that app, or follow the guide below to install it in `~/Applications`.
+
+The rest of this document is in Chinese.
+
 阿舟在 macOS 上跟着鼠标移动，切到其他应用也会继续跟随。你可以照常点击、选字和拖拽。打开后，从菜单栏的阿舟图标暂停跟随、恢复或退出。「减少动态效果」开启时，应用会暂停跟随。
 
 默认值来自[官网试玩](../../docs/design/azhou-cursor-pendant.md)。80% 跟随对应 40 毫秒缓出，最大摆幅 20°，弹簧以 1.2 倍速度回稳。桌面版按屏幕位置采样鼠标，靠近边缘时先平滑滑动，再在空间不足时移到另一侧；回到原侧需要留出额外空间，避免边缘抖动。静止时偶尔眨眼，拖动鼠标后松开会短暂拥抱；普通点击不会触发拥抱。暂停后位置停止更新，挂件用 160 毫秒淡出。再次开启时接着当前透明度出现。

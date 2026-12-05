@@ -37,7 +37,8 @@ When several visual Skills accept the same input, choose by what the user will d
 - Send feedback by marking up a page in the browser → `super-lavish`.
 - Edit the original drawing in Excalidraw later → `super-excalidraw-diagram`.
 - Explain a topic to a reader with no background, using pictures and a few words → `super-eli5`.
-- Generate or edit a raster image → `super-imagegen` when its local prerequisites are available.
+- Generate a raster image → `super-imagegen` when its local prerequisites are available.
+- Edit a bitmap the user already has, such as cropping it, replacing its background or retouching it → no Hub Skill edits a supplied image, so do not recommend `super-imagegen`: it generates a new image from a prompt, and the catalog's "raster images belong to super-imagegen" lines mean that generation. Say so, name that boundary, record the miss (see Unrouted telemetry) and point to a general image editor.
 - Produce a polished diagram in a specific visual format, such as a Wardley map, or convert a draw.io file → `super-diagram-design`.
 - Explore a system or process in interactive HTML, or read a structured one-page explanation → `super-archify`.
 
@@ -78,7 +79,7 @@ Match the task to the local entry's description. Recommend the closest fit, give
 Lead the routing answer with the recommended Skill and why it fits. Give one next action in the user's language. Put the required receipt fields on one compact line. Give the invocation or installation instruction once.
 
 - If the host reports that the Skill is available in this project, give its invocation using that host's syntax. Do not add installation instructions.
-- If the Skill is confirmed missing, give the documented install route for the current host and the recommended Skill. For a project-scope package-manager install in Codex, use `npx skills add TeFuirnever/azhou-ai-hub --skill <canonical-name> --agent codex` from the project directory. Other hosts and existing installations use their documented route. Mention any prerequisite that changes the next action, such as the local checkout required by the Foundation Skills.
+- If the Skill is confirmed missing, give the documented install route for the current host and the recommended Skill. For a project-scope package-manager install in Codex, first confirm that the project's skill directory holds no same-named copy and that the real paths of that directory and of the project's `skills-lock.json`, following symbolic links, resolve inside the project, then use `npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/<package-name>.tgz --agent codex -y` from the project directory. For `super-excalidraw-diagram`, use `SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-excalidraw-diagram.tgz --agent codex -y` instead, because that package is larger than Skills CLI's default size limits. `-y` replaces a same-named copy without asking and drops its local edits, and the command writes to both the skill directory and the lock file, so when a same-named copy exists or either path resolves outside the project, stop and report the path, scope and differences instead. Other hosts and existing installations use their documented route. Mention any prerequisite that changes the next action, such as the local checkout required by the Foundation Skills.
 - If availability is unknown, say so briefly. Give the most useful check, such as looking for the Skill in the current host's Skill picker. Do not infer that it is missing from the install state of another project.
 
 ## Boundaries

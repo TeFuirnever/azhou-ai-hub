@@ -39,9 +39,9 @@ zcode 分节恒为 `{"status": "unsupported", "hold": "zcode unsupported"}`：�
 
 Antigravity Desktop 分节恒为 `{"status": "unsupported", "hold": "antigravity-desktop unsupported"}`；`detect` 返回 `store_present: null`，表示未探测而非不存在。它不解析宿主存储，也不产出指标。
 
-### Unreleased checkout upgrade
+### Checkout upgrade
 
-从 checkout `fd215319` 更新到包含此变更的候选 checkout 后，默认 `--harness all` 的 aggregate 和 report 会多出 Antigravity Desktop 分节及 hold；`detect` 也会多出该分节。旧 aggregate 文件不自动改写。严格校验 harness 键、hold 列表或 `store_present` 类型的消费者需要接受新增分节及 `null`；若只需某个已支持的来源，可显式传入 `--harness codex` 或 `--harness claude-code`。需要新报告时，用原来的筛选参数重新运行 `aggregate`，将 `--out` 指向新的文件，再用新结果运行 `report`；确认 `all` 的新输出含 `antigravity-desktop unsupported`，并保留旧文件以便比较。
+从 checkout `fd215319` 更新到 <code>v3.0.0</code> 及之后的 checkout 后，默认 `--harness all` 的 aggregate 和 report 会多出 Antigravity Desktop 分节及 hold；`detect` 也会多出该分节。旧 aggregate 文件不自动改写。严格校验 harness 键、hold 列表或 `store_present` 类型的消费者需要接受新增分节及 `null`；若只需某个已支持的来源，可显式传入 `--harness codex` 或 `--harness claude-code`。需要新报告时，用原来的筛选参数重新运行 `aggregate`，将 `--out` 指向新的文件，再用新结果运行 `report`；确认 `all` 的新输出含 `antigravity-desktop unsupported`，并保留旧文件以便比较。
 
 ## 增量缓存（`super-session-insights.metadata-cache.v1`）
 

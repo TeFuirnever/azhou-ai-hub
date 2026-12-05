@@ -172,7 +172,7 @@ The project installer copied both catalogs in an isolated project (25). Observat
 ## Session Insights impact
 
 - The Session Insights CLI owns harness selection, aggregate sections and report receipts. The `all` default now includes an explicit Antigravity Desktop unsupported hold; an explicit Antigravity selection neither resolves a store nor loads or rewrites the metadata cache. Detection reports store presence as unknown. Other harness sections retain their existing adapters and zcode hold.
-- Consumers of `detect`, aggregate and report must accept the additional section and hold; `detect` consumers must allow `store_present: null` for Antigravity. The [upgrade note](../skills/super-session-insights/references/report-contract.md#unreleased-checkout-upgrade) explains the change. The Skill and both public entry points describe the boundary; the synthetic test and App observation cover the hold, cache and report paths. External consumers and a real Antigravity session-store adapter remain unverified.
+- Consumers of `detect`, aggregate and report must accept the additional section and hold; `detect` consumers must allow `store_present: null` for Antigravity. The [upgrade note](../skills/super-session-insights/references/report-contract.md#checkout-upgrade) explains the change. The Skill and both public entry points describe the boundary; the synthetic test and App observation cover the hold, cache and report paths. External consumers and a real Antigravity session-store adapter remain unverified.
 
 ## Installer impact
 

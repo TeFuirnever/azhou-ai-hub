@@ -29,7 +29,7 @@ Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installati
 
 ### 在 Codex 里首次安装
 
-登录 Codex，在项目目录用 Node.js 22.20 或更新版本运行下面的命令，按提示确认安装到当前项目。
+登录 Codex，在项目目录用 Node.js 22.20 或更新版本运行下面的命令，按提示确认安装到当前项目：安装范围保持 **Project**，确认时选 **Yes**。安装器随后会询问是否为所有项目添加第三方 `find-skills` 技能，不需要就选 **No**。
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-azhou.tgz --agent codex
@@ -57,7 +57,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 
 | 技能 | 能帮你做什么 |
 |---|---|
-| [Azhou Info](skills/super-azhou-info/SKILL.md) | 查看 Hub 本地仓库的版本、运行环境和支持情况。 |
+| [Azhou Info](skills/super-azhou-info/SKILL.md) | 查看 Hub 本地仓库的 Git 修订、运行环境和支持情况。 |
 | [Azhou Doctor](skills/super-azhou-doctor/SKILL.md) | 只读排查 Hub 仓库或本地安装的问题。 |
 | [Azhou Setup](skills/super-azhou-setup/SKILL.md) | 用本地 Hub 仓库预览并安装、更新或卸载技能。 |
 | [Azhou Verify](skills/super-azhou-verify/SKILL.md) | 运行完整的仓库检查。 |
@@ -97,8 +97,10 @@ Repo Pedant 的[演进保护](skills/super-repo-pedant/references/evolution-cont
 <summary>在 Codex 里手动安装一套规则</summary>
 
 ~~~bash
-npx skills add TeFuirnever/azhou-ai-hub --skill refactoring --agent codex
+npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
+
+安装器会询问是否为所有项目添加第三方 `find-skills` 技能，不需要就选 **No**。
 
 </details>
 

@@ -5,8 +5,11 @@ const { execFileSync } = require("node:child_process");
 const { mkdir, writeFile } = require("node:fs/promises");
 const { dirname, join, resolve } = require("node:path");
 const { parseHTML } = require("linkedom");
-const { askAzhouDownloadPath, pathPrefix, siteUrl } = require("./_data/site");
+const { pathPrefix, siteUrl } = require("./_data/site");
 const library = require("./_data/sourceLibrary");
+const downloads = require("./lib/downloads");
+
+const output = process.env.AZHOU_LIBRARY_PREVIEW === "1" ? ".cache/site-preview" : "_site";
 
 module.exports = function (eleventyConfig) {
   eleventyConfig.addPlugin(RenderPlugin);
@@ -36,13 +39,11 @@ module.exports = function (eleventyConfig) {
     }
     return content.innerHTML;
   });
-  eleventyConfig.on("eleventy.after", async ({ dir }) => {
-    const archive = resolve(join(dir.output, askAzhouDownloadPath));
-    await mkdir(dirname(archive), { recursive: true });
-    execFileSync("git", [
-      "archive", "--format=tar.gz", `--output=${archive}`, "HEAD", "LICENSE", "skills/super-ask-azhou",
-    ], { cwd: join(__dirname, "..") });
-
+  eleventyConfig.on("eleventy.before", async ({ directories }) => {
+    await downloads.publish({ repository: join(__dirname, ".."), directory: resolve(directories.output, "downloads") });
+  });
+  eleventyConfig.on("eleventy.after", async ({ directories }) => {
+    const target = resolve(directories.output);
     const { renderFeed } = await import("./lib/rss.mjs");
     const { libraryAgentFiles } = await import("./lib/library-agent.mjs");
     const feeds = [
@@ -52,7 +53,7 @@ module.exports = function (eleventyConfig) {
       })),
     ];
     for (const feed of feeds) {
-      const file = join(dir.output, feed.path, "rss.xml");
+      const file = join(target, feed.path, "rss.xml");
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, renderFeed({
         title: feed.name, link: siteUrl + feed.path, self: siteUrl + feed.path + "rss.xml",
@@ -62,13 +63,13 @@ module.exports = function (eleventyConfig) {
       }));
     }
     for (const [path, contents] of Object.entries(libraryAgentFiles(library, siteUrl))) {
-      const file = join(dir.output, path);
+      const file = join(target, path);
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, contents);
     }
     if (library.entries.length) {
       execFileSync(join(__dirname, "node_modules", ".bin", "pagefind"),
-        ["--site", dir.output, "--glob", "**/library/articles/**/*.html", "--force-language", "zh"],
+        ["--site", target, "--glob", "**/library/articles/**/*.html", "--force-language", "zh"],
         { stdio: "inherit" });
     }
   });
@@ -78,7 +79,7 @@ module.exports = function (eleventyConfig) {
     templateFormats: ["njk"],
     dir: {
       input: "./",
-      output: process.env.AZHOU_LIBRARY_PREVIEW === "1" ? ".cache/site-preview" : "_site",
+      output,
       includes: "_includes",
       data: "_data",
     },

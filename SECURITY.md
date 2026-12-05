@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The latest minor line of the current major release (currently 2.x, starting at <code>v2.0.0</code>) and current <code>main</code> receive security fixes. Older lines, including 1.x and the pre-1.0 releases, are supported only when a release note says so.
+The latest minor line of the current major release (currently 3.x, starting at <code>v3.0.0</code>) and current <code>main</code> receive security fixes. Older lines, including 2.x, 1.x and the pre-1.0 releases, are supported only when a release note says so.
 
 ## Report privately
 
@@ -33,6 +33,7 @@ In scope:
 
 - repository code and official GitHub releases;
 - installable packages under <code>skills/</code>;
+- the Skill and Agent Rules Book archives and downloads/manifest.sha256 that the Hub website publishes;
 - history/evolution paths that could expose private data or mutate a live skill;
 - hooks, setup scripts and converters that cross permission boundaries;
 - GitHub Actions and vendored dependencies.

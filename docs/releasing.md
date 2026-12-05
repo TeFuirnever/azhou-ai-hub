@@ -18,7 +18,7 @@ Benchmark reruns and evidence refreshes do not create a release unless they chan
 
 Before external distribution, check package-local rights in the [provenance ledger](integration-provenance.md). Azhou artwork is covered by the [asset notice](../assets/azhou/NOTICE.md).
 
-1. Update [CHANGELOG.md](../CHANGELOG.md), both READMEs and affected support/provenance documents.
+1. Update [CHANGELOG.md](../CHANGELOG.md), both READMEs, the [security policy](../SECURITY.md) and affected support/provenance documents.
 2. From a clean checkout, activate the verification environment and run the public integrity gate using the [contributor setup](../CONTRIBUTING.md#start).
 3. Confirm required checks pass on a pull request and all review conversations are resolved.
 4. Use the manual “Draft release” workflow with the intended SemVer tag.
@@ -26,7 +26,7 @@ Before external distribution, check package-local rights in the [provenance ledg
 
 For user-visible changes to website, Skill, or CLI functionality, copy, or interaction, confirm the final candidate has passed the [pre-release experience review](principles.md#上线前体验复核). GitHub Pages deploys from `main`, so complete this review before merging website changes.
 
-The [Pages build](../.github/workflows/pages.yml) packages Ask Azhou from the deployment commit. For a change to the archive or its install command, run the published command from the [Codex walkthrough](installation.md#first-install-in-codex) in a clean project after deployment. Check that a fresh Codex session finds the skill, then record the Pages run and the install result together.
+The [Pages build](../.github/workflows/pages.yml) packages every Hub Skill and Agent Rules Book, plus `downloads/manifest.sha256`, from the deployment commit. For a change to the archives, the manifest or their install commands, run the published command from the [Codex walkthrough](installation.md#first-install-in-codex) in a clean project after deployment, then follow [Verify what you installed](installation.md#verify-what-you-installed) for that copy and check the largest archive against `downloads/manifest.sha256`. Check that a fresh Codex session finds the skill, then record the Pages run and the install result together.
 
 Both draft workflows compare an existing remote tag to the verified workflow commit, using the commit behind an annotated tag. If no tag exists, the draft records the verified commit as its target. The workflows check again after creating the draft, but draft creation and the tag check are separate operations. Immediately before publishing, confirm the current tag still resolves to the workflow commit, or, if it is absent, that the draft target is that exact commit. If the workflow failed its final tag check, leave any draft unpublished; investigate rather than moving the tag or publishing the draft.
 
