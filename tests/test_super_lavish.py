@@ -134,6 +134,18 @@ class SuperLavishPackageTest(unittest.TestCase):
                 self.assertIn("unless the user explicitly selects a sanitized file for version control", text)
                 self.assertNotIn("git check-ignore -q .lavish/", text)
 
+    def test_tracked_artifact_path_gets_no_write_and_the_artifact_moves_to_an_untracked_ignored_path(self) -> None:
+        for surface, text in (("SKILL.md", self.text), ("setup.md", self.setup)):
+            with self.subTest(surface=surface):
+                unignored = next((part for part in text.split(". ") if "path that is not ignored and not tracked" in part), "")
+                self.assertIn("gets a reminder", unignored)
+                self.assertIn("ignore rules stay untouched", unignored)
+                tracked = next((part for part in text.split(". ") if "already tracked" in part), "")
+                self.assertIn("gets no write", tracked)
+                self.assertIn("even where Git reports it as not ignored", tracked)
+                self.assertIn("under another path that passes the same two checks", tracked)
+                self.assertIn("hold the write when the request leaves no such path", tracked)
+
     def test_artifact_path_checks_see_an_ignored_directory_before_it_exists_and_a_tracked_file_inside_one(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -157,7 +169,10 @@ class SuperLavishPackageTest(unittest.TestCase):
             git("add", "-f", ".lavish/old.html")
             git("commit", "-q", "-m", "track an artifact")
             self.assertEqual([".lavish/old.html"], git("ls-files", "--", ".lavish/old.html").stdout.split())
-            self.assertEqual("", git("ls-files", "--", ".lavish/board.html").stdout)
+            self.assertEqual([], git("ls-files", "--", ".lavish/board.html").stdout.split())
+            self.assertEqual(1, git("check-ignore", "-q", ".lavish/old.html").returncode)
+            self.assertEqual(0, git("check-ignore", "-q", ".lavish/old-review.html").returncode)
+            self.assertEqual([], git("ls-files", "--", ".lavish/old-review.html").stdout.split())
             (root / ".gitignore").write_text(".lavish/*.html\n", encoding="utf-8")
             self.assertEqual(0, git("check-ignore", "-q", ".lavish/board.html").returncode)
             self.assertEqual(1, git("check-ignore", "-q", ".lavish/").returncode)
