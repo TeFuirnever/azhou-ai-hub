@@ -33,6 +33,7 @@ In scope:
 
 - repository code and official GitHub releases;
 - installable packages under <code>skills/</code>;
+- the Skill and Agent Rules Book archives and downloads/manifest.sha256 that the Hub website publishes;
 - history/evolution paths that could expose private data or mutate a live skill;
 - hooks, setup scripts and converters that cross permission boundaries;
 - GitHub Actions and vendored dependencies.

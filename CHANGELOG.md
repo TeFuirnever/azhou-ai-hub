@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Publish a download archive for every Hub Skill and Agent Rules Book with each website build, plus a digest list at downloads/manifest.sha256. Install commands download the package archive instead of the repository, and the agent install route checks for an existing copy before it runs without a prompt.
+
 ## [3.0.0] - 2026-12-03
 
 - Retired the Agent Skin launcher, wallpaper renderer, DeepSeek Harness plugin and installation commands. Existing installations have an exit path in the [retirement guide](docs/decisions/agent-skin-retirement.md).
