@@ -144,6 +144,7 @@ class SuperLavishPackageTest(unittest.TestCase):
                     check=False,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
                 )
 
             git("init", "-q")
