@@ -116,7 +116,7 @@ def default_base() -> str | None:
     try:
         result = subprocess.run(
             ["git", "merge-base", "origin/main", "HEAD"], cwd=ROOT,
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
     except OSError:
         return None

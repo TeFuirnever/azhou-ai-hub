@@ -109,7 +109,7 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         )
         process = subprocess.Popen(
             [sys.executable, "-u", "-c", script], cwd=ROOT,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
         )
         lines: queue.Queue[str] = queue.Queue()
         assert process.stdout is not None
