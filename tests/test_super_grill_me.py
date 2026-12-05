@@ -32,7 +32,7 @@ GL2_SENTENCE = (
     "not checked from an independent context window."
 )
 GL2_SENTENCE_SHA256 = "bacd5f8414ebbf1992c588ad608a674b2a3bc702c44d6f18c74098b1c8247d74"
-LOCAL_SKILL_SHA256 = "e48bed0db202ee083e810bab8696489e3298f42570db21108f1a98b92c6db15b"
+LOCAL_SKILL_SHA256 = "40204f96da90cbcbdc2c614d758dde7c818424f335cbd5e7311d81b43d37b65f"
 NOTHING_NAMED_ANCHOR = "🔒 阿舟暂停这一项（reason=nothing-named）"
 SHOWCASE_SHIPPED_SHA256 = "1675128a0270a7c197beea639f0a218b50c8257ad4892850444b4ab399aa6461"
 DECLARED_CHECK_RECEIPT_FIELDS = {
@@ -140,10 +140,26 @@ class SuperGrillMePackageTest(unittest.TestCase):
         local = entry[: entry.index(SPAN_OPEN_START)]
         self.assertIn("A sub-agent or tool result is not the reader's answer", local)
         self.assertIn("do not re-send the startup line, emit `🔢 回合发出`, add a question, or start the next round", local)
-        self.assertIn("follow only from the reader's new answer", local)
+        self.assertIn("follow only from a reader's answer", local)
         start = layer.split("## Start", 1)[1].split("## 启动行取值纪律", 1)[0]
-        for boundary in ("后台回传不是读者的答复", "不重发启动行", "不发 `🔢 回合发出`", "不插播新题", "只由读者的新答复触发"):
+        for boundary in ("后台回传不是读者的答复", "不重发启动行", "不发 `🔢 回合发出`", "不插播新题", "只由读者的答复触发"):
             self.assertIn(boundary, start)
+
+    def test_local_sections_spend_an_answer_already_received_once_when_the_fact_returns_later(self) -> None:
+        entry = (PACKAGE / "SKILL.md").read_text(encoding="utf-8")
+        layer = (PACKAGE / "references" / "brand-layer.md").read_text(encoding="utf-8")
+        local = entry[: entry.index(SPAN_OPEN_START)]
+        for sentence in (
+            "Keep note of whether the current round is answered",
+            "the reply that takes the answer says so and waits",
+            "issues the next round once, on the answer already received",
+            "never wait for a second message to use an answer already given",
+            "one answer advances the interview by one round",
+        ):
+            self.assertIn(sentence, local)
+        start = layer.split("## Start", 1)[1].split("## 启动行取值纪律", 1)[0]
+        for phrase in ("记下当前轮是否已答", "说明仍在查证并等待", "凭已收到的答复发出下一轮，只发一次", "不等第二条消息", "一条答复只推进一轮"):
+            self.assertIn(phrase, start)
 
     def test_provenance_moves_with_the_local_brand_additions(self) -> None:
         provenance = (PACKAGE / "references" / "provenance.md").read_text(encoding="utf-8")
