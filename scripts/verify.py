@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
@@ -30,10 +31,13 @@ def _parse_skipped_count(text: str) -> int:
     return int(matches[-1]) if matches else 0
 
 
-def commands(python: str) -> list[tuple[str, list[str]]]:
+def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]]:
+    comment_command = [python, "scripts/check_comments.py"]
+    if base is not None:
+        comment_command.extend(["--base", base])
     return [
         ("repository policy", [python, "scripts/check_repository.py"]),
-        ("source comment ratchet", [python, "scripts/check_comments.py"]),
+        ("source comment ratchet", comment_command),
         (
             "retired-surface reverse scan",
             [python, "scripts/check_retired_surfaces.py"],
@@ -58,39 +62,47 @@ def commands(python: str) -> list[tuple[str, list[str]]]:
     ]
 
 
-def run_gates(python: str, *, environment: dict[str, str]) -> list[dict[str, object]]:
+def run_gates(python: str, *, environment: dict[str, str], base: str | None = None) -> list[dict[str, object]]:
     results: list[dict[str, object]] = []
-    for label, command in commands(python):
+    for label, command in commands(python, base):
         print(f"==> {label}", flush=True)
         skipped = 0
         try:
             if label == "unit tests":
-                result = subprocess.run(
+                process = subprocess.Popen(
                     command,
                     cwd=ROOT,
                     env=environment,
-                    capture_output=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    check=False,
+                    bufsize=1,
                 )
-                if result.stdout:
-                    sys.stdout.write(result.stdout)
+                line = ""
+                assert process.stdout is not None
+                while char := process.stdout.read(1):
+                    sys.stdout.write(char)
                     sys.stdout.flush()
-                if result.stderr:
-                    sys.stderr.write(result.stderr)
-                    sys.stderr.flush()
-                skipped = _parse_skipped_count(f"{result.stdout or ''}\n{result.stderr or ''}")
+                    line = (line + char)[-4096:]
+                    if char == "\n":
+                        if UNITTEST_SKIPPED_PATTERN.search(line):
+                            skipped = _parse_skipped_count(line)
+                        line = ""
+                process.stdout.close()
+                exit_code = process.wait()
+                if UNITTEST_SKIPPED_PATTERN.search(line):
+                    skipped = _parse_skipped_count(line)
             else:
                 result = subprocess.run(command, cwd=ROOT, env=environment, check=False)
-            exit_code = result.returncode
+                exit_code = result.returncode
         except OSError:
             exit_code = LAUNCH_FAILURE_EXIT
         results.append(
             {
                 "label": label,
-                "command": " ".join(command),
+                "command": subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command),
                 "exit_code": exit_code,
                 "skipped": skipped,
             }
@@ -98,6 +110,18 @@ def run_gates(python: str, *, environment: dict[str, str]) -> list[dict[str, obj
         if exit_code:
             print(f"FAILED: {label} (exit {exit_code})", file=sys.stderr, flush=True)
     return results
+
+
+def default_base() -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "merge-base", "origin/main", "HEAD"], cwd=ROOT,
+            capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return None
+    base = (result.stdout or "").strip()
+    return base if result.returncode == 0 and base else None
 
 
 def summary_payload(results: list[dict[str, object]]) -> dict[str, object]:
@@ -134,6 +158,9 @@ def verdict_line(payload: dict[str, object]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify the complete Azhou AI Hub repository")
     parser.add_argument("--python", default=sys.executable, help="Python interpreter for all Python gates")
+    base_options = parser.add_mutually_exclusive_group()
+    base_options.add_argument("--base", help="Check the comment baseline against this Git revision")
+    base_options.add_argument("--no-base", action="store_true", help="Do not compare the comment baseline to a Git revision")
     parser.add_argument(
         "--print-summary",
         action="store_true",
@@ -143,8 +170,16 @@ def main(argv: list[str] | None = None) -> int:
 
     environment = os.environ.copy()
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
-    results = run_gates(args.python, environment=environment)
+    base = args.base
+    if base is None and not args.no_base and not environment.get("CI"):
+        base = default_base()
+        if base is None:
+            print("NOTE: origin/main merge base unavailable; comment baseline growth is not checked. Use --base REV to select one.", flush=True)
+    results = run_gates(args.python, environment=environment, base=base)
     payload = summary_payload(results)
+    for result in results:
+        if result["exit_code"]:
+            print(f"Rerun {result['label']}: {result['command']}", flush=True)
     if payload["verdict"] == "passed" and payload["skipped_tests"] > 0:
         print(f"NOTE: {payload['skipped_tests']} test(s) skipped on {sys.platform}", flush=True)
     if args.print_summary:

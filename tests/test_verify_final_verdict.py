@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import queue
 import re
 import subprocess
 import sys
+import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -52,10 +57,22 @@ class FakeRunner:
                     stderr = value
         return subprocess.CompletedProcess(command, code, stdout=stdout, stderr=stderr)
 
+    def popen(self, command: list[str], **kwargs):
+        self.calls.append(list(command))
+        joined = " ".join(command[1:])
+        if self.raise_on and self.raise_on in joined:
+            raise OSError(f"cannot launch: {joined}")
+        code = next((value for needle, value in self.codes.items() if needle in joined), 0)
+        output = next((value for needle, value in self.stderrs.items() if needle in joined), "")
+        process = mock.Mock()
+        process.stdout = io.StringIO(output)
+        process.wait.return_value = code
+        return process
+
 
 def run_main(argv: list[str], runner: FakeRunner) -> tuple[int, str, str]:
     stdout, stderr = io.StringIO(), io.StringIO()
-    with mock.patch("subprocess.run", runner):
+    with mock.patch("subprocess.run", runner), mock.patch("subprocess.Popen", runner.popen), mock.patch("scripts.verify.default_base", return_value=None):
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = main(argv)
     return code, stdout.getvalue(), stderr.getvalue()
@@ -79,6 +96,91 @@ class VerifyFinalVerdictTest(unittest.TestCase):
     every sub-gate to completion and always ends on exactly one aggregate
     verdict line that is the true conjunction of all sub-gate results.
     """
+
+    def test_unit_test_output_streams_before_process_finishes_and_reports_skips(self) -> None:
+        child = "import time; print('progress', flush=True); time.sleep(2); print('OK (skipped=3)', flush=True)"
+        script = (
+            "import json, os, sys\n"
+            "from unittest.mock import patch\n"
+            "from scripts.verify import run_gates\n"
+            f"command = [sys.executable, '-u', '-c', {child!r}]\n"
+            "with patch('scripts.verify.commands', return_value=[('unit tests', command)]):\n"
+            " print('RESULT', json.dumps(run_gates(sys.executable, environment=os.environ.copy())))\n"
+        )
+        process = subprocess.Popen(
+            [sys.executable, "-u", "-c", script], cwd=ROOT,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        lines: queue.Queue[str] = queue.Queue()
+        assert process.stdout is not None
+        def read_output() -> None:
+            for line in process.stdout:
+                lines.put(line)
+        reader = threading.Thread(target=read_output, daemon=True)
+        reader.start()
+        try:
+            self.assertIn("unit tests", lines.get(timeout=1.5))
+            self.assertEqual("progress\n", lines.get(timeout=1.5))
+            self.assertIsNone(process.poll(), "progress must arrive before the test process exits")
+            self.assertEqual(0, process.wait(timeout=5))
+            reader.join(timeout=2)
+            remaining = "".join(list(lines.queue))
+            self.assertIn('"skipped": 3', remaining)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            process.stdout.close()
+
+    def test_comment_baseline_can_be_selected_or_disabled(self) -> None:
+        from scripts.verify import commands
+        with_base = dict(commands(sys.executable, "abc123"))["source comment ratchet"]
+        without_base = dict(commands(sys.executable))["source comment ratchet"]
+        self.assertEqual(["--base", "abc123"], with_base[-2:])
+        self.assertNotIn("--base", without_base)
+
+    def test_main_uses_default_base_and_honors_explicit_override(self) -> None:
+        for args, expected in (([], "merge-base"), (["--base", "chosen"], "chosen"), (["--no-base"], None)):
+            with self.subTest(args=args), mock.patch.dict(os.environ, {"CI": ""}), \
+                    mock.patch("scripts.verify.default_base", return_value="merge-base"), \
+                    mock.patch("scripts.verify.run_gates", return_value=[]) as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(0, main(args))
+                self.assertEqual(expected, run.call_args.kwargs["base"])
+
+    def test_selected_base_rejects_comment_baseline_growth(self) -> None:
+        from scripts.verify import run_gates
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            (root / "sample.py").write_text("value = 1\n", encoding="utf-8")
+            (root / "scripts/comment-baseline.json").write_text("{}\n", encoding="utf-8")
+            (root / "scripts/check_repository.py").write_text(
+                "from pathlib import Path\nROOT = Path(__file__).resolve().parents[1]\n"
+                "VENDORED_SKILL_PACKAGES = ()\nVENDORED_SKILL_SUBTREES = ()\n"
+                "def public_files(root): return [root / 'sample.py']\n", encoding="utf-8"
+            )
+            (root / "scripts/check_comments.py").write_bytes((ROOT / "scripts/check_comments.py").read_bytes())
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={root / 'no-hooks'}", "commit", "-qm", "baseline"],
+                cwd=root, check=True,
+            )
+            comment = "# newly added comment"
+            (root / "sample.py").write_text(comment + "\nvalue = 1\n", encoding="utf-8")
+            digest = hashlib.sha256(comment.encode()).hexdigest()
+            (root / "scripts/comment-baseline.json").write_text(json.dumps({"sample.py": [digest]}), encoding="utf-8")
+            command = [sys.executable, "scripts/check_comments.py", "--base", "HEAD"]
+            real_run = subprocess.run
+            with mock.patch("scripts.verify.ROOT", root), \
+                    mock.patch("scripts.verify.commands", return_value=[("source comment ratchet", command)]), \
+                    mock.patch("scripts.verify.subprocess.run", side_effect=lambda *args, **kwargs: real_run(
+                        *args, **kwargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                    )), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                results = run_gates(sys.executable, environment=os.environ.copy(), base="HEAD")
+            self.assertEqual(1, results[0]["exit_code"])
 
     def test_package_verification_is_registered_as_a_gate(self) -> None:
         self.assertIn(
