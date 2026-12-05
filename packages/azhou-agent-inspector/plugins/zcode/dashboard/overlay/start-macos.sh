@@ -136,34 +136,69 @@ other_overlay_users() {
         fi
         rm -f "$file"
     done
-    snapshot="$(ps ax -o pid= -o command= 2>/dev/null)" || return 1
+    snapshot="$(ps ax -o pid= -o command= 2>/dev/null)" || return 0
     printf '%s\n' "$snapshot" | awk -v own="${PANEL_PID:-}" -v bin="$PANEL_BIN" \
-        '{ line = $0; sub(/^ *[0-9]+ /, "", line); if (index(line, bin) == 1 && $1 != own) found = 1 } END { exit found ? 0 : 1 }'
+        '{ line = $0; sub(/^ *[0-9]+ /, "", line); if ((index(line, bin) || index(line, "/dashboard/overlay/build/OverlayPanel.app/Contents/MacOS/OverlayPanel")) && $1 != own) found = 1 } END { exit found ? 0 : 1 }'
 }
+
+if [ -n "${AZHOU_OVERLAY_REAP_PID:-}" ]; then
+    reap_pid="$AZHOU_OVERLAY_REAP_PID"
+    unset AZHOU_OVERLAY_REAP_PID
+    case "$reap_pid" in *[!0-9]*|'') exit 1 ;; esac
+    [ -n "$LIFECYCLE_LOCK" ] || exit 1
+    while take_lock "$LIFECYCLE_LOCK"; do
+        if [ "$(owner_pid)" != "$reap_pid" ] || ! alive "$reap_pid" || ! runs_overlay_server "$reap_pid"; then
+            drop_lock "$LIFECYCLE_LOCK"
+            exit 0
+        fi
+        if other_overlay_users; then
+            drop_lock "$LIFECYCLE_LOCK"
+            sleep 1
+        else
+            kill "$reap_pid" 2>/dev/null || true
+            for _ in $(seq 1 20); do
+                alive "$reap_pid" || break
+                sleep 0.1
+            done
+            if ! alive "$reap_pid" && [ "$(owner_pid)" = "$reap_pid" ]; then
+                rm -f "$OWNER_FILE"
+            fi
+            drop_lock "$LIFECYCLE_LOCK"
+            exit 0
+        fi
+    done
+    exit 1
+fi
 
 release_server() {
     trap - EXIT
     local server_pid="" dir
-    if [ -n "$JOINED" ] && { holds_lock "$LIFECYCLE_LOCK" || take_lock "$LIFECYCLE_LOCK"; }; then
+    if [ -n "$JOINED" ] && [ -n "$LIFECYCLE_LOCK" ] && { holds_lock "$LIFECYCLE_LOCK" || take_lock "$LIFECYCLE_LOCK"; }; then
         rm -f "${USERS_DIR}/$$" 2>/dev/null || true
         if [ -n "$SERVER_PID" ] && alive "$SERVER_PID" && runs_overlay_server "$SERVER_PID"; then
             server_pid="$SERVER_PID"
-        elif [ -n "$SERVER_PID" ] && [ "$(owner_pid)" = "$SERVER_PID" ]; then
+        elif [ -n "$SERVER_PID" ] && ! alive "$SERVER_PID" && [ "$(owner_pid)" = "$SERVER_PID" ]; then
             rm -f "$OWNER_FILE"
-        fi
-        if [ -z "$server_pid" ]; then
-            server_pid="$(owned_server)" || server_pid=""
         fi
         if [ -n "$server_pid" ] && other_overlay_users; then
             echo "[start-macos] 悬浮窗服务仍被其他悬浮窗使用,已保留(pid ${server_pid})"
+            if [ -n "$LIFECYCLE_LOCK" ]; then
+                nohup env AZHOU_OVERLAY_REAP_PID="$server_pid" bash "$SCRIPT_DIR/start-macos.sh" </dev/null >/dev/null 2>&1 &
+            fi
         elif [ -n "$server_pid" ]; then
             kill "$server_pid" 2>/dev/null || true
-            if [ -n "$PANEL_PID" ]; then
+            for _ in $(seq 1 20); do
+                alive "$server_pid" || break
+                sleep 0.1
+            done
+            if alive "$server_pid"; then
+                echo "[start-macos] 无法确认悬浮窗服务已停止,保留归属记录(pid ${server_pid})" >&2
+            elif [ -n "$PANEL_PID" ]; then
                 echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})"
             else
                 echo "[start-macos] 已停止没有就绪的悬浮窗服务(pid ${server_pid})"
             fi
-            if [ "$(owner_pid)" = "$server_pid" ]; then
+            if ! alive "$server_pid" && [ "$(owner_pid)" = "$server_pid" ]; then
                 rm -f "$OWNER_FILE"
             fi
         fi
@@ -201,12 +236,21 @@ stop_panel_then_exit() {
 
 trap release_server EXIT
 
-if ! take_lock "$LIFECYCLE_LOCK"; then
-    echo "[start-macos] 错误:另一个悬浮窗正在启动或退出,等待超时" >&2
+if [ -z "$LIFECYCLE_LOCK" ] || ! take_lock "$LIFECYCLE_LOCK"; then
+    echo "[start-macos] 错误:无法取得悬浮窗协调锁" >&2
     exit 1
 fi
-mkdir -p "$USERS_DIR" 2>/dev/null || true
+if ! mkdir -p "$USERS_DIR" 2>/dev/null; then
+    echo "[start-macos] 错误:无法登记悬浮窗使用者" >&2
+    drop_lock "$LIFECYCLE_LOCK"
+    exit 1
+fi
 record "${USERS_DIR}/$$" "$$"
+if [ "$(first_line "${USERS_DIR}/$$")" != "$$" ]; then
+    echo "[start-macos] 错误:无法登记悬浮窗使用者" >&2
+    drop_lock "$LIFECYCLE_LOCK"
+    exit 1
+fi
 JOINED="yes"
 
 reused=""
@@ -232,13 +276,8 @@ else
             echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由启动器启动的服务,最后一个悬浮窗退出后自动停止)"
             reused="yes"
         else
-            echo "[start-macos] 它没有恢复,先停止它再启动新的服务(pid ${unresponsive})"
-            kill "$unresponsive" 2>/dev/null || true
-            for _ in $(seq 1 20); do
-                alive "$unresponsive" || break
-                sleep 0.1
-            done
-            rm -f "$OWNER_FILE"
+            echo "[start-macos] 它没有恢复;此启动器没有停止该服务的权限,请检查服务后重试(pid ${unresponsive})" >&2
+            exit 1
         fi
     fi
     if [ -z "$reused" ]; then
