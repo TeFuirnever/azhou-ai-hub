@@ -32,7 +32,7 @@ npx -y lavish-axi@0.1.98 --help
 npx -y lavish-axi@0.1.98 <html-file>
 ```
 
-This writes Lavish session state outside the repository and starts a local server/browser flow. This package itself writes no repository state: artifacts go where the request puts them (default `.lavish/<name>.html`). Whether a project ignores `.lavish/` is that project's own setting: in a Git work tree, run `git check-ignore -q .lavish/` before the first write there, keeping the trailing slash so Git judges a directory that does not exist yet; exit 0 means the directory is ignored. When it is not ignored, tell the user instead of editing the project's ignore rules. Keep artifacts with private comments or selection state out of Git unless the user explicitly selects a sanitized file for version control.
+This writes Lavish session state outside the repository and starts a local server/browser flow. This package itself writes no repository state: artifacts go where the request puts them (default `.lavish/<name>.html`). Whether a project ignores that path is the project's own setting. In a Git work tree, check the artifact's own path before writing it: `git check-ignore -q <path>` exits 0 and `git ls-files -- <path>` prints nothing, because an ignored directory can still hold a file Git already tracks. When the path is not ignored or the file is already tracked, tell the user instead of editing the project's ignore rules. Keep artifacts with private comments or selection state out of Git unless the user explicitly selects a sanitized file for version control.
 
 ## Optional isolated install
 

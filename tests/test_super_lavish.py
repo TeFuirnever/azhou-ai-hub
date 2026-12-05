@@ -122,23 +122,44 @@ class SuperLavishPackageTest(unittest.TestCase):
         self.assertIn("Fail closed", self.setup)
         self.assertIn("Do not fall back to a different version", self.setup)
 
-    def test_artifact_directory_is_checked_against_each_projects_ignore_rules(self) -> None:
+    def test_artifact_path_is_checked_for_ignore_and_tracking_before_it_is_written(self) -> None:
         for surface, text in (("SKILL.md", self.text), ("setup.md", self.setup)):
             with self.subTest(surface=surface):
                 self.assertNotIn("is ignored at the repository root", text)
-                self.assertIn("git check-ignore -q .lavish/", text)
+                self.assertIn("check the artifact's own path before writing it", text)
+                self.assertIn("`git check-ignore -q <path>` exits 0", text)
+                self.assertIn("`git ls-files -- <path>` prints nothing", text)
+                self.assertIn("already tracked", text)
                 self.assertIn("ignore rules", text)
                 self.assertIn("unless the user explicitly selects a sanitized file for version control", text)
+                self.assertNotIn("git check-ignore -q .lavish/", text)
 
-    def test_check_ignore_judges_the_artifact_directory_before_it_exists(self) -> None:
+    def test_artifact_path_checks_see_an_ignored_directory_before_it_exists_and_a_tracked_file_inside_one(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            marked = ["git", "-C", directory, "check-ignore", "-q", ".lavish/"]
-            unmarked = ["git", "-C", directory, "check-ignore", "-q", ".lavish"]
-            subprocess.run(["git", "init", "-q", directory], check=True)
-            self.assertEqual(1, subprocess.run(marked, check=False).returncode)
-            (Path(directory) / ".gitignore").write_text(".lavish/\n", encoding="utf-8")
-            self.assertEqual(0, subprocess.run(marked, check=False).returncode)
-            self.assertEqual(1, subprocess.run(unmarked, check=False).returncode)
+            root = Path(directory)
+
+            def git(*args: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+
+            git("init", "-q")
+            self.assertEqual(1, git("check-ignore", "-q", ".lavish/board.html").returncode)
+            (root / ".gitignore").write_text(".lavish/\n", encoding="utf-8")
+            self.assertEqual(0, git("check-ignore", "-q", ".lavish/board.html").returncode)
+            tracked = root / ".lavish" / "old.html"
+            tracked.parent.mkdir()
+            tracked.write_text("<p>old</p>\n", encoding="utf-8")
+            git("add", "-f", ".lavish/old.html")
+            git("commit", "-q", "-m", "track an artifact")
+            self.assertEqual([".lavish/old.html"], git("ls-files", "--", ".lavish/old.html").stdout.split())
+            self.assertEqual("", git("ls-files", "--", ".lavish/board.html").stdout)
+            (root / ".gitignore").write_text(".lavish/*.html\n", encoding="utf-8")
+            self.assertEqual(0, git("check-ignore", "-q", ".lavish/board.html").returncode)
+            self.assertEqual(1, git("check-ignore", "-q", ".lavish/").returncode)
 
     def test_no_lavish_application_code_is_vendored(self) -> None:
         for forbidden in ("dist", "node_modules", "package.json", "package-lock.json"):
