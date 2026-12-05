@@ -185,12 +185,20 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("for each private path inside it", gate)
         self.assertIn("`git check-ignore -q <path>` exits 0", gate)
         self.assertIn("with a trailing slash for a directory that does not exist yet", gate)
-        self.assertIn("`git ls-files -- <path>` prints nothing", gate)
+        self.assertIn("`git --literal-pathspecs ls-files -- <path>` exits 0 and prints nothing", gate)
         self.assertIn("stop before the write with a named hold", gate)
         self.assertIn("which path failed", gate)
         self.assertIn("leave the project's ignore rules alone", gate)
         self.assertIn("names a location outside the Git work tree", gate)
         self.assertNotIn("name it in the reply", gate)
+
+    def test_multi_seed_preflight_checks_actual_output_and_run_paths(self) -> None:
+        gate = self._routing_item("multi-seed")
+        self.assertIn("`<stem>-seed-<seed><suffix>`", gate)
+        self.assertIn("`<output>.run/`", gate)
+        self.assertIn("each output and its own run directory", gate)
+        self.assertIn("before any write", gate)
+        self.assertIn("stop the entire attempt", gate)
 
     def test_git_gate_commands_judge_a_missing_directory_by_its_trailing_slash_and_see_tracked_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
