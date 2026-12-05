@@ -155,6 +155,15 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("single-seed runs only", landing)
         self.assertIn("A prompt file this entry writes goes under `.azhou/super-imagegen/` as well", landing)
 
+    def test_requested_delivery_path_is_checked_before_any_inference(self) -> None:
+        check = next((item for item in self._routing_items() if "Check the requested delivery path" in item), "")
+        self.assertIn("Check the requested delivery path before the doctor gate", check)
+        self.assertIn("writes a new `.png` only", check)
+        for condition in ("another extension", "already exists", "outside the authorized root"):
+            self.assertIn(condition, check)
+        self.assertIn("named hold that names a usable path", check)
+        self.assertIn("No inference runs", check)
+
     def test_every_private_path_must_land_inside_the_authorized_root_without_symlinks(self) -> None:
         gate = next((item for item in self._routing_items() if "symbolic link" in item), "")
         self.assertIn("Before any write, prove where each private path lands", gate)
