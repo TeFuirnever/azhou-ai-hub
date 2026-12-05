@@ -2,9 +2,10 @@
 
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { mkdir, readFile, rm, writeFile } = require("node:fs/promises");
+const { mkdir, lstat, readFile, unlink, writeFile } = require("node:fs/promises");
 const { join } = require("node:path");
 
+const ARCHIVE_NAME = /^[a-z0-9-]+\.tgz$/;
 const CATALOG_ENTRY = /^- `([a-z0-9-]+)`/gm;
 const MANIFEST = "manifest.sha256";
 const SKILLS_CLI = Object.freeze({
@@ -97,9 +98,14 @@ async function publish({ repository, directory }) {
     if (error.code !== "ENOENT") throw error;
     return "";
   });
-  const published = new Set(Array.from(previous.matchAll(/^[0-9a-f]{64}  ([^/\s]+)$/gm), ([, file]) => file));
-  for (const file of published) {
-    if (!expected.has(file)) await rm(join(directory, file), { recursive: true, force: true });
+  for (const [, digest, file] of previous.matchAll(/^([0-9a-f]{64})  ([^/\s]+)$/gm)) {
+    if (expected.has(file) || !ARCHIVE_NAME.test(file)) continue;
+    const retired = join(directory, file);
+    const regular = await lstat(retired).then(entry => entry.isFile(), error => {
+      if (error.code !== "ENOENT") throw error;
+      return false;
+    });
+    if (regular && createHash("sha256").update(await readFile(retired)).digest("hex") === digest) await unlink(retired);
   }
   await writeFile(join(directory, MANIFEST), `${digests.join("\n")}\n`);
   return { archives, sizes: Object.fromEntries(sizes) };

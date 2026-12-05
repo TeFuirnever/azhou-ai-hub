@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { parseHTML } from "linkedom";
@@ -410,4 +410,50 @@ test("a build that writes to another output directory keeps the archives, the ma
   for (const [file, mtime] of before) {
     assert.equal((await stat(file)).mtimeMs, mtime, `${file} must not be rewritten by a build that writes elsewhere`);
   }
+});
+
+test("a build retires only the unchanged archive files its previous manifest published", async t => {
+  const home = await mkdtemp(join(tmpdir(), "azhou-output-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const output = join(home, "site-out");
+  const folder = join(output, "downloads");
+  const elsewhere = join(home, "elsewhere");
+  const stale = join(folder, "retired-skill.tgz");
+  const link = join(folder, "linked.tgz");
+  const userFiles = [
+    [join(folder, "retired-dir.tgz", "keep.txt"), "the user turned an old archive path into a directory",
+      "a directory at a retired archive's path must be kept with everything inside it"],
+    [join(folder, "edited.tgz"), "the user replaced an old archive with a file of their own",
+      "an archive whose bytes no longer match the previous manifest must be kept"],
+    [join(folder, "notes.txt"), "a file whose name is not an archive", "a listed name that is not an archive must be kept"],
+    [join(elsewhere, "real.tgz"), "a file of the user that lives outside the output directory",
+      "what a listed symbolic link points to must not change"],
+  ];
+  await mkdir(dirname(userFiles[0][0]), { recursive: true });
+  await mkdir(elsewhere);
+  await writeFile(stale, "an archive that the previous build published and this build no longer does");
+  for (const [file, text] of userFiles) await writeFile(file, text);
+  await symlink(userFiles[3][0], link);
+  const sha256 = async file => createHash("sha256").update(await readFile(file)).digest("hex");
+  await writeFile(join(folder, "manifest.sha256"), [
+    `${await sha256(stale)}  retired-skill.tgz`,
+    `${"0".repeat(64)}  retired-dir.tgz`,
+    `${"1".repeat(64)}  edited.tgz`,
+    `${await sha256(userFiles[2][0])}  notes.txt`,
+    `${await sha256(userFiles[3][0])}  linked.tgz`,
+    `${"2".repeat(64)}  ..`,
+  ].join("\n") + "\n");
+  execFileSync(process.execPath, [join(root, "site/node_modules/@11ty/eleventy/cmd.cjs"), "--output", output],
+    { cwd: join(root, "site"), stdio: "pipe" });
+  assert.equal(existsSync(stale), false, "an unchanged archive that the previous manifest listed and this build no longer publishes must be removed");
+  for (const [file, text, message] of userFiles) {
+    assert.ok(existsSync(file), message);
+    assert.equal(await readFile(file, "utf8"), text, message);
+  }
+  assert.ok(existsSync(link) && (await lstat(link)).isSymbolicLink(), "a symbolic link at a retired archive's path must be left in place");
+  for (const file of ["index.html", "zh/index.html", "downloads/manifest.sha256", ...packages.map(({ name }) => `downloads/${name}.tgz`)]) {
+    assert.ok(existsSync(join(output, file)), `a listed name that is not an archive must not cost ${file}`);
+  }
+  assert.equal(await readFile(join(folder, "manifest.sha256"), "utf8"),
+    await readFile(join(directory, "manifest.sha256"), "utf8"), "the manifest must list the same archives as the default build");
 });
