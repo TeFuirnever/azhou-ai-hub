@@ -12,6 +12,7 @@ import shutil
 import stat
 import tempfile
 from typing import Any, Iterable, Iterator
+import uuid
 
 
 SCHEMA_VERSION = "azhou.runtime-state.v1"
@@ -28,6 +29,10 @@ _DIRECTORY_FLAGS = (
 
 class StateError(RuntimeError):
     """Raised when a runtime-state path or migration cannot be proven safe."""
+
+
+class MigrationRace(StateError):
+    """A migration staging entry changed and must be preserved for inspection."""
 
 
 def _canonical_root(root: Path | str) -> Path:
@@ -118,6 +123,7 @@ def _directory_error(name: str, *, parent_fd: int | None, display: Path, error: 
 
 
 def _secure_directory_fd(name: str, *, parent_fd: int | None, display: Path) -> int:
+    created = False
     try:
         fd = os.open(name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
     except FileNotFoundError:
@@ -127,6 +133,7 @@ def _secure_directory_fd(name: str, *, parent_fd: int | None, display: Path) -> 
     if fd is None:
         try:
             os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+            created = True
         except FileExistsError:
             pass
         except OSError as exc:
@@ -136,7 +143,12 @@ def _secure_directory_fd(name: str, *, parent_fd: int | None, display: Path) -> 
         except OSError as exc:
             raise _directory_error(name, parent_fd=parent_fd, display=display, error=exc) from exc
     try:
+        if created and os.fstat(fd).st_mode & 0o077:
+            raise StateError(f"new private directory changed before it was opened: {display}")
         os.fchmod(fd, 0o700)
+    except StateError:
+        os.close(fd)
+        raise
     except OSError as exc:
         os.close(fd)
         raise StateError(f"cannot secure private directory: {display}") from exc
@@ -302,19 +314,58 @@ def plan_directory_migration(
 
 
 def _write_receipt(path: Path, payload: dict[str, Any]) -> None:
-    if path.is_symlink():
-        raise StateError(f"migration receipt cannot be a symlink: {path}")
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    directory_fd = os.open(path.parent, _DIRECTORY_FLAGS) if DIR_FD_SUPPORTED else None
+    stage_name = temporary.name if directory_fd is not None else str(temporary)
+    final_name = path.name if directory_fd is not None else str(path)
+    identity = None
     try:
-        with temporary.open("x", encoding="utf-8") as handle:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(stage_name, flags, 0o600, dir_fd=directory_fd) if directory_fd is not None else os.open(stage_name, flags, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            if os.name != "nt":
+                os.fchmod(handle.fileno(), 0o600)
+            created = os.fstat(handle.fileno())
+            identity = (created.st_dev, created.st_ino, created.st_mode)
             json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        temporary.chmod(0o600)
-        os.replace(temporary, path)
+            try:
+                staged = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
+            except FileNotFoundError as exc:
+                raise MigrationRace(f"migration receipt staging entry disappeared; inspect {path.parent} manually") from exc
+            if (staged.st_dev, staged.st_ino, staged.st_mode) != identity:
+                raise MigrationRace(f"migration receipt staging entry changed; inspect {path.parent} manually")
+            try:
+                if directory_fd is not None:
+                    os.link(stage_name, final_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
+                    published = os.stat(final_name, dir_fd=directory_fd, follow_symlinks=False)
+                else:
+                    if os.link in os.supports_follow_symlinks:
+                        os.link(temporary, path, follow_symlinks=False)
+                    else:
+                        os.link(temporary, path)
+                    published = path.lstat()
+            except FileExistsError as exc:
+                raise MigrationRace(f"migration receipt appeared during publication; inspect {path.parent} manually") from exc
+            except FileNotFoundError as exc:
+                raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually") from exc
+            if (published.st_dev, published.st_ino, published.st_mode) != identity:
+                raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually")
     finally:
-        temporary.unlink(missing_ok=True)
+        try:
+            current = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
+            if identity is not None and (current.st_dev, current.st_ino, current.st_mode) == identity:
+                if directory_fd is not None:
+                    os.unlink(stage_name, dir_fd=directory_fd)
+                else:
+                    temporary.unlink()
+        except FileNotFoundError:
+            pass
+        finally:
+            if directory_fd is not None:
+                os.close(directory_fd)
 
 
 def _replan(plan: dict[str, Any]) -> dict[str, Any]:
@@ -374,6 +425,8 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
         receipt.update({"status": "migrated", "applied": True})
         _write_receipt(stage / MIGRATION_RECEIPT, receipt)
         os.replace(stage, target)
+    except MigrationRace:
+        raise
     except Exception:
         if stage.exists():
             shutil.rmtree(stage)

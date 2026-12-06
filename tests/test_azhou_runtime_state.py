@@ -125,6 +125,70 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertEqual("already-current", repeated["status"])
             self.assertEqual("already-current", azhou_runtime_state.apply_directory_migration(repeated)["status"])
 
+    @unittest.skipIf(os.name == "nt", "symlink fixture requires POSIX permissions")
+    def test_migration_receipt_stage_symlink_swap_does_not_chmod_an_unrelated_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = root / ".migration-receipt.json"
+            victim = root / "unrelated"
+            victim.write_text("keep\n", encoding="utf-8")
+            victim.chmod(0o644)
+            fsync = os.fsync
+
+            def swap_after_fsync(descriptor: int) -> None:
+                fsync(descriptor)
+                stage = next(path for path in root.iterdir() if path not in (victim, receipt))
+                stage.rename(root / "original-stage")
+                stage.symlink_to(victim)
+
+            with mock.patch.object(os, "fsync", side_effect=swap_after_fsync):
+                with self.assertRaises((azhou_runtime_state.StateError, OSError)):
+                    azhou_runtime_state._write_receipt(receipt, {"test": True})
+            self.assertEqual(0o644, stat.S_IMODE(victim.stat().st_mode))
+            self.assertEqual("keep\n", victim.read_text(encoding="utf-8"))
+            self.assertFalse(receipt.exists() or receipt.is_symlink())
+
+    def test_migration_receipt_does_not_overwrite_an_entry_created_during_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            receipt = Path(directory) / ".migration-receipt.json"
+            fsync = os.fsync
+
+            def occupy_after_fsync(descriptor: int) -> None:
+                fsync(descriptor)
+                receipt.write_text("other process\n", encoding="utf-8")
+
+            with mock.patch.object(os, "fsync", side_effect=occupy_after_fsync):
+                with self.assertRaises((azhou_runtime_state.StateError, OSError)):
+                    azhou_runtime_state._write_receipt(receipt, {"test": True})
+            self.assertEqual("other process\n", receipt.read_text(encoding="utf-8"))
+
+    def test_migration_preserves_the_staging_directory_when_another_receipt_appears(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("original\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="super-repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            fsync = os.fsync
+            contested = []
+
+            def occupy_after_fsync(descriptor: int) -> None:
+                fsync(descriptor)
+                stage = next((root / ".azhou").glob(".super-repo-pedant-migration-*"))
+                receipt = stage / azhou_runtime_state.MIGRATION_RECEIPT
+                receipt.write_text("other process\n", encoding="utf-8")
+                contested.append(receipt)
+
+            with mock.patch.object(os, "fsync", side_effect=occupy_after_fsync):
+                with self.assertRaises(azhou_runtime_state.StateError):
+                    azhou_runtime_state.apply_directory_migration(plan)
+            self.assertEqual("other process\n", contested[0].read_text(encoding="utf-8"))
+            self.assertEqual("original\n", (contested[0].parent / "inventory.json").read_text(encoding="utf-8"))
+            self.assertFalse(Path(plan["target"]).exists())
+            self.assertTrue(source.is_dir())
+
     def test_apply_rejects_changed_plan_and_cleans_interrupted_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
