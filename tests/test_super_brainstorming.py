@@ -47,7 +47,7 @@ VERBATIM_FILES = (
 DELTA_FILE_SHA256 = {
     "SKILL.md": "0b04e7aa0d6783ba81b655571d2059f014db5e4ea87065217ac6944f078bced0",
     "visual-companion.md": "0d00eeb35af93d8d822f2cde5088992ca442f1df87fcb6080f31142c66ff461c",
-    "scripts/server.cjs": "3a3452c0e6cf6671e8ad5472832668a35786fb3e932bd3f087bd1ca7fe04d832",
+    "scripts/server.cjs": "06906cfa7b3ccb68fb1be76ee237a12bd8854b3d8c43ffe2c646198cb9f0d21a",
     "scripts/frame-template.html": "e75dcce1c6e0c68f3554573d34e236ba787eb1f5f0f109f6dca034d0dfa66601",
 }
 

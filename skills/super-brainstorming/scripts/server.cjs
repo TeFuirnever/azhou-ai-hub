@@ -1,3 +1,8 @@
+if (require.main === module && process.argv.slice(2).some(arg => arg === '-h' || arg === '--help')) {
+  console.log('Usage: node server.cjs [--help] (configure with BRAINSTORM_* environment variables)');
+  process.exit(0);
+}
+
 const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');

@@ -41,6 +41,8 @@ pstack 是独立的上游维护对象，不属于 Hub Skill 升级、增强或�
 | `references/brand-layer.md` | 有交互式多阶段流程 | 固定品牌锚点、状态映射、收据与 Unicode 降级 |
 | `references/history-evolution.md` | 从历史运行持续改进 | 定义采集、隐私、失败分类和 promotion gate |
 
+上述 `--help` 约定适用于 Hub 自维护的命令入口。豁免范围包括：逐字节锁定的上游辅助脚本 `skills/super-brainstorming/scripts/start-server.sh`、`skills/super-brainstorming/scripts/stop-server.sh`；开发构建和内部辅助脚本 `skills/super-archify/scripts/delivery-update-child.mjs`、`skills/super-archify/scripts/generate-brand-marks.mjs`、`skills/super-archify/scripts/generate-validators.mjs`、`skills/super-archify/scripts/check-update.mjs`；源码参考脚本 `skills/super-rederive/scripts/structure.py` 和 `skills/super-archify/scripts/render-examples.mjs`；纯库模块 `skills/super-archify/scripts/update-contract.mjs`、`skills/super-brainstorming/scripts/helper.js`、`skills/super-rederive/scripts/azhou_runtime_state.py`、`skills/super-repo-pedant/scripts/azhou_runtime_state.py`、`skills/super-repo-pedant/scripts/promotion_binding.py`、`skills/super-session-insights/scripts/reflection_windows_publish.py`；以及上游组件 `skills/super-diagram-design/`、`skills/super-archify/modules/`、`skills/super-archify/pr/`、`skills/super-archify/story/` 和 `skills/super-archify/renderers/shared/svg-bake.mjs`。
+
 开发期 prompts、expected outputs、fixtures、judge records、真实运行聚合和 benchmark runner 统一放在仓库级 `benchmarks/<skill>/`。运行时包不包含 `benchmarks/`、`agents/openai.yaml` 或其他模型专用身份；Codex、Claude、zcode 和其他 harness 共享同一个 neutral core。
 
 Hub checkout 不保留项目级 Skill。对外分发的 Agent Rules Books 位于 `packages/agent-rules-books/skills/`，独立于 `skills/` 下的 canonical 清单。每套规则随安装保留上游许可。

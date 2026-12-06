@@ -127,8 +127,9 @@ def validate_protocol(data: Any) -> list[str]:
             continue
         if stage == "start":
             expected = f"🦊 阿舟 · Super Repo Pedant 启动（mode={mode}, scope={scope}）"
-            if message != expected:
-                errors.append(f"{label}.message: expected exact start anchor {expected}")
+            unresolved = f"🦊 阿舟 · Super Repo Pedant 启动（mode={mode}, scope=unresolved）"
+            if message not in (expected, unresolved):
+                errors.append(f"{label}.message: expected exact start anchor {expected} or {unresolved}")
         elif stage == "verify_success":
             success_events.append((index, event))
         else:
@@ -158,6 +159,8 @@ def validate_protocol(data: Any) -> list[str]:
             errors.append(f"events.verify_failure: unknown check {check_id}")
 
     if result == "passed":
+        if scope.strip().lower() == "unresolved":
+            errors.append("scope: passed result requires a resolved scope")
         failed = [check_id for check_id, status in check_status.items() if status == "failed"]
         if failed:
             errors.append(f"result: passed cannot contain failed checks: {', '.join(failed)}")

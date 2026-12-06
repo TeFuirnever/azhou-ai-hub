@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,6 +66,66 @@ class InventoryKnowledgeTest(unittest.TestCase):
             self.assertIn(global_rule, paths)
             self.assertNotIn(first / "node_modules" / "ignored.md", paths)
             self.assertEqual(2, len(inventory["projects"]))
+
+    def test_host_instruction_files_are_classified_as_project_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self.make_project(Path(directory))
+            for relative in (".claude/CLAUDE.md", "CLAUDE.local.md", ".github/copilot-instructions.md"):
+                path = project / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# Rule\n", encoding="utf-8")
+            inventory = MODULE.build_inventory([project], [], [])
+            records = {Path(record["path"]).relative_to(project).as_posix(): record for record in inventory["files"]}
+            for relative in (".claude/CLAUDE.md", "CLAUDE.local.md", ".github/copilot-instructions.md"):
+                self.assertEqual("agent_rule", records[relative]["surface"], relative)
+
+    def test_ephemeral_snapshot_leaves_project_git_status_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            project = self.make_project(base)
+            temporary = base / "outside"
+            temporary.mkdir()
+            subprocess.run(["git", "init", "-q", str(project)], check=True, capture_output=True)
+            def status():
+                return subprocess.run(["git", "status", "--porcelain"], cwd=project, check=True,
+                                      capture_output=True, text=True, encoding="utf-8").stdout
+            before = status()
+            result = subprocess.run([sys.executable, str(SCRIPT), "snapshot", "--project", str(project), "--ephemeral"],
+                                    cwd=project,
+                                    env={**os.environ, "TMPDIR": str(temporary), "TEMP": str(temporary), "TMP": str(temporary)},
+                                    capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(0, result.returncode, result.stderr)
+            output = Path(json.loads(result.stdout)["output"])
+            self.assertTrue(output.is_file())
+            self.assertTrue(output.resolve().is_relative_to(temporary.resolve()))
+            self.assertEqual(before, status())
+            self.assertFalse((project / ".azhou").exists())
+
+    def test_incremental_snapshot_preserves_baseline_and_marks_new_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            project = self.make_project(base).resolve()
+            previous = self.complete(MODULE.build_inventory([project], [], []))
+            original = next(record for record in previous["files"] if record["path"] == str(project / "AGENTS.md"))
+            original["classification"] = "verified"
+            original["reason"] = "reviewed against current rules"
+            original_lines = original["pre_lines"]
+            prior = base / "prior.json"
+            output = base / "updated.json"
+            prior.write_text(json.dumps(previous), encoding="utf-8")
+            (project / "AGENTS.md").write_text("# Rule\nnew line\n", encoding="utf-8")
+            added = project / "docs" / "new.md"
+            added.write_text("# New\n", encoding="utf-8")
+            result = MODULE.main(["snapshot", "--project", str(project), "--merge-existing", str(prior), "--output", str(output)])
+            self.assertEqual(0, result)
+            updated = json.loads(output.read_text(encoding="utf-8"))
+            records = {record["path"]: record for record in updated["files"]}
+            self.assertEqual(original_lines, records[str(project / "AGENTS.md")]["pre_lines"])
+            self.assertEqual("verified", records[str(project / "AGENTS.md")]["classification"])
+            self.assertEqual("reviewed against current rules", records[str(project / "AGENTS.md")]["reason"])
+            self.assertEqual(0, records[str(added)]["pre_lines"])
+            self.assertEqual("unclassified", records[str(added)]["classification"])
+            self.assertEqual(previous["checks"], updated["checks"])
 
     def test_complete_inventory_passes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
