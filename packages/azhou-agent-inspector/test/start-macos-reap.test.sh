@@ -4,7 +4,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OVERLAY="$(cd "$HERE/../plugins/zcode/dashboard/overlay" && pwd)"
 PORT="17873"
 PROBE="http://127.0.0.1:${PORT}/api/live"
-WORK="$(mktemp -d "${TMPDIR%/}/start-macos-reap-test.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR%/}/start-macos-reap-test.XXXXXX")" || { echo "FAIL: mktemp -d could not create the test directory" >&2; exit 1; }
 INSTALL="$WORK/plugins/zcode/dashboard/overlay"
 PANEL_BIN="$INSTALL/build/OverlayPanel.app/Contents/MacOS/OverlayPanel"
 START="$INSTALL/start-macos.sh"
@@ -278,23 +278,66 @@ fresh_run_dir
 launch owner || exit 1
 OWNER="$LP"
 svc="$(server_pid)"
-( while curl -fsS --max-time 2 "$PROBE" >/dev/null 2>&1; do sleep 1; done ) &
-poller=$!
 mkdir "$RUN/lifecycle.lock"
-printf '%s\n' "$poller" > "$RUN/lifecycle.lock/pid"
+printf '%s\n' "$$" > "$RUN/lifecycle.lock/pid"
 started="$(date +%s)"
 kill -TERM "$OWNER" 2>/dev/null
 wait "$OWNER" 2>/dev/null
 elapsed=$(( $(date +%s) - started ))
-kill "$poller" 2>/dev/null
-wait "$poller" 2>/dev/null
 expect "lock held: the exiting launcher waits out the bounded lock budget" test "$elapsed" -ge 25
 expect "lock held: the service is kept" alive "$svc"
 expect "lock held: the kept service keeps its ownership record" test -e "$RUN/server.pid"
 expect "lock held: the report says this launcher does not stop the service" grep -q "协调锁,本次不停止悬浮窗服务" "$WORK/owner.err"
 expect "lock held: the report says how the service ends instead" grep -q "自行退出" "$WORK/owner.err"
-expect "lock held: the other launcher's lock is left alone" test "$(cat "$RUN/lifecycle.lock/pid")" = "$poller"
+expect "lock held: the other launcher's lock is left alone" test "$(cat "$RUN/lifecycle.lock/pid")" = "$$"
 expect "lock held: the kept service is not reported as stopped" test "$(grep -c "已停止" "$WORK/owner.out")" -eq 0
+
+for variant in "dead holder" "stale empty pid"; do
+    fresh_run_dir
+    mkdir "$RUN/lifecycle.lock"
+    if [ "$variant" = "dead holder" ]; then
+        sh -c 'exit 0' & dead=$!
+        wait "$dead"
+        printf '%s\n' "$dead" > "$RUN/lifecycle.lock/pid"
+    else
+        touch -t "$(date -v-60S +%Y%m%d%H%M.%S)" "$RUN/lifecycle.lock"
+    fi
+    started="$(date +%s)"
+    launch owner || exit 1
+    expect "stale lock, $variant: the launcher does not wait out the lock budget" test $(( $(date +%s) - started )) -lt 10
+    expect "stale lock, $variant: the stale lock is gone once the panel is up" test ! -e "$RUN/lifecycle.lock"
+    kill -TERM "$LP" 2>/dev/null
+    wait "$LP" 2>/dev/null
+done
+
+fresh_run_dir
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+kill -TERM "$PANEL_PID" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+expect "panel exit: the launcher leaves by its own status 0" test "$?" -eq 0
+expect "panel exit: the last overlay's exit stops the service" gone "$svc"
+expect "panel exit: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+expect "panel exit: the stop is reported" grep -q "已停止悬浮窗服务" "$WORK/owner.out"
+expect "panel exit: no launcher stays registered" test -z "$(ls "$RUN/launchers")"
+expect "panel exit: the exiting launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
+
+fresh_run_dir
+( cd "$WORK" && exec env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" bash "$START" ) >"$WORK/early.out" 2>"$WORK/early.err" &
+EARLY=$!
+for _ in $(seq 1 200); do
+    [ -e "$RUN/server.pid" ] && break
+    sleep 0.02
+done
+kill -HUP "$EARLY" 2>/dev/null
+sleep 0.01
+kill -HUP "$EARLY" 2>/dev/null
+wait "$EARLY" 2>/dev/null
+expect "startup hangup: the hung-up launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
+expect "startup hangup: the hung-up launcher unregisters itself" test -z "$(ls "$RUN/launchers")"
+expect "startup hangup: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+expect "startup hangup: the service it started is stopped" port_free
 
 fresh_run_dir
 launch owner || exit 1
@@ -309,6 +352,8 @@ wait_for "dead terminal: the killed owner's panel is closed" 10 gone "$opanel" |
     env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" bash "$START" )
 JOINER="$(cat "$WORK/joiner.pid")"
 expect "dead terminal: the launcher reached its panel before the terminal died" grep -q "启动悬浮面板" "$WORK/joiner.out"
+kill -TERM "$JOINER" 2>/dev/null
+sleep 0.01
 kill -TERM "$JOINER" 2>/dev/null
 wait_for "dead terminal: the launcher exits" 10 gone "$JOINER"
 expect "dead terminal: the last exit still stops the service" gone "$svc"

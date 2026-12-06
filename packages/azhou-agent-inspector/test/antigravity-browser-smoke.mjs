@@ -108,6 +108,10 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     return bound.header === expired.header && bound.state === expired.state &&
       expired.summary - bound.summary === expired.feedback - bound.feedback;
   }
+  function at256(measure) {
+    bindable.width = '256';
+    try { return measure(); } finally { bindable.width = '320'; }
+  }
   async function run() {
     const element = selector => frame.contentDocument?.querySelector(selector);
     const bindElement = selector => bindable.contentDocument?.querySelector(selector);
@@ -174,6 +178,7 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     bindElement('#refresh').click();
     await wait(() => bindElement('[data-metric=durationMs]')?.textContent === '1.5 秒', 'bindable refresh completed timing');
     const bindBoundZh = layout(bindable.contentDocument);
+    const narrowBoundZh = at256(() => layout(bindable.contentDocument));
     const bindBoundEn = await inEnglish(bindable, () => layout(bindable.contentDocument));
     bindRespond = 'expired';
     bindElement('#refresh').focus();
@@ -187,8 +192,12 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
       throw Error('expired refresh cleared the bindable timing');
     }
     const bindExpiredZh = layout(bindable.contentDocument);
+    const narrowExpiredZh = at256(() => layout(bindable.contentDocument));
     if (!keptInPlace(bindBoundZh, bindExpiredZh)) {
       throw Error('expiry moved the retained metrics: ' + JSON.stringify({bindBoundZh, bindExpiredZh}));
+    }
+    if (!keptInPlace(narrowBoundZh, narrowExpiredZh)) {
+      throw Error('expiry at 256px moved the retained metrics: ' + JSON.stringify({narrowBoundZh, narrowExpiredZh}));
     }
     const bindAction = bindElement('#bind-session');
     if (bindAction.hidden || bindAction.disabled || bindAction.textContent !== '重新绑定' ||

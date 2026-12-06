@@ -167,13 +167,11 @@ owner_server() {
     record="$(first_line "$OWNER_FILE")"
     case "$record" in
         *" "*) rest="${record#* }" ;;
-        *) printf '%s\n' "$SERVER_JS"; return 0 ;;
+        *) return 0 ;;
     esac
     rest="${rest#* }"
     case "$rest" in
         azhou-overlay-instance-*\ *) printf '%s\n' "${rest#* }" ;;
-        azhou-overlay-instance-*) return 0 ;;
-        *) printf '%s\n' "$rest" ;;
     esac
 }
 
@@ -244,6 +242,7 @@ other_overlay_users() {
 
 release_server() {
     trap - EXIT
+    trap '' HUP INT TERM
     set +e
     local server_pid="" dir
     if [ -n "$JOINED" ] && { holds_lock "$LIFECYCLE_LOCK" || take_lock "$LIFECYCLE_LOCK"; }; then
@@ -305,6 +304,7 @@ wait_for_server() {
 }
 
 stop_panel_then_exit() {
+    trap '' HUP INT TERM
     kill -TERM "$PANEL_PID" 2>/dev/null || true
     exit "$1"
 }
