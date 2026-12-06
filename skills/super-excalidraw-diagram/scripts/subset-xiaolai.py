@@ -8,10 +8,10 @@ covering subset files with fontTools, and emits one small woff2 (typically tens 
 KB). Feed the result to export-official-svg.py via --subset (or drop it as
 xiaolai-subset.woff2 next to the scenes — that path is the default there).
 
-Needs fontTools + brotli (no install into the skill env required):
+Uses fontTools + brotli from the locked skill environment:
 
     cd "$SKILL_DIR/references"
-    uv run --with fonttools --with brotli python ../scripts/subset-xiaolai.py \\
+    uv run python ../scripts/subset-xiaolai.py \\
         <scene.excalidraw | dir> [...] [-o xiaolai-subset.woff2] [--extra "，·→"]
 
 Exit 0 with a coverage report on success; exit 1 if any CJK char is missing.
@@ -63,7 +63,7 @@ def main() -> int:
         from fontTools.merge import Merger
         from fontTools.ttLib import TTFont
     except ImportError:
-        sys.exit("fontTools missing. Run via: uv run --with fonttools --with brotli python subset-xiaolai.py ...")
+        sys.exit("fontTools missing. From references, run uv sync --locked and then uv run python ../scripts/subset-xiaolai.py ...")
 
     covering = set()
     for f in sorted(FONTDIR.glob("*.woff2")):

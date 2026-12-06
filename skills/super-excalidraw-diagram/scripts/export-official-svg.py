@@ -27,7 +27,7 @@ Usage (needs the skill's uv env with playwright + chromium):
     uv run python ../scripts/export-official-svg.py <in.excalidraw> <out.svg> \
         [--subset xiaolai-subset.woff2] [--no-cjk] [--png audit.png] [--deliver]
 
-Build the subset with subset-xiaolai.py first when scenes contain CJK. With
+For CJK scenes without a supplied subset, this script builds one automatically. With
 --deliver, the target is replaced atomically only after the scene-style and
 artifact-font checks pass, and <out.svg>.receipt.json records SHA-256 + bytes
 for scene and artifact (visual_review stays "pending" — receipts never claim
@@ -37,11 +37,14 @@ visual review).
 from __future__ import annotations
 
 import base64
+from contextlib import ExitStack
 import functools
 import http.server
 import json
 import os
 import sys
+import subprocess
+import tempfile
 import threading
 from pathlib import Path
 
@@ -124,7 +127,7 @@ def _sha256(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def deliver(src: Path, dst: Path, subset: Path | None) -> None:
+def deliver(src: Path, dst: Path, subset: Path | None, png_dst: Path | None = None) -> None:
     """Atomic verified delivery: render a private candidate, run the artifact
     checks, replace the target only if every check passes, and write a
     deterministic SHA-256 receipt. Failure preserves the previous artifact
@@ -132,53 +135,59 @@ def deliver(src: Path, dst: Path, subset: Path | None) -> None:
     includes visual review (visual_review stays "pending" until a human/agent
     inspects; use visual-check.py to collect that evidence)."""
     import importlib.util
-
-    sys.path.insert(0, str(Path(__file__).parent))
+    receipt_path = dst.with_name(dst.name + ".receipt.json")
+    paths = [src, dst, receipt_path, *([png_dst] if png_dst is not None else []), *([subset] if subset is not None else [])]
+    for index, path in enumerate(paths):
+        for other in paths[:index]:
+            same = path.resolve() == other.resolve()
+            if not same and path.exists() and other.exists():
+                same = os.path.samefile(path, other)
+            if same:
+                raise ValueError(f"input and output paths must be distinct: {path} and {other}")
     spec = importlib.util.spec_from_file_location(
         "handdrawn_gate", Path(__file__).parent / "check-handdrawn-style.py"
     )
     gate = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gate)
-
-    candidate = dst.with_name(dst.stem + ".candidate" + dst.suffix)
-    export(src, candidate, None, subset)
-
-    scene_issues, has_cjk, has_text = gate.check_scene(src)
-    checks = [{"name": "scene-style", "pass": not scene_issues, "detail": scene_issues[:5]}]
-    svg_issues = gate.check_svg(candidate, has_cjk, need_virgil=has_text)
-    checks.append({"name": "artifact-fonts", "pass": not svg_issues, "detail": svg_issues})
-
-    scene_stat = {"sha256": _sha256(src), "bytes": src.stat().st_size}
-    receipt_path = dst.with_name(dst.name + ".receipt.json")
-
-    if any(not c["pass"] for c in checks):
-        candidate.unlink(missing_ok=True)
+    with ExitStack() as stack:
+        staging = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".excalidraw-", dir=dst.parent)))
+        candidate = staging / "candidate.svg"
+        png_candidate = None
+        if png_dst is not None:
+            png_staging = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".excalidraw-", dir=png_dst.parent)))
+            png_candidate = png_staging / "candidate.png"
+        export(src, candidate, png_candidate, subset)
+        scene_issues, has_cjk, has_text = gate.check_scene(src)
+        checks = [{"name": "scene-style", "pass": not scene_issues, "detail": scene_issues[:5]}]
+        svg_issues = gate.check_svg(candidate, has_cjk, need_virgil=has_text)
+        checks.append({"name": "artifact-fonts", "pass": not svg_issues, "detail": svg_issues})
+        scene_stat = {"sha256": _sha256(src), "bytes": src.stat().st_size}
+        if any(not c["pass"] for c in checks):
+            receipt = {
+                "schema": 1, "status": "failed", "scene": scene_stat,
+                "checks": checks, "visual_review": "not_run",
+            }
+            receipt_path.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            print(f"DELIVER FAILED — previous artifact preserved: {dst}", file=sys.stderr)
+            for check in checks:
+                if not check["pass"]:
+                    print(f"  {check['name']}: {check['detail']}", file=sys.stderr)
+            print(f"  receipt: {receipt_path}", file=sys.stderr)
+            sys.exit(1)
+        artifact_stat = {"sha256": _sha256(candidate), "bytes": candidate.stat().st_size}
+        if png_candidate is not None:
+            os.replace(png_candidate, png_dst)
+        os.replace(candidate, dst)
         receipt = {
-            "schema": 1, "status": "failed", "scene": scene_stat,
-            "checks": checks, "visual_review": "not_run",
+            "schema": 1, "status": "delivered", "scene": scene_stat,
+            "artifact": artifact_stat, "checks": checks, "visual_review": "pending",
         }
         receipt_path.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-        print(f"DELIVER FAILED — previous artifact preserved: {dst}", file=sys.stderr)
-        for c in checks:
-            if not c["pass"]:
-                print(f"  {c['name']}: {c['detail']}", file=sys.stderr)
-        print(f"  receipt: {receipt_path}", file=sys.stderr)
-        sys.exit(1)
-
-    artifact_stat = {"sha256": _sha256(candidate), "bytes": candidate.stat().st_size}
-    os.replace(candidate, dst)
-    receipt = {
-        "schema": 1, "status": "delivered",
-        "scene": scene_stat, "artifact": artifact_stat,
-        "checks": checks, "visual_review": "pending",
-    }
-    receipt_path.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(f"DELIVERED {dst}")
     print(f"  scene    sha256={scene_stat['sha256']} bytes={scene_stat['bytes']}")
     print(f"  artifact sha256={artifact_stat['sha256']} bytes={artifact_stat['bytes']}")
     print(f"  receipt  {receipt_path}")
     print("  visual_review: pending — the deterministic receipt never includes visual review")
-
 
 def main() -> None:
     import argparse
@@ -200,10 +209,21 @@ def main() -> None:
         subset = default if default.exists() else None
     if subset is not None and not subset.exists():
         sys.exit(f"subset not found: {subset} — build one with subset-xiaolai.py or drop it as xiaolai-subset.woff2 next to the scene")
-    if args.deliver:
-        deliver(args.src, args.dst, subset)
-    else:
-        export(args.src, args.dst, args.png, subset)
+    data = json.loads(args.src.read_text(encoding="utf-8"))
+    has_cjk = any(
+        el.get("type") == "text" and not el.get("isDeleted")
+        and any(ord(ch) > 0x2E00 for ch in el.get("text", ""))
+        for el in data.get("elements", [])
+    )
+    with tempfile.TemporaryDirectory(prefix="excalidraw-font-") as directory:
+        if subset is None and not args.no_cjk and has_cjk:
+            subset = Path(directory) / "xiaolai-subset.woff2"
+            subprocess.run([sys.executable, str(Path(__file__).parent / "subset-xiaolai.py"),
+                            str(args.src), "-o", str(subset)], check=True)
+        if args.deliver:
+            deliver(args.src, args.dst, subset, png_dst=args.png)
+        else:
+            export(args.src, args.dst, args.png, subset)
 
 
 if __name__ == "__main__":

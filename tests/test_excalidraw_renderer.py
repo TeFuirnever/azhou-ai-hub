@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +19,86 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
+class OfficialDeliveryTest(unittest.TestCase):
+    def setUp(self) -> None:
+        script = ROOT / "skills" / "super-excalidraw-diagram" / "scripts" / "export-official-svg.py"
+        spec = importlib.util.spec_from_file_location("official_svg_export", script)
+        assert spec and spec.loader
+        self.exporter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.exporter)
+
+    def test_delivery_preserves_existing_files_on_failure_and_passes_png(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src, dst, png = root / "scene.excalidraw", root / "out.svg", root / "out.png"
+            unrelated = root / "out.candidate.svg"
+            src.write_text(json.dumps({"elements": [{"id": "box", "type": "rectangle", "roughness": 0}]}))
+            dst.write_text("old svg")
+            png.write_text("old png")
+            unrelated.write_text("unrelated")
+            def render(_src, svg, image, _subset):
+                svg.write_text("<svg/>")
+                self.assertIsNotNone(image)
+                image.write_text("new png")
+            with mock.patch.object(self.exporter, "export", side_effect=render):
+                with self.assertRaises(SystemExit):
+                    self.exporter.deliver(src, dst, None, png_dst=png)
+                self.assertEqual("old svg", dst.read_text())
+                self.assertEqual("old png", png.read_text())
+                self.assertEqual("unrelated", unrelated.read_text())
+                src.write_text(json.dumps({"elements": [{"id": "box", "type": "rectangle", "roughness": 1}]}))
+                self.exporter.deliver(src, dst, None, png_dst=png)
+            self.assertEqual("<svg/>", dst.read_text())
+            self.assertEqual("new png", png.read_text())
+            self.assertEqual("unrelated", unrelated.read_text())
+
+    def test_delivery_rejects_aliases_before_rendering(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            src = Path(directory) / "scene.excalidraw"
+            src.write_text('{"elements": []}')
+            alias = Path(directory) / "alias.svg"
+            alias.symlink_to(src)
+            with mock.patch.object(self.exporter, "export") as render:
+                with self.assertRaises((ValueError, SystemExit)):
+                    self.exporter.deliver(src, alias, None)
+                render.assert_not_called()
+            self.assertEqual('{"elements": []}', src.read_text())
+
+class SceneHygieneTest(unittest.TestCase):
+    def test_documented_arrowheads_and_json_output_for_multiple_scenes(self) -> None:
+        skill = ROOT / "skills" / "super-excalidraw-diagram"
+        reference = (skill / "references" / "element-types.md").read_text(encoding="utf-8")
+        documented = reference.split("Arrowheads (official enum):", 1)[1].split("Arrow constants:", 1)[0]
+        arrowheads = re.findall(r"`([^`]+)`", documented)
+        self.assertEqual(18, len(arrowheads))
+        elements = [
+            {"id": f"arrow-{i}", "seed": i + 1, "type": "arrow", "points": [[0, 0], [10, 10]],
+             "startArrowhead": arrowhead, "endArrowhead": arrowhead}
+            for i, arrowhead in enumerate([None, *arrowheads])
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            scene = Path(directory) / "arrows.excalidraw"
+            empty = Path(directory) / "empty.excalidraw"
+            scene.write_text(json.dumps({"elements": elements}), encoding="utf-8")
+            empty.write_text(json.dumps({"elements": []}), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(skill / "scripts" / "check-scene-hygiene.py"), str(scene), str(empty), "--json"],
+                text=True, encoding="utf-8", capture_output=True, check=False,
+            )
+            self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+            report = json.loads(result.stdout)
+            self.assertEqual(0, report["total"])
+            self.assertEqual([[], []], [item["diagnostics"] for item in report["scenes"]])
+            elements[0]["endArrowhead"] = "invalid-arrowhead"
+            scene.write_text(json.dumps({"elements": elements}), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(skill / "scripts" / "check-scene-hygiene.py"), str(scene), "--json"],
+                text=True, encoding="utf-8", capture_output=True, check=False,
+            )
+            self.assertEqual(1, result.returncode)
+            report = json.loads(result.stdout)
+            self.assertEqual(1, report["total"])
+            self.assertEqual("H-ARROWHEAD", report["scenes"][0]["diagnostics"][0]["code"])
 class ExcalidrawRendererTest(unittest.TestCase):
     def test_scene_extent_includes_relative_arrow_points(self) -> None:
         extent = MODULE.scene_extent(

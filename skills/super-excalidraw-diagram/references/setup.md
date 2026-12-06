@@ -28,7 +28,7 @@ Rendering is offline after dependency installation. Interactive MCP preview is o
 | Official fonts | `references/fonts/` | none; vendored |
 | Official component libraries | `references/libraries/` | none; vendored |
 | Core Python gates | Python standard library | none |
-| Xiaolai subsetter | fonttools and brotli | ephemeral `uv run --with ...` |
+| Xiaolai subsetter | fonttools and brotli | locked `uv` environment |
 
 ## Inspect before installing
 
@@ -109,7 +109,7 @@ The last command prints usage and exits `1`; that is the expected no-input smoke
 | `scripts/mermaid-to-excalidraw.py` | uv environment + Chromium |
 | `scripts/svg-to-excalidraw.py` | uv environment + Chromium |
 | `scripts/render-svg.mjs` | npm dependencies installed in `scripts/` |
-| `scripts/subset-xiaolai.py` | `uv run --with fonttools --with brotli python ...` |
+| `scripts/subset-xiaolai.py` | `uv run python ...` (fonttools and brotli are locked) |
 | `scripts/excalidraw_lib.py` | standard library; vendored libraries by default |
 
 ## When the sandbox blocks the browser
