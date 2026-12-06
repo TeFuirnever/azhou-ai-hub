@@ -19,7 +19,7 @@ In protocol mode as defined in `SKILL.md`, emit once per state transition with t
 ```
 
 - `mode=start`：读者首次启用（`/super-i-have-adhd`、`/i-have-adhd`、拆步、或 "adhd mode"）。
-- `mode=resume`：用户明确恢复先前使用的模式。一般后续消息沿用当前状态。
+- `mode=resume`：收据用它表示模式继续生效。启动事件只在用户明确恢复先前使用的模式时使用此值。
 - `mode=stop`：读者要求关闭分步模式。用终止事件确认，然后回到默认风格。
 
 The `（k=v, k=v）` field grouping and ` — ` narrative dash are part of the protocol and must be followed by a verifiable fact or an explicit action; fixed prefixes are never replaced with near synonyms.

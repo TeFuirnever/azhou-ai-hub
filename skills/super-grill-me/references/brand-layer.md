@@ -12,7 +12,7 @@ Keep brand in status output, never in file paths, commands, schema keys, or raw 
 
 ## Start
 
-Emit once when the interview opens or when it resumes after an explicit pause. An answer to a question in an active interview leads directly into that round’s next question set or the confirmation question:
+Emit once when the interview opens or when an active interview resumes after the reader explicitly paused it or it hit a hold. An answer to a question in an active interview leads directly into that round’s next question set or the confirmation question:
 
 ```text
 🦊 阿舟 · Grill Me 启动（mode=<start|resume>, scope=<plan-or-decision>）

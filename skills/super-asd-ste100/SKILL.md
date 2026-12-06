@@ -22,7 +22,7 @@ The default response is the paste-ready rewrite. Use the following protocol only
 🦊 阿舟 · ASD-STE100 启动（mode=<strict|flavored>, scope=<text-or-files>）
 ```
 
-Use `✅ 验证通过` only after the rewritten text is delivered and the deterministic lint check has actually run. Use `❌ 验证失败` when the rewrite cannot be delivered or the linter cannot run, and `🔒 阿舟暂停这一项` when required input is missing or the task depends on retaining a creative or persuasive voice. Apply the rewrite to technical procedures, safety text, and other in-scope material while preserving every condition, number, and qualifier. Emoji is display-only; keep JSON keys, schema values, digests, paths, commands, test names, and raw evidence emoji-free. A host without Unicode may remove the leading emoji while preserving the fixed text, `（k=v, k=v）` field groups, fields, and values. Raw evidence such as conversation excerpts or user paths stays out of the receipt unless the user supplied it.
+Use `✅ 验证通过` only after the rewritten text is delivered and the deterministic lint check has actually run. Use `❌ 验证失败` when the rewrite cannot be delivered or the linter cannot run, and `🔒 阿舟暂停这一项` when required input is missing or the task falls outside the boundaries below. Emoji is display-only; keep JSON keys, schema values, digests, paths, commands, test names, and raw evidence emoji-free. A host without Unicode may remove the leading emoji while preserving the fixed text, `（k=v, k=v）` field groups, fields, and values. Raw evidence such as conversation excerpts or user paths stays out of the receipt unless the user supplied it.
 
 In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<protocol-tail>` (S1). Peeling the leading `>` and paired `**` must restore the protocol line. In protocol mode, emit startup before tool calls. Emit each protocol event once across the whole turn. If the startup is already in a progress message, continue with the result and terminal event. Machine consumers receive plain protocol. If the default rewrite cannot be delivered or checked, explain the reason and one next action.
 
@@ -33,7 +33,7 @@ In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<pro
 - You are writing a prompt, system message, or tool description and want to remove ambiguity before a model ever sees it.
 - You want a **before/after** comparison showing exactly which rule was violated and how the rewrite fixes it. Ask for it — the default output is the rewritten text alone (see Output Format).
 
-This skill is not for creative or marketing copy — STE is deliberately flat and literal. Do not apply it to text where voice, nuance, or persuasion is the point.
+This skill is for rewriting supplied text. A request to review a specification, assess security, plan a migration, or validate a numerical or contractual claim stays in its requested workflow. You can rewrite supplied procedures and safety text when the user asks for a rewrite. Preserve every condition, number, and qualifier. Creative or marketing copy that depends on voice or persuasion stays in its original style. These boundaries apply in both ordinary replies and protocol output.
 
 ## Two Modes
 

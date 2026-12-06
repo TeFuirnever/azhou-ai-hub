@@ -17,7 +17,7 @@ Super i-have-adhd is an instruction-only output-shaping contract: engage it once
 
 When the reader turns the mode on without a task, confirm it in one line and include the exit phrase. In Chinese: “🦊 阿舟已开启分步模式。说「关闭分步模式」即可退出。” In English: “🦊 Azhou step-by-step mode is on. Say ‘stop adhd mode’ to exit.” If the reader starts the mode with a task, lead with the task’s next action and put the one-line confirmation after the task body, before the final state. On later turns, the task supplies the first line and the state supplies the last line.
 
-Interpret an explicit request to “关闭分步模式” as the existing “stop adhd mode” exit command. Handle an exit request before applying the mode. For a standalone exit, confirm “🦊 阿舟已关闭分步模式。” or “🦊 Azhou step-by-step mode is off.” If it includes a task, switch off the mode, acknowledge the change once, and answer that task in the default style. A repeated on or off request leaves the mode in the requested state. Reporting the mode’s state or quoting an exit phrase does not change it.
+Read an explicit exit request as a control action before deciding whether to apply the mode. Normalize “关闭分步模式” to the frozen contract’s “stop adhd mode” command before interpreting the task. For a standalone exit, confirm “🦊 阿舟已关闭分步模式。” or “🦊 Azhou step-by-step mode is off.” If it includes a task, switch off the mode, acknowledge the change once, and answer that task in the default style. A repeated on or off request leaves the mode in the requested state. Reporting the mode’s state or quoting an exit phrase does not change it.
 
 If the user asks for protocol or a receipt, or the entry point identifies a headless, CI, or machine consumer, use the existing protocol event at each explicit state change:
 
@@ -33,8 +33,7 @@ Use `✅ 验证通过` only after the named checks actually ran. Use `❌ 验证
 
 $ARGUMENTS
 
-If the request above is non-empty, the reader invoked `/super-i-have-adhd` (or the compatibility name `/i-have-adhd`) explicitly. Engage the contract and shape that request now.
-If it is empty and the reader did not request a state change, engage the contract for the ongoing conversation. An explicit exit takes priority over an empty invocation argument.
+Resolve explicit control actions from the user message and invocation arguments first. When the reader asks to stop, apply the exit even if `$ARGUMENTS` contains the exit phrase or a follow-up task. Otherwise a call to `/super-i-have-adhd` (or `/i-have-adhd`) engages the mode. Shape any supplied task immediately. An empty invocation enables the mode for the ongoing conversation.
 
 ## Output contract (frozen upstream instructions)
 
@@ -183,4 +182,4 @@ Five Azhou-maintained constraints append to the frozen contract above; a conflic
 
 ## Completion
 
-Include the stable receipt in protocol mode. Use the format defined in [brand-layer.md](references/brand-layer.md): `super-i-have-adhd.receipt.v1`. Keep `complete`, `complete_with_holds`, `hold`, and `failed` distinct; none substitutes for another. Shaping is presentation: it never upgrades unverified work into verified work. The protocol stop uses its terminal event as the confirmation. Ordinary replies use the one-line stop confirmation above.
+Include the stable receipt in protocol mode. Use the format defined in [brand-layer.md](references/brand-layer.md): `super-i-have-adhd.receipt.v1`. Use `mode=resume` in the receipt of a continued turn while the mode is already active. Keep `complete`, `complete_with_holds`, `hold`, and `failed` distinct; none substitutes for another. Shaping is presentation: it never upgrades unverified work into verified work. The protocol stop uses its terminal event as the confirmation. Ordinary replies use the one-line stop confirmation above.
