@@ -71,12 +71,18 @@ panel_child() {
     done
 }
 
+panel_present() {
+    [ -n "$(panel_child "$LP" "$(server_pid)")" ]
+}
+
 launch() {
-    ( cd "$WORK" && exec env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" bash "$START" ) >"$WORK/$1.out" 2>"$WORK/$1.err" &
+    local name="$1"
+    shift
+    ( cd "$WORK" && exec env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" "$@" bash "$START" ) >"$WORK/$name.out" 2>"$WORK/$name.err" &
     LP=$!
     PANEL_PID=""
-    wait_for "launcher $1 reports its panel" 20 grep -q "启动悬浮面板" "$WORK/$1.out" || return 1
-    wait_for "launcher $1 has a panel process" 10 test -n "$(panel_child "$LP" "$(server_pid)")" || return 1
+    wait_for "launcher $name reports its panel" 20 grep -q "启动悬浮面板" "$WORK/$name.out" || return 1
+    wait_for "launcher $name has a panel process" 10 panel_present || return 1
     PANEL_PID="$(panel_child "$LP" "$(server_pid)")"
 }
 
@@ -126,16 +132,13 @@ cat > "$INSTALL/server.mjs" <<'SERVER'
 import fs from "node:fs";
 import http from "node:http";
 
-const args = process.argv.slice(2);
-const portAt = args.indexOf("--port");
-const idleAt = args.indexOf("--idle-exit");
-const idleMs = (idleAt === -1 ? 0.1 : Number(args[idleAt + 1])) * 60 * 1000;
+const idleMs = Number(process.env.FAKE_OVERLAY_IDLE_MIN || 480) * 60 * 1000;
 let lastRequestAt = Date.now();
 const server = http.createServer((req, res) => {
   lastRequestAt = Date.now();
   res.end("ok");
 });
-server.listen(portAt === -1 ? 17873 : Number(args[portAt + 1]), "127.0.0.1", () => {
+server.listen(17873, "127.0.0.1", () => {
   console.log(`[fake-overlay-server] 已启动 pid ${process.pid}`);
 });
 setInterval(() => {
@@ -178,8 +181,6 @@ with open(out_path, "wb") as out:
 os.close(master)
 PTY
 
-expect "fixture: a fake panel command line looks like an overlay panel" grep -q "MacOS/OverlayPanel" <(printf '%s\n' "$PANEL_BIN")
-
 fresh_run_dir
 launch owner || exit 1
 OWNER="$LP"
@@ -202,7 +203,7 @@ expect "shared server: the stopped service loses its ownership record" test ! -e
 expect "shared server: the stop is reported" grep -q "已停止悬浮窗服务" "$WORK/owner.out"
 expect "shared server: no launcher stays registered" test -z "$(ls "$RUN/launchers")"
 
-for variant in birth token; do
+for variant in birth token legacy other; do
     fresh_run_dir
     launch owner || exit 1
     OWNER="$LP"
@@ -216,6 +217,8 @@ for variant in birth token; do
     case "$variant" in
         birth) printf '%s Thu_Jan_1_00:00:00_2026 %s %s\n' "$rpid" "$rtoken" "$rpath" > "$RUN/server.pid" ;;
         token) printf '%s %s azhou-overlay-instance-00000000000000000000000000000000 %s\n' "$rpid" "$rbirth" "$rpath" > "$RUN/server.pid" ;;
+        legacy) printf '%s %s\n' "$rpid" "$rpath" > "$RUN/server.pid" ;;
+        other) printf '999999 %s %s %s\n' "$rbirth" "$rtoken" "$rpath" > "$RUN/server.pid" ;;
     esac
     cp "$RUN/server.pid" "$WORK/forged"
     launch joiner || exit 1
@@ -227,27 +230,37 @@ for variant in birth token; do
     expect "forged $variant: the forged record is left untouched" cmp -s "$RUN/server.pid" "$WORK/forged"
 done
 
-fresh_run_dir
-launch owner || exit 1
-OWNER="$LP"
-svc="$(server_pid)"
-opanel="$PANEL_PID"
-kill -9 "$OWNER" 2>/dev/null
-wait "$OWNER" 2>/dev/null
-kill -TERM "$opanel" 2>/dev/null
-wait_for "orphan: the killed owner's panel is closed" 10 gone "$opanel" || exit 1
-launch joiner || exit 1
-JOINER="$LP"
-expect "orphan: a later launcher recognises the recorded service" grep -q "复用由启动器启动的服务" "$WORK/joiner.out"
-kill -TERM "$JOINER" 2>/dev/null
-wait "$JOINER" 2>/dev/null
-expect "orphan: the last exit stops the service another launcher started" gone "$svc"
-expect "orphan: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
-expect "orphan: the exiting launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
-expect "orphan: no launcher stays registered" test -z "$(ls "$RUN/launchers")"
+for variant in "panel closed" "panel open"; do
+    fresh_run_dir
+    launch owner LC_ALL=zh_CN.UTF-8 TZ=Asia/Shanghai || exit 1
+    OWNER="$LP"
+    svc="$(server_pid)"
+    opanel="$PANEL_PID"
+    kill -9 "$OWNER" 2>/dev/null
+    wait "$OWNER" 2>/dev/null
+    if [ "$variant" = "panel closed" ]; then
+        kill -TERM "$opanel" 2>/dev/null
+        wait_for "orphan, $variant: the killed owner's panel is closed" 10 gone "$opanel" || exit 1
+    fi
+    launch joiner LC_ALL=en_US.UTF-8 TZ=UTC || exit 1
+    JOINER="$LP"
+    expect "orphan, $variant: a launcher in another locale recognises the recorded service" grep -q "复用由启动器启动的服务" "$WORK/joiner.out"
+    kill -TERM "$JOINER" 2>/dev/null
+    wait "$JOINER" 2>/dev/null
+    if [ "$variant" = "panel closed" ]; then
+        expect "orphan, $variant: the last exit stops the service another launcher started" gone "$svc"
+        expect "orphan, $variant: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+        expect "orphan, $variant: no launcher stays registered" test -z "$(ls "$RUN/launchers")"
+    else
+        expect "orphan, $variant: the service is kept while an unregistered panel is still open" alive "$svc"
+        expect "orphan, $variant: the kept service is reported" grep -q "仍被其他悬浮窗使用,已保留" "$WORK/joiner.out"
+        expect "orphan, $variant: the kept service keeps its ownership record" test -e "$RUN/server.pid"
+    fi
+    expect "orphan, $variant: the exiting launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
+done
 
 fresh_run_dir
-launch owner || exit 1
+launch owner FAKE_OVERLAY_IDLE_MIN=0.1 || exit 1
 OWNER="$LP"
 svc="$(server_pid)"
 opanel="$PANEL_PID"
@@ -302,6 +315,14 @@ expect "dead terminal: the last exit still stops the service" gone "$svc"
 expect "dead terminal: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
 expect "dead terminal: the coordination lock is released" test ! -e "$RUN/lifecycle.lock"
 expect "dead terminal: the launcher unregisters itself" test ! -e "$RUN/launchers/$JOINER"
+
+fresh_run_dir
+( cd "$WORK" && AZHOU_OVERLAY_RUN_DIR="$RUN" bash "$START" > >(true); echo "$?" > "$WORK/epipe.rc" ) 2>"$WORK/epipe.err" &
+EPIPE_LAUNCHER=$!
+wait "$EPIPE_LAUNCHER" 2>/dev/null
+expect "broken pipe: the launcher does not die of SIGPIPE" test "$(cat "$WORK/epipe.rc" 2>/dev/null)" -ne 141
+expect "broken pipe: the exiting launcher unregisters itself" test -z "$(ls "$RUN/launchers")"
+expect "broken pipe: the exiting launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
 
 printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]

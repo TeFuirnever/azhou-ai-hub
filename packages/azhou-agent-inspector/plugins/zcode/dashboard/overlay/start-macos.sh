@@ -2,6 +2,10 @@
 
 set -euo pipefail
 
+trap '' PIPE
+
+echo() { /bin/echo "$@"; }
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PORT="17873"
@@ -51,29 +55,26 @@ first_line() {
 }
 
 new_instance_token() {
-    local t=""
-    if command -v uuidgen >/dev/null 2>&1; then
-        t="$(uuidgen 2>/dev/null | tr -d '-' | tr 'A-Z' 'a-z')"
+    local t
+    if ! command -v uuidgen >/dev/null 2>&1; then
+        echo "[start-macos] 错误:未找到 uuidgen,无法生成悬浮窗服务实例令牌" >&2
+        exit 1
     fi
-    [ -n "$t" ] || t="$(head -c 16 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n')"
+    t="$(uuidgen 2>/dev/null | tr -d '-' | tr 'A-Z' 'a-z')"
     printf 'azhou-overlay-instance-%s\n' "$t"
 }
 
-confirm_token_pid() {
-    local found
-    [ -n "$1" ] && [ -n "$2" ] || return 1
-    found="$(pgrep -f -- "$1" 2>/dev/null)" || return 1
-    printf '%s\n' "$found" | grep -qx -- "$2"
+ps_stable() {
+    LC_ALL=en_US.UTF-8 TZ=UTC ps "$@"
 }
 
 if ! mkdir -p "$RUN_DIR" 2>/dev/null || [ ! -w "$RUN_DIR" ]; then
-    LIFECYCLE_LOCK=""
-    BUILD_LOCK=""
+    echo "[start-macos] 错误:无法取得悬浮窗协调锁" >&2
+    exit 1
 fi
 
 take_lock() {
     local dir="$1" attempts="${2:-300}" holder="" attempt mtime
-    [ -n "$dir" ] || return 0
     for attempt in $(seq 1 "$attempts"); do
         if mkdir "$dir" 2>/dev/null; then
             if ! echo "$$" > "$dir/pid" 2>/dev/null; then
@@ -103,7 +104,6 @@ take_lock() {
 
 holds_lock() {
     local dir
-    [ -n "$1" ] || return 0
     for dir in ${HELD_LOCKS[@]+"${HELD_LOCKS[@]}"}; do
         [ "$dir" = "$1" ] && return 0
     done
@@ -112,7 +112,6 @@ holds_lock() {
 
 drop_lock() {
     local dir="$1" kept=() item
-    [ -n "$dir" ] || return 0
     if [ "$(first_line "$dir/pid")" = "$$" ]; then
         rm -rf "$dir" 2>/dev/null || true
     fi
@@ -130,7 +129,7 @@ record() {
 
 runs_overlay_server() {
     local command_line
-    command_line="$(ps -p "$1" -o command= 2>/dev/null)" || return 1
+    command_line="$(ps_stable -p "$1" -o command= 2>/dev/null)" || return 1
     case "$command_line" in
         *"${2:-$SERVER_JS}"*" --port ${PORT}"*) return 0 ;;
     esac
@@ -139,7 +138,7 @@ runs_overlay_server() {
 
 server_birth() {
     local birth
-    birth="$(ps -p "$1" -o lstart= 2>/dev/null)" || return 1
+    birth="$(ps_stable -p "$1" -o lstart= 2>/dev/null)" || return 1
     birth="$(printf '%s\n' "$birth" | tr -s ' \t' '_')"
     [ -n "$birth" ] || return 1
     printf '%s\n' "$birth"
@@ -195,7 +194,7 @@ known_process_instance() {
     [ -n "$1" ] && [ -n "$3" ] || return 1
     alive "$1" || return 1
     runs_overlay_server "$1" "${4:-}" || return 1
-    command_line="$(ps -p "$1" -o command= 2>/dev/null)" || return 1
+    command_line="$(ps_stable -p "$1" -o command= 2>/dev/null)" || return 1
     case "$command_line" in
         *"$3"*) ;;
         *) return 1 ;;
@@ -238,43 +237,38 @@ other_overlay_users() {
         fi
         rm -f "$file"
     done
-    snapshot="$(ps ax -o pid= -o command= 2>/dev/null)" || return 0
-    printf '%s\n' "$snapshot" | awk -v own="${PANEL_PID:-}" -v bin="$PANEL_BIN" \
-        '{ line = $0; sub(/^ *[0-9]+ /, "", line); if ((index(line, bin) || index(line, "/dashboard/overlay/build/OverlayPanel.app/Contents/MacOS/OverlayPanel")) && $1 != own) found = 1 } END { exit found ? 0 : 1 }'
+    snapshot="$(ps_stable ax -o pid= -o command= 2>/dev/null)" || return 0
+    printf '%s\n' "$snapshot" | awk -v own="${PANEL_PID:-}" \
+        '{ line = $0; sub(/^ *[0-9]+ /, "", line); if (index(line, "/dashboard/overlay/build/OverlayPanel.app/Contents/MacOS/OverlayPanel") && $1 != own) found = 1 } END { exit found ? 0 : 1 }'
 }
 
 release_server() {
     trap - EXIT
     set +e
-    local server_pid="" server_token="" dir
-    if [ -n "$JOINED" ] && [ -n "$LIFECYCLE_LOCK" ] && { holds_lock "$LIFECYCLE_LOCK" || take_lock "$LIFECYCLE_LOCK"; }; then
+    local server_pid="" dir
+    if [ -n "$JOINED" ] && { holds_lock "$LIFECYCLE_LOCK" || take_lock "$LIFECYCLE_LOCK"; }; then
         rm -f "${USERS_DIR}/$$" 2>/dev/null || true
+        server_pid="$(owned_server)" || server_pid=""
         if [ -n "$SERVER_PID" ] && ! alive "$SERVER_PID" && [ "$(owner_pid)" = "$SERVER_PID" ]; then
             rm -f "$OWNER_FILE" 2>/dev/null || true
+            server_pid=""
         elif [ -n "$SERVER_PID" ] && [ -n "$SERVER_TOKEN" ] \
             && known_process_instance "$SERVER_PID" "$SERVER_BIRTH" "$SERVER_TOKEN"; then
             server_pid="$SERVER_PID"
-            server_token="$SERVER_TOKEN"
-        elif server_pid="$(owned_server)"; then
-            server_token="$(owner_token)"
-        else
-            server_pid=""
         fi
         if [ -n "$server_pid" ] && other_overlay_users; then
             echo "[start-macos] 悬浮窗服务仍被其他悬浮窗使用,已保留(pid ${server_pid})" || true
         elif [ -n "$server_pid" ]; then
-            if confirm_token_pid "$server_token" "$server_pid"; then
-                kill "$server_pid" 2>/dev/null || true
-                for _ in $(seq 1 20); do
-                    alive "$server_pid" || break
-                    sleep 0.1
-                done
-            fi
+            kill "$server_pid" 2>/dev/null || true
+            for _ in $(seq 1 20); do
+                alive "$server_pid" || break
+                sleep 0.1
+            done
             if ! alive "$server_pid"; then
                 if [ -n "$PANEL_PID" ]; then
                     echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})" || true
                 else
-                    echo "[start-macos] 已停止没有就绪的悬浮窗服务(pid ${server_pid})" || true
+                    echo "[start-macos] 已停止本次未用到的悬浮窗服务(pid ${server_pid})" || true
                 fi
                 if [ "$(owner_pid)" = "$server_pid" ]; then
                     rm -f "$OWNER_FILE" 2>/dev/null || true
@@ -317,7 +311,7 @@ stop_panel_then_exit() {
 
 trap release_server EXIT
 
-if [ -z "$LIFECYCLE_LOCK" ] || ! take_lock "$LIFECYCLE_LOCK"; then
+if ! take_lock "$LIFECYCLE_LOCK"; then
     echo "[start-macos] 错误:无法取得悬浮窗协调锁" >&2
     exit 1
 fi
@@ -334,7 +328,6 @@ if [ "$(first_line "${USERS_DIR}/$$")" != "$$" ]; then
 fi
 JOINED="yes"
 
-reused=""
 if probe_server; then
     if owned_server >/dev/null; then
         echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由启动器启动的服务,最后一个悬浮窗退出时自动停止;它的启动器被强制结束时,服务长时间无访问后自行退出)"
@@ -355,13 +348,11 @@ else
         echo "[start-macos] 由启动器启动的悬浮窗服务(pid ${unresponsive})没有响应,等它恢复……"
         if wait_for_server 32; then
             echo "[start-macos] 悬浮窗服务已就绪:${PROBE_URL} (复用由启动器启动的服务,最后一个悬浮窗退出时自动停止;它的启动器被强制结束时,服务长时间无访问后自行退出)"
-            reused="yes"
         else
             echo "[start-macos] 它没有恢复;请检查服务后重试(pid ${unresponsive})" >&2
             exit 1
         fi
-    fi
-    if [ -z "$reused" ]; then
+    else
         SERVER_TOKEN="$(new_instance_token)"
         nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" --instance "$SERVER_TOKEN" >"$SERVER_LOG" 2>&1 &
         SERVER_PID=$!
