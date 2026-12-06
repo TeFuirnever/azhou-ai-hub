@@ -60,7 +60,7 @@ class SetupDocsMatchArgparse(unittest.TestCase):
     def test_every_documented_snapshot_flag_exists_in_script(self) -> None:
         documented = documented_snapshot_flags(SETUP_MD.read_text(encoding="utf-8"))
         help_text = subprocess.check_output(
-            [sys.executable, "-B", str(INVENTORY_PY), "snapshot", "--help"], text=True
+            [sys.executable, "-B", str(INVENTORY_PY), "snapshot", "--help"], encoding="utf-8"
         )
         declared = set(re.findall(r"--[a-z][a-z-]+", help_text))
         self.assertIn("--audit-parent", declared)
