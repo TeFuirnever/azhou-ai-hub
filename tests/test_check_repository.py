@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from scripts import check_repository
 from scripts.check_repository import (
     MEMORY_CREDIT_SURFACES,
     SKILL_BRAND_CONTRACTS,
@@ -917,6 +918,10 @@ class RepositoryPolicyTest(unittest.TestCase):
         text = "`[example](path with spaces.md)`\n```md\n[example](missing.md)\n```\n[real](docs/run.md)"
         self.assertEqual(["docs/run.md"], relative_markdown_targets(text))
 
+    def test_tilde_fenced_examples_are_not_local_links(self) -> None:
+        text = "~~~md\n[example](missing.md)\n~~~\n[real](docs/run.md)"
+        self.assertEqual(["docs/run.md"], relative_markdown_targets(text))
+
     def test_broken_markdown_link_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1577,6 +1582,54 @@ class SkillSetupContractTest(unittest.TestCase):
             )
             self.assertTrue(any("verification command" in error for error in check_skill_setup_contract(root)))
 
+    def test_commented_probe_is_not_a_verification_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\n\nRequires Node 20 or newer. Verify before first use.\n\n"
+                "```sh\nnpm install example # -v\n```\n", encoding="utf-8"
+            )
+            self.assertTrue(
+                any("missing a verification command" in error for error in check_skill_setup_contract(root))
+            )
+
+    def test_commented_probe_after_unknown_option_is_not_a_verification_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\n\nRequires Node 20 or newer. Verify before first use.\n\n"
+                "```sh\nnpx foo --verbose # -v\n```\n", encoding="utf-8"
+            )
+            self.assertTrue(
+                any("missing a verification command" in error for error in check_skill_setup_contract(root))
+            )
+
+    def test_argument_terminator_ends_option_parsing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\n\nRequires Node 20 or newer. Verify before first use.\n\n"
+                "```sh\nnpm install example -- -v\n```\n", encoding="utf-8"
+            )
+            self.assertTrue(
+                any("missing a verification command" in error for error in check_skill_setup_contract(root))
+            )
+
+    def test_quoted_hash_is_not_a_shell_comment(self) -> None:
+        self.assertEqual('echo "# -v"', check_repository._strip_shell_comment('echo "# -v"'))
+        self.assertEqual("x#y", check_repository._strip_shell_comment("x#y"))
+        self.assertEqual("", check_repository._strip_shell_comment("# heading"))
+        self.assertEqual(
+            ["command", "-v", "check-tool"],
+            check_repository._strip_shell_comment("command -v check-tool # probe").split(),
+        )
+
     def test_history_contract_cannot_be_replaced_with_tbd(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1608,6 +1661,7 @@ class SkillSetupContractTest(unittest.TestCase):
                 "先把观察分类为一个机制。\n"
             )
             lead_in_only = boundaries + "形成候选前必须：\n"
+            placeholder_list = boundaries + "形成候选前必须：\n\n1. 待补。\n"
             with_contract_link = (
                 boundaries
                 + "形成候选前必须：\n\n"
@@ -1620,6 +1674,7 @@ class SkillSetupContractTest(unittest.TestCase):
             )
             for content, expected_error in (
                 (lead_in_only, True),
+                (placeholder_list, True),
                 (with_contract_link, False),
                 (with_constraint_list, False),
             ):
@@ -1691,6 +1746,53 @@ class SkillSetupContractTest(unittest.TestCase):
                 any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
             )
 
+    def test_tilde_fenced_brand_link_does_not_satisfy_the_link_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            prose = text.replace(link, "the interaction layer reference", 1)
+            skill.write_text(prose + "\nLink syntax reference:\n\n~~~\n" + link + "\n~~~\n", encoding="utf-8")
+            self.assertTrue(
+                any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
+            )
+
+    def test_image_brand_link_does_not_satisfy_the_link_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            skill.write_text(
+                text.replace(link, "![Azhou interaction layer](references/brand-layer.md)", 1),
+                encoding="utf-8",
+            )
+            self.assertTrue(
+                any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
+            )
+
+    def test_unclosed_fence_hides_the_brand_link(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            prose = text.replace(link, "the interaction layer reference", 1)
+            skill.write_text(prose + "\n```\n" + link + "\n", encoding="utf-8")
+            self.assertTrue(
+                any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
+            )
+
     def test_pr_template_must_keep_experience_review_entry(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1713,6 +1815,37 @@ class SkillSetupContractTest(unittest.TestCase):
             template.write_text(original.replace(entry, "<!--\n" + entry + "\n-->", 1), encoding="utf-8")
             self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
 
+    def test_pr_template_entry_inside_tilde_fence_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(original.replace(entry, "~~~\n" + entry + "\n~~~", 1), encoding="utf-8")
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_entry_as_image_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(
+                original.replace(entry, "- ![Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核)", 1),
+                encoding="utf-8",
+            )
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
     def test_pr_template_experience_review_link_must_target_the_principles_section(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1723,6 +1856,49 @@ class SkillSetupContractTest(unittest.TestCase):
             self.assertIn(target, original)
             template.write_text(original.replace(target, "https://example.com/experience-review", 1), encoding="utf-8")
             self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_link_with_same_path_on_a_different_domain_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            target = "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核"
+            self.assertIn(target, original)
+            mirror = "https://example.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核"
+            template.write_text(original.replace(target, mirror, 1), encoding="utf-8")
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_link_over_http_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            target = "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核"
+            self.assertIn(target, original)
+            insecure = "http://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核"
+            template.write_text(original.replace(target, insecure, 1), encoding="utf-8")
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_relative_principles_link_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(
+                original.replace(entry, "- [Experience review](docs/principles.md#上线前体验复核)", 1),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                [], [error for error in check_required(root) if "Experience review entry" in error]
+            )
 
     def test_pr_template_experience_review_link_to_the_principles_section_passes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -19,7 +19,8 @@ MARKDOWN_LINK = re.compile(
     r"!?\[[^\]]*\]\((?P<target><[^>]+>|[^)\s]+)(?:\s+[\"'][^)]*)?\)"
 )
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-FENCED_CODE_BLOCK = re.compile(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$")
+FENCE_OPENING_PATTERN = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
+IMAGE_EMBED = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 INLINE_CODE_SPAN = re.compile(r"`[^`\n]*`")
 ACTION_USE = re.compile(r"^\s*-\s+uses:\s*(?P<action>[^#\s]+)", re.MULTILINE)
 SECRET_PATTERNS = (
@@ -590,8 +591,31 @@ BASELINE_HASHES = {
 }
 
 
+def strip_fenced_code_blocks(text: str) -> str:
+    kept: list[str] = []
+    closing: re.Pattern[str] | None = None
+    for line in text.split("\n"):
+        if closing is not None:
+            if closing.match(line):
+                closing = None
+            continue
+        opening = FENCE_OPENING_PATTERN.match(line)
+        if opening:
+            fence = opening.group("fence")
+            if fence[0] == "`" and "`" in opening.group("info"):
+                kept.append(line)
+                continue
+            closing = re.compile(
+                r"^ {0,3}" + re.escape(fence[0]) + "{%d,}[ \t]*$" % len(fence)
+            )
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def effective_markdown_body(text: str) -> str:
-    return INLINE_CODE_SPAN.sub("", FENCED_CODE_BLOCK.sub("", HTML_COMMENT.sub("", text)))
+    body = strip_fenced_code_blocks(HTML_COMMENT.sub("", text))
+    return INLINE_CODE_SPAN.sub("", IMAGE_EMBED.sub("", body))
 
 
 def public_files(root: Path = ROOT) -> list[Path]:
@@ -608,14 +632,28 @@ def public_files(root: Path = ROOT) -> list[Path]:
 
 
 PR_TEMPLATE_EXPERIENCE_REVIEW = re.compile(
-    r"(?im)^\s*-\s*\[experience review\]\((?P<target>[^)]+)\)"
+    r"(?im)^\s*-\s*(?<!!)\[experience review\]\((?P<target>[^)]+)\)"
 )
 EXPERIENCE_REVIEW_SECTION = "上线前体验复核"
+EXPERIENCE_REVIEW_DOC = "docs/principles.md"
+OFFICIAL_EXPERIENCE_REVIEW_URL_PATH = re.compile(
+    r"^/TeFuirnever/azhou-ai-hub/(?:blob|tree)/.+?/docs/principles\.md$"
+)
 
 
 def _targets_experience_review_section(target: str) -> bool:
     parsed = urlsplit(target.strip().strip("<>"))
-    return "docs/principles.md" in unquote(parsed.path) and unquote(parsed.fragment) == EXPERIENCE_REVIEW_SECTION
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme != "https" or parsed.netloc != "github.com":
+            return False
+        if not OFFICIAL_EXPERIENCE_REVIEW_URL_PATH.match(unquote(parsed.path)):
+            return False
+        path = EXPERIENCE_REVIEW_DOC
+    else:
+        path = unquote(parsed.path)
+        if path.startswith("./"):
+            path = path[2:]
+    return path == EXPERIENCE_REVIEW_DOC and unquote(parsed.fragment) == EXPERIENCE_REVIEW_SECTION
 
 
 def check_required(root: Path) -> list[str]:
@@ -1059,9 +1097,51 @@ SETUP_COMMAND_SPAN = re.compile(r"`([^`\n]+)`")
 SCRIPT_OPERAND = re.compile(r"""[./"'$(<>*~]""")
 
 
+def _strip_shell_comment(command: str) -> str:
+    in_single = in_double = escaped = False
+    at_word_start = True
+    for index, char in enumerate(command):
+        if escaped:
+            escaped = False
+            at_word_start = False
+            continue
+        if in_single:
+            in_single = char != "'"
+            at_word_start = False
+            continue
+        if in_double:
+            if char == '"':
+                in_double = False
+            elif char == "\\":
+                escaped = True
+            at_word_start = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if char == "'":
+            in_single = True
+            at_word_start = False
+            continue
+        if char == '"':
+            in_double = True
+            at_word_start = False
+            continue
+        if char == "#" and at_word_start:
+            return command[:index]
+        at_word_start = char in " \t"
+    return command
+
+
 def _requests_verification(arguments: list[str]) -> bool:
     subcommand_slot_open = True
+    options_terminated = False
     for token in arguments:
+        if options_terminated:
+            continue
+        if token == "--":
+            options_terminated = True
+            continue
         if token.startswith("-"):
             if token in SETUP_VERIFY_OPTIONS:
                 return True
@@ -1078,7 +1158,7 @@ def _declares_verification_command(text: str) -> bool:
     candidates = [line.strip() for line in text.splitlines()]
     candidates.extend(match.group(1) for match in SETUP_COMMAND_SPAN.finditer(text))
     for candidate in candidates:
-        tokens = candidate.split()
+        tokens = _strip_shell_comment(candidate).split()
         if not tokens:
             continue
         if tokens[0] == "command" and tokens[1:2] == ["-v"] and len(tokens) > 2:
@@ -1094,7 +1174,8 @@ HISTORY_CONTRACTS = {
     ),
     "super-excalidraw-diagram": (
         r"可比较运行至少记录", r"原始对话[^\n]+留在 Git 外", r"观察分类为一个机制",
-        r"形成候选前必须[^\n]*\n\s*1\.\s|\[[^\]]*\]\(evolution-contract\.md\)",
+        r"形成候选前必须[^\n]*\n\s*1\.\s+(?!\s*(?:待补|TBD|TODO))[^\n]{8,}"
+        r"|\[[^\]]*\]\(evolution-contract\.md\)",
     ),
     "super-repo-pedant": (
         r"collect comparable runs", r"keep raw conversations[^\n]+out of Git",
@@ -1537,7 +1618,7 @@ def check_skill_brand_contract(root: Path) -> list[str]:
         if not brand_relative and (unexpected_brand.exists() or "references/brand-layer.md" in skill):
             errors.append(f"skill brand layer is not registered: {relative}")
         if brand_relative:
-            if not re.search(r"\[[^\]]*\]\(references/brand-layer\.md\)", effective_markdown_body(skill)):
+            if not re.search(r"(?<!!)\[[^\]]*\]\(references/brand-layer\.md\)", effective_markdown_body(skill)):
                 errors.append(f"skill brand layer is not linked from: {relative}")
             brand_path = root / brand_relative
             if not brand_path.is_file():
@@ -1728,7 +1809,7 @@ def check_json(files: list[Path], root: Path) -> list[str]:
 
 
 def relative_markdown_targets(text: str) -> list[str]:
-    text = re.sub(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$", "", text)
+    text = strip_fenced_code_blocks(text)
     text = re.sub(r"`[^`\n]*`", "", text)
     targets: list[str] = []
     for match in MARKDOWN_LINK.finditer(text):
