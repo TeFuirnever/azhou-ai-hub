@@ -1521,6 +1521,51 @@ class SkillSetupContractTest(unittest.TestCase):
             )
             self.assertTrue(any("verification command" in error for error in check_skill_setup_contract(root)))
 
+    def test_install_command_package_name_is_not_a_verification_probe(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\n\nRequires Node 20 or newer. Verification equals loading.\n\n"
+                "```sh\nnpm install check\n```\n", encoding="utf-8"
+            )
+            self.assertTrue(
+                any("missing a verification command" in error for error in check_skill_setup_contract(root))
+            )
+
+    def test_structured_probes_pass_while_install_arguments_stay_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\n\nRequires Node 20 or newer. Verify before first use.\n\n"
+                "```sh\nnpm install check-tool@1.0.0\n"
+                "npx -y check-tool@1.0.0 --version\n"
+                "node bin/check-tool.mjs doctor\n"
+                "python scripts/azhou_hub.py check --json\n"
+                "```\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                [],
+                [error for error in check_skill_setup_contract(root) if "verification command" in error],
+            )
+
+    def test_command_minus_v_span_is_a_verification_probe(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\n\nRequires Node 20 or newer. Verify the binary with `command -v check-tool`.\n",
+                encoding="utf-8"
+            )
+            self.assertEqual(
+                [],
+                [error for error in check_skill_setup_contract(root) if "verification command" in error],
+            )
+
     def test_bare_help_flag_is_not_a_verification_command(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1547,6 +1592,44 @@ class SkillSetupContractTest(unittest.TestCase):
             shutil.copy(ROOT / "skills/super-arch-doc/references/setup.md", package / "setup.md")
             (package / "history-evolution.md").write_text("# History\n观察 隐私 机制 候选\n", encoding="utf-8")
             self.assertTrue(any("history-evolution missing" in error for error in check_skill_setup_contract(root)))
+
+    def test_excalidraw_promotion_requires_constraints_or_contract_link(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-excalidraw-diagram/references"
+            package.mkdir(parents=True)
+            shutil.copy(ROOT / "skills/super-excalidraw-diagram/references/setup.md", package / "setup.md")
+            history = package / "history-evolution.md"
+            boundaries = (
+                "# 历史执行与持续改进\n\n"
+                "每个可比较运行至少记录：runtime、model、工具权限。\n\n"
+                "原始对话与 tool trace 留在 Git 外。\n\n"
+                "先把观察分类为一个机制。\n"
+            )
+            lead_in_only = boundaries + "形成候选前必须：\n"
+            with_contract_link = (
+                boundaries
+                + "形成候选前必须：\n\n"
+                + "具体 promotion 约束见 [evolution-contract.md](evolution-contract.md)。\n"
+            )
+            with_constraint_list = (
+                boundaries
+                + "形成候选前必须：\n\n"
+                + "1. 写出可证伪假设；\n2. 冻结 baseline 与 candidate 的运行条件。\n"
+            )
+            for content, expected_error in (
+                (lead_in_only, True),
+                (with_contract_link, False),
+                (with_constraint_list, False),
+            ):
+                with self.subTest(content=expected_error):
+                    history.write_text(content, encoding="utf-8")
+                    errors = [
+                        error
+                        for error in check_skill_setup_contract(root)
+                        if "history-evolution missing promotion boundary" in error
+                    ]
+                    self.assertEqual(expected_error, bool(errors), errors)
 
     def test_new_setup_and_history_contracts_need_registration(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1578,6 +1661,35 @@ class SkillSetupContractTest(unittest.TestCase):
             shutil.copy(ROOT / "skills/super-grill-me/references/brand-layer.md", package / "references/brand-layer.md")
             self.assertTrue(any("brand layer is not linked" in error for error in check_skill_brand_contract(root)))
 
+    def test_commented_brand_link_does_not_satisfy_the_link_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            skill.write_text(text.replace(link, f"<!-- {link} -->", 1), encoding="utf-8")
+            self.assertTrue(
+                any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
+            )
+
+    def test_code_example_brand_link_does_not_satisfy_the_link_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            prose = text.replace(link, "the interaction layer reference", 1)
+            skill.write_text(prose + "\nLink syntax reference:\n\n```\n" + link + "\n```\n", encoding="utf-8")
+            self.assertTrue(
+                any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
+            )
+
     def test_pr_template_must_keep_experience_review_entry(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1585,6 +1697,41 @@ class SkillSetupContractTest(unittest.TestCase):
             template.parent.mkdir(parents=True)
             template.write_text("## Evidence\n- Test results\n", encoding="utf-8")
             self.assertTrue(any("experience review" in error.lower() for error in check_required(root)))
+
+    def test_pr_template_entry_inside_html_comment_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(original.replace(entry, "<!--\n" + entry + "\n-->", 1), encoding="utf-8")
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_experience_review_link_must_target_the_principles_section(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            target = "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核"
+            self.assertIn(target, original)
+            template.write_text(original.replace(target, "https://example.com/experience-review", 1), encoding="utf-8")
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_experience_review_link_to_the_principles_section_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            template.write_text((ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8"), encoding="utf-8")
+            self.assertEqual(
+                [], [error for error in check_required(root) if "Experience review entry" in error]
+            )
 
     def test_missing_floor_missing_verify_and_missing_setup_for_js_script_fail(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

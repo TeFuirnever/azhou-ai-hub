@@ -18,6 +18,9 @@ SHA_PIN = re.compile(r"^[0-9a-f]{40}$")
 MARKDOWN_LINK = re.compile(
     r"!?\[[^\]]*\]\((?P<target><[^>]+>|[^)\s]+)(?:\s+[\"'][^)]*)?\)"
 )
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+FENCED_CODE_BLOCK = re.compile(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$")
+INLINE_CODE_SPAN = re.compile(r"`[^`\n]*`")
 ACTION_USE = re.compile(r"^\s*-\s+uses:\s*(?P<action>[^#\s]+)", re.MULTILINE)
 SECRET_PATTERNS = (
     ("aws-access-key", re.compile(rb"(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])")),
@@ -587,6 +590,10 @@ BASELINE_HASHES = {
 }
 
 
+def effective_markdown_body(text: str) -> str:
+    return INLINE_CODE_SPAN.sub("", FENCED_CODE_BLOCK.sub("", HTML_COMMENT.sub("", text)))
+
+
 def public_files(root: Path = ROOT) -> list[Path]:
     """Return tracked and not-ignored untracked files."""
     result = subprocess.run(
@@ -600,6 +607,17 @@ def public_files(root: Path = ROOT) -> list[Path]:
     return [path for path in paths if path.exists() or path.is_symlink()]
 
 
+PR_TEMPLATE_EXPERIENCE_REVIEW = re.compile(
+    r"(?im)^\s*-\s*\[experience review\]\((?P<target>[^)]+)\)"
+)
+EXPERIENCE_REVIEW_SECTION = "上线前体验复核"
+
+
+def _targets_experience_review_section(target: str) -> bool:
+    parsed = urlsplit(target.strip().strip("<>"))
+    return "docs/principles.md" in unquote(parsed.path) and unquote(parsed.fragment) == EXPERIENCE_REVIEW_SECTION
+
+
 def check_required(root: Path) -> list[str]:
     required = (*REQUIRED_PATHS, *sorted(BOOK_SKILL_PATHS))
     errors = [f"required public file missing: {name}" for name in required if not (root / name).is_file()]
@@ -610,8 +628,15 @@ def check_required(root: Path) -> list[str]:
         except (OSError, UnicodeDecodeError) as exc:
             errors.append(f"cannot read pull request template: {exc}")
         else:
-            if not re.search(r"(?im)^\s*-\s*\[experience review\]\([^)]+\)", content):
-                errors.append("pull request template missing Experience review entry: .github/PULL_REQUEST_TEMPLATE.md")
+            targets = [
+                match.group("target")
+                for match in PR_TEMPLATE_EXPERIENCE_REVIEW.finditer(effective_markdown_body(content))
+            ]
+            if not any(_targets_experience_review_section(target) for target in targets):
+                errors.append(
+                    "pull request template Experience review entry must link "
+                    f"docs/principles.md#{EXPERIENCE_REVIEW_SECTION}: .github/PULL_REQUEST_TEMPLATE.md"
+                )
     return errors
 
 
@@ -1025,19 +1050,51 @@ SETUP_EXTERNAL_FLOOR = re.compile(
     r"(?i)\b(?:python|node(?:\.js)?|git|chromium|chrome|treehouse|gh-axi|lavish-axi|bun|npm)"
     r"[^\n]{0,80}\d+(?:\.\d+)*"
 )
-SETUP_COMMAND = re.compile(
-    r"(?im)(?:^[ \t]*(?:python|python3|node|git|npx|npm|treehouse)\s+[^\n;`]*"
-    r"(?:--version|--check|--help|\b(?:doctor|verify|check|info|version|setup)\b)[^\n;`]*|"
-    r"`(?:python|python3|node|git|npx|npm|treehouse)\s+[^`\n]*"
-    r"(?:--version|--check|--help|\b(?:doctor|verify|check|info|version|setup)\b)[^`\n]*`|"
-    r"`command -v\s+[^`\n]+`)"
-)
+SETUP_VERIFY_EXECUTABLES = frozenset({"python", "python3", "node", "git", "npx", "npm", "treehouse"})
+SETUP_VERIFY_OPTIONS = frozenset({"-v", "-V", "-h", "--version", "--check", "--help"})
+SETUP_VERIFY_SUBCOMMANDS = frozenset({"doctor", "verify", "check", "info", "version", "setup"})
+SETUP_COMMAND_SPAN = re.compile(r"`([^`\n]+)`")
+
+
+SCRIPT_OPERAND = re.compile(r"""[./"'$(<>*~]""")
+
+
+def _requests_verification(arguments: list[str]) -> bool:
+    subcommand_slot_open = True
+    for token in arguments:
+        if token.startswith("-"):
+            if token in SETUP_VERIFY_OPTIONS:
+                return True
+            continue
+        if subcommand_slot_open:
+            if token in SETUP_VERIFY_SUBCOMMANDS:
+                return True
+            if not SCRIPT_OPERAND.search(token):
+                subcommand_slot_open = False
+    return False
+
+
+def _declares_verification_command(text: str) -> bool:
+    candidates = [line.strip() for line in text.splitlines()]
+    candidates.extend(match.group(1) for match in SETUP_COMMAND_SPAN.finditer(text))
+    for candidate in candidates:
+        tokens = candidate.split()
+        if not tokens:
+            continue
+        if tokens[0] == "command" and tokens[1:2] == ["-v"] and len(tokens) > 2:
+            return True
+        if tokens[0] in SETUP_VERIFY_EXECUTABLES and _requests_verification(tokens[1:]):
+            return True
+    return False
+
+
 HISTORY_CONTRACTS = {
     "super-arch-doc": (
         r"提取观察", r"原始对话[^\n]+不入 Git", r"\| 案例 \| 机制 \| 状态 \|", r"不直接改 live 文件",
     ),
     "super-excalidraw-diagram": (
-        r"可比较运行至少记录", r"原始对话[^\n]+留在 Git 外", r"观察分类为一个机制", r"形成候选前必须",
+        r"可比较运行至少记录", r"原始对话[^\n]+留在 Git 外", r"观察分类为一个机制",
+        r"形成候选前必须[^\n]*\n\s*1\.\s|\[[^\]]*\]\(evolution-contract\.md\)",
     ),
     "super-repo-pedant": (
         r"collect comparable runs", r"keep raw conversations[^\n]+out of Git",
@@ -1247,7 +1304,7 @@ def check_skill_setup_contract(root: Path) -> list[str]:
                     if package in EXTERNAL_SETUP_PACKAGES:
                         if not SETUP_EXTERNAL_FLOOR.search(setup_text):
                             errors.append(f"skill setup reference missing an external runtime version: {setup_rel}")
-                        if not SETUP_COMMAND.search(setup_text):
+                        if not _declares_verification_command(setup_text):
                             errors.append(f"skill setup reference missing a verification command: {setup_rel}")
                     if package in INSTRUCTION_ONLY_SETUP_PACKAGES:
                         if not re.search(r"(?i)verification equals loading", setup_text):
@@ -1271,8 +1328,9 @@ def check_skill_setup_contract(root: Path) -> list[str]:
                     errors.append(
                         f"skill history-evolution reference is empty: {history_path.relative_to(root).as_posix()}"
                     )
+                history_body = effective_markdown_body(history_text)
                 for label, pattern in zip(("evidence", "privacy", "failure", "promotion"), HISTORY_CONTRACTS.get(package, ())):
-                    if not re.search(pattern, history_text, re.IGNORECASE | re.DOTALL):
+                    if not re.search(pattern, history_body, re.IGNORECASE | re.DOTALL):
                         errors.append(f"skill history-evolution missing {label} boundary: {history_path.relative_to(root).as_posix()}")
     return errors
 
@@ -1479,7 +1537,7 @@ def check_skill_brand_contract(root: Path) -> list[str]:
         if not brand_relative and (unexpected_brand.exists() or "references/brand-layer.md" in skill):
             errors.append(f"skill brand layer is not registered: {relative}")
         if brand_relative:
-            if "](references/brand-layer.md)" not in skill:
+            if not re.search(r"\[[^\]]*\]\(references/brand-layer\.md\)", effective_markdown_body(skill)):
                 errors.append(f"skill brand layer is not linked from: {relative}")
             brand_path = root / brand_relative
             if not brand_path.is_file():
