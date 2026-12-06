@@ -6,6 +6,8 @@
 
 官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
 
+macOS 和 Windows 的 CLI、CI 与桌面宿主验证范围见[操作系统支持矩阵](docs/support-matrix.md#operating-system-support-deterministic-gate)。
+
 https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 ## 安装 Ask Azhou

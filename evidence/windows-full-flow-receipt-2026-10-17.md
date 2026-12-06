@@ -4,6 +4,8 @@
 > 原始输出：Actions run `39021580061`（成功，job summary 与日志逐行留存）。
 > 隐私口径：runner 路径为通用临时目录（`D:\a\…`、`C:\Users\RUNNER~1\…`），无用户身份、无会话内容。
 
+**2026-12-06 correction.** The recorded workflow ran setup without `--managed` and did not assert receipt creation or verification. Its setup result applies to the unmanaged link path. See the [Windows verification scope](../docs/support-matrix.md#operating-system-support-deterministic-gate).
+
 ## 执行与结果
 
 | 步骤 | 结果 |

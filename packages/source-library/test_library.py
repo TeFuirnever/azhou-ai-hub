@@ -111,11 +111,21 @@ class LibraryTest(unittest.TestCase):
         failure = CollectionError("temporary upstream error")
         failure.__cause__ = HTTPError(FEED, 503, "Unavailable", Message(), None)
         replies = [failure, self.responses[FEED]]
-        with patch("collect.fetch", side_effect=replies) as request, patch("collect.sleep") as delay:
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with (
+            patch("collect.fetch", side_effect=replies) as request,
+            patch("collect.monotonic", side_effect=lambda: elapsed),
+            patch("collect.sleep", side_effect=advance) as delay,
+        ):
             outcome = sync(self.store, ["openai"])
         self.assertEqual(outcome["openai"]["status"], "updated")
         self.assertEqual(request.call_count, 2)
-        self.assertLess(request.call_args.kwargs["timeout"], 20)
+        self.assertEqual(request.call_args.kwargs["timeout"], 19.0)
         delay.assert_called_once_with(1)
 
     def test_manual_sync_respects_retry_after_and_reports_failure(self):

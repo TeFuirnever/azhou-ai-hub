@@ -39,7 +39,12 @@ def reflection(ev):
             'changes': [], 'experiment': None, 'limitations': ['仅一段对话'], 'host': 'test', 'model': 'unknown'}
 
 
-@unittest.skipUnless(os.name == 'posix' and os.open in os.supports_dir_fd and hasattr(os, 'O_NOFOLLOW'), 'secure reflection publication requires POSIX directory descriptors')
+requires_secure_publication = unittest.skipUnless(
+    os.name == 'posix' and os.open in os.supports_dir_fd and hasattr(os, 'O_NOFOLLOW'),
+    'secure reflection publication requires POSIX directory descriptors',
+)
+
+
 class ReflectionTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -59,6 +64,19 @@ class ReflectionTest(unittest.TestCase):
     def render(self, target='run'):
         return self.run_cli('render', '--evidence', 'evidence.json', '--input', 'reflection.json', '--out-dir', target)
 
+    @unittest.skipUnless(os.name == 'nt', 'requires native Windows')
+    def test_valid_input_cannot_publish_without_secure_directory_support(self):
+        validated = self.run_cli('validate-reflection', '--evidence', 'evidence.json', '--input', 'reflection.json')
+        self.assertEqual(0, validated.returncode, validated.stderr)
+        rejected = self.render()
+        self.assertEqual(1, rejected.returncode, rejected.stderr)
+        receipt = json.loads(rejected.stdout)
+        self.assertEqual('fail', receipt['status'])
+        self.assertIn('secure directory publication unavailable', receipt['holds'])
+        self.assertEqual({}, receipt['artifacts'])
+        self.assertEqual({'evidence.json', 'reflection.json'}, {path.name for path in self.root.iterdir()})
+
+    @requires_secure_publication
     def test_complete_selected_input_to_readable_private_report(self):
         p = self.render()
         self.assertEqual(0, p.returncode, p.stderr)
@@ -80,6 +98,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertNotIn('private-seed', p.stdout + p.stderr)
         receipt = json.loads(p.stdout)
         self.assertEqual('fail', receipt['status'])
+        self.assertEqual(['quote mismatch'], receipt['holds'])
         self.assertEqual('fail', receipt['verification']['structural_validation'])
         self.assertFalse((self.root / 'run').exists())
 
@@ -93,14 +112,19 @@ class ReflectionTest(unittest.TestCase):
     def test_oversize_and_unknown_tool_boundary_fail_closed(self):
         self.ev['authorization']['tool_boundary'] = 'unknown'
         self.ev['digest'] = digest({k: v for k, v in self.ev.items() if k != 'digest'})
+        self.result['evidence_digest'] = self.ev['digest']
         self.write()
-        self.assertEqual(1, self.render().returncode)
+        rejected = self.render()
+        self.assertEqual(1, rejected.returncode)
+        self.assertEqual(['hold: tool boundary unknown'], json.loads(rejected.stdout)['holds'])
         self.ev['authorization']['tool_boundary'] = 'instruction_only'
         self.ev['segments'][0]['text'] = 'x' * 40001
         self.ev['segments'][0]['text_sha256'] = hashlib.sha256(self.ev['segments'][0]['text'].encode()).hexdigest()
         self.ev['digest'] = digest({k: v for k, v in self.ev.items() if k != 'digest'})
         self.write()
-        self.assertEqual(1, self.render().returncode)
+        rejected = self.render()
+        self.assertEqual(1, rejected.returncode)
+        self.assertEqual(['oversize: reduce text'], json.loads(rejected.stdout)['holds'])
 
     def test_duplicate_json_key_and_unbound_evidence_are_rejected(self):
         payload = json.dumps(self.ev, ensure_ascii=False)
@@ -118,8 +142,11 @@ class ReflectionTest(unittest.TestCase):
         self.result['evidence_digest'] = self.ev['digest']
         self.result['insights'][0]['epistemic_status'] = 'supported'
         self.write()
-        self.assertEqual(1, self.render().returncode)
+        rejected = self.render()
+        self.assertEqual(1, rejected.returncode)
+        self.assertEqual(['prior interpretation alone cannot support status'], json.loads(rejected.stdout)['holds'])
 
+    @requires_secure_publication
     def test_empty_evidence_requires_insufficient_status(self):
         self.ev['sources'] = []
         self.ev['segments'] = []
@@ -128,6 +155,7 @@ class ReflectionTest(unittest.TestCase):
         self.write()
         self.assertEqual(0, self.render().returncode)
 
+    @requires_secure_publication
     def test_exact_duplicate_segments_are_flagged_in_receipt(self):
         duplicate = dict(self.ev['segments'][0], id='e2', order=2)
         self.ev['segments'].append(duplicate)
@@ -146,6 +174,7 @@ class ReflectionTest(unittest.TestCase):
         self.write()
         p = self.render()
         self.assertEqual(1, p.returncode)
+        self.assertEqual(['sensitive pattern detected'], json.loads(p.stdout)['holds'])
         self.assertNotIn(text, p.stderr + p.stdout)
         self.assertFalse((self.root / 'run').exists())
 
@@ -155,6 +184,7 @@ class ReflectionTest(unittest.TestCase):
         self.write()
         p = self.render()
         self.assertEqual(1, p.returncode)
+        self.assertEqual(['sensitive pattern detected'], json.loads(p.stdout)['holds'])
         self.assertNotIn(text, p.stdout + p.stderr)
         self.assertFalse((self.root / 'run').exists())
 
@@ -190,6 +220,7 @@ class ReflectionTest(unittest.TestCase):
                 self.write()
                 p = self.render()
                 self.assertEqual(1, p.returncode)
+                self.assertEqual(['sensitive pattern detected'], json.loads(p.stdout)['holds'])
                 self.assertNotIn(text, p.stdout + p.stderr)
                 self.assertFalse((self.root / 'run').exists())
 
@@ -243,7 +274,9 @@ class ReflectionTest(unittest.TestCase):
         self.assertEqual(0, self.run_cli('validate-reflection', '--evidence', 'evidence.json', '--input', 'reflection.json').returncode)
         self.result['changes'][0]['previous_insight_id'] = 'missing'
         self.write()
-        self.assertEqual(1, self.render().returncode)
+        rejected = self.render()
+        self.assertEqual(1, rejected.returncode)
+        self.assertEqual(['prior insight not found'], json.loads(rejected.stdout)['holds'])
 
     def test_coverage_cannot_claim_more_processed_than_selected(self):
         self.ev['coverage']['processed'] = 2
@@ -251,7 +284,7 @@ class ReflectionTest(unittest.TestCase):
         self.write()
         self.assertEqual(1, self.run_cli('validate-evidence', '--input', 'evidence.json').returncode)
 
-    @unittest.skipUnless(os.name == 'posix' and os.open in os.supports_dir_fd, 'requires directory descriptors')
+    @requires_secure_publication
     def test_parent_replacement_cannot_redirect_private_artifacts(self):
         spec = importlib.util.spec_from_file_location('reflection_runtime', CLI)
         module = importlib.util.module_from_spec(spec)
@@ -273,6 +306,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertEqual([], list(outside.iterdir()))
         self.assertFalse((moved / 'run').exists())
 
+    @requires_secure_publication
     def test_parent_replacement_during_write_is_rejected_and_cleaned(self):
         spec = importlib.util.spec_from_file_location('reflection_runtime_write', CLI)
         module = importlib.util.module_from_spec(spec)
@@ -295,6 +329,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertEqual([], list(outside.iterdir()))
         self.assertEqual([], list(moved.iterdir()))
 
+    @requires_secure_publication
     def test_parent_replacement_after_publish_leaves_no_success_receipt(self):
         spec = importlib.util.spec_from_file_location('reflection_runtime_after', CLI)
         module = importlib.util.module_from_spec(spec)
@@ -317,7 +352,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertEqual([], list(outside.iterdir()))
         self.assertEqual([], list(moved.iterdir()))
 
-    @unittest.skipUnless(os.name == 'posix', 'requires POSIX mode bits')
+    @requires_secure_publication
     def test_shared_writable_parent_is_rejected(self):
         shared = self.root / 'shared'
         shared.mkdir(mode=0o777)
@@ -361,6 +396,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertEqual(1, p.returncode)
         self.assertNotIn(self.ev['segments'][0]['text'], p.stdout + p.stderr)
 
+    @requires_secure_publication
     def test_citation_review_includes_the_complete_reported_insight(self):
         self.result['insights'][0]['alternatives'] = ['另一人可能负责确认']
         self.result['insights'][0]['revisit_condition'] = '核对交接记录后再判断'
@@ -381,6 +417,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertIn(expected['alternatives'][0], report)
         self.assertIn(expected['revisit_condition'], report)
 
+    @requires_secure_publication
     def test_citation_review_exposes_report_limits_and_experiment_without_extra_metadata(self):
         self.result['limitations'] = ['交接记录未确认']
         self.result['experiment'] = {
@@ -419,8 +456,11 @@ class ReflectionTest(unittest.TestCase):
         self.assertEqual(1, reviewed.returncode)
         rendered = self.render()
         self.assertEqual(1, rendered.returncode)
-        self.assertEqual('fail', json.loads(rendered.stdout)['status'])
+        receipt = json.loads(rendered.stdout)
+        self.assertEqual('fail', receipt['status'])
+        self.assertEqual(['missing experiment'], receipt['holds'])
 
+    @requires_secure_publication
     def test_limitations_and_experiment_can_bind_individual_citations(self):
         ref = {'segment_id': 'e1', 'start': 0, 'end': 3, 'type': 'quote', 'text': '交付前'}
         self.result['limitations'] = ['交付前的要求仅来自所选片段', '没有额外记录']
@@ -465,6 +505,7 @@ class ReflectionTest(unittest.TestCase):
         self.write()
         self.assertEqual(1, self.run_cli('validate-reflection', '--evidence', 'evidence.json', '--input', 'reflection.json').returncode)
 
+    @requires_secure_publication
     def test_report_keeps_limitations_and_provenance_without_empty_sections(self):
         self.ev['scope']['subject'] = 'selected participant'
         self.ev['segments'][0]['attribution'] = 'third_party'
@@ -482,6 +523,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertNotIn('## 与旧理解的关系', report)
         self.assertNotIn('## 可选实验', report)
 
+    @requires_secure_publication
     def test_report_preserves_nonempty_experiment_and_status(self):
         self.result['experiment'] = {'change': '核对样例', 'context': '交接', 'expected_observation': '是否有纠正', 'effort': '一次', 'success_condition': '样例可用', 'stop_condition': '产生额外负担时停止', 'followup_evidence': '交接结果'}
         self.write()
@@ -500,6 +542,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertEqual('unknown', review['subject'])
         self.assertEqual('not_reviewed', review['semantic_review'])
 
+    @requires_secure_publication
     def test_short_report_retains_observations_and_limits(self):
         p = self.render()
         self.assertEqual(0, p.returncode, p.stderr)
@@ -511,6 +554,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertIn('发言者=user', report)
         self.assertIn('归属=self', report)
 
+    @requires_secure_publication
     def test_report_omits_exact_duplicate_observations_but_keeps_distinct_scopes(self):
         first = self.result['observations'][0]
         self.result['insights'] = []
@@ -524,6 +568,7 @@ class ReflectionTest(unittest.TestCase):
         saved = json.loads((self.root / 'run/reflection.json').read_text(encoding='utf-8'))
         self.assertEqual(3, len(saved['observations']))
 
+    @requires_secure_publication
     def test_report_keeps_observations_with_distinct_citations(self):
         first = self.result['observations'][0]
         other = {**first, 'refs': [{'segment_id': 'e1', 'start': 0, 'end': 2, 'type': 'quote', 'text': '交付'}]}
@@ -559,6 +604,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertNotIn('text', result_ref)
         self.assertNotIn('source_claim', result_ref)
 
+    @requires_secure_publication
     def test_receipt_does_not_claim_to_verify_host_tool_isolation(self):
         self.ev['authorization']['tool_boundary'] = 'host_enforced'
         self.ev['digest'] = digest({k: v for k, v in self.ev.items() if k != 'digest'})
@@ -570,6 +616,7 @@ class ReflectionTest(unittest.TestCase):
         self.assertEqual('host_enforced', receipt['authorization']['tool_boundary'])
         self.assertEqual('not_verified', receipt['verification']['tool_boundary_verification'])
 
+    @requires_secure_publication
     def test_symlink_and_traversal_rejected(self):
         (self.root / 'link').symlink_to(self.root, target_is_directory=True)
         self.assertEqual(1, self.render('link/run').returncode)

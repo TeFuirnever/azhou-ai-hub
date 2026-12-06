@@ -18,7 +18,7 @@ class ManagedLifecycleCliTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.target = Path(self.temp.name) / "project" / ".agents" / "skills"
+        self.target = Path(self.temp.name).resolve() / "project" / ".agents" / "skills"
         self.target.mkdir(parents=True)
         self.receipt = self.target / ".azhou" / "hub" / "receipts" / f"{SKILL}.json"
         self.installed = self.target / SKILL
@@ -43,6 +43,82 @@ class ManagedLifecycleCliTest(unittest.TestCase):
         self.assertEqual("pass", applied["status"])
         self.assertTrue(self.receipt.is_file())
         self.assertTrue((self.installed / "SKILL.md").is_file())
+
+    def test_info_setup_doctor_managed_link(self) -> None:
+        self.check_managed_full_flow("link")
+
+    def test_info_setup_doctor_managed_copy(self) -> None:
+        self.check_managed_full_flow("copy")
+
+    def check_managed_full_flow(self, mode: str) -> None:
+        skill = "super-session-insights"
+        target = self.target
+        installed = target / skill
+        receipt_path = target / ".azhou" / "hub" / "receipts" / f"{skill}.json"
+        setup = ("setup", "--managed", "--skill", skill, "--target", target, "--mode", mode)
+        doctor = ("doctor", "--skill", skill, "--target", target)
+
+        info = self.cli("info")
+        self.assertIn(skill, info["installable_skills"])
+        revision = info["revision"]["commit"]
+        self.assertRegex(revision, r"^[0-9a-f]{40}$")
+
+        preview = self.cli(*setup)
+        self.assertEqual("dry_run", preview["status"])
+        self.assertFalse(preview["applied"])
+        self.assertEqual(receipt_path, Path(preview["planned_receipt"]))
+        self.assertFalse(installed.exists())
+        self.assertFalse(receipt_path.parent.exists())
+
+        apply = ("--apply", "--plan-id", preview["planId"])
+        unmanaged = tuple(arg for arg in setup if arg != "--managed")
+        rejected = self.cli(*unmanaged, *apply, expected=1)
+        self.assertIn("plan changed", rejected["error"])
+        self.assertFalse(installed.exists())
+        self.assertFalse(receipt_path.exists())
+
+        applied = self.cli(*setup, *apply)
+        self.assertEqual("pass", applied["status"])
+        self.assertTrue(applied["applied"])
+        self.assertEqual(receipt_path, Path(applied["receipt"]))
+        receipt_bytes = receipt_path.read_bytes()
+        receipt = json.loads(receipt_bytes)
+        self.assertEqual("azhou-ai-hub.install-receipt.v2", receipt["schema"])
+        self.assertEqual(revision, receipt["repo_commit"])
+        self.assertEqual(mode, receipt["mode"])
+        self.assertEqual(target, Path(receipt["target"]))
+        item, = receipt["skills"]
+        self.assertEqual(skill, item["name"])
+        self.assertEqual(installed, Path(item["destination"]))
+        self.assertEqual(mode == "link", installed.is_symlink())
+        self.assertTrue((installed / "SKILL.md").is_file())
+
+        healthy = self.cli(*doctor)
+        checks = {check["name"]: check for check in healthy["checks"]}
+        self.assertEqual("healthy", healthy["status"])
+        self.assertEqual("pass", checks[f"target:{skill}"]["status"])
+        self.assertEqual("pass", checks["target:hub-receipts"]["status"])
+        self.assertIn("1 checkout-managed receipt(s) verified", checks["target:hub-receipts"]["details"])
+
+        receipt_path.unlink()
+        missing = self.cli(*doctor)
+        check = next(check for check in missing["checks"] if check["name"] == "target:hub-receipts")
+        self.assertEqual("pass", check["status"])
+        self.assertEqual("0 checkout-managed receipt(s) verified in .azhou/hub/receipts", check["details"])
+
+        receipt_path.write_bytes(b"invalid JSON")
+        corrupt = self.cli(*doctor, expected=1)
+        check = next(check for check in corrupt["checks"] if check["name"] == "target:hub-receipts")
+        self.assertEqual("fail", check["status"])
+        self.assertIn("cannot read receipt", check["details"])
+
+        receipt_path.write_bytes(receipt_bytes)
+        installed.rename(target / "displaced")
+        displaced = self.cli(*doctor, expected=1)
+        checks = {check["name"]: check for check in displaced["checks"]}
+        self.assertEqual("unhealthy", displaced["status"])
+        self.assertEqual("warn", checks[f"target:{skill}"]["status"])
+        self.assertEqual("fail", checks["target:hub-receipts"]["status"])
 
     def test_setup_rejects_changed_state_after_review(self) -> None:
         preview = self.cli(*self.setup_args)
