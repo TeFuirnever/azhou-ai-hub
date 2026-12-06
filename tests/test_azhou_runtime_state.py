@@ -778,6 +778,51 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                     self.assertTrue((source / "inventory.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_keeps_the_original_failure_when_a_created_subdirectory_cannot_be_opened(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            (source / "later").mkdir(parents=True)
+            (source / "later" / "payload.json").write_text("payload\n", encoding="utf-8")
+            (source / "a.json").write_text("a\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_open = os.open
+            real_mkdir = os.mkdir
+            created: set[tuple[str, int]] = set()
+
+            def track_mkdir(path, mode=0o777, *, dir_fd=None):
+                real_mkdir(path, mode, dir_fd=dir_fd)
+                if dir_fd is not None and not os.fsdecode(path).startswith("."):
+                    created.add((os.fsdecode(path), dir_fd))
+
+            def deny_first_open(path, flags, *args, **kwargs):
+                key = (os.fsdecode(path), kwargs.get("dir_fd"))
+                if key in created:
+                    created.discard(key)
+                    raise OSError(errno.EMFILE, "Too many open files")
+                return real_open(path, flags, *args, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=track_mkdir), \
+                    mock.patch.object(azhou_runtime_state.os, "open", side_effect=deny_first_open):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.StateError,
+                    "Too many open files",
+                ) as refused:
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertNotIsInstance(refused.exception, azhou_runtime_state.MigrationRace)
+            self.assertIn("later", str(refused.exception))
+            self.assertIn("staging tree", str(refused.exception))
+            self.assertEqual(errno.EMFILE, refused.exception.__cause__.errno)
+            self.assertFalse(target.exists() or target.is_symlink())
+            stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+            self.assertTrue((stage / "later").is_dir())
+            self.assertTrue((source / "later" / "payload.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_cleans_a_newly_created_subdirectory_when_a_nested_write_hits_resource_limits(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

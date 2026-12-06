@@ -48,6 +48,10 @@ class MigrationRace(StateError):
     """A migration staging entry changed and must be preserved for inspection."""
 
 
+class StagingResidueError(StateError):
+    """A created staging entry could not be confirmed and stays in the staging tree for inspection."""
+
+
 class _CreatedIdentity(NamedTuple):
     descriptor: int | None
     device: int
@@ -347,12 +351,23 @@ def _copy_tree_fd_relative(
         if stat.S_ISDIR(info.st_mode):
             try:
                 os.mkdir(name, 0o700, dir_fd=destination_fd)
-                destination_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=destination_fd)
             except OSError as exc:
                 if exc.errno not in _STAGING_RACE_ERRNOS:
                     raise StateError(f"cannot stage migration content {relative}: {exc}") from exc
                 raise MigrationRace(
                     f"migration staging subdirectory was replaced before it was copied into: {relative}"
+                ) from exc
+            try:
+                destination_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=destination_fd)
+            except OSError as exc:
+                if exc.errno in _STAGING_RACE_ERRNOS:
+                    raise MigrationRace(
+                        f"migration staging subdirectory was replaced before it was copied into: {relative}"
+                    ) from exc
+                raise StagingResidueError(
+                    f"cannot stage migration content {relative}: {exc}; "
+                    f"the subdirectory {relative} this migration created could not be confirmed "
+                    f"and stays in the staging tree"
                 ) from exc
             created = os.fstat(destination_child)
             identities[relative] = _CreatedIdentity(destination_child, created.st_dev, created.st_ino)
@@ -787,6 +802,8 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
             raise MigrationRace(f"migration target changed during publication; inspect {target.parent} manually")
     except MigrationRace:
         raise
+    except StagingResidueError as residue:
+        raise type(residue)(f"{residue}; inspect the staging tree under {stage.parent} manually") from residue.__cause__
     except Exception:
         _discard_created_staging(stage, identities, stage_identity=stage_identity)
         raise
