@@ -197,14 +197,14 @@ def _create_private_directory(name: str, *, parent_fd: int, display: Path) -> in
         result, fd = fd, None
         return result
     finally:
-        if fd is not None:
-            os.close(fd)
         try:
             staged = os.stat(stage, dir_fd=parent_fd, follow_symlinks=False)
             if identity is not None and (staged.st_dev, staged.st_ino) == identity[:2]:
                 os.rmdir(stage, dir_fd=parent_fd)
         except OSError:
             pass
+        if fd is not None:
+            os.close(fd)
 
 
 def _secure_directory_fd(name: str, *, parent_fd: int | None, display: Path) -> int:
