@@ -197,11 +197,10 @@ class NativeFiles:
         check(self._stat(handle, C.byref(result)))
         return result
 
-    def rename(self, handle, root, name):
+    def rename(self, handle, name):
         encoded = name.encode("utf-16-le")
         buffer = C.create_string_buffer(C.sizeof(RenameInfo) + len(encoded))
         rename = RenameInfo.from_buffer(buffer)
-        rename.root = root
         rename.length = len(encoded)
         C.memmove(C.addressof(buffer) + RenameInfo.name.offset, encoded, len(encoded))
         status = IoStatus()
@@ -275,13 +274,13 @@ def exercise():
             sentinel = existing / "sentinel.txt"
             sentinel.write_bytes(b"pre-existing directory")
             try:
-                api.rename(stage, safe, "existing")
-            except FileExistsError:
-                pass
+                api.rename(stage, "existing")
+            except OSError as exc:
+                assert exc.winerror in (5, 32, 80, 183), exc
             else:
                 raise AssertionError("existing directory was replaced")
             assert sentinel.read_bytes() == b"pre-existing directory"
-            api.rename(stage, safe, "published")
+            api.rename(stage, "published")
             assert not (root / "private" / "stage").exists()
             assert (root / "private" / "published" / "report.md").read_bytes() == b"synthetic report\n"
             child = api.relative(stage, "report.md", child_access, directory=False, share=0)
