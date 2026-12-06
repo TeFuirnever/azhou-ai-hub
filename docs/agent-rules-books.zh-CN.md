@@ -17,11 +17,7 @@
 - `the-pragmatic-programmer` 用来缩短反馈周期、判断哪些工作值得自动化。
 - `working-effectively-with-legacy-code` 用来通过接缝和刻画测试安全修改难以测试的代码。
 
-### 在 Azhou AI Hub 开发时使用
-
-Hub 维护的版本在 `.agents/skills/`。开发 Hub 时，直接使用当前 checkout 自带的规则。在这个 checkout 打开的 Codex 会话里，可以输入 `$refactoring 检查这次改动，建议一项能保持行为的最小重构。` Ask Azhou 核实当前工作区已启用对应规则后，也可以推荐它。
-
-### 在其他项目安装
+### 安装规则
 
 准备好 Node.js 和 npm 后，在自己的项目目录运行下面的命令，为 Codex 安装 Hub 维护的版本。把 `refactoring` 换成上面任意一个规则名即可。如果安装器询问安装范围，请选当前项目。安装器随后会询问是否为所有项目添加第三方 `find-skills` 技能，不需要就选 **No**。
 
@@ -29,4 +25,4 @@ Hub 维护的版本在 `.agents/skills/`。开发 Hub 时，直接使用当前 c
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
-在同一项目里打开新会话，确认能找到该技能后再调用。归档跟随 Hub 的默认分支；可[对照发布摘要核对已安装副本](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#verify-what-you-installed)。要固定到某个 Hub 修订，改从仓库源安装并写完整提交哈希：`npx skills add TeFuirnever/azhou-ai-hub@<full-commit-hash> --skill refactoring --agent codex`。这条命令会下载完整仓库快照，慢网下要等几分钟；超过 Skills CLI 的五分钟时限时，1.10.1 会报 `[SKILLS_GIT_CLONE_FAILED]` 和 `Remote branch … not found`。可以换更快的网络重试，在命令前加上 `SKILLS_CLONE_TIMEOUT_MS=900000`，或改装 `.tgz` 再对照发布摘要核对。详见[安装和更新说明（英文）](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#install-agent-rules-books)。
+在同一项目里打开新会话，确认能找到该技能后再调用。归档跟随 Hub 的默认分支；可[对照发布摘要核对已安装副本](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#verify-what-you-installed)。要固定到某个 Hub 修订，改从仓库源安装并写完整提交哈希：`npx skills add TeFuirnever/azhou-ai-hub@<full-commit-hash> --full-depth --skill refactoring --agent codex`。这条命令会下载完整仓库快照，慢网下要等几分钟；超过 Skills CLI 的五分钟时限时，1.10.1 会报 `[SKILLS_GIT_CLONE_FAILED]` 和 `Remote branch … not found`。可以换更快的网络重试，在命令前加上 `SKILLS_CLONE_TIMEOUT_MS=900000`，或改装 `.tgz` 再对照发布摘要核对。详见[安装和更新说明（英文）](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/installation.md#install-agent-rules-books)。

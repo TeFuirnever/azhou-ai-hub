@@ -93,7 +93,7 @@ Repo Pedant 的[演进保护](skills/super-repo-pedant/references/evolution-cont
 
 ## Agent Rules Books
 
-用工程书里的方法设计、重构和审查代码。[查看 14 套规则](docs/agent-rules-books.zh-CN.md) · [安装指定规则](docs/installation.md#install-agent-rules-books)
+用工程书里的方法设计、重构和审查代码。请在使用规则的工作区安装。[查看 14 套规则](docs/agent-rules-books.zh-CN.md) · [安装指定规则](docs/installation.md#install-agent-rules-books)
 
 <details>
 <summary>在 Codex 里手动安装一套规则</summary>

@@ -29,7 +29,7 @@ Excalidraw render/export work also follows its [locked dependency setup](skills/
 
 Maintainer and coding-agent workflows that need parallel local checkouts follow the [Treehouse worktree policy](docs/worktree-policy.md). Ordinary contributors can continue to use a normal fork and focused task branch.
 
-The repository gate bans new comments across Hub-maintained source. Record design rationale in an ADR and use the project’s `delete-comment` workflow to remove legacy comments. See the [comment ratchet decision](docs/decisions/source-comment-ratchet.md).
+The repository gate bans new comments across Hub-maintained source. Record design rationale in an ADR. See the [comment ratchet decision](docs/decisions/source-comment-ratchet.md).
 
 ### Component tests
 
@@ -47,7 +47,7 @@ Both CI and Pages run the build-output and browser checks before accepting the s
 
 ## Local tools and production files
 
-Tracked project-local engineering workflows in `.agents/skills/` belong to the checkout and remain separate from the independently installable packages in `skills/`. Register new tracked workflows in the repository policy and retain their source and license records. Other local tool installations remain untracked and may retain upstream metadata such as `agents/openai.yaml`. The directory remains Git-ignored for untracked files, as do `hypit.runtime.json`, `.hypit/` and `productions/`; preserve existing local files when running repository verification. Tracked files undergo the public-repository checks. See the [package boundary](docs/skill-standard.md#2-包结构与运行边界).
+The Hub checkout carries no project-level Skills. Agent Rules Books ship separately from `packages/agent-rules-books/skills/`. Production files such as `hypit.runtime.json`, `.hypit/` and `productions/` are Git-ignored. Preserve existing local files when running repository verification. See the [package boundary](docs/skill-standard.md#2-包结构与运行边界).
 
 ## Choose the change type
 

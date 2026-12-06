@@ -10,6 +10,7 @@ from native_codex_fixture import install_fake_codex
 
 
 ROOT = Path(__file__).resolve().parents[1]
+BOOK_SOURCES = ROOT / "packages" / "agent-rules-books" / "skills"
 
 
 class ComponentInstallCliTest(unittest.TestCase):
@@ -45,7 +46,7 @@ class ComponentInstallCliTest(unittest.TestCase):
         self.assertIn("Open a new Codex chat", report)
         self.assertEqual(set(self.books), {path.name for path in self.target.iterdir() if path.name != ".azhou"})
         for name in self.books:
-            source = ROOT / ".agents" / "skills" / name
+            source = BOOK_SOURCES / name
             for path in source.iterdir():
                 self.assertEqual(path.read_bytes(), (self.target / name / path.name).read_bytes())
         self.assertFalse(self.home.exists())
@@ -92,7 +93,7 @@ class ComponentInstallCliTest(unittest.TestCase):
         }
         self.assertEqual(skill_names | set(self.books), {path.name for path in self.target.iterdir() if path.name != ".azhou"})
         for name in skill_names | set(self.books):
-            source = ROOT / (".agents/skills" if name in self.books else "skills") / name / "SKILL.md"
+            source = (BOOK_SOURCES if name in self.books else ROOT / "skills") / name / "SKILL.md"
             self.assertEqual(source.read_bytes(), (self.target / name / "SKILL.md").read_bytes())
         self.assertFalse(self.home.exists())
         self.assertFalse((self.project / ".agents" / "hooks.json").exists())
