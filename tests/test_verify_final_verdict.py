@@ -556,9 +556,16 @@ class VerifyFinalVerdictTest(unittest.TestCase):
                 skipped,
                 "this round's structured skip count must survive a delivery failure",
             )
+            try:
+                with open(target, "wb"):
+                    pass
+            except OSError as delivery_error:
+                expected_error = str(delivery_error)
+            else:
+                self.fail("the directory target must refuse report delivery on this platform")
             message = stderr.getvalue()
             self.assertIn(str(target), message)
-            self.assertIn("Is a directory", message)
+            self.assertIn(expected_error, message)
 
     @unittest.skipUnless(os.name == "posix", "path-resolution symlinks are POSIX-only")
     def test_report_delivery_through_symlinked_directory_keeps_dot_dot_components(self) -> None:
