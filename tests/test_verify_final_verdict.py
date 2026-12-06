@@ -427,6 +427,79 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             "the structured report must beat the trailing fake summary",
         )
 
+    def test_relative_report_path_binds_parent_and_child_to_one_absolute_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            caller_dir = Path(directory)
+            report_name = "caller-unit-tests.json"
+            suite = caller_dir / "tests"
+            suite.mkdir()
+            (suite / "test_one_skip.py").write_text(
+                "import unittest\n\n"
+                "class OneSkip(unittest.TestCase):\n"
+                "    def test_skipped(self) -> None:\n"
+                "        self.skipTest('platform gate')\n",
+                encoding="utf-8",
+            )
+            script = (
+                "import json, os, sys\n"
+                "from unittest.mock import patch\n"
+                "from scripts.verify import run_gates\n"
+                f"os.chdir({str(caller_dir)!r})\n"
+                f"command = [sys.executable, '-m', 'scripts.run_unittest', 'discover', '-s', {str(suite)!r}]\n"
+                "with patch('scripts.verify.commands', return_value=[('unit tests', command)]):\n"
+                " environment = os.environ.copy()\n"
+                f" environment['AZHOU_UNIT_TEST_REPORT'] = {report_name!r}\n"
+                " print('RESULT ' + json.dumps(run_gates(sys.executable, environment=environment)))\n"
+            )
+            process = subprocess.Popen(
+                [sys.executable, "-u", "-c", script], cwd=ROOT,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+            )
+            output, _ = process.communicate(timeout=120)
+            self.assertEqual(0, process.returncode)
+            result_line = next(line for line in output.splitlines() if line.startswith("RESULT "))
+            payload = json.loads(result_line[len("RESULT "):])
+            self.assertEqual(0, payload[0]["exit_code"])
+            self.assertEqual(1, payload[0]["skipped"])
+            self.assertTrue(
+                (caller_dir / report_name).is_file(),
+                "the child must write the caller's absolute report path",
+            )
+            self.assertFalse(
+                (ROOT / report_name).exists(),
+                "the child must not reinterpret the report path against the repo root",
+            )
+
+    def test_stale_caller_report_is_not_consumed_when_child_exits_early(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "stale-report.json"
+            report.write_text(
+                json.dumps({"schema": "azhou-hub.unit-tests.v1", "skipped": ["stale"]}),
+                encoding="utf-8",
+            )
+
+            def early_exit_popen(command: list[str], **kwargs):
+                process = mock.Mock()
+                process.stdout = io.StringIO("Ran 5 tests in 0.0s\nOK (skipped=5)\n")
+                process.wait.return_value = 0
+                return process
+
+            with mock.patch("subprocess.Popen", early_exit_popen), \
+                    mock.patch(
+                        "scripts.verify.commands",
+                        return_value=[("unit tests", ["python", "-m", "scripts.run_unittest"])],
+                    ):
+                environment = os.environ.copy()
+                environment["AZHOU_UNIT_TEST_REPORT"] = str(report)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    results = run_gates(sys.executable, environment=environment)
+            self.assertEqual(0, results[0]["exit_code"])
+            self.assertEqual(
+                5,
+                results[0]["skipped"],
+                "the stale report must not override this run's child output",
+            )
+
     def test_colored_summary_line_is_parsed_for_the_skip_count(self) -> None:
         runner = FakeRunner(stderrs={"unittest": "Ran 10 tests in 0.1s\n\n\x1b[32mOK (skipped=4)\x1b[0m"})
         code, out, _ = run_main(["--print-summary"], runner)
@@ -458,6 +531,7 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
         runner = FakeRunner(codes={"": 127})
         interpreter = "/tmp/中文解释器/python"
+        command = [interpreter, "-m", "scripts.run_unittest", "discover", "-s", "tests"]
         with mock.patch("subprocess.run", runner), mock.patch("subprocess.Popen", runner.popen), \
                 mock.patch("scripts.verify.default_base", return_value=None), \
                 contextlib.redirect_stdout(stream):
@@ -466,16 +540,73 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         captured = raw.getvalue().decode("cp1252")
         labels = ", ".join(label for label, _ in commands(sys.executable))
         self.assertEqual(127, code)
-        self.assertIn(
-            f"Rerun unit tests: '/tmp/{'?' * len('中文解释器')}/python' -m scripts.run_unittest discover -s tests",
-            captured,
-        )
-        hint = next(line for line in captured.splitlines() if line.startswith("Rerun b64 unit tests: "))
-        recovered = base64.b64decode(hint.split(": ", 1)[1]).decode("utf-8")
-        self.assertIn(interpreter, recovered)
-        self.assertIn("-m scripts.run_unittest discover -s tests", recovered)
+        self.assertNotIn("Rerun unit tests: ", captured)
+        self.assertNotIn("?", captured)
+        hints = [line for line in captured.splitlines() if line.startswith("Rerun lossless base64 unit tests: ")]
+        self.assertEqual(1, len(hints))
+        argv = [os.fsdecode(part) for part in base64.b64decode(hints[0].split(": ", 1)[1]).split(b"\0")]
+        self.assertEqual(command, argv)
+        decode_lines = [line for line in captured.splitlines() if line.startswith("Rerun decode+run unit tests: ")]
+        self.assertEqual(1, len(decode_lines))
+        self.assertTrue(decode_lines[0].isascii())
         self.assertEqual(
             f"verification FAILED ({GATE_COUNT} of {GATE_COUNT} gates failed: {labels})",
+            captured.rstrip("\n").splitlines()[-1],
+        )
+        self.assertNotIn("verification passed", captured)
+
+    def test_encoded_rerun_hint_restores_arguments_and_exit_status(self) -> None:
+        child = "import sys\nsys.exit(3)\n"
+        script = (
+            "import io, sys\n"
+            "from unittest.mock import patch\n"
+            "from scripts.verify import main\n"
+            "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='cp1252', errors='strict')\n"
+            f"command = [sys.executable, '-c', {child!r}, '/tmp/中文/arg']\n"
+            "with patch('scripts.verify.commands', return_value=[('probe gate', command)]), "
+            "patch('scripts.verify.default_base', return_value=None):\n"
+            " code = main(['--no-base'])\n"
+            " print('RESULT', ascii(code), flush=True)\n"
+        )
+        process = subprocess.Popen(
+            [sys.executable, "-u", "-c", script], cwd=ROOT,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        )
+        output, _ = process.communicate(timeout=120)
+        self.assertEqual(0, process.returncode)
+        result_line = next(line for line in output.splitlines() if line.startswith("RESULT "))
+        self.assertEqual("3", result_line.split(" ", 1)[1])
+        hint = next(line for line in output.splitlines() if line.startswith("Rerun lossless base64 probe gate: "))
+        argv = [os.fsdecode(part) for part in base64.b64decode(hint.split(": ", 1)[1]).split(b"\0")]
+        self.assertEqual([sys.executable, "-c", child, "/tmp/中文/arg"], argv)
+        decode_line = next(line for line in output.splitlines() if line.startswith("Rerun decode+run probe gate: "))
+        self.assertTrue(decode_line.isascii())
+        rerun = shlex.split(decode_line.split(": ", 1)[1])
+        self.assertEqual("python3", rerun[0])
+        rerun[0] = sys.executable
+        rerun_result = subprocess.run(rerun, capture_output=True, text=True, encoding="utf-8", check=False)
+        self.assertEqual(3, rerun_result.returncode)
+
+    def test_surrogate_escaped_argument_keeps_verdict_and_roundtrips(self) -> None:
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="utf-8", errors="strict")
+        runner = FakeRunner(codes={"unittest": 1})
+        interpreter = os.fsdecode(b"/tmp/bad\xff/python")
+        command = [interpreter, "-m", "scripts.run_unittest", "discover", "-s", "tests"]
+        with mock.patch("subprocess.run", runner), mock.patch("subprocess.Popen", runner.popen), \
+                mock.patch("scripts.verify.default_base", return_value=None), \
+                contextlib.redirect_stdout(stream):
+            code = main(["--no-base", "--python", interpreter])
+        stream.flush()
+        captured = raw.getvalue().decode("utf-8")
+        self.assertEqual(1, code)
+        hint = next(line for line in captured.splitlines() if line.startswith("Rerun lossless base64 unit tests: "))
+        argv = [os.fsdecode(part) for part in base64.b64decode(hint.split(": ", 1)[1]).split(b"\0")]
+        self.assertEqual(command, argv)
+        decode_line = next(line for line in captured.splitlines() if line.startswith("Rerun decode+run unit tests: "))
+        self.assertTrue(decode_line.isascii())
+        self.assertEqual(
+            f"verification FAILED (1 of {GATE_COUNT} gates failed: unit tests)",
             captured.rstrip("\n").splitlines()[-1],
         )
         self.assertNotIn("verification passed", captured)

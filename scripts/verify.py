@@ -58,6 +58,14 @@ def _read_reported_skips(report_path: str) -> int | None:
     return len(skipped)
 
 
+def _read_report_bytes(report_path: str) -> bytes | None:
+    try:
+        with open(report_path, "rb") as stream:
+            return stream.read()
+    except OSError:
+        return None
+
+
 def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tuple[int, int]:
     caller_report = environment.get("AZHOU_UNIT_TEST_REPORT")
     owned_report = not caller_report
@@ -65,12 +73,13 @@ def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tup
         handle, report_path = tempfile.mkstemp(prefix="azhou-hub-unit-tests-", suffix=".json")
         os.close(handle)
     else:
-        report_path = caller_report
+        report_path = os.path.abspath(caller_report)
     try:
         child_environment = dict(environment)
         child_environment["PYTHONIOENCODING"] = "utf-8"
         child_environment["NO_COLOR"] = "1"
         child_environment["AZHOU_UNIT_TEST_REPORT"] = report_path
+        baseline = _read_report_bytes(report_path)
         try:
             process = subprocess.Popen(
                 command,
@@ -98,7 +107,10 @@ def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tup
                 line = ""
         process.stdout.close()
         exit_code = process.wait()
-        reported = _read_reported_skips(report_path)
+        current = _read_report_bytes(report_path)
+        reported = None
+        if current is not None and current != baseline:
+            reported = _read_reported_skips(report_path)
         if reported is not None:
             skipped = reported
         elif _is_unittest_summary(line):
@@ -143,6 +155,21 @@ def rerun_command(command: list[str], windows: bool | None = None) -> str:
     if windows:
         return powershell_command(command)
     return shlex.join(command)
+
+
+LOSSLESS_DECODE_SNIPPET = (
+    "import base64, os, subprocess, sys; "
+    "sys.exit(subprocess.call([os.fsdecode(p) for p in base64.b64decode(sys.argv[1]).split(b'\\0')]))"
+)
+
+
+def _lossless_command_bytes(command: list[str]) -> bytes:
+    return b"\0".join(os.fsencode(argument) for argument in command)
+
+
+def decode_and_run_command(encoded: str) -> str:
+    runner = "python" if os.name == "nt" else "python3"
+    return f'{runner} -c "{LOSSLESS_DECODE_SNIPPET}" {encoded}'
 
 
 def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]]:
@@ -193,6 +220,7 @@ def run_gates(python: str, *, environment: dict[str, str], base: str | None = No
             {
                 "label": label,
                 "command": rerun_command(command),
+                "argv": list(command),
                 "exit_code": exit_code,
                 "skipped": skipped,
             }
@@ -271,10 +299,12 @@ def main(argv: list[str] | None = None) -> int:
         if result["exit_code"]:
             hint = f"Rerun {result['label']}: {result['command']}"
             rendered = _replace_unencodable(sys.stdout, hint)
-            print(rendered, flush=True)
-            if rendered != hint:
-                encoded = base64.b64encode(str(result["command"]).encode("utf-8")).decode("ascii")
-                print(f"Rerun b64 {result['label']}: {encoded}", flush=True)
+            if rendered == hint:
+                print(rendered, flush=True)
+                continue
+            encoded = base64.b64encode(_lossless_command_bytes(result["argv"])).decode("ascii")
+            print(f"Rerun lossless base64 {result['label']}: {encoded}", flush=True)
+            print(f"Rerun decode+run {result['label']}: {decode_and_run_command(encoded)}", flush=True)
     if payload["verdict"] == "passed" and payload["skipped_tests"] > 0:
         print(f"NOTE: {payload['skipped_tests']} test(s) skipped on {sys.platform}", flush=True)
     if args.print_summary:
