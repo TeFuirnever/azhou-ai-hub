@@ -84,7 +84,9 @@ class PathGuard:
         return False
 
     def _hold_one(self, path: Path, *, directory: bool, purpose: str = "pin", replace: int | None = None) -> None:
-        access = 0x80 if purpose != "mutate" else 0x80 | 0x100
+        access = 0x1 | 0x80
+        if purpose == "mutate":
+            access |= 0x100
         handle = self._open(str(path), access, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
         if handle == ctypes.c_void_p(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())

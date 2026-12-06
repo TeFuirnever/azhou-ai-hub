@@ -2365,6 +2365,7 @@ class AzhouHubCliTest(unittest.TestCase):
             target = Path(directory).resolve()
             receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
             opened: list[tuple[str, int]] = []
+            share_modes: list[int] = []
             closed: list[int] = []
             cleared: list[str] = []
             last_error: list[int] = []
@@ -2376,9 +2377,10 @@ class AzhouHubCliTest(unittest.TestCase):
             def under_target(path: str) -> bool:
                 return path == str(target) or path.startswith(str(target) + os.sep)
 
-            def create_file(path, access, *_args):
+            def create_file(path, access, share, *_args):
                 path = str(path)
                 opened.append((path, access))
+                share_modes.append(share)
                 if access & 0x100 and not under_target(path):
                     ctypes.set_last_error(5)
                     return invalid
@@ -2417,12 +2419,13 @@ class AzhouHubCliTest(unittest.TestCase):
                 azhou_hub._publish_receipt_behind_path_guard(receipt, receipt, target, b"record", None)
             self.assertEqual(1, publisher.call_count)
             self.assertEqual([], [entry for entry in opened if not entry[1] & 0x80])
+            self.assertEqual([], [share for share in share_modes if share & 0x4])
             self.assertEqual(
                 [],
                 [entry for entry in opened if entry[1] & 0x100 and not under_target(entry[0])],
             )
             for component in (target, target / ".azhou", target / ".azhou" / "hub", receipt.parent):
-                expected = 0x80 if component == target else 0x80 | 0x100
+                expected = 0x1 | 0x80 if component == target else 0x1 | 0x80 | 0x100
                 self.assertEqual([(str(component), expected)], [entry for entry in opened if entry[0] == str(component)])
             self.assertEqual(
                 sorted(str(component) for component in (target / ".azhou", target / ".azhou" / "hub", receipt.parent)),
@@ -2436,14 +2439,16 @@ class AzhouHubCliTest(unittest.TestCase):
             pinned = Path(directory).resolve() / "component"
             pinned.mkdir()
             opened: list[tuple[str, int]] = []
+            share_modes: list[int] = []
             closed: list[int] = []
             cleared: list[int] = []
             last_error: list[int] = []
             access_by_handle: dict[int, int] = {}
             handles = iter(range(1, 1000))
 
-            def create_file(path, access, *_args):
+            def create_file(path, access, share, *_args):
                 opened.append((str(path), access))
+                share_modes.append(share)
                 handle = next(handles)
                 access_by_handle[handle] = access
                 return handle
@@ -2477,9 +2482,10 @@ class AzhouHubCliTest(unittest.TestCase):
                 guard.private_mode(pinned)
                 guard.__exit__()
             self.assertEqual(
-                [(str(pinned), 0x80), (str(pinned), 0x80 | 0x100)],
+                [(str(pinned), 0x1 | 0x80), (str(pinned), 0x1 | 0x80 | 0x100)],
                 [entry for entry in opened if entry[0] == str(pinned)],
             )
+            self.assertEqual([], [share for share in share_modes if share & 0x4])
             self.assertEqual([0x10], cleared)
             self.assertEqual(len(pinned.parents) + 1, closed[0])
 
