@@ -55,7 +55,7 @@ If the request above is non-empty, the user invoked `/super-imagegen` (or the in
 
 ## Authorization boundaries
 
-- Generate local images and write outputs only to explicit paths in scope; the package does not write back into any development checkout.
+- Generate local images and write outputs only to explicit paths in scope that pass the preflight in [setup](references/setup.md).
 - Do not capture, move, or overwrite runtime locks, model weights, style masters, character references, or receipt stores; those stay in the authorized private environment.
 - Generation rights follow the actual inputs. The private runtime's license currently limits it to non-commercial research and evaluation; commercial or public use requires a separate rights check, and neither this package nor an exported copy grants it.
 - Prompt content, character assets, receipts, and the engine-written original can carry private material: keep them out of Git and out of any shared surface; a plain image delivers only the prompt- and path-free export copy.
