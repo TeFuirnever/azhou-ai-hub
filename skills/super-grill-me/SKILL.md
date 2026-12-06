@@ -24,7 +24,7 @@ Use `✅ 验证通过` only after the named checks actually ran. Use `❌ 验证
 
 In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<protocol-tail>` (S1). Peeling the leading `>` and paired `**` must restore the protocol line. Headless, CI logs, receipts, and machine fields stay protocol-only.
 
-Before the first interview round, read the brand layer and emit the design-tree event when the tree opens. Use the round event as the heading before each set of questions. Report looked-up facts when they unblock a question, and report the empty frontier when asking for confirmation. An ordinary answer and the resulting next round need no separate resume event.
+Read the brand layer when opening the interview. When the design tree opens, emit `🧭 设计树立起（stage=open, scope=<plan-or-decision>）`. Start every new set of interview questions, including a normal follow-up turn, with exactly one `🔢 回合发出（stage=round, round=<k>, questions=<n>）` heading. Increment the round from the last heading and count the questions in this set. The round heading is the visible response to a regular continuation. Report looked-up facts when they unblock a question. When the frontier is empty, give the summary and ask for confirmation under its empty-frontier event.
 
 If the request names nothing to grill, the startup line carries `scope=unresolved`. Ask what is to be grilled and stop there. That exit is a hold. Emit `🔒 阿舟暂停这一项（reason=nothing-named）` and end with the stable receipt.
 
