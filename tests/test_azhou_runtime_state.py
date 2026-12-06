@@ -352,6 +352,31 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertTrue(source.is_dir())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_completes_when_descriptor_allocation_between_receipt_creation_and_writing_is_exhausted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("source\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+
+            with mock.patch.object(
+                azhou_runtime_state.os, "dup",
+                side_effect=OSError(errno.EMFILE, "Too many open files"),
+            ):
+                applied = azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertEqual("migrated", applied["status"])
+            receipt = json.loads((target / azhou_runtime_state.MIGRATION_RECEIPT).read_text(encoding="utf-8"))
+            self.assertEqual(plan["planId"], receipt["planId"])
+            self.assertEqual("source\n", (target / "inventory.json").read_text(encoding="utf-8"))
+            self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
+            self.assertTrue((source / "inventory.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_holds_staging_subdirectory_descriptors_until_the_final_recheck_and_removal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

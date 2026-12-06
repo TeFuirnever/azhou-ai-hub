@@ -660,11 +660,11 @@ def _write_receipt(
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         opened = os.open(stage_name, flags, 0o600, dir_fd=directory_fd) if directory_fd is not None else os.open(stage_name, flags, 0o600)
         try:
-            with os.fdopen(os.dup(opened), "w", encoding="utf-8") as handle:
-                if os.name != "nt":
-                    os.fchmod(handle.fileno(), 0o600)
-                created = os.fstat(handle.fileno())
-                identity = (created.st_dev, created.st_ino, created.st_mode)
+            if os.name != "nt":
+                os.fchmod(opened, 0o600)
+            created = os.fstat(opened)
+            identity = (created.st_dev, created.st_ino, created.st_mode)
+            with os.fdopen(opened, "w", closefd=False, encoding="utf-8") as handle:
                 json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
                 handle.write("\n")
                 handle.flush()
