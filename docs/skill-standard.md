@@ -43,9 +43,7 @@ pstack 是独立的上游维护对象，不属于 Hub Skill 升级、增强或�
 
 开发期 prompts、expected outputs、fixtures、judge records、真实运行聚合和 benchmark runner 统一放在仓库级 `benchmarks/<skill>/`。运行时包不包含 `benchmarks/`、`agents/openai.yaml` 或其他模型专用身份；Codex、Claude、zcode 和其他 harness 共享同一个 neutral core。
 
-项目内通过工具安装的第三方 Skill 可保留在 `.agents/skills/`，该目录默认由 Git 忽略，不属于本仓库发布包，也不适用发布包的 canonical 登记与模型专用元数据限制。公开文件检查仍包含已跟踪文件；强制加入 Git 的本地安装不会因此豁免发布规则。
-
-仓库跟踪的 `.agents/skills/` 工程规则和工作流供当前 checkout 使用。标有 `metadata.internal: true` 的项目工程工作流仅在项目内提供。Agent Rules Books 的 14 套规则还通过 Hub 仓库向外部分发，项目内外使用同一份源码，每个目录随安装保留上游许可。它们独立于 `skills/` 下的 canonical 清单。其他本地安装仍默认忽略，宿主发现和工具能力以各自的安装证据为准。
+Hub checkout 不保留项目级 Skill。对外分发的 Agent Rules Books 位于 `packages/agent-rules-books/skills/`，独立于 `skills/` 下的 canonical 清单。每套规则随安装保留上游许可。
 
 ### 2.1 运行状态命名空间
 
