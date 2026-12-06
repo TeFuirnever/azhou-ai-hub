@@ -656,63 +656,68 @@ def _write_receipt(
     final_name = path.name if directory_fd is not None else str(path)
     identity = None
     descriptor: int | None = None
+    opened: int | None = None
+    published = False
+    withdrawn = False
     try:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         opened = os.open(stage_name, flags, 0o600, dir_fd=directory_fd) if directory_fd is not None else os.open(stage_name, flags, 0o600)
+        if os.name != "nt":
+            os.fchmod(opened, 0o600)
+        created = os.fstat(opened)
+        identity = (created.st_dev, created.st_ino, created.st_mode)
+        with os.fdopen(opened, "w", closefd=False, encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
         try:
-            if os.name != "nt":
-                os.fchmod(opened, 0o600)
-            created = os.fstat(opened)
-            identity = (created.st_dev, created.st_ino, created.st_mode)
-            with os.fdopen(opened, "w", closefd=False, encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            try:
-                staged = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
-            except FileNotFoundError as exc:
-                raise MigrationRace(f"migration receipt staging entry disappeared; inspect {path.parent} manually") from exc
-            if (staged.st_dev, staged.st_ino, staged.st_mode) != identity:
-                raise MigrationRace(f"migration receipt staging entry changed; inspect {path.parent} manually")
-            try:
-                if directory_fd is not None:
-                    os.link(stage_name, final_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
-                    published = os.stat(final_name, dir_fd=directory_fd, follow_symlinks=False)
-                else:
-                    if os.link in os.supports_follow_symlinks:
-                        os.link(temporary, path, follow_symlinks=False)
-                    else:
-                        os.link(temporary, path)
-                    published = path.lstat()
-            except FileExistsError as exc:
-                raise MigrationRace(f"migration receipt appeared during publication; inspect {path.parent} manually") from exc
-            except FileNotFoundError as exc:
-                raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually") from exc
-            if (published.st_dev, published.st_ino, published.st_mode) != identity:
-                raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually")
-            if directory_fd is None:
-                os.close(opened)
-                opened = None
+            staged = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
+        except FileNotFoundError as exc:
+            raise MigrationRace(f"migration receipt staging entry disappeared; inspect {path.parent} manually") from exc
+        if (staged.st_dev, staged.st_ino, staged.st_mode) != identity:
+            raise MigrationRace(f"migration receipt staging entry changed; inspect {path.parent} manually")
+        try:
+            if directory_fd is not None:
+                os.link(stage_name, final_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
+                published_entry = os.stat(final_name, dir_fd=directory_fd, follow_symlinks=False)
             else:
-                descriptor = opened
-            return (descriptor, (identity[0], identity[1]))
-        finally:
-            if opened is not None and descriptor is None:
-                os.close(opened)
+                if os.link in os.supports_follow_symlinks:
+                    os.link(temporary, path, follow_symlinks=False)
+                else:
+                    os.link(temporary, path)
+                published_entry = path.lstat()
+        except FileExistsError as exc:
+            raise MigrationRace(f"migration receipt appeared during publication; inspect {path.parent} manually") from exc
+        except FileNotFoundError as exc:
+            raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually") from exc
+        if (published_entry.st_dev, published_entry.st_ino, published_entry.st_mode) != identity:
+            raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually")
+        published = True
     finally:
         try:
-            current = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
-            if identity is not None and (current.st_dev, current.st_ino, current.st_mode) == identity:
-                if directory_fd is not None:
-                    os.unlink(stage_name, dir_fd=directory_fd)
-                else:
-                    temporary.unlink()
-        except FileNotFoundError:
-            pass
+            try:
+                current = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
+            except FileNotFoundError:
+                current = None
+            if current is not None and identity is not None and (current.st_dev, current.st_ino, current.st_mode) == identity:
+                try:
+                    if directory_fd is not None:
+                        os.unlink(stage_name, dir_fd=directory_fd)
+                    else:
+                        temporary.unlink()
+                except FileNotFoundError:
+                    pass
+            withdrawn = True
         finally:
+            if opened is not None:
+                if published and directory_fd is not None and withdrawn:
+                    descriptor = opened
+                else:
+                    os.close(opened)
             if owned_fd and directory_fd is not None:
                 os.close(directory_fd)
+    return (descriptor, (identity[0], identity[1]))
 
 
 def _replan(plan: dict[str, Any]) -> dict[str, Any]:

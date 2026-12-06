@@ -377,6 +377,109 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertTrue((source / "inventory.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_receipt_write_keeps_the_creation_descriptor_open_until_the_temporary_cleanup_finishes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            stage_dir = root / "stage"
+            stage_dir.mkdir()
+            receipt = stage_dir / azhou_runtime_state.MIGRATION_RECEIPT
+            stage_descriptor = os.open(stage_dir, azhou_runtime_state._DIRECTORY_FLAGS)
+            real_open = os.open
+            real_close = os.close
+            real_unlink = os.unlink
+            created: list[int] = []
+            observed: list[bool] = []
+            events: list[tuple[str, object]] = []
+
+            def fail_fsync(descriptor: int) -> None:
+                raise OSError(errno.EIO, "injected fsync failure")
+
+            def open_and_record(path, flags, *args, **kwargs):
+                descriptor = real_open(path, flags, *args, **kwargs)
+                if flags & os.O_CREAT and flags & os.O_EXCL:
+                    created.append(descriptor)
+                    events.append(("open", descriptor))
+                return descriptor
+
+            def close_and_record(descriptor: int) -> None:
+                events.append(("close", descriptor))
+                real_close(descriptor)
+
+            def unlink_and_observe(path, *args, **kwargs):
+                if created:
+                    try:
+                        os.fstat(created[-1])
+                        observed.append(True)
+                    except OSError:
+                        observed.append(False)
+                events.append(("unlink", os.fsdecode(path)))
+                return real_unlink(path, *args, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "fsync", side_effect=fail_fsync), \
+                    mock.patch.object(azhou_runtime_state.os, "open", side_effect=open_and_record), \
+                    mock.patch.object(azhou_runtime_state.os, "close", side_effect=close_and_record), \
+                    mock.patch.object(azhou_runtime_state.os, "unlink", side_effect=unlink_and_observe):
+                with self.assertRaisesRegex(OSError, "injected fsync failure"):
+                    azhou_runtime_state._write_receipt(receipt, {"test": True}, directory_fd=stage_descriptor)
+            real_close(stage_descriptor)
+
+            self.assertEqual([True], observed)
+            self.assertEqual(1, len(created))
+            unlink_names = [name for kind, name in events if kind == "unlink"]
+            self.assertEqual(1, len(unlink_names))
+            self.assertTrue(unlink_names[0].endswith(".tmp"), unlink_names)
+            unlink_at = next(index for index, (kind, _) in enumerate(events) if kind == "unlink")
+            receipt_closes = [
+                index for index, (kind, descriptor) in enumerate(events)
+                if kind == "close" and descriptor == created[0]
+            ]
+            self.assertTrue(receipt_closes)
+            self.assertGreater(min(receipt_closes), unlink_at)
+            self.assertEqual([], list(stage_dir.iterdir()))
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_receipt_write_releases_the_descriptor_when_the_temporary_name_cannot_be_withdrawn(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("source\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_open = os.open
+            real_unlink = os.unlink
+            created: list[int] = []
+
+            def open_and_track(path, flags, *args, **kwargs):
+                descriptor = real_open(path, flags, *args, **kwargs)
+                if flags & os.O_CREAT and flags & os.O_EXCL and os.fsdecode(path).endswith(".tmp"):
+                    created.append(descriptor)
+                return descriptor
+
+            def refuse_temporary_withdrawal(path, *args, **kwargs):
+                if kwargs.get("dir_fd") is not None and os.fsdecode(path).endswith(".tmp"):
+                    raise OSError(errno.EACCES, "injected withdrawal refusal")
+                return real_unlink(path, *args, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "open", side_effect=open_and_track), \
+                    mock.patch.object(azhou_runtime_state.os, "unlink", side_effect=refuse_temporary_withdrawal):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "entries this migration did not create",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertEqual(1, len(created))
+            with self.assertRaises(OSError):
+                os.fstat(created[0])
+            self.assertFalse(target.exists() or target.is_symlink())
+            stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+            self.assertTrue((stage / azhou_runtime_state.MIGRATION_RECEIPT).is_file())
+            self.assertTrue((source / "inventory.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_holds_staging_subdirectory_descriptors_until_the_final_recheck_and_removal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
