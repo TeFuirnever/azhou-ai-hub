@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
+import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -10,6 +12,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import sys
 import tempfile
 from typing import Any, Iterable, Iterator
 import uuid
@@ -122,33 +125,75 @@ def _directory_error(name: str, *, parent_fd: int | None, display: Path, error: 
     return StateError(f"cannot secure private directory: {display}: {error}")
 
 
+def _publish_exclusive_rename(source: str, destination: str, *, directory_fd: int | None = None) -> None:
+    """Rename ``source`` onto ``destination``; an existing destination is never replaced."""
+    if os.name == "nt":
+        os.rename(source, destination)
+        return
+    library = ctypes.CDLL(None, use_errno=True)
+    base = -100 if directory_fd is None else directory_fd
+    if sys.platform == "darwin":
+        function = getattr(library, "renameatx_np", None)
+        exclusive = 0x00000004
+    elif sys.platform.startswith("linux"):
+        function = getattr(library, "renameat2", None)
+        exclusive = 1
+    else:
+        function = None
+    if function is None:
+        raise OSError(errno.ENOTSUP, "atomic exclusive publication is unavailable", destination)
+    function.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    function.restype = ctypes.c_int
+    if function(base, os.fsencode(source), base, os.fsencode(destination), exclusive) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
+
+
+def _create_private_directory(name: str, *, parent_fd: int, display: Path) -> int:
+    """Create ``name`` below ``parent_fd`` from a private staging directory and return the descriptor of that directory."""
+    stage = f".{name}.new-{uuid.uuid4().hex}"
+    try:
+        os.mkdir(stage, mode=0o700, dir_fd=parent_fd)
+    except OSError as exc:
+        raise StateError(f"cannot create private directory: {display}") from exc
+    fd = None
+    identity = None
+    try:
+        fd = os.open(stage, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+        created = os.fstat(fd)
+        identity = (created.st_dev, created.st_ino, created.st_mode)
+        staged = os.stat(stage, dir_fd=parent_fd, follow_symlinks=False)
+        if (staged.st_dev, staged.st_ino) != identity[:2]:
+            raise StateError(f"new private directory changed before it was opened: {display}")
+        try:
+            _publish_exclusive_rename(stage, name, directory_fd=parent_fd)
+        except FileExistsError as exc:
+            raise StateError(f"private directory entry appeared before publication: {display}") from exc
+        published = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        if (published.st_dev, published.st_ino) != identity[:2]:
+            raise StateError(f"new private directory changed while it was published: {display}")
+        result, fd = fd, None
+        return result
+    finally:
+        if fd is not None:
+            os.close(fd)
+        try:
+            staged = os.stat(stage, dir_fd=parent_fd, follow_symlinks=False)
+            if identity is not None and (staged.st_dev, staged.st_ino) == identity[:2]:
+                os.rmdir(stage, dir_fd=parent_fd)
+        except OSError:
+            pass
+
+
 def _secure_directory_fd(name: str, *, parent_fd: int | None, display: Path) -> int:
-    created = False
     try:
         fd = os.open(name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
     except FileNotFoundError:
-        fd = None
+        fd = _create_private_directory(name, parent_fd=parent_fd, display=display)
     except OSError as exc:
         raise _directory_error(name, parent_fd=parent_fd, display=display, error=exc) from exc
-    if fd is None:
-        try:
-            os.mkdir(name, mode=0o700, dir_fd=parent_fd)
-            created = True
-        except FileExistsError:
-            pass
-        except OSError as exc:
-            raise StateError(f"cannot create private directory: {display}") from exc
-        try:
-            fd = os.open(name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
-        except OSError as exc:
-            raise _directory_error(name, parent_fd=parent_fd, display=display, error=exc) from exc
     try:
-        if created and os.fstat(fd).st_mode & 0o077:
-            raise StateError(f"new private directory changed before it was opened: {display}")
         os.fchmod(fd, 0o700)
-    except StateError:
-        os.close(fd)
-        raise
     except OSError as exc:
         os.close(fd)
         raise StateError(f"cannot secure private directory: {display}") from exc

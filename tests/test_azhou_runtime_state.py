@@ -268,13 +268,11 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             (unrelated / "keep.txt").write_text("keep\n", encoding="utf-8")
             unrelated.chmod(0o755)
             receipts = root / ".azhou" / "hub" / "receipts"
-            moved = root / "moved-receipts"
             mkdir = os.mkdir
 
             def create_then_swap(path, mode=0o777, *, dir_fd=None):
                 mkdir(path, mode, dir_fd=dir_fd)
-                if Path(path).name == "receipts":
-                    receipts.rename(moved)
+                if Path(path).name.startswith(".receipts"):
                     receipts.symlink_to(unrelated, target_is_directory=True)
 
             with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=create_then_swap):
@@ -284,8 +282,52 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
             self.assertEqual(["keep.txt"], sorted(path.name for path in unrelated.iterdir()))
             self.assertTrue(receipts.is_symlink())
-            self.assertTrue(moved.is_dir())
-            self.assertEqual([], list(moved.iterdir()))
+            self.assertEqual([], [path.name for path in receipts.parent.iterdir() if path.name.startswith(".receipts")])
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_private_directory_does_not_chmod_a_real_directory_swapped_after_mkdir(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            unrelated = root / "unrelated"
+            unrelated.mkdir(mode=0o755)
+            unrelated.chmod(0o755)
+            (unrelated / "keep.txt").write_text("keep\n", encoding="utf-8")
+            receipts = root / ".azhou" / "hub" / "receipts"
+            mkdir = os.mkdir
+
+            def create_then_swap(path, mode=0o777, *, dir_fd=None):
+                mkdir(path, mode, dir_fd=dir_fd)
+                if Path(path).name.startswith(".receipts"):
+                    unrelated.rename(receipts)
+
+            with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=create_then_swap):
+                with self.assertRaises(azhou_runtime_state.StateError):
+                    azhou_runtime_state.ensure_private_directory(receipts, root=root)
+            self.assertEqual(0o755, stat.S_IMODE(receipts.stat().st_mode))
+            self.assertEqual("keep\n", (receipts / "keep.txt").read_text(encoding="utf-8"))
+            self.assertEqual([], [path.name for path in receipts.parent.iterdir() if path.name.startswith(".receipts")])
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_private_directory_refuses_a_private_directory_swapped_after_mkdir(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            unrelated = root / "unrelated"
+            unrelated.mkdir(mode=0o700)
+            unrelated.chmod(0o700)
+            receipts = root / ".azhou" / "hub" / "receipts"
+            mkdir = os.mkdir
+
+            def create_then_swap(path, mode=0o777, *, dir_fd=None):
+                mkdir(path, mode, dir_fd=dir_fd)
+                if Path(path).name.startswith(".receipts"):
+                    unrelated.rename(receipts)
+
+            with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=create_then_swap):
+                with self.assertRaises(azhou_runtime_state.StateError):
+                    azhou_runtime_state.ensure_private_directory(receipts, root=root)
+            self.assertEqual(0o700, stat.S_IMODE(receipts.stat().st_mode))
+            self.assertEqual([], list(receipts.iterdir()))
+            self.assertEqual([], [path.name for path in receipts.parent.iterdir() if path.name.startswith(".receipts")])
 
     def test_private_directory_refuses_a_symlink_that_stays_inside_the_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
