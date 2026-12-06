@@ -13,6 +13,8 @@ import sys
 
 FIELD = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]*)?(?:\[experience review\]\([^\n)]*\)|experience review)[^\n:]*:[ \t]*([^\n]*)")
 PLACEHOLDER = re.compile(r"(?i)^(?:none|n/?a|not applicable|tbd|todo|pending|placeholder|待补充|无)[\s.:-]*$")
+PENDING = re.compile(r"(?i)^(?:tbd\b|todo\b|pending\b|placeholder\b|待补充|待复核)")
+SECRET = re.compile(r"(?i)(?:gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|sk-(?:proj-)?[a-z0-9_-]{20,})")
 PR_REF = re.compile(r"^#([1-9][0-9]*)$")
 PUBLIC_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -80,14 +82,14 @@ def review_text(body: str) -> str:
                 collected.append(item.strip())
         line = ' '.join(collected)
     line = re.sub(r'\s+', ' ', line).strip()
-    if len(line) < 12 or PLACEHOLDER.fullmatch(line):
+    if len(line) < 12 or PLACEHOLDER.fullmatch(line) or PENDING.match(line):
         raise EvidenceError('Experience review must describe entry points, scenarios, and observed results, or explain why it is not applicable')
     return line
 
 
 def visible(paths: list[str]) -> bool:
-    prefixes = ('site/', 'skills/', 'packages/', 'docs/')
-    return any(path.startswith(prefixes) or path in {'README.md', 'README.en.md', 'scripts/azhou_hub.py'} for path in paths)
+    prefixes = ('site/', 'skills/', '.agents/skills/', 'packages/', 'docs/', 'scripts/', 'assets/')
+    return any(path.startswith(prefixes) or path in {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CONTRIBUTING.md'} for path in paths)
 
 
 def validate_pr(body: str, paths: list[str]) -> str:
@@ -99,8 +101,10 @@ def validate_pr(body: str, paths: list[str]) -> str:
 
 
 def public_reference(value: str, repo: str) -> str:
+    if '\n' in value or '\r' in value:
+        raise EvidenceError('provide one public PR reference or tracked repository path')
     value = value.strip()
-    if not value or '\n' in value or '\r' in value or len(value) > 240:
+    if not value or len(value) > 240 or SECRET.search(value):
         raise EvidenceError('provide one public PR reference or tracked repository path')
     ref = PR_REF.fullmatch(value)
     prefix = f'https://github.com/{repo}/pull/'
@@ -179,7 +183,10 @@ def main() -> int:
             print('experience-review record present')
         else:
             repo = repository()
-            override = os.environ.get('EXPERIENCE_REVIEW_EVIDENCE', '').strip()
+            override = os.environ.get('EXPERIENCE_REVIEW_EVIDENCE', '')
+            if '\n' in override or '\r' in override:
+                raise EvidenceError('provide one public PR reference or tracked repository path')
+            override = override.strip()
             refs = [public_reference(override, repo)] if override else release_references(repo)
             print('Experience review: ' + ', '.join(refs))
     except EvidenceError as exc:

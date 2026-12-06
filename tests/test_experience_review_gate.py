@@ -31,6 +31,11 @@ class ExperienceReviewTest(unittest.TestCase):
             review.validate_pr('## Evidence\n- Experience review: Not applicable because no UI', ['scripts/azhou_hub.py'])
         with self.assertRaises(review.EvidenceError):
             review.validate_pr('## Evidence\n- Experience review:\n  - N/A: No UI involved.', ['scripts/azhou_hub.py'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review: pending human review', ['site/index.html'])
+        for path in ('README.zh-CN.md', '.agents/skills/example/SKILL.md', 'scripts/verify.py', 'assets/icon.png'):
+            with self.subTest(path=path), self.assertRaises(review.EvidenceError):
+                review.validate_pr('## Evidence\n- Experience review: N/A: only build metadata changed.', [path])
 
     def test_review_accepts_real_result_or_explained_non_visible_exception(self):
         review.validate_pr('## Evidence\n- Experience review: Opened install CLI; error message and exit 1 verified.', ['scripts/azhou_hub.py'])
@@ -52,6 +57,15 @@ class ExperienceReviewTest(unittest.TestCase):
         for value in ('../secret', '/Users/private/file', 'TBD', 'https://evil.test/pull/3', '#1\n#2', 'docs/token?secret=abc'):
             with self.subTest(value=value), self.assertRaises(review.EvidenceError):
                 review.public_reference(value, REPO)
+        with mock.patch.object(review, 'api', return_value=[{'merged_at': '2026-12-01T00:00:00Z'}]), self.assertRaises(review.EvidenceError):
+            review.public_reference('#698\n', REPO)
+        credential_path = 'docs/' + 'gh' + 'p_' + 'x' * 36
+        with mock.patch.object(review, 'command') as command, self.assertRaises(review.EvidenceError):
+            review.public_reference(credential_path, REPO)
+        command.assert_not_called()
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO, 'EXPERIENCE_REVIEW_EVIDENCE': '#698\n'}), mock.patch.object(review, 'api') as api, mock.patch('sys.argv', ['review', 'release']), redirect_stderr(io.StringIO()):
+            self.assertEqual(1, review.main())
+            api.assert_not_called()
 
     def test_release_collects_usable_references_from_range(self):
         def api(path):
