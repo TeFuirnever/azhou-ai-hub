@@ -2092,6 +2092,18 @@ class SkillSetupContractTest(unittest.TestCase):
                 ["[link](a.md)", "[real](b.md)"],
                 ["still hidden"],
             ),
+            (
+                "fence interrupts an open inline comment",
+                "shown <!-- note\n~~~\n--> [link](a.md)\n~~~\n[real](b.md)",
+                ["shown", "[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            (
+                "blank line ends an open inline comment",
+                "shown <!-- note\n\n[real](b.md)",
+                ["[real](b.md)"],
+                ["<!-- note"],
+            ),
         )
         for label, body, kept, removed in cases:
             with self.subTest(label=label):
@@ -2276,6 +2288,23 @@ class SkillSetupContractTest(unittest.TestCase):
             self.assertEqual(
                 [], [error for error in check_required(root) if "Experience review entry" in error]
             )
+
+    def test_pr_template_entry_inside_fence_after_unclosed_inline_comment_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            line = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核) for user-visible website, Skill, or CLI changes:"
+            )
+            self.assertIn(line, original)
+            template.write_text(
+                original.replace(line, "\nshown <!-- note\n~~~\n--> " + line + "\n~~~", 1),
+                encoding="utf-8",
+            )
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
 
     def test_pr_template_entry_as_image_fails(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

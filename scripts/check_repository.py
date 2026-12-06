@@ -680,37 +680,40 @@ def _markdown_effective(body: str) -> str:
                 continue
             block_comment = False
             continue
-        resumed = False
+        stripped = peeled.lstrip(" \t")
+        if not stripped:
+            kept.append(line[:quote_width] + peeled)
+            inline_comment = False
+            continue
+        indent = len(peeled) - len(stripped)
+        if indent < container:
+            container = 0
+        if indent - container <= 3:
+            while True:
+                list_match = LIST_ITEM_MARKER_PATTERN.match(peeled, container)
+                if list_match is None:
+                    break
+                container = list_match.end()
+        opened = _fence_open(peeled, quote_depth, container)
+        if opened is not None:
+            fence = opened
+            inline_comment = False
+            continue
         if inline_comment:
             end = peeled.find(HTML_COMMENT_END)
             if end == -1:
                 continue
             inline_comment = False
             peeled = peeled[end + len(HTML_COMMENT_END):]
-            resumed = True
-        stripped = peeled.lstrip(" \t")
-        if not stripped:
-            kept.append(line[:quote_width] + peeled)
+            stripped = peeled.lstrip(" \t")
+            if not stripped:
+                kept.append(line[:quote_width] + peeled)
+                continue
+        elif indent - container <= 3 and stripped.startswith(HTML_COMMENT_START):
+            if HTML_COMMENT_END in peeled:
+                continue
+            block_comment = True
             continue
-        if not resumed:
-            indent = len(peeled) - len(stripped)
-            if indent < container:
-                container = 0
-            if indent - container <= 3:
-                while True:
-                    list_match = LIST_ITEM_MARKER_PATTERN.match(peeled, container)
-                    if list_match is None:
-                        break
-                    container = list_match.end()
-            opened = _fence_open(peeled, quote_depth, container)
-            if opened is not None:
-                fence = opened
-                continue
-            if indent - container <= 3 and stripped.startswith(HTML_COMMENT_START):
-                if HTML_COMMENT_END in peeled:
-                    continue
-                block_comment = True
-                continue
         spans = _code_span_spans(peeled)
         start = _find_outside_code_spans(peeled, HTML_COMMENT_START, 0, spans)
         while start != -1:
