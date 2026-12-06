@@ -15,6 +15,8 @@ under-tested after the 2026-09-05/06 evolution batches:
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -33,10 +35,6 @@ def documented_snapshot_flags(setup_text: str) -> set[str]:
             flags |= set(re.findall(r"--[a-z][a-z-]+", block))
     flags.discard("--help")
     return flags
-
-
-def argparse_snapshot_flags(source: str) -> set[str]:
-    return {m.group(1) for m in re.finditer(r"snapshot\.add_argument\(\s*\"(--[a-z][a-z-]+)\"", source, re.S)}
 
 
 def excalidraw_sections_missing_criteria(skill_text: str) -> list[str]:
@@ -61,13 +59,17 @@ def repo_pedant_sections_missing_completion(skill_text: str) -> list[str]:
 class SetupDocsMatchArgparse(unittest.TestCase):
     def test_every_documented_snapshot_flag_exists_in_script(self) -> None:
         documented = documented_snapshot_flags(SETUP_MD.read_text(encoding="utf-8"))
-        declared = argparse_snapshot_flags(INVENTORY_PY.read_text(encoding="utf-8"))
+        help_text = subprocess.check_output(
+            [sys.executable, "-B", str(INVENTORY_PY), "snapshot", "--help"], encoding="utf-8"
+        )
+        declared = set(re.findall(r"--[a-z][a-z-]+", help_text))
+        self.assertIn("--audit-parent", declared)
         self.assertTrue(documented, "no flags found in setup.md bash block")
         self.assertEqual(set(), documented - declared, "setup.md documents flags the script does not declare")
 
     def test_full_form_example_covers_the_flags_the_skill_entry_uses(self) -> None:
         skill_text = REPO_PEDANT_SKILL.read_text(encoding="utf-8")
-        for flag in set(re.findall(r"--(global-instruction|output)\b", skill_text)):
+        for flag in set(re.findall(r"--(global-instruction|output|audit-parent)\b", skill_text)):
             self.assertIn(f"--{flag}", SETUP_MD.read_text(encoding="utf-8"))
 
 

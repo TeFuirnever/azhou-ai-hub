@@ -38,6 +38,8 @@ class RepoPedantParityTest(unittest.TestCase):
             "update memory",
             "/sync",
             "/neat",
+            "neat-freak",
+            "洁癖",
             "同步一下",
             "整理文档",
             "整理一下",
@@ -57,6 +59,10 @@ class RepoPedantParityTest(unittest.TestCase):
 
         outcomes = {case["id"]: case["expected"] for case in TRIGGER_CASES["cases"]}
         self.assertEqual("reconcile", outcomes["bare-tidy"])
+        for key in ("legacy-english", "legacy-chinese"):
+            self.assertEqual("reconcile", outcomes[key])
+        for key in ("format-json", "legacy-discussion"):
+            self.assertEqual("normal_task_then_optional_reminder", outcomes[key])
         self.assertEqual("audit", outcomes["explicit-audit"])
         self.assertEqual("evolve", outcomes["explicit-evolve"])
         self.assertEqual("normal_task_then_optional_reminder", outcomes["ordinary-policy-edit"])

@@ -56,7 +56,9 @@ The collector reads local Codex, Claude, or zcode history only when explicitly r
 
 ## Local runtime state
 
-Inventory, execution records, closeout markers, hook counters, and evolution candidates default to `.azhou/super-repo-pedant/` inside the affected project. Treat that directory as local working state unless the project explicitly adopts a tracked receipt format. Add it to the project's ignore rules only when authorized; do not edit ignore files from an inferred trigger.
+For a read-only audit, pass `--audit-parent` with an existing directory outside every reviewed repository. Use the returned inventory directory for the execution record and receipt, including failed attempts. Invoke validators with explicit paths and Python with `-B`.
+
+Outside audit mode, inventory, execution records, closeout markers, hook counters, and evolution candidates default to `.azhou/super-repo-pedant/` inside the affected project. Treat that directory as local working state unless the project explicitly adopts a tracked receipt format. Add it to the project's ignore rules only when authorized; do not edit ignore files from an inferred trigger.
 
 Inventory v2 requires one memory decision per project. Pass an enumerated memory candidate or explicit discovery evidence:
 

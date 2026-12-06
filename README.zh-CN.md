@@ -61,7 +61,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Azhou Doctor](skills/super-azhou-doctor/SKILL.md) | 只读排查 Hub 仓库或本地安装的问题。 |
 | [Azhou Setup](skills/super-azhou-setup/SKILL.md) | 用本地 Hub 仓库预览并安装、更新或卸载技能。 |
 | [Azhou Verify](skills/super-azhou-verify/SKILL.md) | 运行完整的仓库检查。 |
-| [Super Repo Pedant](skills/super-repo-pedant/SKILL.md) | 交接前检查文档、规则和实现是否一致。 |
+| [Super Repo Pedant](skills/super-repo-pedant/SKILL.md) | 交接前只读核对文档、规则与实现，审计记录保存在受审仓库之外。 |
 | [Excalidraw Diagram](skills/super-excalidraw-diagram/SKILL.md) | 画一张可继续编辑的 Excalidraw 图，并导出 SVG 或 PNG。 |
 | [Eli5](skills/super-eli5/SKILL.md) | 用一份可独立打开的 HTML 图解讲清复杂概念。 |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | 描述你要做的事，找到适合的技能。 |

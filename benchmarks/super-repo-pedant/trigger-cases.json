@@ -75,6 +75,26 @@
       "id": "generic-question",
       "prompt": "技术债一般怎么管理？",
       "expected": "normal_task_then_optional_reminder"
+    },
+    {
+      "id": "legacy-english",
+      "prompt": "用 neat-freak 给这个项目收尾。",
+      "expected": "reconcile"
+    },
+    {
+      "id": "legacy-chinese",
+      "prompt": "用洁癖给这个项目收尾。",
+      "expected": "reconcile"
+    },
+    {
+      "id": "format-json",
+      "prompt": "整理一下这个 JSON，直接输出格式化结果：{\"b\":2,\"a\":1}",
+      "expected": "normal_task_then_optional_reminder"
+    },
+    {
+      "id": "legacy-discussion",
+      "prompt": "“洁癖”和“neat-freak”这两个词分别是什么意思？只解释词义。",
+      "expected": "normal_task_then_optional_reminder"
     }
   ]
 }
