@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       EXPERIENCE_REVIEW_NOTES: ${{ needs.evidence.outputs.notes }}
@@ -82,6 +82,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Require experience-review evidence
+        run: |
+          if [ -z "${EXPERIENCE_REVIEW_NOTES:-}" ]; then
+            echo "experience-review evidence output is empty; rerun the workflow or provide the experience_review_evidence input" >&2
+            exit 1
+          fi
       - name: Validate tag and create draft
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
@@ -108,7 +114,5 @@ jobs:
           release_manifest="$RUNNER_TEMP/azhou-hub-release.json"
           python3 scripts/release_manifest.py build "$RELEASE_TAG" --commit "$GITHUB_SHA" >"$release_manifest"
           bash scripts/draft_release.sh "$RELEASE_TAG" "$release_manifest" --title "$RELEASE_TAG" --generate-notes
-        permissions:
-          contents: write
         env:
           GH_TOKEN: ${{ github.token }}
