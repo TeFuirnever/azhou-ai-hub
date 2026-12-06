@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -430,6 +431,65 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertEqual(0o644, stat.S_IMODE(victim.stat().st_mode))
             self.assertEqual("victim\n", victim.read_text(encoding="utf-8"))
             self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_reports_resource_exhaustion_when_a_staging_file_cannot_be_created(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("payload\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            real_open = os.open
+
+            def exhaust_staging_creations(path, flags, *args, **kwargs):
+                if flags & os.O_CREAT and kwargs.get("dir_fd") is not None:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                return real_open(path, flags, *args, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "open", side_effect=exhaust_staging_creations):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.StateError,
+                    "No space left on device",
+                ) as refused:
+                    azhou_runtime_state.apply_directory_migration(plan)
+            self.assertNotIsInstance(refused.exception, azhou_runtime_state.MigrationRace)
+            self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+            self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
+            self.assertTrue((source / "inventory.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_reports_and_cleans_up_when_a_staging_write_hits_resource_limits(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "first.json").write_text("first\n", encoding="utf-8")
+            (source / "second.json").write_text("second\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            real_write = os.write
+            exhausted = []
+
+            def exhaust_after_first_write(descriptor: int, data: bytes) -> int:
+                if exhausted:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                exhausted.append(descriptor)
+                return real_write(descriptor, data)
+
+            with mock.patch.object(azhou_runtime_state.os, "write", side_effect=exhaust_after_first_write):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.StateError,
+                    "No space left on device",
+                ) as refused:
+                    azhou_runtime_state.apply_directory_migration(plan)
+            self.assertNotIsInstance(refused.exception, azhou_runtime_state.MigrationRace)
+            self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+            self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
+            self.assertTrue((source / "first.json").is_file() and (source / "second.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_private_directory_refuses_a_component_swapped_for_a_symlink_during_creation(self) -> None:
