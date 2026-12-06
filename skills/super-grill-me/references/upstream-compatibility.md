@@ -23,7 +23,7 @@ skill-standard §2 does not allow a package to depend on a sibling skill directo
 On a pin upgrade, fetch the new upstream `skills/productivity/grill-me/` and `skills/productivity/grilling/`, then re-apply, in this order:
 
 1. Apply M1 and M2. Replace the upstream frontmatter with the neutral three-key contract. Re-attach both upstream trigger sentences verbatim into the description, plus the renamed-from line, the Use-when clause, and the boundary with `super-brainstorming`. Keep the interview in this package. If upstream changes what grill-me forwards to, record the new relation in [provenance](provenance.md).
-2. Apply M4. Re-insert the Azhou brand layer: the intro paragraph, identity anchor, motto, Brand protocol section, and the nothing-named paragraph. The upstream file has no title, so the H1 `# Grill Me` sits above the body and the brand layer follows it.
+2. Apply M4. Re-insert the Azhou brand layer — the intro paragraph, identity anchor, motto, the Brand protocol section with its hub-authored paragraphs, and the stage protocol in [brand-layer](brand-layer.md) — with the content the M4 row in [provenance](provenance.md) records. The upstream file has no title, so the H1 `# Grill Me` sits above the body and the brand layer follows it.
 3. Apply M3. Re-attach the sub-agent degradation sentence after the final sentence of the "Finding _facts_" paragraph.
 
 Then re-record every upstream SHA-256 in [provenance](provenance.md), re-pin the retained upstream spans and the full local digest in `tests/test_super_grill_me.py`, and land the upgrade through a fresh exact-diff approval. Never silently follow upstream main.
