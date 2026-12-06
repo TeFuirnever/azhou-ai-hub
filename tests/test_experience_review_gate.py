@@ -83,13 +83,13 @@ class ExperienceReviewTest(unittest.TestCase):
             env = {**os.environ, 'PATH': str(tmp) + ':' + os.environ['PATH'], 'CALL_LOG': str(log), 'GITHUB_SHA': HEAD, 'GITHUB_SERVER_URL': 'https://github.com', 'GITHUB_REPOSITORY': REPO}
             env.pop('EXPERIENCE_REVIEW_NOTES', None)
             args = ['bash', str(ROOT / 'scripts/draft_release.sh'), 'v1.2.3', 'manifest.json', '--notes', 'signed rehearsal notes']
-            result = subprocess.run(args, env=env, text=True, capture_output=True)
+            result = subprocess.run(args, env=env, text=True, encoding='utf-8', capture_output=True)
             self.assertEqual(0, result.returncode, result.stderr)
             call = json.loads(log.read_text())
             self.assertEqual(1, call.count('--notes'))
             self.assertEqual('signed rehearsal notes', call[call.index('--notes') + 1])
             env['EXPERIENCE_REVIEW_NOTES'] = 'Experience review: https://github.com/owner/hub/pull/12'
-            result = subprocess.run(['bash', str(ROOT / 'scripts/draft_release.sh'), 'v1.2.3', 'manifest.json', '--generate-notes'], env=env, text=True, capture_output=True)
+            result = subprocess.run(['bash', str(ROOT / 'scripts/draft_release.sh'), 'v1.2.3', 'manifest.json', '--generate-notes'], env=env, text=True, encoding='utf-8', capture_output=True)
             self.assertEqual(0, result.returncode, result.stderr)
             call = json.loads(log.read_text())
             self.assertEqual(env['EXPERIENCE_REVIEW_NOTES'], call[call.index('--notes') + 1])

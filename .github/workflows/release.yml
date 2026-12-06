@@ -53,6 +53,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Collect experience-review references
+        run: |
+          review_notes="$(python3 scripts/check_experience_review.py release)"
+          printf 'EXPERIENCE_REVIEW_NOTES=%s\n' "$review_notes" >> "$GITHUB_ENV"
       - name: Validate tag and create draft
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
@@ -78,5 +82,4 @@ jobs:
           fi
           release_manifest="$RUNNER_TEMP/azhou-hub-release.json"
           python3 scripts/release_manifest.py build "$RELEASE_TAG" --commit "$GITHUB_SHA" >"$release_manifest"
-          review_notes="$(python3 scripts/check_experience_review.py release)"
-          EXPERIENCE_REVIEW_NOTES="$review_notes" bash scripts/draft_release.sh "$RELEASE_TAG" "$release_manifest" --title "$RELEASE_TAG" --generate-notes
+          bash scripts/draft_release.sh "$RELEASE_TAG" "$release_manifest" --title "$RELEASE_TAG" --generate-notes

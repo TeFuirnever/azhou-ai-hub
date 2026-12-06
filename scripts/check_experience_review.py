@@ -24,7 +24,7 @@ class EvidenceError(Exception):
 
 def command(*args: str) -> str:
     try:
-        result = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        result = subprocess.run(args, text=True, encoding='utf-8', stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     except OSError as exc:
         raise EvidenceError(f"cannot run {args[0]}: {exc}") from exc
     if result.returncode:

@@ -25,7 +25,7 @@ QUERY = '''query($owner: String!, $repo: String!, $number: Int!, $cursor: String
 
 def run_gh(*args: str):
     try:
-        result = subprocess.run(['gh', *args], capture_output=True, text=True, check=False)
+        result = subprocess.run(['gh', *args], capture_output=True, text=True, encoding='utf-8', check=False)
     except OSError as exc:
         raise RuntimeError(f'cannot run gh: {exc}') from exc
     if result.returncode:
