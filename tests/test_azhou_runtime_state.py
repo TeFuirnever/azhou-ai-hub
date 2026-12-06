@@ -266,6 +266,109 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertEqual("keep\n", (substituted[0] / "keep.txt").read_text(encoding="utf-8"))
             self.assertFalse(Path(plan["target"]).exists())
 
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_cleanup_refuses_a_directory_swapped_in_during_recursive_discard(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            (source / "later").mkdir(parents=True)
+            (source / "later" / "payload.json").write_text("payload\n", encoding="utf-8")
+            (source / "top.json").write_text("top\n", encoding="utf-8")
+            planted = root / "planted"
+            planted.mkdir(mode=0o755)
+            planted_identity = (planted.stat().st_dev, planted.stat().st_ino)
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_unlink = os.unlink
+            real_publish = azhou_runtime_state._publish_exclusive_rename
+            swapped: list[Path] = []
+
+            def unlink_then_swap(path, *args, **kwargs):
+                real_unlink(path, *args, **kwargs)
+                name = os.fsdecode(path)
+                if kwargs.get("dir_fd") is not None:
+                    hit = name == "payload.json"
+                else:
+                    hit = ".repo-pedant-migration-" in name and name.endswith(f"{os.sep}later{os.sep}payload.json")
+                if hit and not swapped:
+                    stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+                    swapped.append(stage / "later")
+                    (stage / "later").rename(root / "real-later")
+                    planted.rename(stage / "later")
+
+            def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
+                if Path(target_path) == target:
+                    raise OSError(errno.EIO, "simulated publication failure")
+                real_publish(source_path, target_path, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "unlink", side_effect=unlink_then_swap), \
+                    mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=fail_publish):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "changed while the staging tree was being discarded",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertFalse(target.exists() or target.is_symlink())
+            stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+            held = (stage / "later").stat()
+            self.assertEqual(planted_identity, (held.st_dev, held.st_ino))
+            self.assertTrue((root / "real-later").is_dir())
+            self.assertTrue(source.is_dir())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_cleanup_refuses_a_stage_top_swapped_in_before_removal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "a.json").write_text("a\n", encoding="utf-8")
+            planted = root / "planted-empty"
+            planted.mkdir(mode=0o755)
+            planted_identity = (planted.stat().st_dev, planted.stat().st_ino)
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_unlink = os.unlink
+            real_publish = azhou_runtime_state._publish_exclusive_rename
+            swapped: list[Path] = []
+
+            def unlink_then_swap(path, *args, **kwargs):
+                real_unlink(path, *args, **kwargs)
+                name = os.fsdecode(path)
+                hit = (
+                    (kwargs.get("dir_fd") is not None and name == "a.json")
+                    or (kwargs.get("dir_fd") is None and name.endswith(f"{os.sep}a.json") and ".repo-pedant-migration-" in name)
+                )
+                if hit and not swapped:
+                    stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+                    swapped.append(stage)
+                    stage.rename(root / "real-stage")
+                    planted.rename(stage)
+
+            def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
+                if Path(target_path) == target:
+                    raise OSError(errno.EIO, "simulated publication failure")
+                real_publish(source_path, target_path, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "unlink", side_effect=unlink_then_swap), \
+                    mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=fail_publish):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "changed while the staging tree was being discarded",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertFalse(target.exists() or target.is_symlink())
+            stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+            held = stage.stat()
+            self.assertEqual(planted_identity, (held.st_dev, held.st_ino))
+            self.assertTrue((root / "real-stage").is_dir())
+            self.assertTrue(source.is_dir())
+
     def test_apply_rejects_changed_plan_and_cleans_interrupted_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

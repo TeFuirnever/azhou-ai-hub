@@ -439,44 +439,82 @@ def _secure_tree_fd(fd: int, identities: dict[str, tuple[int, int]], *, prefix: 
     return seen
 
 
-def _discard_created_tree(root: Path, identities: dict[str, tuple[int, int]], *, prefix: str = "") -> None:
-    """Delete a staging subtree entry by entry while every entry matches the identities this migration created."""
-    for entry in sorted(os.listdir(root)):
+def _discard_created_tree(root_fd: int, identities: dict[str, tuple[int, int]], *, prefix: str = "") -> None:
+    """Delete a staging subtree through a held directory descriptor while every entry matches the identities this migration created."""
+    for entry in sorted(os.listdir(root_fd)):
         relative = f"{prefix}{entry}"
-        path = root / entry
         try:
-            info = os.lstat(path)
+            info = os.stat(entry, dir_fd=root_fd, follow_symlinks=False)
         except OSError as exc:
-            raise MigrationRace(f"migration staging entry vanished while the staging tree was being discarded: {path}") from exc
+            raise MigrationRace(f"migration staging entry vanished while the staging tree was being discarded: {relative}") from exc
         if (info.st_dev, info.st_ino) != identities.get(relative):
             raise MigrationRace(
-                f"migration staging tree holds entries this migration did not create; inspect {root.parent} manually"
+                f"migration staging tree holds entries this migration did not create; inspect the staging parent manually"
             )
         if stat.S_ISDIR(info.st_mode):
-            _discard_created_tree(path, identities, prefix=f"{relative}/")
-            os.rmdir(path)
+            descriptor = os.open(entry, _DIRECTORY_FLAGS, dir_fd=root_fd)
+            try:
+                held = os.fstat(descriptor)
+                if (held.st_dev, held.st_ino) != (info.st_dev, info.st_ino):
+                    raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded: {relative}")
+                _discard_created_tree(descriptor, identities, prefix=f"{relative}/")
+            finally:
+                os.close(descriptor)
+            try:
+                current = os.stat(entry, dir_fd=root_fd, follow_symlinks=False)
+            except OSError as exc:
+                raise MigrationRace(f"migration staging entry vanished while the staging tree was being discarded: {relative}") from exc
+            if (current.st_dev, current.st_ino) != identities.get(relative):
+                raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded: {relative}")
+            os.rmdir(entry, dir_fd=root_fd)
         else:
-            os.unlink(path)
+            os.unlink(entry, dir_fd=root_fd)
 
 
 def _discard_created_staging(
     stage: Path, identities: dict[str, tuple[int, int]] | None, *, stage_identity: tuple[int, int] | None
 ) -> None:
     """Withdraw the staging tree only while every entry is provably one this migration created."""
-    try:
-        staged = os.lstat(stage)
-    except OSError:
-        return
-    if stage_identity is None or (staged.st_dev, staged.st_ino) != stage_identity:
-        return
-    if not identities:
+    if not DIR_FD_SUPPORTED or stage_identity is None or not identities:
+        try:
+            staged = os.lstat(stage)
+        except OSError:
+            return
+        if stage_identity is None or (staged.st_dev, staged.st_ino) != stage_identity:
+            return
         try:
             os.rmdir(stage)
         except OSError:
             pass
         return
-    _discard_created_tree(stage, identities)
-    os.rmdir(stage)
+    parent_fd = os.open(stage.parent, _DIRECTORY_FLAGS)
+    try:
+        try:
+            staged = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if (staged.st_dev, staged.st_ino) != stage_identity:
+            return
+        descriptor = os.open(stage.name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+        try:
+            held = os.fstat(descriptor)
+            if (held.st_dev, held.st_ino) != stage_identity:
+                return
+            _discard_created_tree(descriptor, identities)
+        finally:
+            os.close(descriptor)
+        try:
+            current = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if (current.st_dev, current.st_ino) != stage_identity:
+            raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded; inspect {stage.parent} manually")
+        try:
+            os.rmdir(stage.name, dir_fd=parent_fd)
+        except OSError:
+            pass
+    finally:
+        os.close(parent_fd)
 
 
 def _normalized_sources(values: Iterable[str | Path]) -> tuple[str, ...]:
