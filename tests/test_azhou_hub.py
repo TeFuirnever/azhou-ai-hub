@@ -2418,6 +2418,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 GetFileInformationByHandle=get_information,
                 SetFileInformationByHandle=set_information,
                 CloseHandle=close_handle,
+                DeviceIoControl=lambda *_args: self.fail("a component without the reparse attribute must not be queried"),
             )
             with self._fake_windows_api(kernel, last_error), \
                     mock.patch.dict(sys.modules, {"azhou_windows_path_guard": types.SimpleNamespace(PathGuard=azhou_windows_path_guard.PathGuard)}), \
@@ -2440,65 +2441,83 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(len(set(closed)), len(closed))
 
     @unittest.skipIf(os.name == "nt", "fakes the Windows API on POSIX hosts")
-    def test_windows_path_guard_reopens_with_mutation_access_when_the_pin_cannot_write_attributes(self) -> None:
+    def test_windows_path_guard_refuses_only_reparse_points_that_lead_elsewhere(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            pinned = Path(directory).resolve() / "component"
-            pinned.mkdir()
+            root = Path(directory).resolve()
+            synced = root / "synced"
+            synced.mkdir()
+            symlinked, junction, placeholder, unchecked = (synced / name for name in ("symlinked", "junction", "placeholder", "unchecked"))
+            for component in (symlinked, junction, placeholder, unchecked):
+                component.mkdir()
+            tags = {
+                synced: 0x9000101A, placeholder: 0x9000F01A, unchecked: 0x80000013,
+                symlinked: 0xA000000C, junction: 0xA0000003,
+            }
             calls: list[tuple] = []
             closed: list[int] = []
             opened_handles: list[int] = []
+            queried: list[int] = []
             cleared: list[int] = []
-            last_error: list[int] = []
-            access_by_handle: dict[int, int] = {}
+            controls: list[tuple[str, int]] = []
+            handle_by_path: dict[str, int] = {}
+            path_by_handle: dict[int, str] = {}
             handles = iter(range(1, 1000))
+            denied: list[bool] = []
 
             def create_file(path, access, share, *args):
                 calls.append((str(path), access, share, *args))
                 handle = next(handles)
                 opened_handles.append(handle)
-                access_by_handle[handle] = access
+                handle_by_path[str(path)] = handle
+                path_by_handle[handle] = str(path)
                 return handle
 
             def get_information(handle, pointer):
                 info = ctypes.cast(pointer, ctypes.POINTER(azhou_windows_path_guard._FileInformation)).contents
-                info.attributes = 0x10 | 0x1
+                queried.append(handle)
+                info.attributes = 0x10 | (0x400 | 0x1 if Path(path_by_handle[handle]) in tags else 0)
                 return 1
 
-            def set_information(handle, _class, pointer, _size):
-                if not access_by_handle.get(handle, 0) & 0x100:
-                    ctypes.set_last_error(5)
+            def set_information(handle, _class, _pointer, _size):
+                cleared.append(handle)
+                return 1
+
+            def device_io_control(handle, code, _in, _in_size, out, _out_size, returned, _overlapped):
+                controls.append((path_by_handle[handle], code))
+                if denied:
+                    ctypes.set_last_error(4390)
                     return 0
-                basic = ctypes.cast(pointer, ctypes.POINTER(azhou_windows_path_guard._FileBasicInfo)).contents
-                cleared.append(basic.attributes)
-                return 1
-
-            def close_handle(handle):
-                closed.append(handle)
+                header = tags[Path(path_by_handle[handle])].to_bytes(4, "little") + (64).to_bytes(2, "little") + b"\0\0"
+                ctypes.memmove(out, header, len(header))
+                returned._obj.value = len(header)
                 return 1
 
             kernel = types.SimpleNamespace(
                 CreateFileW=create_file,
                 GetFileInformationByHandle=get_information,
                 SetFileInformationByHandle=set_information,
-                CloseHandle=close_handle,
+                CloseHandle=lambda handle: closed.append(handle) or 1,
+                DeviceIoControl=device_io_control,
             )
-            with self._fake_windows_api(kernel, last_error):
-                guard = azhou_windows_path_guard.PathGuard()
-                guard.hold(pinned, directory=True, purpose="pin")
-                guard.private_mode(pinned)
-                guard.__exit__()
-            self.assertEqual(
-                [
-                    self._create_file_call(str(pinned), 0x1 | 0x80),
-                    self._create_file_call(str(pinned), 0x1 | 0x80 | 0x100),
-                ],
-                [call for call in calls if call[0] == str(pinned)],
-            )
-            self.assertEqual([], [call for call in calls if call[2:] != self._create_file_call("", 0)[2:]])
-            self.assertEqual([0x10], cleared)
-            self.assertEqual(len(pinned.parents) + 2, len(opened_handles))
-            self.assertEqual(sorted(opened_handles), sorted(closed))
-            self.assertEqual(len(set(closed)), len(closed))
+            with self._fake_windows_api(kernel, []):
+                with azhou_windows_path_guard.PathGuard() as guard:
+                    guard.hold(synced, directory=True, purpose="mutate")
+                    guard.private_mode(synced)
+                    guard.hold(placeholder, directory=True)
+                    self.assertEqual([handle_by_path[str(synced)]], cleared)
+                    self.assertEqual(2, queried.count(handle_by_path[str(synced)]))
+                    for component in (symlinked, junction):
+                        with self.assertRaisesRegex(OSError, "unsafe path component"):
+                            guard.hold(component, directory=True)
+                    denied.append(True)
+                    with self.assertRaisesRegex(OSError, "WinError 4390"):
+                        guard.hold(unchecked, directory=True)
+                self.assertEqual(
+                    [(str(component), 0x900A8) for component in (synced, placeholder, symlinked, junction, unchecked)], controls
+                )
+                self.assertEqual([], [call for call in calls if call[2:] != self._create_file_call("", 0)[2:]])
+                self.assertEqual(sorted(opened_handles), sorted(closed))
+                self.assertEqual(len(set(closed)), len(closed))
 
     @unittest.skipIf(os.name == "nt", "fakes the Windows API on POSIX hosts")
     def test_windows_path_guard_falls_back_to_traverse_access_for_components_that_deny_listing(self) -> None:
@@ -2536,6 +2555,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 GetFileInformationByHandle=get_information,
                 SetFileInformationByHandle=lambda *_args: 1,
                 CloseHandle=lambda handle: closed.append(handle) or 1,
+                DeviceIoControl=lambda *_args: self.fail("a component without the reparse attribute must not be queried"),
             )
             with self._fake_windows_api(kernel, []):
                 with azhou_windows_path_guard.PathGuard() as guard:
@@ -3303,7 +3323,7 @@ class AzhouHubCliTest(unittest.TestCase):
             )
 
             self.assertEqual(1, result, payload)
-            details = payload["skills"][0]["details"]
+            details = payload["skills"][0]["details"].replace("'", "")
             self.assertIn("source digest or path no longer matches receipt", details)
             self.assertIn(f"recover the source that matches the receipt at {source.resolve()}", details)
             self.assertIn(
@@ -3647,7 +3667,7 @@ class AzhouHubCliTest(unittest.TestCase):
             )
             self.assertEqual(1, result, plan)
             self.assertEqual("conflict", plan["skills"][0]["status"])
-            details = plan["skills"][0]["details"]
+            details = plan["skills"][0]["details"].replace("'", "")
             self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", details)
             self.assertIn(f"check out {installed_from}, run ", details)
             self.assertIn(f"To install again, check out {current} again and run this command again", details)
@@ -3681,7 +3701,7 @@ class AzhouHubCliTest(unittest.TestCase):
             )
             self.assertEqual(1, result, plan)
             self.assertEqual("conflict", plan["skills"][0]["status"])
-            details = plan["skills"][0]["details"]
+            details = plan["skills"][0]["details"].replace("'", "")
             self.assertIn(f"destination holds the managed copy installation that {receipt} records", details)
             self.assertIn("Nothing on disk was changed", details)
             self.assertIn("to review the removal, repeat it with --apply", details)
@@ -3792,7 +3812,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 ],
                 argv,
             )
-            self.assertIn(f"--receipt '{receipt}' --target '{target}'", command)
+            self.assertIn(f"--receipt {receipt} --target {target}", command.replace("'", ""))
 
             result, preview = self._json_main([*argv[2:], "--json"], root=root)
             self.assertEqual(0, result, preview)
@@ -3882,7 +3902,7 @@ class AzhouHubCliTest(unittest.TestCase):
 
             result, report = self._json_main(doctor, root=root)
             self.assertEqual(1, result, report)
-            details = self._receipt_row(report)["details"]
+            details = self._receipt_row(report)["details"].replace("'", "")
             self.assertIn(
                 f"sample.json: a managed receipt at {receipt} records this skill but its files are absent from the target",
                 details,
@@ -3910,7 +3930,7 @@ class AzhouHubCliTest(unittest.TestCase):
             renamed.rename(archived / "sample.json")
             result, report = self._json_main(doctor, root=root)
             self.assertEqual(1, result, report)
-            self.assertIn(f"contains an unsupported entry: {archived}", self._receipt_row(report)["details"])
+            self.assertIn(f"contains an unsupported entry: {archived}", self._receipt_row(report)["details"].replace("'", ""))
             self.assertTrue((archived / "sample.json").is_file())
 
     def test_install_lists_conflicts_before_the_block_notice_and_names_its_own_command(self) -> None:
@@ -3994,7 +4014,7 @@ class AzhouHubCliTest(unittest.TestCase):
             result, refused = self._json_main(uninstall, root=root)
             self.assertEqual(1, result, refused)
             details = refused["skills"][0]["details"]
-            self.assertIn(f"{receipt} records a completed uninstall, yet the target still holds {target / 'sample'}", details)
+            self.assertIn(f"{receipt} records a completed uninstall, yet the target still holds {target / 'sample'}", details.replace("'", ""))
             self.assertIn("Nothing on disk was changed", details)
             self.assertIn("move it out of the target", details)
             self.assertNotIn("yourself", details)
@@ -4389,7 +4409,58 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertTrue((moved / "sample.json").is_file())
             self.assertEqual("present", payload["recovery"]["record_state"])
             self.assertIn("could not be removed", payload["error"])
+            self.assertNotIn("was moved before it could be verified", payload["error"])
             self.assertNotIn("receipt written into it was removed", payload["error"])
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_failed_receipt_withdrawal_says_whether_the_receipt_stays_or_was_carried_away(self) -> None:
+        for carried_away in (False, True):
+            with self.subTest(carried_away=carried_away), tempfile.TemporaryDirectory() as directory:
+                root, _source, target = self._fixture_repo(directory)
+                target = target.resolve()
+                target.mkdir()
+                receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+                carried = receipt.with_name("carried-away.json")
+                real_link, read_entry, switched = os.link, azhou_hub._read_receipt_entry, []
+
+                def publish_then_disturb(source, destination, *args, **kwargs):
+                    result = real_link(source, destination, *args, **kwargs)
+                    if not switched and str(source).startswith(".sample.json.stage-") and kwargs.get("src_dir_fd") is not None:
+                        switched.append(True)
+                        if carried_away:
+                            receipt.rename(carried)
+                    return result
+
+                def dispute_published_content(name, directory_fd):
+                    return b"" if name == receipt.name else read_entry(name, directory_fd)
+
+                with mock.patch.object(os, "link", side_effect=publish_then_disturb), \
+                        mock.patch.object(azhou_hub, "_read_receipt_entry", side_effect=dispute_published_content):
+                    result, payload = self._json_main(
+                        ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                        root=root,
+                    )
+
+                self.assertEqual(1, result, payload)
+                self.assertEqual([True], switched)
+                self.assertEqual("partial", payload["status"], payload)
+                self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                self.assertEqual(
+                    f"Stop concurrent changes and inspect {receipt.parent} manually; do not automatically delete or retry",
+                    payload["next_action"].replace("'", ""),
+                )
+                self.assertNotIn("could not be confirmed removed", payload["error"])
+                published = carried if carried_away else receipt
+                self.assertEqual("copy", json.loads(published.read_text(encoding="utf-8"))["mode"])
+                self.assertEqual([published.name], sorted(path.name for path in receipt.parent.iterdir()))
+                if carried_away:
+                    self.assertEqual("moved", payload["recovery"]["record_state"])
+                    self.assertIn("was moved before it could be verified; the receipt written by this command", payload["error"])
+                    self.assertNotIn("could not be removed", payload["error"])
+                else:
+                    self.assertEqual("present", payload["recovery"]["record_state"])
+                    self.assertIn("could not be removed; the receipt written by this command", payload["error"])
+                    self.assertNotIn("was moved before it could be verified", payload["error"])
 
     @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
     def test_a_receipt_published_into_a_moved_directory_is_withdrawn_or_reported(self) -> None:
@@ -4460,7 +4531,8 @@ class AzhouHubCliTest(unittest.TestCase):
                     else:
                         self.assertEqual("partial", payload["status"], payload)
                         self.assertEqual(command != "setup", payload["applied"])
-                        self.assertIn("could not be removed: it may still be in that directory", failure)
+                        self.assertIn("was moved before it could be verified: it may still be in that directory", failure)
+                        self.assertNotIn("could not be removed", failure)
                         self.assertIn(
                             "Stop concurrent changes and inspect that directory manually; do not automatically delete or retry",
                             failure,
@@ -4492,6 +4564,45 @@ class AzhouHubCliTest(unittest.TestCase):
                             self.assertIn(f"Observed record directory (may have changed): {json.dumps(str(shown_moved))}", shown.getvalue())
                             self.assertIn("Record name: sample.json; state: moved", shown.getvalue())
                             self.assertIn(payload["next_action"], shown.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_failed_migration_prints_the_next_action_that_also_names_the_retained_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _target, receipt = self._managed_fixture(directory, mode="copy")
+            target, receipt = _target.resolve(), receipt.resolve()
+            moved = Path(directory) / "moved-receipts"
+            real_link, switched = os.link, []
+
+            def publish_then_move(source, destination, *args, **kwargs):
+                result = real_link(source, destination, *args, **kwargs)
+                if not switched and str(source).startswith(".sample.json.stage-") and kwargs.get("src_dir_fd") is not None:
+                    switched.append(True)
+                    receipt.parent.rename(moved)
+                return result
+
+            with mock.patch.object(os, "link", side_effect=publish_then_move), \
+                    mock.patch.object(azhou_hub, "_remove_receipt_entry", return_value=False), \
+                    mock.patch.object(azhou_hub, "_remove_exact_installation", return_value=False):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    result = azhou_hub.main(
+                        ["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "link", "--apply"], root=root,
+                    )
+
+            self.assertEqual((1, [True]), (result, switched))
+            self.assertEqual("", stderr.getvalue())
+            composed = (
+                "Stop concurrent changes and inspect that directory manually; do not automatically delete or retry "
+                "Stop concurrent changes and inspect the destination and retained backup before recovery."
+            )
+            shown = stdout.getvalue()
+            self.assertIn(composed + "\n", shown)
+            self.assertNotIn("inspect the receipts directory manually; paths and identities are observations", shown)
+            backup = next(path for path in target.iterdir() if path.name.startswith(".sample.backup-"))
+            self.assertIn(f"Retained backup: {json.dumps(str(backup))}", shown)
+            self.assertIn("Record name: sample.json; state: present", shown)
+            self.assertTrue((target / "sample").is_symlink())
+            self.assertEqual((root / "skills" / "sample" / "SKILL.md").read_bytes(), (backup / "SKILL.md").read_bytes())
 
     def test_an_uninstalled_receipt_under_a_custom_name_still_blocks_a_reinstall(self) -> None:
         for name in ("kept-under-another-name.json", "kept-without-a-suffix"):
@@ -4526,7 +4637,7 @@ class AzhouHubCliTest(unittest.TestCase):
 
                         self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
                         output = stdout.getvalue() + stderr.getvalue()
-                        self.assertIn(f"{receipt} records a completed uninstall of this skill", output)
+                        self.assertIn(f"{receipt} records a completed uninstall of this skill", output.replace("'", ""))
                         self.assertIn("Nothing on disk was changed", output)
                         self.assertIn(f"Move {receipt} out of {receipt.parent}", output.replace("'", ""))
                         self.assertIn("then run this command again", output)
@@ -4948,13 +5059,15 @@ class AzhouHubCliTest(unittest.TestCase):
                         self._publish_through_path_guard(receipt, target, b"{}\n", None)
 
                 self.assertEqual([True], planted_by_test)
-                self.assertIn(f"receipt path appeared while the receipt was being written: {receipt}", str(refused.exception))
+                self.assertIn(
+                    f"receipt path appeared while the receipt was being written: {receipt}", str(refused.exception).replace("'", "")
+                )
                 self.assertEqual("precious-data\n", victim.read_text(encoding="utf-8"))
                 if planted == "symlink":
                     self.assertEqual(victim, Path(os.readlink(receipt)))
                     self.assertIn(
                         f"Remove the symlink {receipt} after confirming nothing depends on it, then run this command again",
-                        refused.exception.step,
+                        refused.exception.step.replace("'", ""),
                     )
                 else:
                     self.assertEqual("written by someone else\n", receipt.read_text(encoding="utf-8"))
@@ -4991,9 +5104,16 @@ class AzhouHubCliTest(unittest.TestCase):
             kept = Path(moved[0])
             self.assertEqual(original, kept.read_bytes())
             self.assertEqual("another process owns this\n", receipt.read_text(encoding="utf-8"))
-            self.assertIn(f"receipt path appeared while the receipt was being written: {receipt}", str(refused.exception))
-            self.assertIn(f"the previous receipt could not be put back and is kept as {kept}", str(refused.exception))
-            self.assertEqual(f"Stop concurrent changes and inspect {receipt.parent} manually; do not automatically delete or retry", refused.exception.step)
+            self.assertIn(
+                f"receipt path appeared while the receipt was being written: {receipt}", str(refused.exception).replace("'", "")
+            )
+            self.assertIn(
+                f"the previous receipt could not be put back and is kept as {kept}", str(refused.exception).replace("'", "")
+            )
+            self.assertEqual(
+                f"Stop concurrent changes and inspect {receipt.parent} manually; do not automatically delete or retry",
+                refused.exception.step.replace("'", ""),
+            )
             self.assertEqual(sorted(["sample.json", kept.name]), sorted(path.name for path in receipt.parent.iterdir()))
 
     def test_path_publication_keeps_the_previous_receipt_when_the_new_one_cannot_be_verified(self) -> None:
@@ -5026,10 +5146,64 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertEqual(["sample.json"], sorted(path.name for path in receipt.parent.iterdir()))
                 else:
                     kept = next(path for path in receipt.parent.iterdir() if ".previous-" in path.name)
-                    self.assertIn(f"could not be verified; the previous receipt could not be put back and is kept as {kept}", str(failed.exception))
+                    self.assertIn(
+                        f"could not be verified; the previous receipt could not be put back and is kept as {kept}",
+                        str(failed.exception).replace("'", ""),
+                    )
                     self.assertEqual(written, receipt.read_bytes())
                     self.assertEqual(original, kept.read_bytes())
                     self.assertEqual(sorted(["sample.json", kept.name]), sorted(path.name for path in receipt.parent.iterdir()))
+
+    def test_path_publication_reports_a_receipt_carried_away_before_it_could_be_verified_as_moved(self) -> None:
+        for replacing in (False, True):
+            with self.subTest(replacing=replacing), tempfile.TemporaryDirectory() as directory:
+                root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+                target, receipt = _target.resolve(), _receipt.resolve()
+                original = receipt.read_bytes()
+                loaded = json.loads(receipt.read_text(encoding="utf-8"))
+                if not replacing:
+                    receipt.unlink()
+                carried = receipt.with_name("carried-away.json")
+                content = b'{"written by this command": true}\n'
+                link, carried_away = os.link, []
+
+                def link_then_carry(source, destination, *args, **kwargs):
+                    result = link(source, destination, *args, **kwargs)
+                    if not carried_away and Path(source).parent == receipt.parent and Path(source).name.startswith(".sample.json."):
+                        carried_away.append(True)
+                        receipt.rename(carried)
+                    return result
+
+                with mock.patch.object(os, "link", side_effect=link_then_carry):
+                    with self.assertRaises(azhou_hub.ReceiptWriteError) as refused:
+                        self._publish_through_path_guard(
+                            receipt, target, content,
+                            (azhou_hub._path_identity(receipt), loaded["integrity_digest"]) if replacing else None,
+                        )
+
+                self.assertEqual([True], carried_away)
+                failure = refused.exception
+                self.assertEqual("moved", failure.recovery["record_state"])
+                self.assertEqual(str(receipt), failure.recovery["receipt"])
+                self.assertEqual(str(receipt.parent), failure.recovery["observed_directory"])
+                self.assertTrue(azhou_hub._receipt_may_remain(failure.recovery))
+                self.assertIn("was moved before it could be verified", str(failure))
+                self.assertIn("may still be in", str(failure))
+                self.assertNotIn("was removed", str(failure))
+                self.assertEqual(
+                    f"Stop concurrent changes and inspect {receipt.parent} manually; do not automatically delete or retry",
+                    failure.step.replace("'", ""),
+                )
+                self.assertIn("Do not automatically delete or retry", failure.recovery["next_action"])
+                self.assertEqual(content, carried.read_bytes())
+                if replacing:
+                    self.assertIn("The previous receipt is back in place.", str(failure))
+                    self.assertNotIn("retained_receipt", failure.recovery)
+                    self.assertEqual(original, receipt.read_bytes())
+                    self.assertEqual(sorted(["carried-away.json", "sample.json"]), sorted(path.name for path in receipt.parent.iterdir()))
+                else:
+                    self.assertNotIn("previous receipt", str(failure))
+                    self.assertEqual(["carried-away.json"], sorted(path.name for path in receipt.parent.iterdir()))
 
     @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
     def test_publication_is_withdrawn_when_an_opened_directory_is_replaced_by_a_symlink_to_itself(self) -> None:
@@ -5116,7 +5290,9 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual([True], swapped)
             self.assertTrue(hub.is_symlink())
             self.assertEqual([], list((moved / "receipts").iterdir()))
-            self.assertIn(f"contains a symlink: {hub}; the receipt written by this command was removed", str(refused.exception))
+            self.assertIn(
+                f"contains a symlink: {hub}; the receipt written by this command was removed", str(refused.exception).replace("'", "")
+            )
             self.assertIn("remove any symlink and move any non-directory elsewhere", refused.exception.step)
 
     @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
@@ -5203,10 +5379,15 @@ class AzhouHubCliTest(unittest.TestCase):
                         )
 
                 self.assertEqual(1, len(swapped))
-                self.assertIn(f"the receipt at {receipt} changed while the new one was being written", str(refused.exception))
+                self.assertIn(
+                    f"the receipt at {receipt} changed while the new one was being written", str(refused.exception).replace("'", "")
+                )
                 names = sorted(path.name for path in receipt.parent.iterdir())
                 if take_the_path:
-                    self.assertIn(f"the entry found in its place could not be put back and is kept as {swapped[0]}", str(refused.exception))
+                    self.assertIn(
+                        f"the entry found in its place could not be put back and is kept as {swapped[0]}",
+                        str(refused.exception).replace("'", ""),
+                    )
                     self.assertEqual(
                         "Stop concurrent changes and inspect the receipts directory manually; do not automatically delete or retry",
                         refused.exception.step,
@@ -5315,6 +5496,43 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertNotIn("recovery", payload)
                     self.assertIn("nothing from this setup remains on disk. Resolve the cause, then run this command again", payload["error"])
                     self.assertEqual([], names)
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_setup_removes_its_staging_file_through_the_held_directory_after_a_failed_write(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _target = self._fixture_repo(directory)
+            target = _target.resolve()
+            target.mkdir()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            moved = Path(directory) / "moved-receipts"
+            fsync, planted = os.fsync, []
+
+            def swap_then_fail(descriptor: int) -> None:
+                fsync(descriptor)
+                if not planted:
+                    receipt.parent.rename(moved)
+                    receipt.parent.mkdir()
+                    planted.append(next(path.name for path in moved.iterdir() if path.name.startswith(".sample.json.stage-")))
+                    (receipt.parent / planted[0]).write_bytes(b"written by someone else\n")
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            with mock.patch.object(os, "fsync", side_effect=swap_then_fail):
+                result, payload = self._json_main(
+                    ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                    root=root,
+                )
+
+            self.assertEqual(1, len(planted))
+            self.assertEqual(1, result, payload)
+            self.assertEqual("rolled_back", payload["status"], payload)
+            self.assertNotIn("recovery", payload)
+            self.assertIn("cannot write the managed receipt", payload["error"])
+            self.assertIn("nothing from this setup remains on disk", payload["error"])
+            self.assertFalse(receipt.exists())
+            self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+            self.assertEqual([], list(moved.iterdir()))
+            self.assertEqual([planted[0]], sorted(path.name for path in receipt.parent.iterdir()))
+            self.assertEqual(b"written by someone else\n", (receipt.parent / planted[0]).read_bytes())
 
     @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
     def test_setup_and_repair_warn_when_a_verified_publication_cannot_remove_its_staging_file(self) -> None:
@@ -5466,7 +5684,10 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertIn("1 checkout-managed receipt(s) verified", row["details"])
             for path in residue:
                 self.assertIn(str(path), row["details"])
-            self.assertIn(f"move them out of {receipt.parent} (not into a subdirectory of it), then run this command again", row["details"])
+            self.assertIn(
+                f"move them out of {receipt.parent} (not into a subdirectory of it), then run this command again",
+                row["details"].replace("'", ""),
+            )
 
             for command, extra, path in (
                 ("setup", ["--managed", "--skill", "sample", "--mode", "copy"], residue[0]),
@@ -5499,6 +5720,227 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(0, result, plan)
             self.assertEqual("dry_run", plan["status"])
             self.assertEqual([], [row for row in plan["skills"] if row["status"] == "conflict"])
+
+    def _receipt_scan_setups(self, target: Path, receipts: Path) -> tuple[list[str], list[str]]:
+        """The plain and the managed setup previews that both scan the receipts below ``receipts``."""
+        return (
+            ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"],
+            [
+                "setup", "--managed", "--receipt", str(receipts / "again.json"), "--skill", "sample",
+                "--target", str(target), "--mode", "copy", "--json",
+            ],
+        )
+
+    def _install_listing(self, target: Path) -> list[str]:
+        return ["install", "--component", "hub-skills", "--workspace", str(target.parent.parent), "--dry-run"]
+
+    def _assert_setup_scan_refuses(self, root: Path, argv: list[str], *expected: str) -> None:
+        result, plan = self._json_main(argv, root=root)
+        self.assertEqual(1, result, plan)
+        self.assertEqual("fail", plan["status"], plan)
+        details = (plan.get("error") or plan["skills"][0]["details"]).replace("'", "")
+        for text in expected:
+            self.assertIn(text, details)
+
+    def _assert_install_scan_refuses(self, root: Path, target: Path, *expected: str) -> None:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            result = azhou_hub.main(self._install_listing(target), root=root)
+        self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
+        self.assertIn("Install blocked", stderr.getvalue())
+        for text in expected:
+            self.assertIn(text, stdout.getvalue().replace("'", ""))
+
+    def _assert_receipt_scan_refuses(self, root: Path, target: Path, receipts: Path, *expected: str) -> None:
+        for argv in self._receipt_scan_setups(target, receipts):
+            with self.subTest(command=" ".join(argv[:4])):
+                self._assert_setup_scan_refuses(root, argv, *expected)
+        self._assert_install_scan_refuses(root, target, *expected)
+
+    def test_setup_and_doctor_refuse_receipts_beside_an_entry_that_is_not_a_regular_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _target = self._fixture_repo(directory)
+            target = (Path(directory) / "workspace" / ".agents" / "skills").resolve()
+            target.mkdir(parents=True)
+            receipts = target / ".azhou" / "hub" / "receipts"
+            receipts.mkdir(parents=True)
+            spare = Path(directory) / "spare"
+            spare.mkdir()
+            for name, kind in (
+                ("archive", "directory"), ("archive", "symlink"),
+                (f".sample.json.stage-{'c3' * 16}", "directory"), (f".sample.json.previous-{'c3' * 16}", "symlink"),
+            ):
+                with self.subTest(name=name, kind=kind), ExitStack() as stack:
+                    entry = receipts / name
+                    if kind == "directory":
+                        entry.mkdir()
+                        stack.callback(entry.rmdir)
+                    else:
+                        entry.symlink_to(spare, target_is_directory=True)
+                        stack.callback(entry.unlink)
+                    self._assert_receipt_scan_refuses(
+                        root, target, receipts,
+                        f"contains an unsupported entry: {entry}. Only regular receipt files may stay here.",
+                        f"Move it out of {receipts} (not into a subdirectory of it), then run this command again",
+                    )
+                    result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                    self.assertEqual(1, result, report)
+                    self.assertIn(f"contains an unsupported entry: {entry}", self._receipt_row(report)["details"].replace("'", ""))
+                    self.assertEqual([entry.name], sorted(path.name for path in receipts.iterdir()))
+                    self.assertTrue(entry.is_dir() if kind == "directory" else entry.is_symlink())
+
+            receipts.rmdir()
+            receipts.write_text("not a directory\n", encoding="utf-8")
+            self._assert_receipt_scan_refuses(
+                root, target, receipts,
+                f"target/.azhou/hub/receipts exists and is not a directory: {receipts}.",
+                f"Move {receipts} elsewhere after confirming nothing depends on it, then run this command again",
+            )
+            result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+            self.assertEqual(1, result, report)
+            self.assertEqual("fail", self._receipt_row(report)["status"], report)
+            self.assertIn(
+                f"target/.azhou/hub/receipts exists and is not a directory: {receipts}",
+                self._receipt_row(report)["details"].replace("'", ""),
+            )
+            self.assertEqual("not a directory\n", receipts.read_text(encoding="utf-8"))
+
+            receipts.unlink()
+            receipts.parent.rmdir()
+            receipts.parent.write_text("not a directory\n", encoding="utf-8")
+            plain, _managed = self._receipt_scan_setups(target, receipts)
+            result, plan = self._json_main(plain, root=root)
+            self.assertEqual(0, result, plan)
+            self.assertEqual("dry_run", plan["status"], plan)
+            self.assertEqual([], [row for row in plan["skills"] if row["status"] == "conflict"])
+            result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+            self.assertEqual(
+                ("pass", "no checkout-managed receipts in .azhou/hub/receipts"),
+                (self._receipt_row(report)["status"], self._receipt_row(report)["details"]),
+            )
+
+    def test_setup_and_doctor_keep_the_private_copies_of_an_interrupted_receipt_replacement(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _target = self._fixture_repo(directory)
+            target, receipt = self._workspace_target(directory)
+            receipts = receipt.parent
+            receipts.mkdir(parents=True)
+            previous = receipts / f".{receipt.name}.previous-{'a1' * 16}"
+            stage = receipts / f".{receipt.name}.stage-{'b2' * 16}"
+            before, replacement = b"the receipt as it was before that command\n", b"what that command wrote instead\n"
+            previous.write_bytes(before)
+            stage.write_bytes(replacement)
+            for with_stage in (True, False):
+                with self.subTest(with_stage=with_stage):
+                    if not with_stage:
+                        stage.unlink()
+                    private = [previous, stage] if with_stage else [previous]
+                    them = "them" if with_stage else "it"
+                    restore = "restore the right one" if with_stage else "restore it"
+                    expected = [
+                        f"the receipt {receipt} is missing while an interrupted Hub command left ",
+                        f"Do not move or delete {them}: inspect {them} and {restore} as {receipt} first, then run this command again",
+                        *(str(path) for path in private),
+                    ]
+                    self._assert_receipt_scan_refuses(root, target, receipts, *expected)
+                    self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                    result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                    self.assertEqual(1, result, report)
+                    details = self._receipt_row(report)["details"].replace("'", "")
+                    self.assertEqual("fail", self._receipt_row(report)["status"])
+                    for text in expected:
+                        self.assertIn(text, details)
+                    self.assertNotIn("move them out", details)
+                    self.assertNotIn("move it out", details)
+                    self.assertEqual(before, previous.read_bytes())
+                    if with_stage:
+                        self.assertEqual(replacement, stage.read_bytes())
+                    self.assertEqual(
+                        sorted(path.name for path in private), sorted(path.name for path in receipts.iterdir())
+                    )
+
+    def test_readable_files_that_are_not_receipts_do_not_block_setup_and_are_reported_by_doctor(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _target = self._fixture_repo(directory)
+            target, receipt = self._workspace_target(directory)
+            receipts = receipt.parent
+            receipts.mkdir(parents=True)
+            junk = [receipts / ".DS_Store", receipts / "._sample.json", receipts / "sample.json~"]
+            for path in junk:
+                path.write_bytes(b"\x00\x00\x00\x01Bud1\x00\x00\x00\x00\x00\x00\x00\x00not json")
+            plain, other = self._receipt_scan_setups(target, receipts)
+            managed = [
+                "setup", "--managed", "--receipt", str(receipt), "--skill", "sample",
+                "--target", str(target), "--mode", "copy", "--json",
+            ]
+            for argv in (plain, other, managed):
+                with self.subTest(command=" ".join(argv[:6])):
+                    result, plan = self._json_main(argv, root=root)
+                    self.assertEqual(0, result, plan)
+                    self.assertEqual("dry_run", plan["status"], plan)
+                    self.assertEqual([], [row for row in plan["skills"] if row["status"] == "conflict"])
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                result = azhou_hub.main(self._install_listing(target), root=root)
+            self.assertEqual(0, result, stdout.getvalue() + stderr.getvalue())
+            self.assertEqual("", stderr.getvalue())
+            doctor = ["doctor", "--skill", "sample", "--target", str(target), "--json"]
+            result, report = self._json_main(doctor, root=root)
+            self.assertEqual(0, result, report)
+            self.assertTrue(report["valid"])
+            row = self._receipt_row(report)
+            self.assertEqual("warn", row["status"], report)
+            details = row["details"].replace("'", "")
+            self.assertIn("0 checkout-managed receipt(s) verified", details)
+            for path in junk:
+                self.assertIn(str(path), details)
+            self.assertIn(" are not receipts and were ignored", details)
+            self.assertEqual(sorted(path.name for path in junk), sorted(path.name for path in receipts.iterdir()))
+
+            result, installed = self._json_main([*managed[:-1], "--apply", "--json"], root=root)
+            self.assertEqual(0, result, installed)
+            self.assertEqual("pass", installed["status"], installed)
+            result, report = self._json_main(doctor, root=root)
+            self.assertEqual(0, result, report)
+            details = self._receipt_row(report)["details"].replace("'", "")
+            self.assertEqual("warn", self._receipt_row(report)["status"], report)
+            self.assertIn("1 checkout-managed receipt(s) verified", details)
+            for path in junk:
+                self.assertIn(str(path), details)
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0, "directory permissions bind only non-root POSIX users")
+    def test_doctor_and_setup_report_receipts_below_an_unreadable_directory_instead_of_passing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _target = self._fixture_repo(directory)
+            target, receipt = self._workspace_target(directory)
+            plain, _other = self._receipt_scan_setups(target, receipt.parent)
+            managed = [
+                "setup", "--managed", "--receipt", str(receipt), "--skill", "sample",
+                "--target", str(target), "--mode", "copy", "--json",
+            ]
+            result, installed = self._json_main([*managed[:-1], "--apply", "--json"], root=root)
+            self.assertEqual(0, result, installed)
+            (target / ".azhou").chmod(0o000)
+            try:
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    result = azhou_hub.main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
+                self.assertEqual("", stderr.getvalue())
+                row = self._receipt_row(json.loads(stdout.getvalue()))
+                self.assertEqual("fail", row["status"])
+                self.assertIn("Permission denied", row["details"])
+                self.assertIn(
+                    f"restore read and search access to {receipt.parent} and every directory above it up to the target",
+                    row["details"].replace("'", ""),
+                )
+                self._assert_setup_scan_refuses(root, plain, "cannot be determined", "restore read and search access to")
+                result, refused = self._json_main(managed, root=root)
+                self.assertEqual((1, "fail"), (result, refused["status"]), refused)
+                self._assert_install_scan_refuses(root, target, "cannot be determined")
+                self.assertTrue((target / "sample" / "SKILL.md").is_file())
+            finally:
+                (target / ".azhou").chmod(0o700)
 
     def test_an_unreadable_managed_copy_is_reported_as_a_conflict_not_a_traceback(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -5582,6 +6024,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("pass", self._receipt_row(report)["status"], report)
             self.assertIn("0 checkout-managed receipt(s) verified", self._receipt_row(report)["details"])
 
+    @unittest.skipUnless(azhou_runtime_state.DIR_FD_SUPPORTED, "directory descriptors are unavailable")
     def test_migrate_receipts_reports_a_failed_migration_as_a_json_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, target, current_receipt = self._managed_fixture(directory, mode="copy")

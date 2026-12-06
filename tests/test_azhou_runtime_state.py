@@ -21,6 +21,12 @@ DIR_FDS = (
 )
 ROOT = Path(__file__).parents[1]
 
+
+def publishes(destination: str | Path, target: Path) -> bool:
+    """True when a publication names ``target``, by its path or by its name below the descriptor of its parent."""
+    return Path(destination) == target or destination == target.name
+
+
 FIRST_CREATE_RACER = r"""
 import os
 import sys
@@ -260,7 +266,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             real_publish = azhou_runtime_state._publish_exclusive_rename
 
             def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
-                if Path(target_path) == target:
+                if publishes(target_path, target):
                     raise OSError(errno.EIO, "simulated publication failure")
                 real_publish(source_path, target_path, **kwargs)
 
@@ -305,7 +311,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             real_publish = azhou_runtime_state._publish_exclusive_rename
 
             def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
-                if Path(target_path) == target:
+                if publishes(target_path, target):
                     raise OSError(errno.EIO, "simulated publication failure")
                 real_publish(source_path, target_path, **kwargs)
 
@@ -327,6 +333,62 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             preserved = json.loads((root / "real-receipt.json").read_text(encoding="utf-8"))
             self.assertEqual(plan["planId"], preserved["planId"])
             self.assertTrue(source.is_dir())
+
+    @unittest.skipIf(os.name == "nt", "emulates the Windows sharing rule on POSIX hosts")
+    def test_receipt_write_without_descriptors_withdraws_the_staging_name_only_after_closing_its_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = root / azhou_runtime_state.MIGRATION_RECEIPT
+            real_open, real_unlink = os.open, os.unlink
+            created: list[int] = []
+            refused: list[str] = []
+
+            def open_and_record(path, flags, *args, **kwargs):
+                descriptor = real_open(path, flags, *args, **kwargs)
+                if flags & os.O_CREAT and os.fsdecode(path).endswith(".tmp"):
+                    created.append(descriptor)
+                return descriptor
+
+            def refuse_while_open(path, *args, **kwargs):
+                if created:
+                    try:
+                        os.fstat(created[-1])
+                    except OSError:
+                        pass
+                    else:
+                        refused.append(os.fsdecode(path))
+                        raise OSError(
+                            errno.EACCES, "The process cannot access the file because it is being used by another process",
+                            os.fsdecode(path), 32,
+                        )
+                return real_unlink(path, *args, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "open", side_effect=open_and_record), \
+                    mock.patch.object(azhou_runtime_state.os, "unlink", side_effect=refuse_while_open):
+                descriptor, identity = azhou_runtime_state._write_receipt(receipt, {"test": True})
+
+            self.assertEqual([], refused)
+            self.assertIsNone(descriptor)
+            self.assertEqual(1, len(created))
+            with self.assertRaises(OSError):
+                os.fstat(created[0])
+            held = receipt.lstat()
+            self.assertEqual((held.st_dev, held.st_ino), identity)
+            self.assertEqual({"test": True}, json.loads(receipt.read_text(encoding="utf-8")))
+            self.assertEqual([receipt.name], [path.name for path in root.iterdir()])
+
+    @unittest.skipUnless(os.name == "nt", "Windows itself refuses to unlink a file that is still open")
+    def test_receipt_write_without_descriptors_publishes_on_windows(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            receipt = Path(directory) / azhou_runtime_state.MIGRATION_RECEIPT
+
+            descriptor, identity = azhou_runtime_state._write_receipt(receipt, {"test": True})
+
+            self.assertIsNone(descriptor)
+            held = receipt.lstat()
+            self.assertEqual((held.st_dev, held.st_ino), identity)
+            self.assertEqual({"test": True}, json.loads(receipt.read_text(encoding="utf-8")))
+            self.assertEqual([receipt.name], [path.name for path in receipt.parent.iterdir()])
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_keeps_the_receipt_descriptor_open_until_publication_and_cleanup_finish(self) -> None:
@@ -352,7 +414,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                 return descriptor, identity
 
             def publish_and_observe(source_path, target_path, **kwargs):
-                if Path(target_path) != target:
+                if not publishes(target_path, target):
                     return real_publish(source_path, target_path, **kwargs)
                 events.append(("publish", held.get("receipt")))
                 os.fstat(held["receipt"])
@@ -517,7 +579,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                 return rows
 
             def publish_and_fail(source_path, target_path, **kwargs):
-                if Path(target_path) != target:
+                if not publishes(target_path, target):
                     return real_publish(source_path, target_path, **kwargs)
                 raise OSError(errno.EIO, "simulated publication failure")
 
@@ -577,19 +639,29 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             plan = azhou_runtime_state.plan_directory_migration(
                 root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
             )
-            mkdtemp = tempfile.mkdtemp
+            mkdtemp, mkdir = tempfile.mkdtemp, os.mkdir
             substituted = []
 
-            def substitute(*args, **kwargs):
-                stage = Path(mkdtemp(*args, **kwargs))
+            def substitute(stage: Path) -> str:
                 stage.rename(root / "original-stage")
                 unrelated.rename(stage)
                 substituted.append(stage)
                 return str(stage)
 
-            with mock.patch.object(azhou_runtime_state.tempfile, "mkdtemp", side_effect=substitute):
+            def substitute_mkdtemp(*args, **kwargs):
+                return substitute(Path(mkdtemp(*args, **kwargs)))
+
+            def substitute_mkdir(name, mode=0o777, *, dir_fd=None):
+                mkdir(name, mode, dir_fd=dir_fd)
+                if dir_fd is not None and os.fsdecode(name).startswith(".repo-pedant-migration-"):
+                    substitute(Path(plan["target"]).parent / os.fsdecode(name))
+
+            with mock.patch.object(azhou_runtime_state.tempfile, "mkdtemp", side_effect=substitute_mkdtemp), \
+                    mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=substitute_mkdir):
                 with self.assertRaises(azhou_runtime_state.StateError):
                     azhou_runtime_state.apply_directory_migration(plan)
+            self.assertEqual(1, len(substituted))
+            self.assertEqual(["keep.txt"], sorted(path.name for path in substituted[0].iterdir()))
             self.assertEqual("keep\n", (substituted[0] / "keep.txt").read_text(encoding="utf-8"))
             self.assertFalse(Path(plan["target"]).exists())
 
@@ -626,7 +698,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                     planted.rename(stage / "later")
 
             def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
-                if Path(target_path) == target:
+                if publishes(target_path, target):
                     raise OSError(errno.EIO, "simulated publication failure")
                 real_publish(source_path, target_path, **kwargs)
 
@@ -677,7 +749,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                     planted.rename(stage)
 
             def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
-                if Path(target_path) == target:
+                if publishes(target_path, target):
                     raise OSError(errno.EIO, "simulated publication failure")
                 real_publish(source_path, target_path, **kwargs)
 
@@ -727,7 +799,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                     intruder[0].write_text("stranger\n", encoding="utf-8")
 
             def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
-                if Path(target_path) == target:
+                if publishes(target_path, target):
                     raise OSError(errno.EIO, "simulated publication failure")
                 real_publish(source_path, target_path, **kwargs)
 
@@ -795,7 +867,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             real_tree = azhou_runtime_state._discard_created_tree
 
             def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
-                if Path(target_path) == target:
+                if publishes(target_path, target):
                     raise OSError(errno.EIO, "simulated publication failure")
                 real_publish(source_path, target_path, **kwargs)
 
@@ -817,7 +889,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertFalse(target.exists() or target.is_symlink())
             self.assertTrue((source / "inventory.json").is_file())
 
-    def test_apply_rejects_changed_plan_and_cleans_interrupted_publication(self) -> None:
+    def test_apply_rejects_changed_plan(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / ".repo-pedant"
@@ -836,6 +908,13 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                 azhou_runtime_state.apply_directory_migration(plan)
             self.assertFalse((root / ".azhou").exists())
 
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_apply_cleans_up_after_an_interrupted_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("one\n", encoding="utf-8")
             current = azhou_runtime_state.plan_directory_migration(
                 root,
                 namespace="super-repo-pedant",
@@ -846,7 +925,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             target = Path(current["target"])
 
             def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
-                if Path(target_path) == target:
+                if publishes(target_path, target):
                     raise OSError("simulated interruption")
                 real_publish(source_path, target_path, **kwargs)
 
@@ -931,6 +1010,116 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertEqual(["inventory.json"], sorted(path.name for path in unrelated.iterdir()))
             self.assertFalse(target.exists() or target.is_symlink())
             self.assertEqual(1, len(replaced))
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_never_reaches_the_directory_swapped_in_for_its_staging_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("one\n", encoding="utf-8")
+            unrelated = root / "unrelated"
+            unrelated.mkdir(mode=0o755)
+            moved = root / "moved-parent"
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target, parent = Path(plan["target"]), Path(plan["target"]).parent
+            mkdir, mkdtemp = os.mkdir, tempfile.mkdtemp
+            swapped: list[Path] = []
+
+            def swap_parent() -> None:
+                if not swapped:
+                    parent.rename(moved)
+                    parent.symlink_to(unrelated, target_is_directory=True)
+                    swapped.append(parent)
+
+            def mkdir_then_swap(name, mode=0o777, *, dir_fd=None):
+                if dir_fd is not None and os.fsdecode(name).startswith(".repo-pedant-migration-"):
+                    swap_parent()
+                return mkdir(name, mode, dir_fd=dir_fd)
+
+            def mkdtemp_then_swap(*args, **kwargs):
+                swap_parent()
+                return mkdtemp(*args, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=mkdir_then_swap), \
+                    mock.patch.object(azhou_runtime_state.tempfile, "mkdtemp", side_effect=mkdtemp_then_swap):
+                result = azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertEqual([parent], swapped)
+            self.assertEqual("migrated", result["status"])
+            self.assertTrue(parent.is_symlink())
+            self.assertEqual([], list(unrelated.iterdir()))
+            published = moved / target.name
+            self.assertEqual("one\n", (published / "inventory.json").read_text(encoding="utf-8"))
+            receipt = json.loads((published / azhou_runtime_state.MIGRATION_RECEIPT).read_text(encoding="utf-8"))
+            self.assertEqual(plan["planId"], receipt["planId"])
+            self.assertEqual([], list(moved.glob(".repo-pedant-migration-*")))
+            self.assertEqual("one\n", (source / "inventory.json").read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_preserves_the_staging_directory_when_the_publish_name_is_taken_below_the_held_parent(self) -> None:
+        for swapped in (False, True):
+            with self.subTest(swapped=swapped), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                source = root / ".repo-pedant"
+                source.mkdir()
+                (source / "inventory.json").write_text("original\n", encoding="utf-8")
+                unrelated = root / "unrelated"
+                unrelated.mkdir(mode=0o755)
+                moved = root / "moved-parent"
+                plan = azhou_runtime_state.plan_directory_migration(
+                    root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+                )
+                target, parent = Path(plan["target"]), Path(plan["target"]).parent
+                held = moved if swapped else parent
+                mkdir, mkdtemp = os.mkdir, tempfile.mkdtemp
+                real_publish = azhou_runtime_state._publish_exclusive_rename
+                parents_swapped: list[Path] = []
+                taken: list[Path] = []
+
+                def swap_parent() -> None:
+                    if not parents_swapped and swapped:
+                        parent.rename(moved)
+                        parent.symlink_to(unrelated, target_is_directory=True)
+                        parents_swapped.append(parent)
+
+                def mkdir_then_swap(name, mode=0o777, *, dir_fd=None):
+                    if dir_fd is not None and os.fsdecode(name).startswith(".repo-pedant-migration-"):
+                        swap_parent()
+                    return mkdir(name, mode, dir_fd=dir_fd)
+
+                def mkdtemp_then_swap(*args, **kwargs):
+                    swap_parent()
+                    return mkdtemp(*args, **kwargs)
+
+                def occupy_then_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
+                    if publishes(target_path, target) and not taken:
+                        taken.append(held / target.name)
+                        (held / target.name).mkdir()
+                        (held / target.name / "stranger.txt").write_text("stranger\n", encoding="utf-8")
+                    return real_publish(source_path, target_path, **kwargs)
+
+                with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=mkdir_then_swap), \
+                        mock.patch.object(azhou_runtime_state.tempfile, "mkdtemp", side_effect=mkdtemp_then_swap), \
+                        mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=occupy_then_publish):
+                    with self.assertRaisesRegex(
+                        azhou_runtime_state.MigrationRace, "migration target appeared during publication",
+                    ) as refused:
+                        azhou_runtime_state.apply_directory_migration(plan)
+
+                self.assertEqual([swapped], [bool(parents_swapped)])
+                self.assertEqual(1, len(taken))
+                self.assertIn(str(target.parent), str(refused.exception))
+                self.assertEqual("stranger\n", (taken[0] / "stranger.txt").read_text(encoding="utf-8"))
+                self.assertEqual(["stranger.txt"], sorted(path.name for path in taken[0].iterdir()))
+                stage = next(held.glob(".repo-pedant-migration-*"))
+                self.assertEqual("original\n", (stage / "inventory.json").read_text(encoding="utf-8"))
+                receipt = json.loads((stage / azhou_runtime_state.MIGRATION_RECEIPT).read_text(encoding="utf-8"))
+                self.assertEqual(plan["planId"], receipt["planId"])
+                self.assertEqual([], list(unrelated.iterdir()))
+                self.assertTrue(source.is_dir())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_secures_and_publishes_a_nested_source_tree(self) -> None:
@@ -1263,6 +1452,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             (source / "nested" / "payload.json").write_text("payload\n", encoding="utf-8")
             planted = root / "planted"
             planted.mkdir(mode=0o755)
+            planted.chmod(0o755)
             (planted / "keep.txt").write_text("keep\n", encoding="utf-8")
             plan = azhou_runtime_state.plan_directory_migration(
                 root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),

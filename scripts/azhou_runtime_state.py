@@ -175,7 +175,7 @@ def _create_private_directory(name: str, *, parent_fd: int, display: Path) -> in
     try:
         os.mkdir(stage, mode=0o700, dir_fd=parent_fd)
     except OSError as exc:
-        raise StateError(f"cannot create private directory: {display}") from exc
+        raise StateError(f"cannot create private directory: {display}: {exc}") from exc
     fd = None
     identity = None
     try:
@@ -224,7 +224,7 @@ def _secure_directory_fd(name: str, *, parent_fd: int | None, display: Path) -> 
         os.fchmod(fd, 0o700)
     except OSError as exc:
         os.close(fd)
-        raise StateError(f"cannot secure private directory: {display}") from exc
+        raise StateError(f"cannot secure private directory: {display}: {exc}") from exc
     return fd
 
 
@@ -509,95 +509,62 @@ def _discard_created_tree(
 
 
 def _discard_created_staging(
-    stage: Path, identities: dict[str, _CreatedIdentity] | None, *, stage_identity: tuple[int, int] | None
+    stage: Path,
+    identities: dict[str, _CreatedIdentity] | None,
+    *,
+    stage_identity: tuple[int, int] | None,
+    parent_fd: int | None = None,
+    name: str | None = None,
+    stage_fd: int | None = None,
 ) -> None:
-    """Withdraw the staging tree only while every entry is provably one this migration created."""
-    if not DIR_FD_SUPPORTED or stage_identity is None:
-        try:
-            staged = os.lstat(stage)
-        except OSError:
-            return
-        if stage_identity is None or (staged.st_dev, staged.st_ino) != stage_identity:
-            return
-        try:
-            os.rmdir(stage)
-        except OSError:
-            pass
+    """Withdraw the staging tree only while every entry is provably one this migration created.
+
+    ``parent_fd``, ``name`` and ``stage_fd`` are the descriptor of the staging directory's parent, the staging
+    directory's name below it and the descriptor of the staging directory itself. Without them, as on a platform without
+    directory descriptors, nothing is withdrawn.
+    """
+    if stage_identity is None or parent_fd is None or stage_fd is None or name is None:
         return
     try:
-        parent_fd = os.open(stage.parent, _DIRECTORY_FLAGS)
+        staged = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if (staged.st_dev, staged.st_ino) != stage_identity:
+        return
+    try:
+        _discard_created_tree(stage_fd, identities or {}, display=stage)
     except OSError as exc:
         raise StateError(f"migration staging tree could not be discarded: {exc}; inspect {stage} manually") from exc
     try:
-        try:
-            staged = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            return
-        if (staged.st_dev, staged.st_ino) != stage_identity:
-            return
-        try:
-            descriptor = os.open(stage.name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
-        except OSError as exc:
-            raise StateError(f"migration staging tree could not be discarded: {exc}; inspect {stage} manually") from exc
-        try:
-            held = os.fstat(descriptor)
-            if (held.st_dev, held.st_ino) != stage_identity:
-                return
+        current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise StateError(f"migration staging tree could not be re-verified: {exc}; inspect {stage} manually") from exc
+    if (current.st_dev, current.st_ino) != stage_identity:
+        raise MigrationRace(
+            f"migration staging directory changed while the staging tree was being discarded; inspect {stage.parent} manually"
+        )
+    try:
+        os.rmdir(name, dir_fd=parent_fd)
+    except OSError as exc:
+        if exc.errno == getattr(errno, "ENOTEMPTY", None):
+            unclaimed: list[str] = []
             try:
-                _discard_created_tree(descriptor, identities or {}, display=stage)
-            except OSError as exc:
-                raise StateError(f"migration staging tree could not be discarded: {exc}; inspect {stage} manually") from exc
-            try:
-                current = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
-            except FileNotFoundError:
-                return
-            except OSError as exc:
-                raise StateError(f"migration staging tree could not be re-verified: {exc}; inspect {stage} manually") from exc
-            if (current.st_dev, current.st_ino) != stage_identity:
-                raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded; inspect {stage.parent} manually")
-            try:
-                os.rmdir(stage.name, dir_fd=parent_fd)
-            except OSError as exc:
-                unclaimed: list[str] | None = None
-                if exc.errno == getattr(errno, "ENOTEMPTY", None):
-                    try:
-                        inspector = os.open(stage.name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
-                    except OSError:
-                        inspector = None
-                    if inspector is not None:
-                        try:
-                            try:
-                                inspected = os.fstat(inspector)
-                            except OSError as stat_failure:
-                                raise StateError(
-                                    f"migration staging tree could not be inspected: {stat_failure}; inspect {stage} manually"
-                                ) from stat_failure
-                            if (inspected.st_dev, inspected.st_ino) != stage_identity:
-                                raise MigrationRace(
-                                    f"migration staging directory changed while the staging tree was being discarded; inspect {stage} manually"
-                                )
-                            try:
-                                unclaimed = []
-                                for leftover in sorted(os.listdir(inspector)):
-                                    info = os.stat(leftover, dir_fd=inspector, follow_symlinks=False)
-                                    recorded = identities.get(leftover) if identities else None
-                                    if recorded is None or (info.st_dev, info.st_ino) != (recorded.device, recorded.inode):
-                                        unclaimed.append(leftover)
-                            except OSError as inspection_failure:
-                                raise StateError(
-                                    f"migration staging tree could not be inspected: {inspection_failure}; inspect {stage} manually"
-                                ) from inspection_failure
-                        finally:
-                            os.close(inspector)
-                    if unclaimed:
-                        raise MigrationRace(
-                            f"migration staging tree holds entries this migration did not create; inspect {stage} manually"
-                        )
-                raise StateError(f"migration staging directory could not be withdrawn: {exc}; inspect {stage} manually")
-        finally:
-            os.close(descriptor)
-    finally:
-        os.close(parent_fd)
+                for leftover in sorted(os.listdir(stage_fd)):
+                    info = os.stat(leftover, dir_fd=stage_fd, follow_symlinks=False)
+                    recorded = identities.get(leftover) if identities else None
+                    if recorded is None or (info.st_dev, info.st_ino) != (recorded.device, recorded.inode):
+                        unclaimed.append(leftover)
+            except OSError as inspection_failure:
+                raise StateError(
+                    f"migration staging tree could not be inspected: {inspection_failure}; inspect {stage} manually"
+                ) from inspection_failure
+            if unclaimed:
+                raise MigrationRace(
+                    f"migration staging tree holds entries this migration did not create; inspect {stage} manually"
+                )
+        raise StateError(f"migration staging directory could not be withdrawn: {exc}; inspect {stage} manually")
 
 
 def _normalized_sources(values: Iterable[str | Path]) -> tuple[str, ...]:
@@ -732,6 +699,9 @@ def _write_receipt(
         published = True
     finally:
         try:
+            if directory_fd is None and opened is not None:
+                closing, opened = opened, None
+                os.close(closing)
             try:
                 current = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
             except FileNotFoundError:
@@ -782,97 +752,122 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
     root = Path(current["root"])
     source = Path(current["source"])
     target = Path(current["target"])
-    ensure_private_directory(target.parent, root=root)
-    stage = Path(tempfile.mkdtemp(prefix=f".{current['namespace']}-migration-", dir=target.parent))
-    stage_fd = None
+    parent_fd: int | None = None
+    stage_name: str | None = None
+    stage_fd: int | None = None
     stage_identity = None
     identities: dict[str, _CreatedIdentity] | None = {}
-    try:
+    with ExitStack() as stack:
         if DIR_FD_SUPPORTED:
-            stage_fd = os.open(stage, _DIRECTORY_FLAGS)
-        snapshot = os.fstat(stage_fd) if stage_fd is not None else os.lstat(stage)
-        staged_names = os.listdir(stage_fd) if stage_fd is not None else os.listdir(stage)
-        if staged_names or not stat.S_ISDIR(snapshot.st_mode):
-            raise StateError(f"migration staging directory was replaced before it was staged: {stage}")
-        if os.name != "nt" and stat.S_IMODE(snapshot.st_mode) != 0o700:
-            raise StateError(f"migration staging directory was replaced before it was staged: {stage}")
-        stage_identity = (snapshot.st_dev, snapshot.st_ino)
-        if stage_fd is not None:
+            parent_fd = stack.enter_context(private_directory_fd(root, *target.parent.relative_to(root).parts))
+            stage_name = f".{current['namespace']}-migration-{uuid.uuid4().hex}"
             try:
-                source_fd = os.open(source, _DIRECTORY_FLAGS)
+                os.mkdir(stage_name, mode=0o700, dir_fd=parent_fd)
+                stage_fd = os.open(stage_name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
             except OSError as exc:
-                raise StateError(f"migration source must be a non-symlink directory: {source}") from exc
-            try:
-                if _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
-                    raise StateError("runtime-state migration source changed while copying; run dry-run again")
-                identities = {}
-                _copy_tree_fd_relative(source_fd, stage_fd, identities, omit_receipt=True)
-                if _inventory_fd(stage_fd) != current["contents"] or _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
-                    raise StateError("runtime-state migration source changed while copying; run dry-run again")
-                _secure_tree_fd(stage_fd, identities)
-                secured = os.fstat(stage_fd)
-                if os.name != "nt" and stat.S_IMODE(secured.st_mode) != 0o700:
-                    raise StateError(f"migration staging directory was relaxed while it was being secured: {stage}")
-            finally:
-                os.close(source_fd)
+                raise StateError(f"cannot stage the migration directory: {exc}; inspect {target.parent} manually") from exc
+            stack.callback(os.close, stage_fd)
+            stage = target.parent / stage_name
         else:
-            shutil.copytree(source, stage, dirs_exist_ok=True, symlinks=False, ignore=shutil.ignore_patterns(MIGRATION_RECEIPT))
-            if _inventory(stage) != current["contents"] or _inventory(source, omit_receipt=True) != current["contents"]:
-                raise StateError("runtime-state migration source changed while copying; run dry-run again")
-            for path in stage.rglob("*"):
-                path.chmod(0o700 if path.is_dir() else 0o600)
-            stage.chmod(0o700)
-        receipt = {
-            key: current[key]
-            for key in (
-                "schemaVersion",
-                "root",
-                "namespace",
-                "source",
-                "sourceRelative",
-                "target",
-                "targetParts",
-                "allowedSources",
-                "contents",
-                "sourcePreserved",
-                "planId",
-            )
-        }
-        receipt.update({"status": "migrated", "applied": True})
-        if stage_fd is not None:
-            receipt_descriptor, receipt_identity = _write_receipt(stage / MIGRATION_RECEIPT, receipt, directory_fd=stage_fd)
-            identities[MIGRATION_RECEIPT] = _CreatedIdentity(receipt_descriptor, receipt_identity[0], receipt_identity[1])
-            recorded = os.stat(MIGRATION_RECEIPT, dir_fd=stage_fd, follow_symlinks=False)
-            if (recorded.st_dev, recorded.st_ino) != receipt_identity:
-                raise MigrationRace(f"migration receipt was replaced after it was published; inspect {target.parent} manually")
-        else:
-            _write_receipt(stage / MIGRATION_RECEIPT, receipt)
-        staged = os.lstat(stage)
-        if (staged.st_dev, staged.st_ino) != stage_identity:
-            raise MigrationRace(f"migration staging directory changed before publication; inspect {target.parent} manually")
+            ensure_private_directory(target.parent, root=root)
+            stage = Path(tempfile.mkdtemp(prefix=f".{current['namespace']}-migration-", dir=target.parent))
         try:
-            _publish_exclusive_rename(str(stage), str(target))
-        except FileExistsError as exc:
-            raise MigrationRace(f"migration target appeared during publication; inspect {target.parent} manually") from exc
-        published = os.lstat(target)
-        if (published.st_dev, published.st_ino) != stage_identity:
-            raise MigrationRace(f"migration target changed during publication; inspect {target.parent} manually")
-    except MigrationRace:
-        raise
-    except StagingResidueError as residue:
-        raise type(residue)(f"{residue}; inspect the staging tree under {stage.parent} manually") from residue.__cause__
-    except Exception:
-        _discard_created_staging(stage, identities, stage_identity=stage_identity)
-        raise
-    finally:
-        if stage_fd is not None:
-            os.close(stage_fd)
-        for entry in (identities or {}).values():
-            if entry.descriptor is not None:
+            snapshot = os.fstat(stage_fd) if stage_fd is not None else os.lstat(stage)
+            staged_names = os.listdir(stage_fd) if stage_fd is not None else os.listdir(stage)
+            if staged_names or not stat.S_ISDIR(snapshot.st_mode):
+                raise StateError(f"migration staging directory was replaced before it was staged: {stage}")
+            if os.name != "nt" and stat.S_IMODE(snapshot.st_mode) != 0o700:
+                raise StateError(f"migration staging directory was replaced before it was staged: {stage}")
+            stage_identity = (snapshot.st_dev, snapshot.st_ino)
+            if stage_fd is not None:
                 try:
-                    os.close(entry.descriptor)
-                except OSError:
-                    pass
+                    source_fd = os.open(source, _DIRECTORY_FLAGS)
+                except OSError as exc:
+                    raise StateError(f"migration source must be a non-symlink directory: {source}") from exc
+                try:
+                    if _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
+                        raise StateError("runtime-state migration source changed while copying; run dry-run again")
+                    identities = {}
+                    _copy_tree_fd_relative(source_fd, stage_fd, identities, omit_receipt=True)
+                    if _inventory_fd(stage_fd) != current["contents"] or _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
+                        raise StateError("runtime-state migration source changed while copying; run dry-run again")
+                    _secure_tree_fd(stage_fd, identities)
+                    secured = os.fstat(stage_fd)
+                    if os.name != "nt" and stat.S_IMODE(secured.st_mode) != 0o700:
+                        raise StateError(f"migration staging directory was relaxed while it was being secured: {stage}")
+                finally:
+                    os.close(source_fd)
+            else:
+                shutil.copytree(source, stage, dirs_exist_ok=True, symlinks=False, ignore=shutil.ignore_patterns(MIGRATION_RECEIPT))
+                if _inventory(stage) != current["contents"] or _inventory(source, omit_receipt=True) != current["contents"]:
+                    raise StateError("runtime-state migration source changed while copying; run dry-run again")
+                for path in stage.rglob("*"):
+                    path.chmod(0o700 if path.is_dir() else 0o600)
+                stage.chmod(0o700)
+            receipt = {
+                key: current[key]
+                for key in (
+                    "schemaVersion",
+                    "root",
+                    "namespace",
+                    "source",
+                    "sourceRelative",
+                    "target",
+                    "targetParts",
+                    "allowedSources",
+                    "contents",
+                    "sourcePreserved",
+                    "planId",
+                )
+            }
+            receipt.update({"status": "migrated", "applied": True})
+            if stage_fd is not None:
+                receipt_descriptor, receipt_identity = _write_receipt(stage / MIGRATION_RECEIPT, receipt, directory_fd=stage_fd)
+                identities[MIGRATION_RECEIPT] = _CreatedIdentity(receipt_descriptor, receipt_identity[0], receipt_identity[1])
+                recorded = os.stat(MIGRATION_RECEIPT, dir_fd=stage_fd, follow_symlinks=False)
+                if (recorded.st_dev, recorded.st_ino) != receipt_identity:
+                    raise MigrationRace(f"migration receipt was replaced after it was published; inspect {target.parent} manually")
+            else:
+                _write_receipt(stage / MIGRATION_RECEIPT, receipt)
+            try:
+                staged = (
+                    os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False) if parent_fd is not None else os.lstat(stage)
+                )
+            except FileNotFoundError as exc:
+                raise MigrationRace(f"migration staging directory changed before publication; inspect {target.parent} manually") from exc
+            if (staged.st_dev, staged.st_ino) != stage_identity:
+                raise MigrationRace(f"migration staging directory changed before publication; inspect {target.parent} manually")
+            try:
+                if parent_fd is None:
+                    _publish_exclusive_rename(str(stage), str(target))
+                else:
+                    _publish_exclusive_rename(stage_name, target.name, directory_fd=parent_fd)
+            except FileExistsError as exc:
+                raise MigrationRace(f"migration target appeared during publication; inspect {target.parent} manually") from exc
+            try:
+                published = (
+                    os.stat(target.name, dir_fd=parent_fd, follow_symlinks=False) if parent_fd is not None else os.lstat(target)
+                )
+            except OSError as exc:
+                raise MigrationRace(f"migration target changed during publication; inspect {target.parent} manually") from exc
+            if (published.st_dev, published.st_ino) != stage_identity:
+                raise MigrationRace(f"migration target changed during publication; inspect {target.parent} manually")
+        except MigrationRace:
+            raise
+        except StagingResidueError as residue:
+            raise type(residue)(f"{residue}; inspect the staging tree under {stage.parent} manually") from residue.__cause__
+        except Exception:
+            _discard_created_staging(
+                stage, identities, stage_identity=stage_identity, parent_fd=parent_fd, name=stage_name, stage_fd=stage_fd
+            )
+            raise
+        finally:
+            for entry in (identities or {}).values():
+                if entry.descriptor is not None:
+                    try:
+                        os.close(entry.descriptor)
+                    except OSError:
+                        pass
     return {**current, "status": "migrated", "applied": True}
 
 

@@ -28,8 +28,16 @@ class _FileBasicInfo(ctypes.Structure):
     ]
 
 
+class _ReparsePointHeader(ctypes.Structure):
+    _fields_ = [("tag", ctypes.c_uint32), ("length", ctypes.c_uint16), ("reserved", ctypes.c_uint16)]
+
+
 class PathGuard:
-    """Pin every path component without granting other handles delete access."""
+    """Pin every path component without granting other handles delete access.
+
+    A component that leads elsewhere, a symbolic link or a junction, is refused as unsafe. One that merely carries
+    another reparse tag, such as a cloud-sync placeholder, is held as the directory or file it is.
+    """
 
     def __init__(self) -> None:
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -43,6 +51,12 @@ class PathGuard:
         self._set_info = kernel.SetFileInformationByHandle
         self._set_info.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
         self._set_info.restype = wintypes.BOOL
+        self._control = kernel.DeviceIoControl
+        self._control.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+            wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+        ]
+        self._control.restype = wintypes.BOOL
         self._close = kernel.CloseHandle
         self._close.argtypes = [wintypes.HANDLE]
         self._close.restype = wintypes.BOOL
@@ -64,26 +78,22 @@ class PathGuard:
         current = _FileInformation()
         if not self._info(handle, ctypes.byref(current)):
             raise ctypes.WinError(ctypes.get_last_error())
-        if not current.attributes & 0x1 or self._clear_read_only(handle, current):
+        if not current.attributes & 0x1:
             return
-        self._hold_one(path, directory=bool(current.attributes & 0x10), purpose="mutate", replace=handle)
-        handle = self._paths[path]
-        current = _FileInformation()
-        if not self._info(handle, ctypes.byref(current)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        if not self._clear_read_only(handle, current):
-            raise ctypes.WinError(5)
-
-    def _clear_read_only(self, handle: int, current: _FileInformation) -> bool:
         basic = _FileBasicInfo()
         basic.attributes = current.attributes & ~0x1
-        if self._set_info(handle, 0, ctypes.byref(basic), ctypes.sizeof(basic)):
-            return True
-        if ctypes.get_last_error() != 5:
+        if not self._set_info(handle, 0, ctypes.byref(basic), ctypes.sizeof(basic)):
             raise ctypes.WinError(ctypes.get_last_error())
-        return False
 
-    def _hold_one(self, path: Path, *, directory: bool, purpose: str = "pin", replace: int | None = None) -> None:
+    def _leads_elsewhere(self, handle: int) -> bool:
+        """True when the open component is a symbolic link or a junction rather than the entry itself."""
+        buffer = (ctypes.c_byte * 16384)()
+        returned = wintypes.DWORD()
+        if not self._control(handle, 0x900A8, None, 0, buffer, ctypes.sizeof(buffer), ctypes.byref(returned), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return _ReparsePointHeader.from_buffer(buffer).tag in (0xA0000003, 0xA000000C)
+
+    def _hold_one(self, path: Path, *, directory: bool, purpose: str = "pin") -> None:
         access = 0x1 | 0x80
         if purpose == "mutate":
             access |= 0x100
@@ -99,11 +109,8 @@ class PathGuard:
         info = _FileInformation()
         if not self._info(handle, ctypes.byref(info)):
             raise ctypes.WinError(ctypes.get_last_error())
-        if info.attributes & 0x400 or bool(info.attributes & 0x10) != directory:
+        if bool(info.attributes & 0x10) != directory or info.attributes & 0x400 and self._leads_elsewhere(handle):
             raise OSError(f"unsafe path component: {path}")
-        if replace is not None:
-            self._handles.remove(replace)
-            self._close(replace)
         self._paths[path] = handle
 
     def __enter__(self) -> PathGuard:

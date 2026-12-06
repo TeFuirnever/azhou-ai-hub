@@ -50,7 +50,7 @@ LINK_SUPPORTS_DIR_FD = (
 IGNORED_PACKAGE_PARTS = {".git", ".omc", ".omx", ".venv", "__pycache__", "node_modules"}
 HOST_CONFIG_SUFFIXES = {".json", ".toml"}
 HOST_SKILL_PATH_PATTERN = re.compile(r"skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/")
-RESIDUE_NAME = re.compile(r"^\..+\.(?:stage-[0-9a-f]{32}|previous-[0-9a-f]{32}|[a-z0-9_]{8})$")
+RESIDUE_NAME = re.compile(r"^\.(.+)\.(?:stage-[0-9a-f]{32}|previous-[0-9a-f]{32}|[a-z0-9_]{8})$")
 KNOWN_RENAMES = {
     "ci-test-reliability": "super-ci-test-reliability",
     "prose-standard": "super-prose-standard",
@@ -324,18 +324,24 @@ def _receipt_observation(
     }
 
 
-def _stage_write_failure(path: Path, stage: Path, owned: tuple[int, int] | None, error: OSError) -> PackageError:
+def _stage_write_failure(
+    path: Path, stage: Path, owned: tuple[int, int] | None, error: OSError, directory_fd: int | None = None
+) -> PackageError:
     """Report a failure before anything was published; the staging file goes only when this command proves it owns it."""
-    staging = None if _clear_created_entry(str(stage), owned) else str(stage)
+    staging = None if _clear_created_entry(stage.name if directory_fd is not None else str(stage), owned, directory_fd) else str(stage)
     step = "Resolve the cause, then run this command again"
     if staging is None:
         return ReceiptWriteError(f"cannot write the managed receipt: {error}", step)
+    if directory_fd is not None:
+        directory_identity, observed = _open_directory_observation(directory_fd)
+    else:
+        directory_identity, observed = _path_identity(path.parent), str(path.parent)
     return ReceiptWriteError(
         f"cannot write the managed receipt: {error}; the staging file written by this command could not be confirmed removed "
         f"and may remain as {_shell_words([staging])}",
         step,
         _receipt_observation(
-            path, directory_identity=_path_identity(path.parent), observed_directory=str(path.parent), record_name=path.name,
+            path, directory_identity=directory_identity, observed_directory=observed, record_name=path.name,
             record_state="absent", record_identity=None, receipt_identity=None, staging_receipt=staging, cause=str(error),
         ),
     )
@@ -455,16 +461,17 @@ def _publication_failure(
             inspect if in_place else inspect_moved,
             observation,
         )
+    reason = "could not be removed" if _holds_identity(entry, written) else "was moved before it could be verified"
     if in_place:
         return ReceiptWriteError(
-            f"the receipt published at {receipt} was moved before it could be verified; the receipt written by this command "
-            f"(inode {written[1]}) may still be in {directory}{leftover}",
+            f"the receipt published at {receipt} {reason}; the receipt written by this command (inode {written[1]}) may "
+            f"still be in {directory}{leftover}",
             inspect,
             observation,
         )
     return ReceiptWriteError(
-        f"{moved} while the receipt was being written, and the receipt written into it (inode {written[1]}) could not be "
-        f"removed: it may still be in that directory{leftover}",
+        f"{moved} while the receipt was being written, and the receipt written into it (inode {written[1]}) {reason}: it "
+        f"may still be in that directory{leftover}",
         inspect_moved,
         observation,
     )
@@ -493,7 +500,7 @@ def _publish_receipt_through_directory(
             handle.flush()
             os.fsync(descriptor)
         except OSError as exc:
-            raise _stage_write_failure(path, path.parent / stage, owned, exc) from exc
+            raise _stage_write_failure(path, path.parent / stage, owned, exc, directory_fd) from exc
         try:
             if not _holds_identity(_receipt_entry(stage, directory_fd), written) or _read_receipt_entry(stage, directory_fd) != content:
                 raise ReceiptWriteError(
@@ -629,7 +636,7 @@ def _path_publication_failure(
         path, directory_identity=_path_identity(path.parent), observed_directory=None if problem else str(path.parent),
         record_name=path.name,
         record_state=(
-            "absent" if not published else "unknown" if hidden is not None else "withdrawn" if gone
+            "absent" if not published else "unknown" if hidden is not None else "withdrawn" if gone and removed
             else "present" if _holds_identity(entry, written) else "moved"
         ),
         record_identity=entry, receipt_identity=written, staging_receipt=staging, cause=str(error),
@@ -643,11 +650,19 @@ def _path_publication_failure(
     if not published:
         return ReceiptWriteError(f"{original}{leftover}", inspect, {**observation, **(original.recovery or {}), "staging_receipt": staging})
     if gone:
+        restored = " The previous receipt is back in place." if backup is not None else ""
+        if not removed:
+            return ReceiptWriteError(
+                f"the receipt published at {receipt} was moved before it could be verified; the receipt written by this "
+                f"command (inode {written[1]}) may still be in {directory}{leftover}{restored}",
+                problem[1] if problem else inspect,
+                observation,
+            )
         if problem:
             message = f"{problem[0]}; the receipt written by this command was removed{', and the previous receipt is back in place' if backup is not None else ''}"
             step = problem[1]
         else:
-            message = f"the receipt published at {receipt} could not be verified and the receipt written by this command was removed.{' The previous receipt is back in place.' if backup is not None else ''}"
+            message = f"the receipt published at {receipt} could not be verified and the receipt written by this command was removed.{restored}"
             step = inspect
         return ReceiptWriteError(f"{message}{leftover}", step, observation if staging is not None else None)
     if hidden is not None:
@@ -807,8 +822,10 @@ def _receipt_may_remain(recovery: dict[str, Any] | None) -> bool:
 def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     try:
         payload = json.loads(path.expanduser().read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
         return None, f"cannot read receipt: {exc}"
+    except ValueError as exc:
+        return None, f"receipt_invalid: not a receipt: {exc}"
     if not isinstance(payload, dict) or payload.get("schema") not in (LEGACY_RECEIPT_SCHEMA, RECEIPT_SCHEMA):
         return None, "receipt_invalid: unsupported receipt schema"
     if payload.get("integrity_digest") != _receipt_digest(payload):
@@ -1078,6 +1095,13 @@ def _receipt_path_problem(path: Path, target: Path) -> tuple[str, str] | None:
                 "receipt path must be directly inside target/.azhou/hub/receipts",
                 f"Run this command again with --receipt {_shell_words([str(allowed / raw.name)])}",
             )
+    except PermissionError as exc:
+        return (
+            str(exc),
+            "Stop concurrent changes and restore read and search access to "
+            f"{_shell_words([str(state_root / 'receipts')])} and every directory above it up to the target, then run this "
+            "command again",
+        )
     except (OSError, ValueError, azhou_runtime_state.StateError) as exc:
         return str(exc), _receipt_chain_step(state_root / "receipts")
     return None
@@ -1165,33 +1189,60 @@ def migrate_receipt_namespace(
         raise PackageError(f"cannot apply the receipt namespace migration: {exc}") from exc
 
 
-def _receipt_entries(target: Path) -> tuple[list[tuple[Path, str | None]], list[Path], list[Path], str | None]:
-    """List the receipt files below target/.azhou/hub/receipts; the last item explains why none could be listed."""
+def _interrupted_receipt_details(receipts: Path, name: str, private: list[Path]) -> str:
+    """Name the private files that hold the only copies of the receipt missing at ``name``."""
+    final = _shell_words([str(receipts / name)])
+    listed = ", ".join(_shell_words([str(path)]) for path in private)
+    roles = []
+    if any(".previous-" in path.name for path in private):
+        roles.append("a .previous- file holds the receipt as it was before that command")
+    if any(".previous-" not in path.name for path in private):
+        roles.append("a staging file holds what that command wrote instead")
+    them = "them" if len(private) > 1 else "it"
+    restore = "restore it" if len(private) == 1 else "restore the right one"
+    return (
+        f"the receipt {final} is missing while an interrupted Hub command left {listed} behind, where "
+        f"{' and '.join(roles)}. Nothing on disk was changed. Do not move or delete {them}: inspect {them} and {restore} as "
+        f"{final} first, then run this command again"
+    )
+
+
+def _receipt_entries(target: Path) -> tuple[list[tuple[Path, str | None]], list[Path], str | None, bool]:
+    """List the receipt files below target/.azhou/hub/receipts.
+
+    The third item explains why whether they record an uninstall cannot be determined, with the step that clears it; the
+    last item is True when no receipts directory exists below the target.
+    """
     shown = _shell_words([str(target.expanduser().resolve() / ".azhou" / "hub" / "receipts")])
     try:
         receipts = azhou_runtime_state.state_path(target, "hub", "receipts")
-        names = sorted(os.listdir(receipts))
-    except (FileNotFoundError, NotADirectoryError):
-        return [], [], [], None
     except azhou_runtime_state.StateError as exc:
-        return [], [], [], (
+        return [], [], (
             f"whether a receipt below {shown} records an uninstall cannot be determined: {exc}. Nothing on disk was changed. "
             f"{_receipt_chain_step(target.expanduser().resolve() / '.azhou' / 'hub' / 'receipts')}"
-        )
+        ), False
+    try:
+        names = sorted(os.listdir(receipts))
+    except FileNotFoundError:
+        return [], [], None, True
+    except NotADirectoryError:
+        if not os.path.lexists(receipts):
+            return [], [], None, True
+        return [], [], (
+            f"target/.azhou/hub/receipts exists and is not a directory: {_shell_words([str(receipts)])}. Nothing on disk "
+            f"was changed. {_clear_entry_step(receipts, symlink=False)}"
+        ), False
     except OSError as exc:
-        return [], [], [], (
+        return [], [], (
             f"the receipts below {shown} cannot be read ({exc}), so whether one of them records an uninstall cannot be "
-            "determined. Nothing on disk was changed. Stop concurrent changes and restore read access to that directory, "
-            "then run this command again"
-        )
+            "determined. Nothing on disk was changed. Stop concurrent changes and restore read and search access to "
+            f"{shown} and every directory above it up to the target, then run this command again"
+        ), False
     readable: list[tuple[Path, str | None]] = []
     unsupported: list[Path] = []
     residue: list[Path] = []
     for name in names:
         path = receipts / name
-        if RESIDUE_NAME.fullmatch(name):
-            residue.append(path)
-            continue
         try:
             info = path.lstat()
         except OSError as exc:
@@ -1199,42 +1250,49 @@ def _receipt_entries(target: Path) -> tuple[list[tuple[Path, str | None]], list[
             continue
         if not stat.S_ISREG(info.st_mode):
             unsupported.append(path)
+        elif RESIDUE_NAME.fullmatch(name):
+            residue.append(path)
         else:
             readable.append((path, None))
-    return readable, unsupported, residue, None
-
-
-def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str, dict[str, Any]]]:
-    managed_receipts: dict[str, dict[str, Any]] = {}
-    try:
-        receipts = azhou_runtime_state.state_path(target, "hub", "receipts")
-    except azhou_runtime_state.StateError as exc:
-        shown = target.expanduser().resolve() / ".azhou" / "hub" / "receipts"
-        return "fail", f"{exc}. Nothing on disk was changed. {_receipt_chain_step(shown)}", managed_receipts
-    if not receipts.exists():
-        return "pass", "no checkout-managed receipts in .azhou/hub/receipts", managed_receipts
-    if receipts.is_symlink() or not receipts.is_dir():
-        return "fail", (
-            f".azhou/hub/receipts is not a safe directory: {_shell_words([str(receipts)])}. Nothing on disk was changed. "
-            f"{_clear_entry_step(receipts, symlink=receipts.is_symlink())}"
-        ), managed_receipts
-    managed, unsupported, residue, problem = _receipt_entries(target)
-    if problem:
-        return "fail", problem, managed_receipts
+    private: dict[str, list[Path]] = {}
+    for path in residue:
+        private.setdefault(RESIDUE_NAME.fullmatch(path.name)[1], []).append(path)
+    interrupted = [
+        _interrupted_receipt_details(receipts, name, paths)
+        for name, paths in private.items()
+        if name not in names and any(".previous-" in path.name for path in paths)
+    ]
+    if interrupted:
+        return [], [], "; ".join(interrupted), False
     if unsupported:
         listed = ", ".join(_shell_words([str(path)]) for path in unsupported)
         singular = len(unsupported) == 1
-        return "fail", (
+        return [], [], (
             f".azhou/hub/receipts contains {'an unsupported entry' if singular else 'unsupported entries'}: {listed}. "
             "Only regular receipt files may stay here. Nothing on disk was changed. Move "
             f"{'it' if singular else 'them'} out of {_shell_words([str(receipts)])} (not into a subdirectory of it), "
             "then run this command again"
-        ), managed_receipts
+        ), False
+    return readable, residue, None, False
+
+
+def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str, dict[str, Any]]]:
+    managed_receipts: dict[str, dict[str, Any]] = {}
+    readable, residue, problem, absent = _receipt_entries(target)
+    if problem:
+        return "fail", problem, managed_receipts
+    if absent:
+        return "pass", "no checkout-managed receipts in .azhou/hub/receipts", managed_receipts
+    receipts = target.expanduser().resolve() / ".azhou" / "hub" / "receipts"
     failures: list[str] = []
+    ignored: list[Path] = []
     scanned = 0
-    for path, _unreadable in managed:
+    for path, _unreadable in readable:
         receipt, error = _load_receipt(path)
         if path.name == azhou_runtime_state.MIGRATION_RECEIPT and (error or "").startswith("receipt_invalid"):
+            continue
+        if (error or "").startswith("receipt_invalid: not a receipt"):
+            ignored.append(path)
             continue
         scanned += 1
         if error or receipt is None:
@@ -1261,12 +1319,24 @@ def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str,
     if failures:
         return "fail", "; ".join(failures), managed_receipts
     verified = f"{scanned} checkout-managed receipt(s) verified in .azhou/hub/receipts"
-    if not residue:
+    leftovers = [*residue, *ignored]
+    if not leftovers:
         return "pass", verified, managed_receipts
-    listed = ", ".join(_shell_words([str(path)]) for path in residue)
-    singular = len(residue) == 1
+    notes = []
+    if residue:
+        notes.append(
+            "an interrupted Hub command left "
+            + ", ".join(_shell_words([str(path)]) for path in residue) + " behind"
+        )
+    if ignored:
+        singular = len(ignored) == 1
+        notes.append(
+            ", ".join(_shell_words([str(path)]) for path in ignored)
+            + (" is not a receipt and was ignored" if singular else " are not receipts and were ignored")
+        )
+    singular = len(leftovers) == 1
     return "warn", (
-        f"{verified}; an interrupted Hub command left {listed} behind. Nothing on disk was changed. Confirm no Hub command "
+        f"{verified}; {' and '.join(notes)}. Nothing on disk was changed. Confirm no Hub command "
         f"is still writing receipts here, then move {'it' if singular else 'them'} out of {_shell_words([str(receipts)])} "
         "(not into a subdirectory of it), then run this command again"
     ), managed_receipts
@@ -2308,7 +2378,7 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
     Each comes with the explanation to show when whether it records an uninstall is unknown; the receipts directory
     itself stands in for every receipt when it cannot be listed.
     """
-    entries, _unsupported, _residue, problem = _receipt_entries(target)
+    entries, _residue, problem, _absent = _receipt_entries(target)
     if problem:
         return [(target / ".azhou" / "hub" / "receipts", None, problem)]
     found: list[tuple[Path, dict[str, Any] | None, str | None]] = []
@@ -3373,7 +3443,10 @@ def _print_lifecycle(command: str, payload: dict[str, Any], target: Path) -> Non
     for backup in payload.get("backups", []):
         print(f"Retained backup: {json.dumps(backup, ensure_ascii=False)}")
     if status == "partial":
-        print((recovery or payload).get("next_action", "Stop concurrent changes and inspect the receipt and target manually; do not automatically delete or retry."))
+        print(
+            payload.get("next_action") or (recovery or payload).get("next_action")
+            or "Stop concurrent changes and inspect the receipt and target manually; do not automatically delete or retry."
+        )
 
 
 def run_verifier(root: Path, python: str) -> int:
