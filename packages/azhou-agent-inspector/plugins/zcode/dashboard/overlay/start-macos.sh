@@ -14,8 +14,6 @@ PANEL_SOURCE="${SCRIPT_DIR}/OverlayPanel.swift"
 PANEL_BUILD="${SCRIPT_DIR}/build"
 PANEL_BIN="${PANEL_BUILD}/OverlayPanel.app/Contents/MacOS/OverlayPanel"
 PANEL_STAMP="${PANEL_BUILD}/source.sha256"
-# TMPDIR can differ between launchers. Use macOS's per-user directory so
-# every launcher that shares the server also shares its lifecycle lock.
 if ! RUN_DIR="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)"; then
     echo "[start-macos] 错误:无法确定当前用户的悬浮窗协调目录" >&2
     exit 1
