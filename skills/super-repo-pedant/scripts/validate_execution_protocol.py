@@ -138,6 +138,8 @@ def validate_protocol(data: Any) -> list[str]:
                 errors.append(f"{label}.message: expected exact {stage} anchor and field grouping")
             elif stage == "scope" and _value_contains_delimiters(match.group(1)):
                 errors.append(f"{label}.message: authority value must not contain the field delimiters")
+            elif stage == "sync" and mode == "audit" and message not in {"🧹 同步完成（changed=0）", "🧹 同步完成（changed=none）"}:
+                errors.append(f"{label}.message: audit must report zero changes")
             elif stage == "verify_failure":
                 if _value_contains_delimiters(match.group(2)):
                     errors.append(f"{label}.message: impact value must not contain the field delimiters")

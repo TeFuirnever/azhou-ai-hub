@@ -1,6 +1,6 @@
 ---
 name: super-repo-pedant
-description: Azhou skill. Renamed from repo-pedant (the old name still triggers this skill). Reconcile repository knowledge at explicit task close. MUST trigger for sync up, tidy or clean up docs, update memory, /sync, /neat, /repo-pedant, 同步一下, 整理文档, 整理一下, 更新记忆, 梳理一下, 收尾, 这个阶段做完了, 新人能直接上手, stale docs, conflicting memories, clean handoff, or bare tidy/整理 in development context, 检查项目技术债务, 仓库健康检查, repo health check. An audit phrasing invites a repository-level review; a request scoped to a single file or task stays ordinary work. Inferred completion only reminds; ordinary implementation that merely mentions or edits this skill does not authorize closeout.
+description: Azhou skill. Renamed from repo-pedant (the old name still triggers this skill). Named closeout aliases include neat-freak and 洁癖. Formatting JSON, editing prose, or discussing the names alone stays ordinary work. Reconcile repository knowledge at explicit task close. MUST trigger for sync up, tidy or clean up docs, update memory, /sync, /neat, /repo-pedant, 同步一下, 整理文档, 整理一下, 更新记忆, 梳理一下, 收尾, 这个阶段做完了, 新人能直接上手, stale docs, conflicting memories, clean handoff, or bare tidy/整理 in development context, 检查项目技术债务, 仓库健康检查, repo health check. An audit phrasing invites a repository-level review; a request scoped to a single file or task stays ordinary work. Inferred completion only reminds; ordinary implementation that merely mentions or edits this skill does not authorize closeout.
 invocation: both
 ---
 
@@ -15,7 +15,7 @@ invocation: both
 ## 触发与授权
 
 - 明确短语、直接调用或明确任务完成：执行。
-- 只要求检查：`audit`，只读。
+- 只要求检查：`audit`，只读。用 `snapshot --audit-parent <已存在的仓库外目录>`，从返回的 output 取本次私有目录。清单、execution.json 和收据全部放入该目录。全程对受审仓库只读，含 ignored 文件和 Git 元数据。sync 只报告建议（changed=0）；在外部副本运行可能写缓存或产物的测试。用 python -B 调用脚本、GIT_OPTIONAL_LOCKS=0 查询 Git；无法隔离的检查记录限制。
 - 明确收尾但未选模式：`reconcile`。
 - 要求交接：`handoff`，同步后更新已有状态/交接入口。
 - 要求从旧运行改进 skill：`evolve`，读取 [history-evolution.md](references/history-evolution.md) 和 [evolution-contract.md](references/evolution-contract.md)。
@@ -58,8 +58,16 @@ spec 与代码冲突：
 
 首次使用脚本先读 [setup.md](references/setup.md)。对每个受影响项目重复 `--project`；明确提供项目 memory 与全局规则候选：
 
+audit 先在受审仓库外选定已存在的临时目录，例如：
+
 ```bash
-python <skill-dir>/scripts/inventory_knowledge.py snapshot \
+python -B "$SKILL_DIR/scripts/inventory_knowledge.py" snapshot --project "$PROJECT" --audit-parent "$EXTERNAL_TEMP"
+```
+
+从 JSON 的 `output` 取父目录作为 `RECORD_DIR`。下例为 reconcile / handoff 的仓内路径。
+
+```bash
+python -B <skill-dir>/scripts/inventory_knowledge.py snapshot \
   --project /absolute/affected-project \
   --memory /absolute/project-memory \
   --global-instruction /absolute/global-instructions.md \
@@ -109,7 +117,7 @@ python <skill-dir>/scripts/inventory_knowledge.py snapshot \
 
 ### 🧹 3. 做最小真实同步
 
-先 docs，再项目 agent 规则，最后项目 memory。每个编辑关闭一个 inventory 项：
+audit 在此阶段只记录拟议修改，缺失的 README 和规则也只列建议。写入模式先 docs，再项目 agent 规则，最后项目 memory。每个编辑关闭一个 inventory 项：
 
 - 更新原维护位置，不创建第二权威；交接状态、下一步和验证入口写入已有 README/项目文档，并沿接手者实际规则链确认可发现，不把私有会话或宿主生成 memory 当共享交接凭证；
 - 合并优于追加，减少优于增加，精确优于冗长；
@@ -132,17 +140,17 @@ python <skill-dir>/scripts/inventory_knowledge.py snapshot \
 将 inventory 的 11 个语义检查设为 `true`，再执行：
 
 ```bash
-python <skill-dir>/scripts/inventory_knowledge.py validate \
-  /absolute/affected-project/.azhou/super-repo-pedant/inventory.json
+python -B <skill-dir>/scripts/inventory_knowledge.py validate \
+  "$RECORD_DIR/inventory.json"
 ```
 
-随后完成 execution protocol 的六个固定检查：`inventory`、`readback`、`tests`、`links`、`diff`、`coverage`。不适用项也要在 `.azhou/super-repo-pedant/execution.json` 中用 `not_applicable` 记录 reason 与 evidence；不能省略。验证失败必须记录精确命令、原因、影响和负责人；由本次编辑制造的失败不能留作普通 hold。
+随后完成 execution protocol 的六个固定检查：`inventory`、`readback`、`tests`、`links`、`diff`、`coverage`。不适用项也要在本次记录目录的 `execution.json` 中用 `not_applicable` 记录 reason 与 evidence；不能省略。验证失败必须记录精确命令、原因、影响和负责人；由本次编辑制造的失败不能留作普通 hold。
 
 全部检查结束后，把**准备发送**的最终 `verify_success` 事件写入 execution record，再执行：
 
 ```bash
-python <skill-dir>/scripts/validate_execution_protocol.py \
-  /absolute/affected-project/.azhou/super-repo-pedant/execution.json
+python -B <skill-dir>/scripts/validate_execution_protocol.py \
+  "$RECORD_DIR/execution.json"
 ```
 
 只有退出码为 0 才能原样发送 record 中的 `✅ 验证通过（checks=...）`，发送后不能再运行检查或修改文件。若仍需动作，先移除 success 事件再继续。失败时使用 `❌ 验证失败（check=<id>, impact=<事实>）`；修复后重跑受影响检查并重新验证整个 record。

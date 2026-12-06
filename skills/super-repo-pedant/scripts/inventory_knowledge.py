@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -14,6 +15,8 @@ from typing import Any, Iterable
 SCRIPT_DIRECTORY = Path(__file__).resolve().parent
 if str(SCRIPT_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIRECTORY))
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
 import azhou_runtime_state
 
 
@@ -467,6 +470,15 @@ def write_json(path: Path, value: Any) -> None:
     os.replace(temporary, path)
 
 
+def audit_output(parent: Path, projects: list[Path]) -> Path:
+    parent = canonical_directory(parent)
+    for project in projects:
+        repository = next((path for path in (project, *project.parents) if (path / ".git").exists()), project)
+        if parent.is_relative_to(repository) or ".git" in parent.parts:
+            raise InventoryError("audit evidence must be outside every reviewed repository")
+    return Path(tempfile.mkdtemp(prefix="super-repo-pedant-", dir=parent)) / "inventory.json"
+
+
 def cmd_snapshot(args: argparse.Namespace) -> int:
     try:
         projects = [canonical_directory(value) for value in args.project]
@@ -505,7 +517,9 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
             [Path(value) for value in args.global_instruction],
             memory_decisions,
         )
-        if args.output is None:
+        if args.audit_parent is not None:
+            output = audit_output(args.audit_parent, projects)
+        elif args.output is None:
             if len(projects) != 1:
                 raise InventoryError("multi-project snapshots require an explicit --output")
             output = azhou_runtime_state.state_path(projects[0], "super-repo-pedant", "inventory.json")
@@ -513,7 +527,7 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
         else:
             output = args.output
         write_json(output, data)
-    except (InventoryError, azhou_runtime_state.StateError) as exc:
+    except (InventoryError, azhou_runtime_state.StateError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     print(json.dumps({"schema_version": SCHEMA_VERSION, "projects": len(data["projects"]), "files": len(data["files"]), "output": str(output)}, ensure_ascii=False))
@@ -543,7 +557,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="when no bound memory exists: STATUS::EVIDENCE for one project or PROJECT_ROOT::STATUS::EVIDENCE; status is none_discovered or hold",
     )
     snapshot.add_argument("--global-instruction", action="append", default=[], help="read-only global instruction candidate")
-    snapshot.add_argument("--output", type=Path)
+    destination = snapshot.add_mutually_exclusive_group()
+    destination.add_argument("--output", type=Path)
+    destination.add_argument("--audit-parent", type=Path, help="create a private per-audit evidence directory under this existing external directory")
     snapshot.set_defaults(func=cmd_snapshot)
     validate = subparsers.add_parser("validate", help="validate classifications, bloat gates, and semantic closeout checks")
     validate.add_argument("inventory", type=Path)

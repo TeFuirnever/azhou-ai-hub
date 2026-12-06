@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -48,6 +49,41 @@ class RepoPedantRuntimeStateTest(unittest.TestCase):
             self.assertTrue(output.is_file())
             self.assertFalse((project / ".repo-pedant").exists())
             self.assertEqual(str(output.resolve()), json.loads(result.stdout)["output"])
+
+    def test_audit_records_and_imports_leave_reviewed_trees_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            project = self.project(base)
+            (project / ".git").mkdir()
+            nested = project / "nested"
+            nested.mkdir()
+            scripts = project / ".agents" / "scripts"
+            shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+            second = base / "second"
+            second.mkdir()
+            alias = base / "alias"
+            alias.symlink_to(second, target_is_directory=True)
+
+            def snapshot():
+                return {path: (path.read_bytes() if path.is_file() else None, path.stat().st_mtime_ns)
+                        for root in (project, second) for path in (root, *root.rglob("*"))}
+
+            before = snapshot()
+            args = ("snapshot", "--project", str(nested), "--project", str(second), "--audit-parent")
+            for unsafe in (project, nested, alias):
+                result = self.run_script(scripts / INVENTORY.name, *args, str(unsafe))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("outside every reviewed repository", result.stderr)
+            outputs = []
+            for _ in range(2):
+                result = self.run_script(scripts / INVENTORY.name, *args, str(base))
+                self.assertEqual(0, result.returncode, result.stderr)
+                output = Path(json.loads(result.stdout)["output"])
+                self.assertEqual(base.resolve(), output.parent.parent)
+                self.assertTrue(output.is_file())
+                outputs.append(output)
+            self.assertNotEqual(*outputs)
+            self.assertEqual(before, snapshot())
 
     def test_explicit_repo_pedant_state_migration_is_idempotent_and_preserves_source(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

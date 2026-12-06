@@ -61,7 +61,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Azhou Doctor](skills/super-azhou-doctor/SKILL.md) | Find out why a local Hub installation is not working, without modifying it. |
 | [Azhou Setup](skills/super-azhou-setup/SKILL.md) | Plan, install, update, or remove a skill from a local Hub checkout. |
 | [Azhou Verify](skills/super-azhou-verify/SKILL.md) | Run the full repository verification suite. |
-| [Super Repo Pedant](skills/super-repo-pedant/SKILL.md) | Check that docs, rules, and handoff notes match what shipped. |
+| [Super Repo Pedant](skills/super-repo-pedant/SKILL.md) | Audit docs, rules, and handoff notes with all audit records outside the reviewed repository. |
 | [Excalidraw Diagram](skills/super-excalidraw-diagram/SKILL.md) | Draw an editable Excalidraw diagram and export it as SVG or PNG. |
 | [Eli5](skills/super-eli5/SKILL.md) | Explain a difficult idea with a self-contained HTML visual. |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | Describe your task and get a skill recommendation. |

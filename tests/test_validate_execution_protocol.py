@@ -40,6 +40,17 @@ class ValidateExecutionProtocolTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr or result.stdout)
         self.assertTrue(json.loads(result.stdout)["valid"])
 
+    def test_audit_rejects_nonzero_sync_count(self) -> None:
+        protocol = self.valid_fixture()
+        protocol["mode"] = "audit"
+        protocol["events"][0]["message"] = protocol["events"][0]["message"].replace("evolve", "audit")
+        result = self.run_validator(self.write_variant(protocol))
+        self.assertIn("audit must report zero changes", result.stdout)
+        self.assertEqual(1, result.returncode)
+        protocol["events"][4]["message"] = "🧹 同步完成（changed=0）"
+        result = self.run_validator(self.write_variant(protocol))
+        self.assertEqual(0, result.returncode, result.stdout)
+
     def test_default_protocol_uses_super_repo_pedant_namespace(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
