@@ -217,6 +217,16 @@ class ThreadAuditTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO}), mock.patch.object(threads, 'recent_pulls', side_effect=RuntimeError('access denied')), mock.patch('sys.argv', ['audit']), redirect_stderr(io.StringIO()):
             self.assertEqual(1, threads.main())
 
+    def test_query_failure_keeps_detected_threads(self):
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO}), \
+             mock.patch.object(threads, 'recent_pulls', return_value=[(1, 'https://example/1'), (2, 'https://example/2')]), \
+             mock.patch.object(threads, 'unresolved', side_effect=[['https://example/thread-1'], RuntimeError('GraphQL rate limit')]), \
+             mock.patch('sys.argv', ['audit']), redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(1, threads.main())
+            value = error.getvalue()
+            self.assertIn('https://example/thread-1', value)
+            self.assertIn('GraphQL rate limit', value)
+
 
 if __name__ == '__main__':
     unittest.main()

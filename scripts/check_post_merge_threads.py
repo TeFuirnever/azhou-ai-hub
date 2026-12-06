@@ -114,15 +114,19 @@ def main() -> int:
         return 2
     cutoff = datetime.now(timezone.utc) - timedelta(days=args.days)
     findings = []
+    failure = None
     try:
         for number, url in recent_pulls(repo, cutoff):
             findings.extend((number, url, thread) for thread in unresolved(repo, number))
     except RuntimeError as exc:
-        print(f'review-thread audit failed: {exc}', file=sys.stderr)
-        return 1
+        failure = exc
     if findings:
         for number, url, thread in findings:
             print(f'PR #{number} {url}: unresolved {thread}', file=sys.stderr)
+    if failure is not None:
+        print(f'review-thread audit failed: {failure}', file=sys.stderr)
+        return 1
+    if findings:
         return 1
     print(f'no unresolved review threads on PRs merged in the last {args.days} days')
     return 0
