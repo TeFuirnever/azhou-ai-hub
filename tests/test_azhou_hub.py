@@ -2992,6 +2992,49 @@ class AzhouHubCliTest(unittest.TestCase):
                 checks = {check["name"]: check for check in report["checks"]}
                 self.assertEqual(["pass", "pass"], [checks["target:sample"]["status"], checks["target:hub-receipts"]["status"]], report)
 
+    def test_setup_refuses_reinstall_while_uninstall_records_are_unreadable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _target, _receipt = self._managed_fixture(directory, mode="copy")
+            target, receipt = _target.resolve(), _receipt.resolve()
+            other_source = root / "skills" / "other"
+            other_source.mkdir()
+            (other_source / "SKILL.md").write_text("other\n", encoding="utf-8")
+            other_receipt = target / ".azhou" / "hub" / "receipts" / "other.json"
+            result, payload = self._json_main(
+                ["setup", "--managed", "--receipt", str(other_receipt), "--skill", "other", "--target", str(target),
+                 "--mode", "copy", "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, payload)
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(other_receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            shutil.rmtree(target / "sample")
+            records = receipt.parent.parent / "uninstalled"
+            records.chmod(0o000)
+            try:
+                result, plan = self._json_main(
+                    ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root,
+                )
+                self.assertEqual(1, result, plan)
+                self.assertEqual("fail", plan["status"])
+                details = plan["skills"][0]["details"]
+                self.assertIn(str(receipt), details)
+                self.assertIn("cannot be determined", details)
+                self.assertIn("Nothing on disk was changed", details)
+                self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+
+                result, managed = self._json_main(
+                    ["setup", "--managed", "--receipt", str(receipt), "--skill", "sample", "--target", str(target),
+                     "--mode", "copy", "--json"], root=root,
+                )
+                self.assertEqual(1, result, managed)
+                self.assertEqual("fail", managed["status"])
+                self.assertIn("cannot check uninstall record", managed["skills"][0]["details"])
+                self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+            finally:
+                records.chmod(0o700)
+
     def test_setup_and_install_direct_a_missing_managed_install_to_repair(self) -> None:
         for mode in ("copy", "link"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
@@ -3577,8 +3620,10 @@ class AzhouHubCliTest(unittest.TestCase):
 
             with mock.patch.object(Path, "lstat", guarded_lstat):
                 payload, error = azhou_hub._load_receipt(receipt)
-            self.assertIsNone(payload)
+            self.assertIsNotNone(error)
             self.assertIn("cannot check uninstall record", error)
+            self.assertTrue(payload.get("_uninstall_record_unverifiable"))
+            self.assertNotEqual("uninstalled", payload.get("lifecycle_state"))
 
     def test_doctor_receipt_rows_name_the_entry_and_the_next_step(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

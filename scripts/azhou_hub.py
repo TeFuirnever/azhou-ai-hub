@@ -739,7 +739,8 @@ def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:
                             payload["_uninstall_record_ambiguous"] = True
                             return payload, "receipt_invalid: receipt identity matches a differently named uninstall record; stop and inspect both records before retrying"
             except (OSError, ValueError, PackageError, azhou_runtime_state.StateError) as exc:
-                return None, f"receipt_invalid: cannot check uninstall record: {exc}"
+                payload["_uninstall_record_unverifiable"] = True
+                return payload, f"receipt_invalid: cannot check uninstall record: {exc}"
     return payload, None
 
 
@@ -1559,6 +1560,7 @@ def setup_skills(
                 continue
             reasons = [
                 _ambiguous_uninstall_details(path) if receipt.get("_uninstall_record_ambiguous")
+                else _unverifiable_uninstall_details(path) if receipt.get("_uninstall_record_unverifiable")
                 else _uninstalled_receipt_details(path) if receipt.get("lifecycle_state") == "uninstalled"
                 else _absent_installation_details(receipt, path, target, root)
                 for path, receipt in _receipts_describing(target, root, row["name"])
@@ -2009,6 +2011,14 @@ def _ambiguous_uninstall_details(receipt_path: Path) -> str:
             "Stop concurrent changes and inspect both records manually; do not automatically move or retry")
 
 
+def _unverifiable_uninstall_details(receipt_path: Path) -> str:
+    path = receipt_path.expanduser().resolve()
+    shown, directory = _shell_words([str(path)]), _shell_words([str(path.parent)])
+    return (f"whether the receipt at {shown} was uninstalled cannot be determined because its uninstall records "
+            f"cannot be read. Nothing on disk was changed. Stop concurrent changes and inspect the uninstall records "
+            f"beside {directory}, then run this command again")
+
+
 def _uninstalled_receipt_details(
     receipt_path: Path, *, clearing: bool = False, then: str | None = "run this command again"
 ) -> str:
@@ -2124,6 +2134,13 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
         if path.is_symlink() or not path.is_file():
             continue
         receipt, error = _load_receipt(path)
+        unverifiable_for_target = bool(
+            receipt is not None
+            and receipt.get("_uninstall_record_unverifiable")
+            and Path(receipt["target"]).resolve() == target
+            and Path(receipt["source_root"]).resolve() == (root / "skills").resolve()
+            and receipt["skills"][0]["name"] == name
+        )
         uninstalled_for_target = bool(
             receipt is not None
             and (not error or receipt.get("_uninstall_record_ambiguous"))
@@ -2131,7 +2148,7 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
             and Path(receipt["target"]).resolve() == target
             and receipt["skills"][0]["name"] == name
         )
-        if uninstalled_for_target or _receipt_describes(error, receipt, target, root, None, name):
+        if unverifiable_for_target or uninstalled_for_target or _receipt_describes(error, receipt, target, root, None, name):
             found.append((path, receipt))
     return found
 
@@ -2145,6 +2162,8 @@ def _default_receipt_blockers(root: Path, target: Path, rows: list[dict[str, str
         for path, receipt in _receipts_describing(target, root, row["name"]):
             if receipt.get("_uninstall_record_ambiguous"):
                 reasons.append(_ambiguous_uninstall_details(path))
+            elif receipt.get("_uninstall_record_unverifiable"):
+                reasons.append(_unverifiable_uninstall_details(path))
             elif receipt.get("lifecycle_state") == "uninstalled":
                 reasons.append(_uninstalled_receipt_details(path))
             elif row["status"] == "planned":
