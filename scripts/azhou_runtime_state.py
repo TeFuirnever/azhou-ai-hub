@@ -357,10 +357,14 @@ def _copy_tree_fd_relative(
                 raise MigrationRace(
                     f"migration staging subdirectory was replaced before it was copied into: {relative}"
                 ) from exc
+            destination_child: int | None = None
             try:
                 destination_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=destination_fd)
+                created = os.fstat(destination_child)
             except OSError as exc:
-                if exc.errno in _STAGING_RACE_ERRNOS:
+                if destination_child is not None:
+                    os.close(destination_child)
+                if destination_child is None and exc.errno in _STAGING_RACE_ERRNOS:
                     raise MigrationRace(
                         f"migration staging subdirectory was replaced before it was copied into: {relative}"
                     ) from exc
@@ -369,7 +373,6 @@ def _copy_tree_fd_relative(
                     f"the subdirectory {relative} this migration created could not be confirmed "
                     f"and stays in the staging tree"
                 ) from exc
-            created = os.fstat(destination_child)
             identities[relative] = _CreatedIdentity(destination_child, created.st_dev, created.st_ino)
             if os.listdir(destination_child):
                 raise MigrationRace(

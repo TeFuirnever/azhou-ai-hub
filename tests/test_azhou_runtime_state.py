@@ -1054,6 +1054,61 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertTrue((source / "later" / "payload.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_releases_the_subdirectory_descriptor_when_its_identity_cannot_be_confirmed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            (source / "later").mkdir(parents=True)
+            (source / "later" / "payload.json").write_text("payload\n", encoding="utf-8")
+            (source / "a.json").write_text("a\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_mkdir = os.mkdir
+            real_open = os.open
+            real_fstat = os.fstat
+            created: set[tuple[str, int]] = set()
+            staged: list[int] = []
+
+            def track_mkdir(path, mode=0o777, *, dir_fd=None):
+                real_mkdir(path, mode, dir_fd=dir_fd)
+                if dir_fd is not None and not os.fsdecode(path).startswith("."):
+                    created.add((os.fsdecode(path), dir_fd))
+
+            def open_and_track(path, flags, *args, **kwargs):
+                descriptor = real_open(path, flags, *args, **kwargs)
+                key = (os.fsdecode(path), kwargs.get("dir_fd"))
+                if key in created:
+                    created.discard(key)
+                    staged.append(descriptor)
+                return descriptor
+
+            def fail_created_fstat(descriptor: int) -> object:
+                if staged and descriptor == staged[0]:
+                    raise OSError(errno.EIO, "injected stat failure")
+                return real_fstat(descriptor)
+
+            with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=track_mkdir), \
+                    mock.patch.object(azhou_runtime_state.os, "open", side_effect=open_and_track), \
+                    mock.patch.object(azhou_runtime_state.os, "fstat", side_effect=fail_created_fstat):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.StagingResidueError,
+                    "later",
+                ) as refused:
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertNotIsInstance(refused.exception, azhou_runtime_state.MigrationRace)
+            self.assertIn("staging tree", str(refused.exception))
+            self.assertEqual(errno.EIO, refused.exception.__cause__.errno)
+            with self.assertRaises(OSError):
+                os.fstat(staged[0])
+            self.assertFalse(target.exists() or target.is_symlink())
+            stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+            self.assertTrue((stage / "later").is_dir())
+            self.assertTrue((source / "later" / "payload.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_cleans_a_newly_created_subdirectory_when_a_nested_write_hits_resource_limits(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
