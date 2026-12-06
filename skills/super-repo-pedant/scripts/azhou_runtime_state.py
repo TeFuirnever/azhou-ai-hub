@@ -536,8 +536,28 @@ def _discard_created_staging(
             raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded; inspect {stage.parent} manually")
         try:
             os.rmdir(stage.name, dir_fd=parent_fd)
-        except OSError:
-            pass
+        except OSError as exc:
+            unclaimed: list[str] | None = None
+            if exc.errno == getattr(errno, "ENOTEMPTY", None):
+                try:
+                    inspector = os.open(stage.name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+                except OSError:
+                    inspector = None
+                if inspector is not None:
+                    try:
+                        unclaimed = []
+                        for leftover in sorted(os.listdir(inspector)):
+                            info = os.stat(leftover, dir_fd=inspector, follow_symlinks=False)
+                            recorded = identities.get(leftover) if identities else None
+                            if recorded is None or (info.st_dev, info.st_ino) != (recorded.device, recorded.inode):
+                                unclaimed.append(leftover)
+                    finally:
+                        os.close(inspector)
+                if unclaimed:
+                    raise MigrationRace(
+                        f"migration staging tree holds entries this migration did not create; inspect {stage} manually"
+                    )
+            raise StateError(f"migration staging directory could not be withdrawn: {exc}; inspect {stage} manually")
     finally:
         os.close(parent_fd)
 

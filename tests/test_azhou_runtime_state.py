@@ -503,6 +503,55 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertTrue((root / "real-stage").is_dir())
             self.assertTrue(source.is_dir())
 
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_reports_foreign_staging_entries_found_at_the_final_withdrawal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "a.json").write_text("a\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_unlink = os.unlink
+            real_publish = azhou_runtime_state._publish_exclusive_rename
+            intruder: list[Path] = []
+
+            def unlink_then_intrude(path, *args, **kwargs):
+                real_unlink(path, *args, **kwargs)
+                name = os.fsdecode(path)
+                hit = (
+                    (kwargs.get("dir_fd") is not None and name == "a.json")
+                    or (
+                        kwargs.get("dir_fd") is None and name.endswith(f"{os.sep}a.json")
+                        and ".repo-pedant-migration-" in name
+                    )
+                )
+                if hit and not intruder:
+                    stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+                    intruder.append(stage / "stranger.json")
+                    intruder[0].write_text("stranger\n", encoding="utf-8")
+
+            def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
+                if Path(target_path) == target:
+                    raise OSError(errno.EIO, "simulated publication failure")
+                real_publish(source_path, target_path, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "unlink", side_effect=unlink_then_intrude), \
+                    mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=fail_publish):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "entries this migration did not create",
+                ) as refused:
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+            self.assertIn(str(stage), str(refused.exception))
+            self.assertEqual("stranger\n", (stage / "stranger.json").read_text(encoding="utf-8"))
+            self.assertFalse(target.exists() or target.is_symlink())
+            self.assertTrue(source.is_dir())
+
     def test_apply_rejects_changed_plan_and_cleans_interrupted_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
