@@ -75,6 +75,32 @@ class AzhouHubCliTest(unittest.TestCase):
         stack.enter_context(mock.patch.object(module, "WinError", lambda code=0: OSError(f"WinError {code}"), create=True))
         return stack
 
+    def _unreadable_uninstall_records(self, records: Path) -> ExitStack:
+        """Deny access to the uninstall records the way an unreadable directory would, without chmod."""
+        blocked = records.resolve()
+        real_stat, real_lstat, real_iterdir = os.stat, os.lstat, Path.iterdir
+
+        def deny_stat(path, *args, **kwargs):
+            if Path(os.fsdecode(path)).parent == blocked:
+                raise PermissionError(errno.EACCES, "unreadable uninstall records", os.fsdecode(path))
+            return real_stat(path, *args, **kwargs)
+
+        def deny_lstat(path, *args, **kwargs):
+            if Path(os.fsdecode(path)).parent == blocked:
+                raise PermissionError(errno.EACCES, "unreadable uninstall records", os.fsdecode(path))
+            return real_lstat(path, *args, **kwargs)
+
+        def deny_iterdir(path):
+            if path.resolve() == blocked:
+                raise PermissionError(errno.EACCES, "unreadable uninstall records", str(path))
+            return real_iterdir(path)
+
+        stack = ExitStack()
+        stack.enter_context(mock.patch.object(os, "stat", side_effect=deny_stat))
+        stack.enter_context(mock.patch.object(os, "lstat", side_effect=deny_lstat))
+        stack.enter_context(mock.patch.object(Path, "iterdir", autospec=True, side_effect=deny_iterdir))
+        return stack
+
     def _fixture_repo(self, directory: str) -> tuple[Path, Path, Path]:
         root = Path(directory) / "repo"
         source = root / "skills" / "sample"
@@ -3241,8 +3267,7 @@ class AzhouHubCliTest(unittest.TestCase):
             )
             self.assertEqual(0, result, removed)
             records = receipt.parent.parent / "uninstalled"
-            records.chmod(0o000)
-            try:
+            with self._unreadable_uninstall_records(records):
                 result, plan = self._json_main(
                     ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root,
                 )
@@ -3262,8 +3287,6 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertEqual("fail", managed["status"])
                 self.assertIn("cannot be determined", managed["skills"][0]["details"])
                 self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
-            finally:
-                records.chmod(0o700)
 
     def test_setup_refuses_reinstall_while_uninstall_records_are_unreadable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -3284,8 +3307,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(0, result, removed)
             shutil.rmtree(target / "sample")
             records = receipt.parent.parent / "uninstalled"
-            records.chmod(0o000)
-            try:
+            with self._unreadable_uninstall_records(records):
                 result, plan = self._json_main(
                     ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root,
                 )
@@ -3305,8 +3327,6 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertEqual("fail", managed["status"])
                 self.assertIn("cannot check uninstall record", managed["skills"][0]["details"])
                 self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
-            finally:
-                records.chmod(0o700)
 
     def test_setup_and_install_direct_a_missing_managed_install_to_repair(self) -> None:
         for mode in ("copy", "link"):
