@@ -628,8 +628,11 @@ def _publish_receipt_behind_path_guard(
 
     with PathGuard() as guard:
         guard.hold(target, directory=True)
-        azhou_runtime_state.ensure_private_directory(leaf.parent, root=target)
-        guard.hold(leaf.parent, directory=True)
+        cursor = target
+        for part in leaf.parent.relative_to(target).parts:
+            cursor /= part
+            azhou_runtime_state.ensure_private_directory(cursor, root=target)
+            guard.hold(cursor, directory=True)
         problem = _receipt_path_problem(path, target)
         if problem:
             raise ReceiptWriteError(*problem)
