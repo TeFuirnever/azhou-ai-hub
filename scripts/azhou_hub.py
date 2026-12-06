@@ -627,6 +627,7 @@ def _publish_receipt_behind_path_guard(
     from azhou_windows_path_guard import PathGuard
 
     with PathGuard() as guard:
+        guard.hold(target, directory=True)
         azhou_runtime_state.ensure_private_directory(leaf.parent, root=target)
         guard.hold(leaf.parent, directory=True)
         problem = _receipt_path_problem(path, target)

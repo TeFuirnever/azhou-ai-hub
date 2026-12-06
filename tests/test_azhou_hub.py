@@ -2177,6 +2177,28 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(1, exit_code, report)
             self.assertEqual("fail", next(c for c in report["checks"] if c["name"] == "target:hub-receipts")["status"])
 
+    def test_windows_receipt_guard_pins_target_before_directory_mutation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            actions = []
+
+            class Guard:
+                def __enter__(self):
+                    return self
+                def __exit__(self, *_args):
+                    return None
+                def hold(self, path, *, directory):
+                    actions.append(("hold", Path(path)))
+
+            fake = types.SimpleNamespace(PathGuard=Guard)
+            with mock.patch.dict(sys.modules, {"azhou_windows_path_guard": fake}), \
+                    mock.patch.object(azhou_hub.azhou_runtime_state, "ensure_private_directory", side_effect=lambda path, **kwargs: actions.append(("mutate", path))), \
+                    mock.patch.object(azhou_hub, "_receipt_path_problem", return_value=None), \
+                    mock.patch.object(azhou_hub, "_publish_receipt_through_path"):
+                azhou_hub._publish_receipt_behind_path_guard(receipt, receipt, target, b"record", None)
+            self.assertEqual(("hold", target), actions[0])
+
     @unittest.skipUnless(os.name == "nt", "Windows sharing semantics required")
     def test_windows_publication_blocks_cross_process_directory_and_receipt_renames(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -3931,7 +3953,14 @@ class AzhouHubCliTest(unittest.TestCase):
                 new_receipt = fresh / ".azhou" / "hub" / "receipts" / "sample.json"
                 azhou_hub._publish_receipt_behind_path_guard(new_receipt, new_receipt, fresh, content, None)
 
-            self.assertEqual([(receipt.parent, True), (receipt.parent, True), (new_receipt.parent, True)], held)
+            self.assertEqual(
+                [
+                    (target, True), (receipt.parent, True),
+                    (target, True), (receipt.parent, True),
+                    (fresh, True), (new_receipt.parent, True),
+                ],
+                held,
+            )
             self.assertEqual(content, receipt.read_bytes())
             self.assertEqual(content, new_receipt.read_bytes())
             if os.name != "nt":
