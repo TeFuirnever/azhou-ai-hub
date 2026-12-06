@@ -6,8 +6,10 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 
@@ -18,6 +20,19 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = 'a' * 40
 HEAD = 'b' * 40
 REPO = 'owner/hub'
+
+
+def draft_fixture(tmp: Path, sha: str) -> dict:
+    git = tmp / 'git'
+    git.write_text('#!/bin/sh\ncase "$1" in check-ref-format) exit 0;; ls-remote) exit 2;; esac\nexit 1\n')
+    git.chmod(0o755)
+    gh = tmp / 'gh'
+    gh.write_text('#!/usr/bin/env python3\nimport json,os,sys\nopen(os.environ["CALL_LOG"],"w").write(json.dumps(sys.argv[1:]))\n')
+    gh.chmod(0o755)
+    env = {**os.environ, 'PATH': str(tmp) + os.pathsep + os.environ['PATH'], 'CALL_LOG': str(tmp / 'calls.json'),
+           'GITHUB_SHA': sha, 'GITHUB_SERVER_URL': 'https://github.com', 'GITHUB_REPOSITORY': REPO}
+    env.pop('EXPERIENCE_REVIEW_NOTES', None)
+    return env
 
 
 class ExperienceReviewTest(unittest.TestCase):
@@ -86,18 +101,36 @@ class ExperienceReviewTest(unittest.TestCase):
             with self.assertRaises(review.EvidenceError):
                 review.release_references(REPO)
 
+    def step_script(self, workflow: str, step_name: str) -> str:
+        text = (ROOT / '.github/workflows' / f'{workflow}.yml').read_text(encoding='utf-8')
+        step = text.split(f'- name: {step_name}\n', 1)[1]
+        script = re.search(r'^        run: \|\n((?:^          .*\n)+)', step, re.MULTILINE)
+        self.assertIsNotNone(script, f'cannot extract the {step_name} step from {workflow}.yml')
+        return textwrap.dedent(script[1])
+
+    @unittest.skipIf(os.name == "nt", "draft workflows run on Ubuntu")
+    def test_signed_rehearsal_step_passes_full_arguments_to_gh(self):
+        notes = ('Keyless sigstore signing rehearsal (#225). Draft: not announced, not published. '
+                 'Assets: the per-skill SHA-256 manifest plus its sigstore bundle (keyless, OIDC-bound to this workflow).')
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            log = tmp / 'calls.json'
+            env = draft_fixture(tmp, HEAD)
+            env['TAG'] = 'v1.2.3'
+            result = subprocess.run(['bash', '-c', self.step_script('signed-release-rehearsal', 'Attach the signed manifest to a draft release')],
+                                    cwd=str(ROOT), env=env, text=True, encoding='utf-8', capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            call = json.loads(log.read_text())
+            self.assertEqual(['release', 'create', 'v1.2.3', '--repo', REPO, '--draft', '--target', HEAD,
+                              '--title', 'v1.2.3 (signing rehearsal — draft)', '--notes', notes,
+                              'SKILL_SHA256SUMS.txt', 'SKILL_SHA256SUMS.txt.sigstore'], call)
+
+    @unittest.skipIf(os.name == "nt", "draft workflows run on Ubuntu")
     def test_draft_without_evidence_keeps_existing_notes_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             log = tmp / 'calls.json'
-            git = tmp / 'git'
-            git.write_text('#!/bin/sh\ncase "$1" in check-ref-format) exit 0;; ls-remote) exit 2;; esac\nexit 1\n')
-            git.chmod(0o755)
-            gh = tmp / 'gh'
-            gh.write_text('#!/usr/bin/env python3\nimport json,os,sys\nopen(os.environ["CALL_LOG"],"w").write(json.dumps(sys.argv[1:]))\n')
-            gh.chmod(0o755)
-            env = {**os.environ, 'PATH': str(tmp) + ':' + os.environ['PATH'], 'CALL_LOG': str(log), 'GITHUB_SHA': HEAD, 'GITHUB_SERVER_URL': 'https://github.com', 'GITHUB_REPOSITORY': REPO}
-            env.pop('EXPERIENCE_REVIEW_NOTES', None)
+            env = draft_fixture(tmp, HEAD)
             args = ['bash', str(ROOT / 'scripts/draft_release.sh'), 'v1.2.3', 'manifest.json', '--notes', 'signed rehearsal notes']
             result = subprocess.run(args, env=env, text=True, encoding='utf-8', capture_output=True)
             self.assertEqual(0, result.returncode, result.stderr)
@@ -110,6 +143,7 @@ class ExperienceReviewTest(unittest.TestCase):
             call = json.loads(log.read_text())
             self.assertEqual(env['EXPERIENCE_REVIEW_NOTES'], call[call.index('--notes') + 1])
             self.assertIn('--generate-notes', call)
+            self.assertLess(call.index('--notes'), call.index('--generate-notes'))
 
 
 class ThreadAuditTest(unittest.TestCase):
