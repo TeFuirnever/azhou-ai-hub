@@ -85,6 +85,23 @@ class RepoPedantRuntimeStateTest(unittest.TestCase):
             self.assertNotEqual(*outputs)
             self.assertEqual(before, snapshot())
 
+    def test_audit_refuses_external_git_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            project = self.project(base)
+            admin = base / "admin"
+            shared = base / "shared"
+            admin.mkdir()
+            shared.mkdir()
+            (project / ".git").write_text("gitdir: ../admin\n", encoding="utf-8")
+            (admin / "commondir").write_text("../shared\n", encoding="utf-8")
+            for path in (admin, shared):
+                before = list(path.iterdir())
+                result = self.run_script(INVENTORY, "snapshot", "--project", str(project), "--audit-parent", str(path))
+                self.assertIn("outside every reviewed repository", result.stderr)
+                self.assertEqual(2, result.returncode)
+                self.assertEqual(before, list(path.iterdir()))
+
     def test_explicit_repo_pedant_state_migration_is_idempotent_and_preserves_source(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = self.project(Path(directory))

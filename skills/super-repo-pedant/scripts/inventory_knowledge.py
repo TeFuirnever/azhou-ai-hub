@@ -470,12 +470,30 @@ def write_json(path: Path, value: Any) -> None:
     os.replace(temporary, path)
 
 
+def audit_repository_paths(project: Path) -> Iterable[Path]:
+    yield project
+    for directory in (project, *project.parents):
+        marker = directory / ".git"
+        if not marker.exists():
+            continue
+        yield directory
+        git_dir = marker.resolve()
+        if marker.is_file():
+            prefix, separator, target = marker.read_bytes().rstrip(b"\r\n").partition(b": ")
+            if prefix != b"gitdir" or not separator or not target:
+                raise InventoryError(f"cannot resolve Git directory from {marker}")
+            git_dir = (directory / os.fsdecode(target)).resolve(strict=True)
+        yield git_dir
+        common = git_dir / "commondir"
+        if common.is_file():
+            yield (git_dir / os.fsdecode(common.read_bytes().rstrip(b"\r\n"))).resolve(strict=True)
+        break
+
+
 def audit_output(parent: Path, projects: list[Path]) -> Path:
     parent = canonical_directory(parent)
-    for project in projects:
-        repository = next((path for path in (project, *project.parents) if (path / ".git").exists()), project)
-        if parent.is_relative_to(repository) or ".git" in parent.parts:
-            raise InventoryError("audit evidence must be outside every reviewed repository")
+    if any(parent.is_relative_to(path) for project in projects for path in audit_repository_paths(project)):
+        raise InventoryError("audit evidence must be outside every reviewed repository")
     return Path(tempfile.mkdtemp(prefix="super-repo-pedant-", dir=parent)) / "inventory.json"
 
 
