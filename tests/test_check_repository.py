@@ -1741,6 +1741,11 @@ class SkillSetupContractTest(unittest.TestCase):
                 + "形成候选前必须：\n\n"
                 + "1. 写出可证伪假设；\n2. 冻结 baseline 与 candidate 的运行条件。\n"
             )
+            unrelated_list = (
+                boundaries
+                + "按可信度优先使用：\n\n1. 用户对交付物的明确纠正、接受或拒绝；\n\n"
+                + "形成候选前必须：\n"
+            )
             for content, contract_exists, expected_error in (
                 (lead_in_only, False, True),
                 (placeholder_list, False, True),
@@ -1748,6 +1753,7 @@ class SkillSetupContractTest(unittest.TestCase):
                 (with_contract_link, False, True),
                 (with_contract_link, True, False),
                 (with_constraint_list, False, False),
+                (unrelated_list, False, True),
             ):
                 with self.subTest(content=expected_error, contract=contract_exists):
                     if contract_exists:

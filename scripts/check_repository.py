@@ -1270,14 +1270,18 @@ PROMOTION_CONTRACT_PACKAGES = frozenset({"super-excalidraw-diagram"})
 PROMOTION_PLACEHOLDER_PATTERN = re.compile(
     r"(?i)待补|待定|稍后|tbd|todo|to be (?:determined|done|written|filled)|placeholder"
 )
+PROMOTION_LEAD_IN_PATTERN = re.compile(r"(?m)^形成候选前必须[^\n]*$")
 MARKDOWN_EMPHASIS_PATTERN = re.compile(r"[`*_~]+")
 EXCALIDRAW_CONTRACT_LINK_PATTERN = re.compile(r"\[[^\]]*\]\(evolution-contract\.md\)")
 EXCALIDRAW_CONTRACT_TARGET = "evolution-contract.md"
 
 
 def _excalidraw_promotion_satisfied(body: str, references_dir: Path) -> bool:
-    for match in re.finditer(r"(?m)^\s*1\.\s+([^\n]*)$", body):
-        item = MARKDOWN_EMPHASIS_PATTERN.sub("", match.group(1)).strip()
+    for lead in PROMOTION_LEAD_IN_PATTERN.finditer(body):
+        item_match = re.match(r"(?:[ \t]*\n)*[ \t]*1\.\s+([^\n]*)", body[lead.end():])
+        if item_match is None:
+            continue
+        item = MARKDOWN_EMPHASIS_PATTERN.sub("", item_match.group(1)).strip()
         if len(item) >= 8 and PROMOTION_PLACEHOLDER_PATTERN.search(item) is None:
             return True
     if (
