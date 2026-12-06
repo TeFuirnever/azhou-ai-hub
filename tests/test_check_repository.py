@@ -2020,10 +2020,52 @@ class SkillSetupContractTest(unittest.TestCase):
                 ["[link](a.md)"],
             ),
             (
-                "comment end beats backticks paired across the boundary",
-                "<!-- ` --> [link](missing.md) `",
-                ["[link](missing.md)"],
+                "indented code block does not open a fence",
+                "    ~~~\n\nprose\n~~~\n[link](hidden.md)\n~~~\n[real](b.md)",
+                ["[real](b.md)", "prose"],
+                ["[link](hidden.md)"],
+            ),
+            (
+                "one space list marker opens a container fence",
+                " - ~~~\n ~~~\n[link](a.md)\n[real](b.md)",
                 [],
+                ["[link](a.md)", "[real](b.md)"],
+            ),
+            (
+                "one space list marker fence swallows its indented entry",
+                " - ~~~\n   - [link](a.md)\n - ~~~\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            (
+                "one space list marker fence releases a dedented entry line",
+                " - ~~~\n - [link](a.md)\n - ~~~\n[real](b.md)",
+                ["[link](a.md)", "[real](b.md)"],
+                [],
+            ),
+            (
+                "block comment swallows the rest of its line",
+                "<!-- ` --> [link](missing.md) `",
+                [],
+                ["[link](missing.md)"],
+            ),
+            (
+                "block comment close releases the next line",
+                "<!-- hidden --> - [link](a.md)\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            (
+                "multi-line block comment consumes its closing line tail",
+                "<!--\n[link](a.md)\n--> trailing [also](x.md)\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)", "trailing", "[also](x.md)"],
+            ),
+            (
+                "inline comment inside a paragraph releases the rest of the line",
+                "before <!-- note --> - [link](a.md) after [real](b.md)",
+                ["[link](a.md)", "[real](b.md)"],
+                ["<!-- note -->"],
             ),
         )
         for label, body, kept, removed in cases:
@@ -2135,6 +2177,80 @@ class SkillSetupContractTest(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_entry_inside_indented_code_before_real_fence_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(
+                original.replace(entry, "    ~~~\n\nprose\n~~~\n" + entry + "\n~~~", 1),
+                encoding="utf-8",
+            )
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_entry_inside_one_space_list_marker_fence_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(
+                original.replace(entry, " - ~~~\n   " + entry + "\n - ~~~", 1),
+                encoding="utf-8",
+            )
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_entry_after_block_comment_close_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(
+                original.replace(entry, "<!-- ` --> " + entry + " `", 1),
+                encoding="utf-8",
+            )
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_entry_after_inline_comment_close_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(
+                original.replace(
+                    entry,
+                    "- [Experience review](docs/principles.md#上线前体验复核) <!-- inline note --> keeps rendering",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                [], [error for error in check_required(root) if "Experience review entry" in error]
+            )
 
     def test_pr_template_entry_as_image_fails(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

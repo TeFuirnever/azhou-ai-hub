@@ -596,7 +596,7 @@ BASELINE_HASHES = {
 
 
 QUOTE_LAYER_PATTERN = re.compile(r"[ \t]*>[ \t]?")
-LIST_ITEM_MARKER_PATTERN = re.compile(r"(?:[-*+]|\d{1,9}[.)])[ \t]+")
+LIST_ITEM_MARKER_PATTERN = re.compile(r"[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}")
 
 
 def _peel_quote_layers(line: str, depth: int) -> int | None:
@@ -609,23 +609,18 @@ def _peel_quote_layers(line: str, depth: int) -> int | None:
     return position
 
 
-def _fence_open(peeled: str, quote_depth: int) -> tuple[str, int, int, int, int] | None:
-    rest = peeled
-    requirement = 0
-    while True:
-        list_match = LIST_ITEM_MARKER_PATTERN.match(rest)
-        if list_match is None:
-            break
-        requirement += list_match.end()
-        rest = rest[list_match.end():]
-    opening = FENCE_RUN_PATTERN.match(rest)
+def _fence_open(peeled: str, quote_depth: int, container: int) -> tuple[str, int, int, int, int] | None:
+    opening = FENCE_RUN_PATTERN.match(peeled, container)
     if opening is None:
         return None
     fence_marker = opening.group("fence")
     info = opening.group("info")
     if fence_marker[0] == "`" and "`" in info:
         return None
-    return (fence_marker[0], len(fence_marker), requirement, len(rest) - len(rest.lstrip(" \t")), quote_depth)
+    indent = opening.start("fence") - container
+    if indent > 3:
+        return None
+    return (fence_marker[0], len(fence_marker), container, indent, quote_depth)
 
 
 def _code_span_spans(line: str) -> list[tuple[int, int]]:
@@ -650,6 +645,7 @@ def _markdown_effective(body: str) -> str:
     kept: list[str] = []
     fence: tuple[str, int, int, int, int] | None = None
     in_comment = False
+    container = 0
     for raw_line in body.split("\n"):
         line = raw_line
         if fence is not None:
@@ -679,14 +675,31 @@ def _markdown_effective(body: str) -> str:
         quote_depth = quote_match.group(0).count(">") if quote_match else 0
         peeled = line[quote_width:]
         if in_comment:
-            end = peeled.find(HTML_COMMENT_END)
-            if end == -1:
+            if HTML_COMMENT_END not in peeled:
                 continue
-            peeled = peeled[end + len(HTML_COMMENT_END):]
             in_comment = False
-        opened = _fence_open(peeled, quote_depth)
+            continue
+        stripped = peeled.lstrip(" \t")
+        if not stripped:
+            kept.append(line)
+            continue
+        indent = len(peeled) - len(stripped)
+        if indent < container:
+            container = 0
+        if indent - container <= 3:
+            while True:
+                list_match = LIST_ITEM_MARKER_PATTERN.match(peeled, container)
+                if list_match is None:
+                    break
+                container = list_match.end()
+        opened = _fence_open(peeled, quote_depth, container)
         if opened is not None:
             fence = opened
+            continue
+        if indent - container <= 3 and stripped.startswith(HTML_COMMENT_START):
+            if HTML_COMMENT_END in peeled:
+                continue
+            in_comment = True
             continue
         spans = _code_span_spans(peeled)
         start = _find_outside_code_spans(peeled, HTML_COMMENT_START, 0, spans)
@@ -699,11 +712,6 @@ def _markdown_effective(body: str) -> str:
             peeled = peeled[:start] + peeled[end + len(HTML_COMMENT_END):]
             spans = _code_span_spans(peeled)
             start = _find_outside_code_spans(peeled, HTML_COMMENT_START, 0, spans)
-        if not in_comment:
-            reopened = _fence_open(peeled, quote_depth)
-            if reopened is not None:
-                fence = reopened
-                continue
         kept.append(line[:quote_width] + peeled)
     text = "\n".join(kept)
     text = INLINE_CODE_SPAN.sub("", text)
