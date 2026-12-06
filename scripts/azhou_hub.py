@@ -632,7 +632,7 @@ def _publish_receipt_behind_path_guard(
         for part in leaf.parent.relative_to(target).parts:
             cursor /= part
             cursor.mkdir(exist_ok=True, mode=0o700)
-            guard.hold(cursor, directory=True)
+            guard.hold(cursor, directory=True, purpose="mutate")
             guard.private_mode(cursor)
         problem = _receipt_path_problem(path, target)
         if problem:

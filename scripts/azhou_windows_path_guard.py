@@ -49,27 +49,43 @@ class PathGuard:
         self._handles: list[int] = []
         self._paths: dict[Path, int] = {}
 
-    def hold(self, path: Path, *, directory: bool) -> None:
+    def hold(self, path: Path, *, directory: bool, purpose: str = "pin") -> None:
         path = path.absolute()
         for parent in reversed(path.parents):
             if parent not in self._paths:
                 self._hold_one(parent, directory=True)
         if path not in self._paths:
-            self._hold_one(path, directory=directory)
+            self._hold_one(path, directory=directory, purpose=purpose)
 
     def private_mode(self, path: Path) -> None:
         """Clear the read-only attribute through the handle already pinned for ``path``."""
-        handle = self._paths[path.absolute()]
+        path = path.absolute()
+        handle = self._paths[path]
         current = _FileInformation()
         if not self._info(handle, ctypes.byref(current)):
             raise ctypes.WinError(ctypes.get_last_error())
+        if not current.attributes & 0x1 or self._clear_read_only(handle, current):
+            return
+        self._hold_one(path, directory=bool(current.attributes & 0x10), purpose="mutate", replace=handle)
+        handle = self._paths[path]
+        current = _FileInformation()
+        if not self._info(handle, ctypes.byref(current)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not self._clear_read_only(handle, current):
+            raise ctypes.WinError(5)
+
+    def _clear_read_only(self, handle: int, current: _FileInformation) -> bool:
         basic = _FileBasicInfo()
         basic.attributes = current.attributes & ~0x1
-        if not self._set_info(handle, 0, ctypes.byref(basic), ctypes.sizeof(basic)):
+        if self._set_info(handle, 0, ctypes.byref(basic), ctypes.sizeof(basic)):
+            return True
+        if ctypes.get_last_error() != 5:
             raise ctypes.WinError(ctypes.get_last_error())
+        return False
 
-    def _hold_one(self, path: Path, *, directory: bool) -> None:
-        handle = self._open(str(path), 0x1 | 0x80 | 0x100, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+    def _hold_one(self, path: Path, *, directory: bool, purpose: str = "pin", replace: int | None = None) -> None:
+        access = 0x80 if purpose != "mutate" else 0x80 | 0x100
+        handle = self._open(str(path), access, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
         if handle == ctypes.c_void_p(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
         self._handles.append(handle)
@@ -78,6 +94,9 @@ class PathGuard:
             raise ctypes.WinError(ctypes.get_last_error())
         if info.attributes & 0x400 or bool(info.attributes & 0x10) != directory:
             raise OSError(f"unsafe path component: {path}")
+        if replace is not None:
+            self._handles.remove(replace)
+            self._close(replace)
         self._paths[path] = handle
 
     def __enter__(self) -> PathGuard:

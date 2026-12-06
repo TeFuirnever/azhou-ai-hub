@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+import ctypes
 import errno
 import hashlib
 import hmac
@@ -21,6 +22,7 @@ import unittest
 from unittest import mock
 
 from scripts import azhou_hub, azhou_runtime_state
+from scripts import azhou_windows_path_guard
 from scripts import verify as verify_script
 
 
@@ -33,7 +35,7 @@ class PathGuardStub:
     def __exit__(self, *_args: object) -> None:
         return None
 
-    def hold(self, path: Path, *, directory: bool) -> None:
+    def hold(self, path: Path, *, directory: bool, purpose: str = "pin") -> None:
         return None
 
     def private_mode(self, path: Path) -> None:
@@ -60,6 +62,18 @@ class AzhouHubCliTest(unittest.TestCase):
         with redirect_stdout(stream):
             result = azhou_hub.main(argv, root=root or azhou_hub.ROOT)
         return result, json.loads(stream.getvalue())
+
+    def _fake_windows_api(self, kernel: types.SimpleNamespace, last_error: list[int]) -> ExitStack:
+        """Swap the Windows API surface of azhou_windows_path_guard for one recording fake kernel."""
+        module = azhou_windows_path_guard.ctypes
+        stack = ExitStack()
+        stack.enter_context(mock.patch.object(module, "WinDLL", return_value=kernel, create=True))
+        stack.enter_context(mock.patch.object(module, "get_last_error", lambda: last_error[0], create=True))
+        stack.enter_context(
+            mock.patch.object(module, "set_last_error", lambda value: last_error.insert(0, value), create=True)
+        )
+        stack.enter_context(mock.patch.object(module, "WinError", lambda code=0: OSError(f"WinError {code}"), create=True))
+        return stack
 
     def _fixture_repo(self, directory: str) -> tuple[Path, Path, Path]:
         root = Path(directory) / "repo"
@@ -2198,8 +2212,8 @@ class AzhouHubCliTest(unittest.TestCase):
                 def __exit__(self, *_args):
                     return None
 
-                def hold(self, item, *, directory):
-                    actions.append(("hold", Path(item)))
+                def hold(self, item, *, directory, purpose="pin"):
+                    actions.append(("hold", Path(item), purpose))
 
                 def private_mode(self, item):
                     actions.append(("private_mode", Path(item)))
@@ -2212,15 +2226,15 @@ class AzhouHubCliTest(unittest.TestCase):
                 azhou_hub._publish_receipt_behind_path_guard(receipt, receipt, target, b"record", None)
             self.assertEqual(
                 [
-                    ("hold", target),
+                    ("hold", target, "pin"),
                     ("mkdir", target / ".azhou"),
-                    ("hold", target / ".azhou"),
+                    ("hold", target / ".azhou", "mutate"),
                     ("private_mode", target / ".azhou"),
                     ("mkdir", target / ".azhou" / "hub"),
-                    ("hold", target / ".azhou" / "hub"),
+                    ("hold", target / ".azhou" / "hub", "mutate"),
                     ("private_mode", target / ".azhou" / "hub"),
                     ("mkdir", target / ".azhou" / "hub" / "receipts"),
-                    ("hold", target / ".azhou" / "hub" / "receipts"),
+                    ("hold", target / ".azhou" / "hub" / "receipts", "mutate"),
                     ("private_mode", target / ".azhou" / "hub" / "receipts"),
                 ],
                 actions,
@@ -2251,7 +2265,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 def __exit__(self, *_args):
                     return None
 
-                def hold(self, item, *, directory):
+                def hold(self, item, *, directory, purpose="pin"):
                     if Path(item).is_symlink():
                         raise OSError(f"unsafe path component: {item}")
 
@@ -2271,6 +2285,130 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
             self.assertEqual(["keep.txt"], sorted(item.name for item in unrelated.iterdir()))
             self.assertFalse((unrelated / "hub").exists() or (unrelated / "receipts").exists())
+
+    @unittest.skipIf(os.name == "nt", "fakes the Windows API on POSIX hosts")
+    def test_windows_path_guard_reads_ancestors_and_writes_only_mutated_components(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            opened: list[tuple[str, int]] = []
+            closed: list[int] = []
+            cleared: list[str] = []
+            last_error: list[int] = []
+            access_by_handle: dict[int, int] = {}
+            path_by_handle: dict[int, str] = {}
+            handles = iter(range(1, 1000))
+            invalid = ctypes.c_void_p(-1).value
+
+            def under_target(path: str) -> bool:
+                return path == str(target) or path.startswith(str(target) + os.sep)
+
+            def create_file(path, access, *_args):
+                path = str(path)
+                opened.append((path, access))
+                if access & 0x100 and not under_target(path):
+                    ctypes.set_last_error(5)
+                    return invalid
+                handle = next(handles)
+                access_by_handle[handle] = access
+                path_by_handle[handle] = path
+                return handle
+
+            def get_information(handle, pointer):
+                info = ctypes.cast(pointer, ctypes.POINTER(azhou_windows_path_guard._FileInformation)).contents
+                path = path_by_handle[handle]
+                info.attributes = 0x10 | (0x1 if path != str(target) and path.startswith(str(target) + os.sep) else 0)
+                return 1
+
+            def set_information(handle, _class, pointer, _size):
+                if not access_by_handle.get(handle, 0) & 0x100:
+                    ctypes.set_last_error(5)
+                    return 0
+                basic = ctypes.cast(pointer, ctypes.POINTER(azhou_windows_path_guard._FileBasicInfo)).contents
+                cleared.append(path_by_handle[handle])
+                return 1
+
+            def close_handle(handle):
+                closed.append(handle)
+                return 1
+
+            kernel = types.SimpleNamespace(
+                CreateFileW=create_file,
+                GetFileInformationByHandle=get_information,
+                SetFileInformationByHandle=set_information,
+                CloseHandle=close_handle,
+            )
+            with self._fake_windows_api(kernel, last_error), \
+                    mock.patch.dict(sys.modules, {"azhou_windows_path_guard": types.SimpleNamespace(PathGuard=azhou_windows_path_guard.PathGuard)}), \
+                    mock.patch.object(azhou_hub, "_publish_receipt_through_path") as publisher:
+                azhou_hub._publish_receipt_behind_path_guard(receipt, receipt, target, b"record", None)
+            self.assertEqual(1, publisher.call_count)
+            self.assertEqual([], [entry for entry in opened if not entry[1] & 0x80])
+            self.assertEqual(
+                [],
+                [entry for entry in opened if entry[1] & 0x100 and not under_target(entry[0])],
+            )
+            for component in (target, target / ".azhou", target / ".azhou" / "hub", receipt.parent):
+                expected = 0x80 if component == target else 0x80 | 0x100
+                self.assertEqual([(str(component), expected)], [entry for entry in opened if entry[0] == str(component)])
+            self.assertEqual(
+                sorted(str(component) for component in (target / ".azhou", target / ".azhou" / "hub", receipt.parent)),
+                sorted(cleared),
+            )
+            self.assertTrue(closed)
+
+    @unittest.skipIf(os.name == "nt", "fakes the Windows API on POSIX hosts")
+    def test_windows_path_guard_reopens_with_mutation_access_when_the_pin_cannot_write_attributes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            pinned = Path(directory).resolve() / "component"
+            pinned.mkdir()
+            opened: list[tuple[str, int]] = []
+            closed: list[int] = []
+            cleared: list[int] = []
+            last_error: list[int] = []
+            access_by_handle: dict[int, int] = {}
+            handles = iter(range(1, 1000))
+
+            def create_file(path, access, *_args):
+                opened.append((str(path), access))
+                handle = next(handles)
+                access_by_handle[handle] = access
+                return handle
+
+            def get_information(handle, pointer):
+                info = ctypes.cast(pointer, ctypes.POINTER(azhou_windows_path_guard._FileInformation)).contents
+                info.attributes = 0x10 | 0x1
+                return 1
+
+            def set_information(handle, _class, pointer, _size):
+                if not access_by_handle.get(handle, 0) & 0x100:
+                    ctypes.set_last_error(5)
+                    return 0
+                basic = ctypes.cast(pointer, ctypes.POINTER(azhou_windows_path_guard._FileBasicInfo)).contents
+                cleared.append(basic.attributes)
+                return 1
+
+            def close_handle(handle):
+                closed.append(handle)
+                return 1
+
+            kernel = types.SimpleNamespace(
+                CreateFileW=create_file,
+                GetFileInformationByHandle=get_information,
+                SetFileInformationByHandle=set_information,
+                CloseHandle=close_handle,
+            )
+            with self._fake_windows_api(kernel, last_error):
+                guard = azhou_windows_path_guard.PathGuard()
+                guard.hold(pinned, directory=True, purpose="pin")
+                guard.private_mode(pinned)
+                guard.__exit__()
+            self.assertEqual(
+                [(str(pinned), 0x80), (str(pinned), 0x80 | 0x100)],
+                [entry for entry in opened if entry[0] == str(pinned)],
+            )
+            self.assertEqual([0x10], cleared)
+            self.assertEqual(len(pinned.parents) + 1, closed[0])
 
     @unittest.skipUnless(os.name == "nt", "Windows sharing semantics required")
     def test_windows_publication_blocks_cross_process_directory_and_receipt_renames(self) -> None:
@@ -4105,7 +4243,7 @@ class AzhouHubCliTest(unittest.TestCase):
             def __exit__(self, *_args: object) -> None:
                 return None
 
-            def hold(self, path: Path, *, directory: bool) -> None:
+            def hold(self, path: Path, *, directory: bool, purpose: str = "pin") -> None:
                 held.append((path, directory))
 
             def private_mode(self, path: Path) -> None:
