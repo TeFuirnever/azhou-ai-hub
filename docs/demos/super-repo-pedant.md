@@ -10,6 +10,8 @@ This phase is done. Run super-repo-pedant reconcile.
 
 Use an explicit closeout request. An inferred milestone only permits one reminder and does not authorize repository edits.
 
+For a read-only review, ask `Run super-repo-pedant audit for this repository`. The audit puts its inventory, execution record, and receipt outside the reviewed repository.
+
 ## 2. Expect these outputs
 
 The agent must return:
@@ -28,7 +30,7 @@ From the repository root:
 
 ```bash
 python3 benchmarks/super-repo-pedant/benchmark.py check
-python3 -m unittest tests.test_repo_pedant_benchmark tests.test_repo_pedant_parity
+python3 -m unittest discover -s tests -p 'test_super_repo_pedant_*.py'
 ```
 
 Passing these commands proves case registration, fixtures, assertions and compatibility mapping. It does not prove that an arbitrary agent run reconciled a real repository correctly; that requires the run's own diff, checks and receipt.

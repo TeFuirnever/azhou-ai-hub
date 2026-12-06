@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Restored the `neat-freak` and `洁癖` closeout aliases. Super Repo Pedant now keeps read-only audit records outside the reviewed repository and its Git metadata. [PR #700](https://github.com/TeFuirnever/azhou-ai-hub/pull/700)
+
 - Publish a download archive for every Hub Skill and Agent Rules Book with each website build, plus a digest list at downloads/manifest.sha256. Install commands download the package archive instead of the repository, and the agent install route checks for an existing copy before it runs without a prompt.
 
 ## [3.0.0] - 2026-12-03
