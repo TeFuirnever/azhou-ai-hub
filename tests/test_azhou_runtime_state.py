@@ -274,9 +274,10 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             )
             real_copy = azhou_runtime_state._copy_tree_fd_relative
 
-            def mutate_after_copy(source_fd: int, destination_fd: int, **kwargs: object) -> None:
-                real_copy(source_fd, destination_fd, **kwargs)
+            def mutate_after_copy(source_fd: int, destination_fd: int, identities=None, **kwargs: object):
+                rows = real_copy(source_fd, destination_fd, identities, **kwargs)
                 payload.write_text("two\n", encoding="utf-8")
+                return rows
 
             with mock.patch.object(azhou_runtime_state, "_copy_tree_fd_relative", side_effect=mutate_after_copy):
                 with self.assertRaisesRegex(
@@ -490,6 +491,44 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
             self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
             self.assertTrue((source / "first.json").is_file() and (source / "second.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_preserves_a_non_empty_directory_swapped_in_before_stage_review(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            (source / "nested").mkdir(parents=True)
+            (source / "nested" / "payload.json").write_text("payload\n", encoding="utf-8")
+            planted = root / "planted"
+            planted.mkdir(mode=0o755)
+            (planted / "keep.txt").write_text("keep\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            inventory = azhou_runtime_state._inventory_fd
+            swapped: list[Path] = []
+
+            def swap_before_stage_review(entry, **kwargs):
+                if not kwargs.get("omit_receipt") and not kwargs.get("prefix") and not swapped:
+                    stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+                    swapped.append(stage / "nested")
+                    (stage / "nested").rename(root / "moved-nested")
+                    planted.rename(stage / "nested")
+                return inventory(entry, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state, "_inventory_fd", side_effect=swap_before_stage_review):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "entries this migration did not create",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertEqual(0o755, stat.S_IMODE(swapped[0].stat().st_mode))
+            self.assertEqual(["keep.txt"], sorted(path.name for path in swapped[0].iterdir()))
+            self.assertEqual(["payload.json"], sorted(path.name for path in (root / "moved-nested").iterdir()))
+            self.assertTrue(swapped[0].parent.is_dir())
+            self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+            self.assertTrue((source / "nested" / "payload.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_private_directory_refuses_a_component_swapped_for_a_symlink_during_creation(self) -> None:

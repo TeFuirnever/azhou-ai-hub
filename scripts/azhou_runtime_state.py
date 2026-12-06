@@ -324,9 +324,11 @@ def _inventory_fd(fd: int, *, omit_receipt: bool = False, prefix: str = "") -> l
 
 
 def _copy_tree_fd_relative(
-    source_fd: int, destination_fd: int, *, omit_receipt: bool = False, prefix: str = ""
+    source_fd: int, destination_fd: int, identities: dict[str, tuple[int, int]] | None = None, *,
+    omit_receipt: bool = False, prefix: str = ""
 ) -> dict[str, tuple[int, int]]:
-    identities: dict[str, tuple[int, int]] = {}
+    if identities is None:
+        identities = {}
     for name in sorted(os.listdir(source_fd)):
         relative = f"{prefix}{name}"
         if omit_receipt and relative == MIGRATION_RECEIPT:
@@ -353,7 +355,7 @@ def _copy_tree_fd_relative(
                 os.fchmod(destination_child, 0o700)
                 source_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=source_fd)
                 try:
-                    identities.update(_copy_tree_fd_relative(source_child, destination_child, prefix=f"{relative}/"))
+                    _copy_tree_fd_relative(source_child, destination_child, identities, prefix=f"{relative}/")
                 finally:
                     os.close(source_child)
             finally:
@@ -435,6 +437,46 @@ def _secure_tree_fd(fd: int, identities: dict[str, tuple[int, int]], *, prefix: 
     if prefix == "" and seen != set(identities):
         raise MigrationRace("migration staging entries changed while the tree was being secured")
     return seen
+
+
+def _discard_created_tree(root: Path, identities: dict[str, tuple[int, int]], *, prefix: str = "") -> None:
+    """Delete a staging subtree entry by entry while every entry matches the identities this migration created."""
+    for entry in sorted(os.listdir(root)):
+        relative = f"{prefix}{entry}"
+        path = root / entry
+        try:
+            info = os.lstat(path)
+        except OSError as exc:
+            raise MigrationRace(f"migration staging entry vanished while the staging tree was being discarded: {path}") from exc
+        if (info.st_dev, info.st_ino) != identities.get(relative):
+            raise MigrationRace(
+                f"migration staging tree holds entries this migration did not create; inspect {root.parent} manually"
+            )
+        if stat.S_ISDIR(info.st_mode):
+            _discard_created_tree(path, identities, prefix=f"{relative}/")
+            os.rmdir(path)
+        else:
+            os.unlink(path)
+
+
+def _discard_created_staging(
+    stage: Path, identities: dict[str, tuple[int, int]] | None, *, stage_identity: tuple[int, int] | None
+) -> None:
+    """Withdraw the staging tree only while every entry is provably one this migration created."""
+    try:
+        staged = os.lstat(stage)
+    except OSError:
+        return
+    if stage_identity is None or (staged.st_dev, staged.st_ino) != stage_identity:
+        return
+    if not identities:
+        try:
+            os.rmdir(stage)
+        except OSError:
+            pass
+        return
+    _discard_created_tree(stage, identities)
+    os.rmdir(stage)
 
 
 def _normalized_sources(values: Iterable[str | Path]) -> tuple[str, ...]:
@@ -609,6 +651,7 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
     stage = Path(tempfile.mkdtemp(prefix=f".{current['namespace']}-migration-", dir=target.parent))
     stage_fd = None
     stage_identity = None
+    identities: dict[str, tuple[int, int]] | None = {}
     try:
         if DIR_FD_SUPPORTED:
             stage_fd = os.open(stage, _DIRECTORY_FLAGS)
@@ -627,7 +670,8 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
             try:
                 if _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
                     raise StateError("runtime-state migration source changed while copying; run dry-run again")
-                identities = _copy_tree_fd_relative(source_fd, stage_fd, omit_receipt=True)
+                identities = {}
+                _copy_tree_fd_relative(source_fd, stage_fd, identities, omit_receipt=True)
                 if _inventory_fd(stage_fd) != current["contents"] or _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
                     raise StateError("runtime-state migration source changed while copying; run dry-run again")
                 _secure_tree_fd(stage_fd, identities)
@@ -659,6 +703,8 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
         receipt.update({"status": "migrated", "applied": True})
         if stage_fd is not None:
             _write_receipt(stage / MIGRATION_RECEIPT, receipt, directory_fd=stage_fd)
+            recorded = os.stat(MIGRATION_RECEIPT, dir_fd=stage_fd, follow_symlinks=False)
+            identities[MIGRATION_RECEIPT] = (recorded.st_dev, recorded.st_ino)
         else:
             _write_receipt(stage / MIGRATION_RECEIPT, receipt)
         staged = os.lstat(stage)
@@ -674,12 +720,7 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
     except MigrationRace:
         raise
     except Exception:
-        try:
-            staged = os.lstat(stage)
-        except OSError:
-            staged = None
-        if staged is not None and stage_identity is not None and (staged.st_dev, staged.st_ino) == stage_identity:
-            shutil.rmtree(stage, ignore_errors=True)
+        _discard_created_staging(stage, identities, stage_identity=stage_identity)
         raise
     finally:
         if stage_fd is not None:
