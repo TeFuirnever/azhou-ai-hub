@@ -98,7 +98,13 @@ jobs:
           $env:CHROME_BIN = Join-Path $env:ProgramFiles "Google/Chrome/Application/chrome.exe"
           node test/browser-smoke.mjs
       - name: Check ZCode overlay HTTP routes
-        run: node plugins/zcode/dashboard/overlay/smoke-test.mjs
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP "workbench-overlay-smoke.log"
+          node plugins/zcode/dashboard/overlay/smoke-test.mjs *> $output
+          $result = $LASTEXITCODE
+          Get-Content $output
+          exit $result
       - name: Parse Windows overlay script
         shell: pwsh
         run: |
