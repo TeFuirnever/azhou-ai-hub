@@ -83,10 +83,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Validate tag and create draft
-        permissions:
-          contents: write
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "draft releases may only be created from main (got $GITHUB_REF)" >&2
@@ -112,3 +108,7 @@ jobs:
           release_manifest="$RUNNER_TEMP/azhou-hub-release.json"
           python3 scripts/release_manifest.py build "$RELEASE_TAG" --commit "$GITHUB_SHA" >"$release_manifest"
           bash scripts/draft_release.sh "$RELEASE_TAG" "$release_manifest" --title "$RELEASE_TAG" --generate-notes
+        permissions:
+          contents: write
+        env:
+          GH_TOKEN: ${{ github.token }}
