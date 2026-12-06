@@ -26,7 +26,14 @@ Emit once when the design conversation opens, before the first question:
 🦊 阿舟 · Brainstorming 启动（mode=<start|resume>, scope=<topic>）
 ```
 
-Use `✅ 验证通过` only after the named checks actually ran. Use `❌ 验证失败` when this attempt fails and name one repair action, and `🔒 阿舟暂停这一项` when input, permission, or a dependency is missing. Emoji is display-only: keep it out of JSON keys, schema values, digests, paths, commands, test names, and raw evidence. A host without Unicode may strip the leading emoji while preserving the fixed text, the `（k=v, k=v）` field grouping, fields, and values. Raw evidence stays out of receipts unless the user supplied it. Read the [Azhou interaction layer](references/brand-layer.md) before the first question. Use its stage event with the question, approaches, draft or approval state as each becomes relevant. A turn waiting for the reader ends with the pending question or decision. The terminal receipt records the result after the conversation concludes. In Markdown chat, wrap each protocol event as `> <emoji> **<label>**<protocol-tail>` (S1). Keep the protocol plain for machine consumers.
+Immediately before asking the first discovery question, emit this event once.
+Replace `<area>` with the question's concrete focus.
+
+```text
+🧭 探询开始（stage=questions, focus=<area>）
+```
+
+Use `✅ 验证通过` only after the named checks actually ran. Use `❌ 验证失败` when this attempt fails and name one repair action, and `🔒 阿舟暂停这一项` when input, permission, or a dependency is missing. Emoji is display-only: keep it out of JSON keys, schema values, digests, paths, commands, test names, and raw evidence. A host without Unicode may strip the leading emoji while preserving the fixed text, the `（k=v, k=v）` field grouping, fields, and values. Raw evidence stays out of receipts unless the user supplied it. For later stage events and the terminal receipt, use the [Azhou interaction layer](references/brand-layer.md). A turn waiting for the reader ends with the pending question or decision. The terminal receipt records the result after the conversation concludes. In Markdown chat, wrap each protocol event as `> <emoji> **<label>**<protocol-tail>` (S1). Keep the protocol plain for machine consumers.
 
 You are very good at building. You build what you believe your human
 partner wants, and that belief is usually thinner than it feels. This
