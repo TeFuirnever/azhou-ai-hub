@@ -14,7 +14,7 @@ Grill Me is a relentless interview about a plan, decision, or idea. It works the
 
 ## Brand protocol
 
-Emit this display event when opening the interview or resuming it after the reader explicitly paused an active interview or after an active interview hit a hold. Emit once per start or resume. Supplying the first topic after a request with no topic starts the interview. An aside during an active interview leaves it in progress. When the reader answers a question in an active interview, continue directly with the next round or the confirmation question:
+Emit this display event when opening the interview or resuming it after the reader explicitly paused an active interview or after an active interview hit a hold. Emit once per start or resume. Supplying the first topic after a request with no topic starts the interview. An aside during an active interview leaves it in progress. In ordinary chat, an answer in an active interview goes straight to the next round or confirmation. If the reader asks for protocol or a receipt, or the entry point identifies a headless, CI, or machine consumer, keep the existing startup event on every continuation of an active interview, with `mode=resume`. A terminal receipt on a continuation always uses `mode=resume`, including ordinary chat:
 
 ```text
 🦊 阿舟 · Grill Me 启动（mode=<start|resume>, scope=<plan-or-decision>）
