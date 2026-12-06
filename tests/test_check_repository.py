@@ -1669,6 +1669,7 @@ class SkillSetupContractTest(unittest.TestCase):
             ("X=1 npm doctor", [["npm", "doctor"]]),
             ("python X=1 --version", [["python", "X=1", "--version"]]),
             ('"X"=1 python --version', [["X=1", "python", "--version"]]),
+            ("''X=1 python --version", [["X=1", "python", "--version"]]),
             ("echo a|python --version", [["echo", "a"], ["python", "--version"]]),
             ("npm install ;; python --check", [["npm", "install"], ["python", "--check"]]),
             ("cat <<'EOF' && python --version", [["cat"], ["python", "--version"]]),
@@ -2012,6 +2013,18 @@ class SkillSetupContractTest(unittest.TestCase):
                 ["[link](missing.md)"],
                 [],
             ),
+            (
+                "indented top fence swallows shallow body",
+                " ~~~\n[link](a.md)\n~~~\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            (
+                "comment end beats backticks paired across the boundary",
+                "<!-- ` --> [link](missing.md) `",
+                ["[link](missing.md)"],
+                [],
+            ),
         )
         for label, body, kept, removed in cases:
             with self.subTest(label=label):
@@ -2102,6 +2115,23 @@ class SkillSetupContractTest(unittest.TestCase):
             self.assertIn(entry, original)
             template.write_text(
                 original.replace(entry, "    ~~~\n    " + entry + "\n    ~~~", 1),
+                encoding="utf-8",
+            )
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_entry_inside_one_space_indented_tilde_fence_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(
+                original.replace(entry, " ~~~\n" + entry + "\n~~~", 1),
                 encoding="utf-8",
             )
             self.assertTrue(any("Experience review entry" in error for error in check_required(root)))

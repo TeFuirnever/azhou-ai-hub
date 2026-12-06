@@ -609,14 +609,14 @@ def _peel_quote_layers(line: str, depth: int) -> int | None:
     return position
 
 
-def _fence_open(peeled: str, quote_depth: int) -> tuple[str, int, int, int] | None:
+def _fence_open(peeled: str, quote_depth: int) -> tuple[str, int, int, int, int] | None:
     rest = peeled
-    width = 0
+    requirement = 0
     while True:
         list_match = LIST_ITEM_MARKER_PATTERN.match(rest)
         if list_match is None:
             break
-        width += list_match.end()
+        requirement += list_match.end()
         rest = rest[list_match.end():]
     opening = FENCE_RUN_PATTERN.match(rest)
     if opening is None:
@@ -625,7 +625,7 @@ def _fence_open(peeled: str, quote_depth: int) -> tuple[str, int, int, int] | No
     info = opening.group("info")
     if fence_marker[0] == "`" and "`" in info:
         return None
-    return (fence_marker[0], len(fence_marker), width + len(rest) - len(rest.lstrip(" \t")), quote_depth)
+    return (fence_marker[0], len(fence_marker), requirement, len(rest) - len(rest.lstrip(" \t")), quote_depth)
 
 
 def _code_span_spans(line: str) -> list[tuple[int, int]]:
@@ -648,29 +648,29 @@ def _find_outside_code_spans(line: str, needle: str, start: int, spans: list[tup
 
 def _markdown_effective(body: str) -> str:
     kept: list[str] = []
-    fence: tuple[str, int, int, int] | None = None
+    fence: tuple[str, int, int, int, int] | None = None
     in_comment = False
     for raw_line in body.split("\n"):
         line = raw_line
         if fence is not None:
-            marker, length, indent, depth = fence
+            marker, length, requirement, indent, depth = fence
             layers_end = _peel_quote_layers(line, depth)
             if layers_end is None:
                 fence = None
             else:
                 content = line[layers_end:]
+                body_indent = len(content) - len(content.lstrip(" \t"))
                 closing = FENCE_RUN_CLOSING.fullmatch(content)
-                if closing is not None:
-                    closing_fence = closing.group("fence")
-                    closing_indent = len(content) - len(content.lstrip(" \t"))
-                    if (
-                        closing_fence[0] == marker
-                        and len(closing_fence) >= length
-                        and closing_indent <= indent + 3
-                    ):
-                        fence = None
-                        continue
-                if content.strip() and len(content) - len(content.lstrip(" \t")) < indent:
+                if (
+                    closing is not None
+                    and body_indent >= requirement
+                    and closing.group("fence")[0] == marker
+                    and len(closing.group("fence")) >= length
+                    and body_indent - requirement <= indent + 3
+                ):
+                    fence = None
+                    continue
+                if content.strip() and body_indent < requirement:
                     fence = None
                 else:
                     continue
@@ -691,7 +691,7 @@ def _markdown_effective(body: str) -> str:
         spans = _code_span_spans(peeled)
         start = _find_outside_code_spans(peeled, HTML_COMMENT_START, 0, spans)
         while start != -1:
-            end = _find_outside_code_spans(peeled, HTML_COMMENT_END, start + len(HTML_COMMENT_START), spans)
+            end = peeled.find(HTML_COMMENT_END, start + len(HTML_COMMENT_START))
             if end == -1:
                 in_comment = True
                 peeled = peeled[:start]
@@ -1267,54 +1267,51 @@ def _shell_lex(command: str) -> list[tuple[str, str, int | None]]:
                 index = probe
                 continue
         word: list[str] = []
-        quoted: list[bool] = []
+        saw_quoting = False
         assign_at: int | None = None
         while index < size:
             char = command[index]
             if char in " \t\n" or char in ";|&()<>":
                 break
             if char == "\\":
+                saw_quoting = True
                 if index + 1 < size:
                     word.append(command[index + 1])
-                    quoted.append(True)
                     index += 2
                 else:
                     index += 1
                 continue
             if char == "'":
+                saw_quoting = True
                 close = command.find("'", index + 1)
                 if close == -1:
                     segment = command[index + 1:]
                     word.extend(segment)
-                    quoted.extend([True] * len(segment))
                     index = size
                     continue
                 word.extend(command[index + 1:close])
-                quoted.extend([True] * (close - index - 1))
                 index = close + 1
                 continue
             if char == '"':
+                saw_quoting = True
                 index += 1
                 while index < size:
                     inner = command[index]
                     if inner == "\\" and index + 1 < size and command[index + 1] in "\"\\$`":
                         word.append(command[index + 1])
-                        quoted.append(True)
                         index += 2
                     elif inner == '"':
                         index += 1
                         break
                     else:
                         word.append(inner)
-                        quoted.append(True)
                         index += 1
                     continue
                 continue
-            if char == "=" and not any(quoted) and assign_at is None:
+            if char == "=" and not saw_quoting and assign_at is None:
                 if SHELL_ASSIGNMENT_NAME.fullmatch("".join(word)):
                     assign_at = len(word)
             word.append(char)
-            quoted.append(False)
             index += 1
         tokens.append(("word", "".join(word), assign_at))
     return tokens
