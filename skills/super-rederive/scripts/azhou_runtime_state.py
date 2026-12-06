@@ -443,9 +443,18 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
     target = Path(current["target"])
     ensure_private_directory(target.parent, root=root)
     stage = Path(tempfile.mkdtemp(prefix=f".{current['namespace']}-migration-", dir=target.parent))
+    stage_fd = None
+    stage_identity = None
     try:
-        shutil.rmtree(stage)
-        shutil.copytree(source, stage, symlinks=False, ignore=shutil.ignore_patterns(MIGRATION_RECEIPT))
+        if DIR_FD_SUPPORTED:
+            stage_fd = os.open(stage, _DIRECTORY_FLAGS)
+        snapshot = os.fstat(stage_fd) if stage_fd is not None else os.lstat(stage)
+        if os.listdir(stage) or not stat.S_ISDIR(snapshot.st_mode):
+            raise StateError(f"migration staging directory was replaced before it was staged: {stage}")
+        if os.name != "nt" and stat.S_IMODE(snapshot.st_mode) != 0o700:
+            raise StateError(f"migration staging directory was replaced before it was staged: {stage}")
+        stage_identity = (snapshot.st_dev, snapshot.st_ino)
+        shutil.copytree(source, stage, dirs_exist_ok=True, symlinks=False, ignore=shutil.ignore_patterns(MIGRATION_RECEIPT))
         if _inventory(stage) != current["contents"] or _inventory(source, omit_receipt=True) != current["contents"]:
             raise StateError("runtime-state migration source changed while copying; run dry-run again")
         for path in stage.rglob("*"):
@@ -469,13 +478,29 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
         }
         receipt.update({"status": "migrated", "applied": True})
         _write_receipt(stage / MIGRATION_RECEIPT, receipt)
-        os.replace(stage, target)
+        staged = os.lstat(stage)
+        if (staged.st_dev, staged.st_ino) != stage_identity:
+            raise MigrationRace(f"migration staging directory changed before publication; inspect {target.parent} manually")
+        try:
+            _publish_exclusive_rename(str(stage), str(target))
+        except FileExistsError as exc:
+            raise MigrationRace(f"migration target appeared during publication; inspect {target.parent} manually") from exc
+        published = os.lstat(target)
+        if (published.st_dev, published.st_ino) != stage_identity:
+            raise MigrationRace(f"migration target changed during publication; inspect {target.parent} manually")
     except MigrationRace:
         raise
     except Exception:
-        if stage.exists():
-            shutil.rmtree(stage)
+        try:
+            staged = os.lstat(stage)
+        except OSError:
+            staged = None
+        if staged is not None and stage_identity is not None and (staged.st_dev, staged.st_ino) == stage_identity:
+            shutil.rmtree(stage, ignore_errors=True)
         raise
+    finally:
+        if stage_fd is not None:
+            os.close(stage_fd)
     return {**current, "status": "migrated", "applied": True}
 
 

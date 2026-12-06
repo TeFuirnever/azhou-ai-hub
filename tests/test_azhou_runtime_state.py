@@ -189,6 +189,34 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertFalse(Path(plan["target"]).exists())
             self.assertTrue(source.is_dir())
 
+    def test_migration_does_not_delete_a_directory_substituted_for_its_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("source\n", encoding="utf-8")
+            unrelated = root / "unrelated"
+            unrelated.mkdir()
+            (unrelated / "keep.txt").write_text("keep\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            mkdtemp = tempfile.mkdtemp
+            substituted = []
+
+            def substitute(*args, **kwargs):
+                stage = Path(mkdtemp(*args, **kwargs))
+                stage.rename(root / "original-stage")
+                unrelated.rename(stage)
+                substituted.append(stage)
+                return str(stage)
+
+            with mock.patch.object(azhou_runtime_state.tempfile, "mkdtemp", side_effect=substitute):
+                with self.assertRaises(azhou_runtime_state.StateError):
+                    azhou_runtime_state.apply_directory_migration(plan)
+            self.assertEqual("keep\n", (substituted[0] / "keep.txt").read_text(encoding="utf-8"))
+            self.assertFalse(Path(plan["target"]).exists())
+
     def test_apply_rejects_changed_plan_and_cleans_interrupted_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -214,15 +242,15 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                 source=".repo-pedant",
                 allowed_sources=(".repo-pedant",),
             )
-            real_replace = os.replace
+            real_publish = azhou_runtime_state._publish_exclusive_rename
             target = Path(current["target"])
 
-            def fail_publish(source_path: str | Path, target_path: str | Path) -> None:
+            def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
                 if Path(target_path) == target:
                     raise OSError("simulated interruption")
-                real_replace(source_path, target_path)
+                real_publish(source_path, target_path, **kwargs)
 
-            with mock.patch.object(azhou_runtime_state.os, "replace", side_effect=fail_publish):
+            with mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=fail_publish):
                 with self.assertRaises(OSError):
                     azhou_runtime_state.apply_directory_migration(current)
 
