@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 from unittest import mock
 
@@ -91,6 +92,14 @@ $acl.SetSecurityDescriptorSddlForm("O:${sid}D:P(A;;FA;;;${sid})" + $env:REFLECTI
 
     def test_cli_publishes_complete_private_artifact_set_and_receipt(self):
         code, stdout, stderr = self.render(self.destination)
+        if code:
+            selected = evidence()
+            try:
+                self.backend.publish(str(self.destination), self.script.render_files(selected, reflection(selected)))
+            except self.backend.PublicationError as error:
+                cause = error.__context__
+                backtrace = [] if cause is None else [(frame.name, frame.lineno) for frame in traceback.extract_tb(cause.__traceback__)]
+                self.fail(f"Windows probe native error {getattr(cause, 'winerror', None)}, {backtrace}: {error}")
         self.assertEqual(0, code, stdout + stderr)
         report = (self.destination / "report.md").read_text(encoding="utf-8")
         self.assertIn("样例可能有助于交接", report)
