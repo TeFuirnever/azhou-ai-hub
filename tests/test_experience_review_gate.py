@@ -194,6 +194,18 @@ class ExperienceReviewTest(unittest.TestCase):
 
 
 class WorkflowContractTest(unittest.TestCase):
+    def test_edited_pull_request_rereads_latest_body(self):
+        ci = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        triggers = ci.split('\njobs:', 1)[0]
+        pull_request = re.search(r'(?ms)^  pull_request:.*?(?=^  [a-z-]+:)', triggers)
+        self.assertIsNotNone(pull_request, 'missing the pull_request trigger')
+        self.assertRegex(pull_request[0], r'(?m)^[ \t]*-[ \t]+edited[ \t]*$')
+        job = ci.split('\n  experience-review:', 1)[1].split('\n  verify-windows:', 1)[0]
+        self.assertNotIn('github.event.pull_request.body', job)
+        self.assertIn('pull-requests: read', job)
+        self.assertIn('gh pr view', job)
+        self.assertIn('check_experience_review.py pr --base "$BASE_SHA"', job)
+
     def test_release_collects_evidence_in_read_only_job(self):
         release = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
         evidence = release.split('\n  evidence:', 1)[1].split('\n  draft:', 1)[0]
