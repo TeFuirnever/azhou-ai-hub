@@ -3500,6 +3500,23 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertIn("differently named uninstall record", str(payload).lower())
             self.assertTrue(renamed.is_file())
 
+    def test_unreadable_uninstall_records_do_not_validate_an_active_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            records = (receipt.parent.parent / "uninstalled").resolve()
+            records.mkdir()
+            lstat = Path.lstat
+
+            def guarded_lstat(path, *args, **kwargs):
+                if path == records:
+                    raise PermissionError("injected records access failure")
+                return lstat(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "lstat", guarded_lstat):
+                payload, error = azhou_hub._load_receipt(receipt)
+            self.assertIsNone(payload)
+            self.assertIn("cannot check uninstall record", error)
+
     def test_doctor_receipt_rows_name_the_entry_and_the_next_step(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _target, _receipt = self._managed_fixture(directory, mode="copy")

@@ -715,7 +715,15 @@ def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:
                     if marker.is_symlink() or _path_identity(marker) != _path_identity(path):
                         return None, "receipt_invalid: uninstall record does not match receipt"
                     payload["lifecycle_state"] = "uninstalled"
-                elif marker.parent.is_dir():
+                else:
+                    try:
+                        marker_directory = marker.parent.lstat()
+                    except FileNotFoundError:
+                        marker_directory = None
+                    if marker_directory is not None and not stat.S_ISDIR(marker_directory.st_mode):
+                        return None, "receipt_invalid: uninstall records path is not a directory"
+                    if marker_directory is None:
+                        return payload, None
                     identity = _path_identity(path)
                     if identity is None or identity[1] == 0:
                         return None, "receipt_invalid: cannot verify receipt identity"
