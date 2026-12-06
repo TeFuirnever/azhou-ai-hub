@@ -2,7 +2,7 @@
 description: 默认查看 Token 速率,也可查看业务 TPS、延迟分位数、错误率与系统资源
 ---
 
-使用 azhou-agent-inspector 插件获取速率指标并以中文清晰展示。Token 速率来自 ZCode usage 数据库,是真实数据;业务 TPS 未配置 `metrics_url` 时只是演示数据。token 速率脚本 `../scripts/token-rate.mjs` 与采集脚本 `../scripts/collect.mjs` 都在插件目录(本插件的安装位置)的 `scripts/` 下;这两个相对路径以本命令文件所在目录为基准。带 `!` 的代码块是 shell 步骤,宿主会把其中的 `${ZCODE_PLUGIN_ROOT}` 换成插件目录;如果它没有被替换,用 `~/.zcode/cli/plugins/installed_plugins.json` 里 `azhou-agent-inspector` 那一项的 `installPath` 代替;没有这个文件时,在 `~/.zcode/cli/plugins/cache/` 下取 `azhou-agent-inspector` 版本号最高的目录。
+使用 azhou-agent-inspector 插件获取速率指标并以中文清晰展示。Token 速率来自 ZCode usage 数据库,是真实数据;业务 TPS 未配置 `metrics_url` 时只是演示数据。token 速率脚本 `../scripts/token-rate.mjs` 与采集脚本 `../scripts/collect.mjs` 都在插件目录(本插件的安装位置)的 `scripts/` 下;这两个相对路径以本命令文件所在目录为基准。带 `!` 的代码块是 shell 步骤,宿主会把其中的 `${ZCODE_PLUGIN_ROOT}` 换成插件目录;如果它没有被替换,用 `~/.zcode/cli/plugins/installed_plugins.json` 里 `azhou-agent-inspector` 那一项的 `installPath` 代替;登记表里没有这一项时,如实告知用户「未找到插件安装位置」,不要猜目录。
 
 执行步骤：
 

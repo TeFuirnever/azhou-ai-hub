@@ -171,9 +171,19 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     bindRespond = 'complete';
     bindElement('#bind-session').click();
     await wait(() => bindAttempts === 3 && bindElement('#feedback')?.textContent === '已发送绑定请求，请稍候。', 'binding again after expiry without metrics');
+    const outside = document.createElement('input');
+    document.body.append(outside);
+    bindElement('#bind-session').focus();
+    if (bindable.contentDocument.activeElement !== bindElement('#bind-session')) throw Error('Rebind could not keep the focus');
+    outside.focus();
+    if (document.activeElement !== outside || bindable.contentDocument.hasFocus()) throw Error('the focus did not leave the panel');
     bindToken = 'd'.repeat(43);
     sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
     await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound again after expiry without metrics');
+    if (document.activeElement !== outside || bindable.contentDocument.hasFocus()) {
+      throw Error('a new binding pulled the focus back into the panel while the user was typing elsewhere');
+    }
+    outside.remove();
     if (!bindElement('#snapshot').hidden || bindElement('#feedback').textContent) throw Error('the new binding kept the empty expiry notice');
     bindElement('#refresh').click();
     await wait(() => bindElement('[data-metric=durationMs]')?.textContent === '1.5 秒', 'bindable refresh completed timing');
@@ -182,10 +192,12 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     const bindBoundEn = await inEnglish(bindable, () => layout(bindable.contentDocument));
     bindRespond = 'expired';
     bindElement('#refresh').focus();
-    if (bindable.contentDocument.activeElement !== bindElement('#refresh')) throw Error('Refresh could not take the focus');
+    if (bindable.contentDocument.activeElement !== bindElement('#refresh') || !bindable.contentDocument.hasFocus()) {
+      throw Error('Refresh could not take the focus');
+    }
     bindElement('#refresh').click();
     await wait(() => bindElement('#feedback')?.textContent === expiredNotice, 'expired refresh did not explain how to recover');
-    if (bindable.contentDocument.activeElement !== bindElement('#bind-session')) {
+    if (bindable.contentDocument.activeElement !== bindElement('#bind-session') || !bindable.contentDocument.hasFocus()) {
       throw Error('expiry hid the focused Refresh button without moving the focus to Rebind');
     }
     if (bindElement('#snapshot').hidden || bindElement('[data-metric=durationMs]').textContent !== '1.5 秒') {
@@ -226,12 +238,14 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     await settle();
     if (bindAttempts !== 4) throw Error('clicking again while waiting sent a second binding request');
     bindAction.focus();
-    if (bindable.contentDocument.activeElement !== bindAction) throw Error('Rebind could not take the focus');
+    if (bindable.contentDocument.activeElement !== bindAction || !bindable.contentDocument.hasFocus()) {
+      throw Error('Rebind could not take the focus');
+    }
     bindRespond = 'complete';
     bindToken = 'e'.repeat(43);
     sendBindable({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':bindToken}}});
     await wait(() => bindElement('#bind-session').hidden && !bindElement('#refresh').disabled, 'bound again after expiry');
-    if (bindable.contentDocument.activeElement !== bindElement('#refresh')) {
+    if (bindable.contentDocument.activeElement !== bindElement('#refresh') || !bindable.contentDocument.hasFocus()) {
       throw Error('a new binding hid the focused Rebind button without moving the focus to Refresh');
     }
     if (!bindElement('#snapshot').hidden || bindElement('#feedback').textContent) throw Error('the new session kept the expired timing');

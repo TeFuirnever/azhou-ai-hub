@@ -77,10 +77,7 @@ take_lock() {
     local dir="$1" attempts="${2:-300}" holder="" attempt mtime
     for attempt in $(seq 1 "$attempts"); do
         if mkdir "$dir" 2>/dev/null; then
-            if ! echo "$$" > "$dir/pid" 2>/dev/null; then
-                HELD_LOCKS+=("$dir")
-                return 0
-            fi
+            echo "$$" > "$dir/pid"
             sleep 0.1
             if [ "$(first_line "$dir/pid")" = "$$" ]; then
                 HELD_LOCKS+=("$dir")
@@ -144,47 +141,12 @@ server_birth() {
     printf '%s\n' "$birth"
 }
 
-owner_pid() {
-    local record
-    record="$(first_line "$OWNER_FILE")"
-    printf '%s\n' "${record%% *}"
-}
-
-owner_birth() {
-    local record rest
-    record="$(first_line "$OWNER_FILE")"
-    case "$record" in
-        *" "*) rest="${record#* }" ;;
-        *) return 0 ;;
-    esac
-    case "$rest" in
-        *" "*) printf '%s\n' "${rest%% *}" ;;
-    esac
-}
-
-owner_server() {
-    local record rest
-    record="$(first_line "$OWNER_FILE")"
-    case "$record" in
-        *" "*) rest="${record#* }" ;;
-        *) return 0 ;;
-    esac
-    rest="${rest#* }"
-    case "$rest" in
-        azhou-overlay-instance-*\ *) printf '%s\n' "${rest#* }" ;;
-    esac
-}
-
-owner_token() {
-    local record rest
-    record="$(first_line "$OWNER_FILE")"
-    case "$record" in
-        *" "**" "*) rest="${record#* * }" ;;
-        *) return 0 ;;
-    esac
-    case "$rest" in
-        azhou-overlay-instance-*) printf '%s\n' "${rest%% *}" ;;
-    esac
+read_owner() {
+    OWNER_PID="" OWNER_BIRTH="" OWNER_TOKEN="" OWNER_SERVER=""
+    [ -f "$OWNER_FILE" ] || return 1
+    IFS=' ' read -r OWNER_PID OWNER_BIRTH OWNER_TOKEN OWNER_SERVER < "$OWNER_FILE"
+    [ "$OWNER_BIRTH" = "-" ] && OWNER_BIRTH=""
+    [ -n "$OWNER_PID" ]
 }
 
 known_process_instance() {
@@ -205,23 +167,12 @@ known_process_instance() {
 }
 
 record_owner() {
-    if [ -n "$3" ] && [ -n "$4" ]; then
-        record "$OWNER_FILE" "$1 $3 $4 $2"
-    else
-        record "$OWNER_FILE" "$1 $2"
-    fi
+    record "$OWNER_FILE" "$1 ${2:--} $3 $4"
 }
 
 owned_server() {
-    local owner birth token
-    owner="$(owner_pid)"
-    birth="$(owner_birth)"
-    token="$(owner_token)"
-    if known_process_instance "$owner" "$birth" "$token" "$(owner_server)"; then
-        printf '%s\n' "$owner"
-        return 0
-    fi
-    return 1
+    read_owner && known_process_instance "$OWNER_PID" "$OWNER_BIRTH" "$OWNER_TOKEN" "$OWNER_SERVER" || return 1
+    printf '%s\n' "$OWNER_PID"
 }
 
 other_overlay_users() {
@@ -244,11 +195,12 @@ release_server() {
     trap - EXIT
     trap '' HUP INT TERM
     set +e
-    local server_pid="" dir
+    local server_pid="" dir owner=""
     if [ -n "$JOINED" ] && { holds_lock "$LIFECYCLE_LOCK" || take_lock "$LIFECYCLE_LOCK"; }; then
         rm -f "${USERS_DIR}/$$" 2>/dev/null || true
+        read_owner && owner="$OWNER_PID"
         server_pid="$(owned_server)" || server_pid=""
-        if [ -n "$SERVER_PID" ] && ! alive "$SERVER_PID" && [ "$(owner_pid)" = "$SERVER_PID" ]; then
+        if [ -n "$SERVER_PID" ] && ! alive "$SERVER_PID" && [ "$owner" = "$SERVER_PID" ]; then
             rm -f "$OWNER_FILE" 2>/dev/null || true
             server_pid=""
         elif [ -n "$SERVER_PID" ] && [ -n "$SERVER_TOKEN" ] \
@@ -269,7 +221,7 @@ release_server() {
                 else
                     echo "[start-macos] 已停止本次未用到的悬浮窗服务(pid ${server_pid})" || true
                 fi
-                if [ "$(owner_pid)" = "$server_pid" ]; then
+                if [ "$owner" = "$server_pid" ]; then
                     rm -f "$OWNER_FILE" 2>/dev/null || true
                 fi
             else
@@ -357,7 +309,7 @@ else
         nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" --instance "$SERVER_TOKEN" >"$SERVER_LOG" 2>&1 &
         SERVER_PID=$!
         SERVER_BIRTH="$(server_birth "$SERVER_PID" 2>/dev/null || true)"
-        record_owner "$SERVER_PID" "$SERVER_JS" "$SERVER_BIRTH" "$SERVER_TOKEN"
+        record_owner "$SERVER_PID" "$SERVER_BIRTH" "$SERVER_TOKEN" "$SERVER_JS"
         echo "[start-macos] 服务启动中(日志:${SERVER_LOG})……"
         if ! wait_for_server 32; then
             echo "[start-macos] 错误:服务在等待窗口内未就绪,请查看日志:${SERVER_LOG}" >&2

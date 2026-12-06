@@ -469,7 +469,7 @@
     };
     function syncRefreshAvailability() {
       const rebind = ready && canMessage && binding === null && !snapshot.hidden;
-      const focused = document.activeElement;
+      const focused = document.hasFocus() ? document.activeElement : null;
       refresh.hidden = !ready || rebind;
       refresh.disabled = !canRefresh();
       bindSession.hidden = !(ready && canMessage && binding === null);

@@ -8,6 +8,7 @@ WORK="$(mktemp -d "${TMPDIR%/}/start-macos-reap-test.XXXXXX")" || { echo "FAIL: 
 INSTALL="$WORK/plugins/zcode/dashboard/overlay"
 PANEL_BIN="$INSTALL/build/OverlayPanel.app/Contents/MacOS/OverlayPanel"
 START="$INSTALL/start-macos.sh"
+BUILD_MARK="$INSTALL/build-calls.log"
 RUN="$WORK/run"
 NOTE="$WORK/server-note.log"
 LP=""
@@ -16,9 +17,9 @@ PASSED=0
 FAILED=0
 
 cleanup() {
-    pkill -f "$INSTALL/" 2>/dev/null
+    pkill -f "$WORK/" 2>/dev/null
     sleep 0.3
-    pkill -9 -f "$INSTALL/" 2>/dev/null
+    pkill -9 -f "$WORK/" 2>/dev/null
     rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -75,6 +76,10 @@ panel_present() {
     [ -n "$(panel_child "$LP" "$(server_pid)")" ]
 }
 
+registered_without_lock() {
+    [ -e "$RUN/launchers/$WAITER" ] && [ ! -e "$RUN/lifecycle.lock" ]
+}
+
 launch() {
     local name="$1"
     shift
@@ -87,9 +92,9 @@ launch() {
 }
 
 fresh_run_dir() {
-    pkill -f "$INSTALL/" 2>/dev/null
+    pkill -f "$WORK/" 2>/dev/null
     sleep 0.5
-    pkill -9 -f "$INSTALL/" 2>/dev/null
+    pkill -9 -f "$WORK/" 2>/dev/null
     rm -rf "$RUN"
     mkdir -p "$RUN"
     : > "$NOTE"
@@ -108,13 +113,14 @@ for tool in node python3 curl; do
     command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: missing tool: $tool" >&2; exit 1; }
 done
 
-mkdir -p "$RUN" "$WORK/plugins/zcode/dashboard/overlay/build/OverlayPanel.app/Contents/MacOS"
-cp "$OVERLAY/start-macos.sh" "$OVERLAY/build-macos.sh" "$OVERLAY/OverlayPanel.swift" "$INSTALL/"
-{ shasum -a 256 "$INSTALL/OverlayPanel.swift" "$INSTALL/build-macos.sh" | shasum -a 256 | cut -c1-64; } > "$INSTALL/build/source.sha256"
+mkdir -p "$RUN" "$INSTALL"
+cp "$OVERLAY/start-macos.sh" "$OVERLAY/OverlayPanel.swift" "$INSTALL/"
+: > "$BUILD_MARK"
 
-cat > "$PANEL_BIN" <<'PANEL'
+cat > "$INSTALL/fake-panel.sh" <<'PANEL'
 #!/bin/sh
-trap 'kill "$child" 2>/dev/null; exit 0' TERM HUP INT
+trap '' HUP
+trap 'kill "$child" 2>/dev/null; exit 0' TERM INT
 poll() {
     while :; do
         curl -fsS --max-time 2 "http://127.0.0.1:17873/api/live" >/dev/null 2>&1
@@ -125,7 +131,15 @@ poll &
 child=$!
 wait "$child"
 PANEL
-chmod +x "$PANEL_BIN"
+
+cat > "$INSTALL/build-macos.sh" <<'BUILD'
+#!/bin/sh
+here="$(dirname "$0")"
+echo built >> "$here/build-calls.log"
+mkdir -p "$here/build/OverlayPanel.app/Contents/MacOS"
+cp "$here/fake-panel.sh" "$here/build/OverlayPanel.app/Contents/MacOS/OverlayPanel"
+chmod +x "$here/build/OverlayPanel.app/Contents/MacOS/OverlayPanel"
+BUILD
 
 cat > "$INSTALL/server.mjs" <<'SERVER'
 #!/usr/bin/env node
@@ -138,9 +152,12 @@ const server = http.createServer((req, res) => {
   lastRequestAt = Date.now();
   res.end("ok");
 });
-server.listen(17873, "127.0.0.1", () => {
+const listen = () => server.listen(17873, "127.0.0.1", () => {
   console.log(`[fake-overlay-server] 已启动 pid ${process.pid}`);
 });
+const listenDelayMs = Number(process.env.FAKE_OVERLAY_LISTEN_DELAY_SEC || 0) * 1000;
+if (listenDelayMs) setTimeout(listen, listenDelayMs);
+else listen();
 setInterval(() => {
   if (Date.now() - lastRequestAt > idleMs) {
     console.log("[fake-overlay-server] 长时间无访问,悬浮窗服务自动退出");
@@ -181,12 +198,55 @@ with open(out_path, "wb") as out:
 os.close(master)
 PTY
 
+cat > "$WORK/pty-hangup.py" <<'PTY'
+import os, pty, select, sys, time
+
+out_path, marker, pid_path, status_path, cwd = sys.argv[1:6]
+pid, master = pty.fork()
+if pid == 0:
+    os.chdir(cwd)
+    os.execvp(sys.argv[6], sys.argv[6:])
+with open(out_path, "wb") as out, open(pid_path, "w") as handle:
+    handle.write(str(pid))
+    seen = b""
+    deadline = time.time() + 30
+    while marker.encode() not in seen and time.time() < deadline:
+        if not select.select([master], [], [], 1)[0]:
+            continue
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        seen += data
+        out.write(data)
+        out.flush()
+    time.sleep(1)
+    os.close(master)
+done, status, code = 0, 0, "timeout"
+deadline = time.time() + 15
+while time.time() < deadline:
+    done, status = os.waitpid(pid, os.WNOHANG)
+    if done:
+        code = str(status >> 8 if os.WIFEXITED(status) else 128 + (status & 0x7F))
+        break
+    time.sleep(0.05)
+if not done:
+    os.kill(pid, 9)
+with open(status_path, "w") as handle:
+    handle.write(code)
+PTY
+
 fresh_run_dir
 launch owner || exit 1
 OWNER="$LP"
 svc="$(server_pid)"
+expect "rebuild: the first launch builds the panel once" test "$(grep -c built "$BUILD_MARK")" -eq 1
+expect "rebuild: the first launch stamps the built panel" test -s "$INSTALL/build/source.sha256"
 launch joiner || exit 1
 JOINER="$LP"
+expect "rebuild: a later launch does not build again" test "$(grep -c built "$BUILD_MARK")" -eq 1
 expect "shared server: the joiner reuses the owner's service" test "$(server_pid)" = "$svc"
 kill -TERM "$JOINER" 2>/dev/null
 wait "$JOINER" 2>/dev/null
@@ -203,7 +263,7 @@ expect "shared server: the stopped service loses its ownership record" test ! -e
 expect "shared server: the stop is reported" grep -q "已停止悬浮窗服务" "$WORK/owner.out"
 expect "shared server: no launcher stays registered" test -z "$(ls "$RUN/launchers")"
 
-for variant in birth token legacy other; do
+for variant in birth token legacy other path; do
     fresh_run_dir
     launch owner || exit 1
     OWNER="$LP"
@@ -219,6 +279,7 @@ for variant in birth token legacy other; do
         token) printf '%s %s azhou-overlay-instance-00000000000000000000000000000000 %s\n' "$rpid" "$rbirth" "$rpath" > "$RUN/server.pid" ;;
         legacy) printf '%s %s\n' "$rpid" "$rpath" > "$RUN/server.pid" ;;
         other) printf '999999 %s %s %s\n' "$rbirth" "$rtoken" "$rpath" > "$RUN/server.pid" ;;
+        path) printf '%s %s %s %s\n' "$rpid" "$rbirth" "$rtoken" "$WORK/other install/server.mjs" > "$RUN/server.pid" ;;
     esac
     cp "$RUN/server.pid" "$WORK/forged"
     launch joiner || exit 1
@@ -333,7 +394,7 @@ done
 kill -HUP "$EARLY" 2>/dev/null
 sleep 0.01
 kill -HUP "$EARLY" 2>/dev/null
-wait "$EARLY" 2>/dev/null
+wait_for "startup hangup: the launcher exits" 10 gone "$EARLY"
 expect "startup hangup: the hung-up launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
 expect "startup hangup: the hung-up launcher unregisters itself" test -z "$(ls "$RUN/launchers")"
 expect "startup hangup: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
@@ -347,27 +408,139 @@ opanel="$PANEL_PID"
 kill -9 "$OWNER" 2>/dev/null
 wait "$OWNER" 2>/dev/null
 kill -TERM "$opanel" 2>/dev/null
-wait_for "dead terminal: the killed owner's panel is closed" 10 gone "$opanel" || exit 1
+wait_for "SIGTERM + unwritable stdout: the killed owner's panel is closed" 10 gone "$opanel" || exit 1
 ( cd "$WORK" && python3 -I "$WORK/pty-launch.py" "$WORK/joiner.out" "启动悬浮面板" "$WORK/joiner.pid" "$WORK" \
     env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" bash "$START" )
 JOINER="$(cat "$WORK/joiner.pid")"
-expect "dead terminal: the launcher reached its panel before the terminal died" grep -q "启动悬浮面板" "$WORK/joiner.out"
+expect "SIGTERM + unwritable stdout: the launcher reached its panel before the terminal died" grep -q "启动悬浮面板" "$WORK/joiner.out"
 kill -TERM "$JOINER" 2>/dev/null
 sleep 0.01
 kill -TERM "$JOINER" 2>/dev/null
-wait_for "dead terminal: the launcher exits" 10 gone "$JOINER"
-expect "dead terminal: the last exit still stops the service" gone "$svc"
-expect "dead terminal: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
-expect "dead terminal: the coordination lock is released" test ! -e "$RUN/lifecycle.lock"
-expect "dead terminal: the launcher unregisters itself" test ! -e "$RUN/launchers/$JOINER"
+wait_for "SIGTERM + unwritable stdout: the launcher exits" 10 gone "$JOINER"
+expect "SIGTERM + unwritable stdout: the last exit still stops the service" gone "$svc"
+expect "SIGTERM + unwritable stdout: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+expect "SIGTERM + unwritable stdout: the coordination lock is released" test ! -e "$RUN/lifecycle.lock"
+expect "SIGTERM + unwritable stdout: the launcher unregisters itself" test ! -e "$RUN/launchers/$JOINER"
 
 fresh_run_dir
 ( cd "$WORK" && AZHOU_OVERLAY_RUN_DIR="$RUN" bash "$START" > >(true); echo "$?" > "$WORK/epipe.rc" ) 2>"$WORK/epipe.err" &
 EPIPE_LAUNCHER=$!
-wait "$EPIPE_LAUNCHER" 2>/dev/null
+wait_for "broken pipe: the launcher exits" 10 gone "$EPIPE_LAUNCHER"
 expect "broken pipe: the launcher does not die of SIGPIPE" test "$(cat "$WORK/epipe.rc" 2>/dev/null)" -ne 141
 expect "broken pipe: the exiting launcher unregisters itself" test -z "$(ls "$RUN/launchers")"
 expect "broken pipe: the exiting launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
+
+fresh_run_dir
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+rm "$RUN/server.pid"
+kill -TERM "$OWNER" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+expect "lost record: the exiting owner still stops the service it proves from memory" gone "$svc"
+expect "lost record: the stop is reported" grep -q "已停止悬浮窗服务" "$WORK/owner.out"
+expect "lost record: no ownership record is left behind" test ! -e "$RUN/server.pid"
+
+fresh_run_dir
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+rm "$INSTALL/build/source.sha256"
+mkdir "$RUN/build.lock"
+printf '%s\n' "$$" > "$RUN/build.lock/pid"
+( cd "$WORK" && exec env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" bash "$START" ) >"$WORK/waiter.out" 2>"$WORK/waiter.err" &
+WAITER=$!
+wait_for "registered waiter: it registers and releases the lifecycle lock before waiting for the build" 10 registered_without_lock || exit 1
+kill -TERM "$OWNER" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+expect "registered waiter: the service is kept for a launcher that has no panel yet" alive "$svc"
+expect "registered waiter: the kept service keeps its ownership record" test -e "$RUN/server.pid"
+expect "registered waiter: the kept service is reported" grep -q "仍被其他悬浮窗使用,已保留" "$WORK/owner.out"
+expect "registered waiter: the waiter has not shown a panel" test "$(grep -c "启动悬浮面板" "$WORK/waiter.out")" -eq 0
+rm -rf "$RUN/build.lock"
+wait_for "registered waiter: it builds and shows its panel once the build lock is free" 10 grep -q "启动悬浮面板" "$WORK/waiter.out"
+expect "registered waiter: it rebuilt the unstamped panel" test "$(grep -c built "$BUILD_MARK")" -eq 2
+kill -TERM "$WAITER" 2>/dev/null
+wait_for "registered waiter: it exits" 10 gone "$WAITER"
+expect "registered waiter: the last exit stops the service" gone "$svc"
+expect "registered waiter: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+
+fresh_run_dir
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+ALT="$WORK/second install/plugins/zcode/dashboard/overlay"
+mkdir -p "$ALT"
+cp -R "$INSTALL/." "$ALT/"
+START="$ALT/start-macos.sh"
+launch joiner || { START="$INSTALL/start-macos.sh"; exit 1; }
+START="$INSTALL/start-macos.sh"
+JOINER="$LP"
+expect "other install: a launcher from another install directory recognises the recorded service" grep -q "复用由启动器启动的服务" "$WORK/joiner.out"
+kill -TERM "$OWNER" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+kill -TERM "$JOINER" 2>/dev/null
+wait "$JOINER" 2>/dev/null
+expect "other install: the last exit stops the service started from the first directory" gone "$svc"
+expect "other install: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+
+mkdir -p "$WORK/bin" "$WORK/user-temp" "$WORK/tmpA" "$WORK/tmpB"
+printf '#!/bin/sh\nif [ "$1" = DARWIN_USER_TEMP_DIR ]; then\n    echo "%s/user-temp"\n    exit 0\nfi\nexec /usr/bin/getconf "$@"\n' "$WORK" > "$WORK/bin/getconf"
+chmod +x "$WORK/bin/getconf"
+RUN="$WORK/user-temp/zcode-tps-overlay-${PORT}-$(id -u)"
+fresh_run_dir
+launch owner PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmpA" AZHOU_OVERLAY_RUN_DIR= || { RUN="$WORK/run"; exit 1; }
+OWNER="$LP"
+svc="$(server_pid)"
+expect "fixed location: the record lives in the fixed private directory, not in a TMPDIR" test -e "$RUN/server.pid"
+launch joiner PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmpB" AZHOU_OVERLAY_RUN_DIR= || { RUN="$WORK/run"; exit 1; }
+JOINER="$LP"
+expect "fixed location: a launcher with another TMPDIR reuses the service" grep -q "复用由启动器启动的服务" "$WORK/joiner.out"
+kill -TERM "$JOINER" 2>/dev/null
+wait "$JOINER" 2>/dev/null
+kill -TERM "$OWNER" 2>/dev/null
+wait_for "fixed location: the owner exits" 10 gone "$OWNER"
+expect "fixed location: the last exit stops the service" gone "$svc"
+expect "fixed location: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+RUN="$WORK/run"
+
+fresh_run_dir
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+opanel="$PANEL_PID"
+kill -9 "$OWNER" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+kill -TERM "$opanel" 2>/dev/null
+wait_for "terminal hangup: the killed owner's panel is closed" 10 gone "$opanel" || exit 1
+( cd "$WORK" && env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" python3 -I "$WORK/pty-hangup.py" \
+    "$WORK/hangup.out" "启动悬浮面板" "$WORK/hangup.pid" "$WORK/hangup.rc" "$WORK" bash "$START" )
+HUNG="$(cat "$WORK/hangup.pid" 2>/dev/null)"
+expect "terminal hangup: the launcher reached its panel before the terminal died" grep -q "启动悬浮面板" "$WORK/hangup.out"
+expect "terminal hangup: the launcher leaves by its own status 129" test "$(cat "$WORK/hangup.rc" 2>/dev/null)" -eq 129
+expect "terminal hangup: the hung-up launcher closed its panel" test -z "$(pgrep -f "$PANEL_BIN")"
+expect "terminal hangup: the last exit stops the service" gone "$svc"
+expect "terminal hangup: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+expect "terminal hangup: the coordination lock is released" test ! -e "$RUN/lifecycle.lock"
+expect "terminal hangup: the launcher unregisters itself" test ! -e "$RUN/launchers/$HUNG"
+
+fresh_run_dir
+mkfifo "$WORK/closed.fifo"
+( while IFS= read -r line; do case "$line" in *"服务启动中"*) break ;; esac; done < "$WORK/closed.fifo" ) &
+READER=$!
+( cd "$WORK" && AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" FAKE_OVERLAY_LISTEN_DELAY_SEC=4 bash "$START"; echo "$?" > "$WORK/closed.rc" ) > "$WORK/closed.fifo" 2>"$WORK/closed.err" &
+CLOSED=$!
+wait_for "closed stdout: the reader closes the launcher's stdout" 10 gone "$READER" || exit 1
+CLOSED_LP="$(pgrep -P "$CLOSED" bash | head -n 1)"
+kill -HUP "$CLOSED_LP" 2>/dev/null
+sleep 0.01
+kill -HUP "$CLOSED_LP" 2>/dev/null
+wait_for "closed stdout: the launcher exits" 10 gone "$CLOSED_LP"
+expect "closed stdout: the launcher leaves by its own status 129" test "$(cat "$WORK/closed.rc" 2>/dev/null)" -eq 129
+expect "closed stdout: the exiting launcher unregisters itself" test -z "$(ls "$RUN/launchers")"
+expect "closed stdout: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+expect "closed stdout: the service it started is stopped" port_free
+expect "closed stdout: the exiting launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
 
 printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
