@@ -23,12 +23,50 @@ ROOT = Path(__file__).resolve().parents[1]
 SUMMARY_SCHEMA = "azhou-hub.verify-summary.v1"
 SUCCESS_LINE = "verification passed"
 LAUNCH_FAILURE_EXIT = 127
+UNITTEST_SUMMARY_LINE = re.compile(r"^(?:OK|FAILED)\s*(?:\((?P<details>[^)]*)\))?\s*$")
 UNITTEST_SKIPPED_PATTERN = re.compile(r"\bskipped=(\d+)\b")
+POWERSHELL_QUOTING = re.compile(r"""[\s']""")
 
 
-def _parse_skipped_count(text: str) -> int:
-    matches = UNITTEST_SKIPPED_PATTERN.findall(text)
-    return int(matches[-1]) if matches else 0
+def _is_unittest_summary(line: str) -> bool:
+    return UNITTEST_SUMMARY_LINE.match(line.strip()) is not None
+
+
+def _parse_skipped_count(line: str) -> int:
+    match = UNITTEST_SUMMARY_LINE.match(line.strip())
+    if match is None:
+        return 0
+    skipped = UNITTEST_SKIPPED_PATTERN.search(match.group("details") or "")
+    return int(skipped.group(1)) if skipped else 0
+
+
+def _replace_unencodable(stream, text: str) -> str:
+    encoding = stream.encoding or "ascii"
+    try:
+        text.encode(encoding)
+    except UnicodeEncodeError:
+        return text.encode(encoding, "replace").decode(encoding)
+    return text
+
+
+def _powershell_atom(argument: str) -> str:
+    if argument and not POWERSHELL_QUOTING.search(argument):
+        return argument
+    return "'" + argument.replace("'", "''") + "'"
+
+
+def powershell_command(command: list[str]) -> str:
+    rendered = ["& " + _powershell_atom(command[0])]
+    rendered.extend(_powershell_atom(argument) for argument in command[1:])
+    return " ".join(rendered)
+
+
+def rerun_command(command: list[str], windows: bool | None = None) -> str:
+    if windows is None:
+        windows = os.name == "nt"
+    if windows:
+        return powershell_command(command)
+    return shlex.join(command)
 
 
 def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]]:
@@ -69,10 +107,12 @@ def run_gates(python: str, *, environment: dict[str, str], base: str | None = No
         skipped = 0
         try:
             if label == "unit tests":
+                child_environment = dict(environment)
+                child_environment["PYTHONIOENCODING"] = "utf-8"
                 process = subprocess.Popen(
                     command,
                     cwd=ROOT,
-                    env=environment,
+                    env=child_environment,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
@@ -83,16 +123,16 @@ def run_gates(python: str, *, environment: dict[str, str], base: str | None = No
                 line = ""
                 assert process.stdout is not None
                 while char := process.stdout.read(1):
-                    sys.stdout.write(char)
+                    sys.stdout.write(_replace_unencodable(sys.stdout, char))
                     sys.stdout.flush()
                     line = (line + char)[-4096:]
                     if char == "\n":
-                        if UNITTEST_SKIPPED_PATTERN.search(line):
+                        if _is_unittest_summary(line):
                             skipped = _parse_skipped_count(line)
                         line = ""
                 process.stdout.close()
                 exit_code = process.wait()
-                if UNITTEST_SKIPPED_PATTERN.search(line):
+                if _is_unittest_summary(line):
                     skipped = _parse_skipped_count(line)
             else:
                 result = subprocess.run(command, cwd=ROOT, env=environment, check=False)
@@ -102,7 +142,7 @@ def run_gates(python: str, *, environment: dict[str, str], base: str | None = No
         results.append(
             {
                 "label": label,
-                "command": subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command),
+                "command": rerun_command(command),
                 "exit_code": exit_code,
                 "skipped": skipped,
             }

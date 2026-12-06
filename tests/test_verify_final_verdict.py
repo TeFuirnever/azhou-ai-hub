@@ -16,7 +16,14 @@ import threading
 import unittest
 from unittest import mock
 
-from scripts.verify import SUMMARY_SCHEMA, commands, main, summary_payload
+from scripts.verify import (
+    SUMMARY_SCHEMA,
+    commands,
+    main,
+    powershell_command,
+    rerun_command,
+    summary_payload,
+)
 
 
 FAILURE_PATTERN = re.compile(r"(?i)\bfailed\b|failures?=\d+")
@@ -161,38 +168,61 @@ class VerifyFinalVerdictTest(unittest.TestCase):
                 self.assertEqual(expected, run.call_args.kwargs["base"])
 
     def test_selected_base_rejects_comment_baseline_growth(self) -> None:
-        from scripts.verify import run_gates
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scripts").mkdir()
             (root / "sample.py").write_text("value = 1\n", encoding="utf-8")
             (root / "scripts/comment-baseline.json").write_text("{}\n", encoding="utf-8")
-            (root / "scripts/check_repository.py").write_text(
-                "from pathlib import Path\nROOT = Path(__file__).resolve().parents[1]\n"
-                "VENDORED_SKILL_PACKAGES = ()\nVENDORED_SKILL_SUBTREES = ()\n"
-                "def public_files(root): return [root / 'sample.py']\n", encoding="utf-8"
-            )
             (root / "scripts/check_comments.py").write_bytes((ROOT / "scripts/check_comments.py").read_bytes())
-            subprocess.run(["git", "init", "-q", str(root)], check=True)
-            subprocess.run(["git", "add", "."], cwd=root, check=True)
-            subprocess.run(
-                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                 "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={root / 'no-hooks'}", "commit", "-qm", "baseline"],
-                cwd=root, check=True,
-            )
+            (root / "scripts/check_repository.py").write_bytes((ROOT / "scripts/check_repository.py").read_bytes())
+            git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                   "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={root / 'no-hooks'}"]
+            subprocess.run(git + ["init", "-q", str(root)], check=True)
+            subprocess.run(git + ["add", "."], cwd=root, check=True)
+            subprocess.run(git + ["commit", "-qm", "baseline"], cwd=root, check=True)
+            subprocess.run(git + ["update-ref", "refs/remotes/origin/main", "HEAD"], cwd=root, check=True)
             comment = "# newly added comment"
             (root / "sample.py").write_text(comment + "\nvalue = 1\n", encoding="utf-8")
             digest = hashlib.sha256(comment.encode()).hexdigest()
             (root / "scripts/comment-baseline.json").write_text(json.dumps({"sample.py": [digest]}), encoding="utf-8")
-            command = [sys.executable, "scripts/check_comments.py", "--base", "HEAD"]
+            stdout, stderr = io.StringIO(), io.StringIO()
             real_run = subprocess.run
-            with mock.patch("scripts.verify.ROOT", root), \
-                    mock.patch("scripts.verify.commands", return_value=[("source comment ratchet", command)]), \
-                    mock.patch("scripts.verify.subprocess.run", side_effect=lambda *args, **kwargs: real_run(
-                        *args, **kwargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-                    )), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                results = run_gates(sys.executable, environment=os.environ.copy(), base="HEAD")
-            self.assertEqual(1, results[0]["exit_code"])
+
+            def run_and_relay(*args, **kwargs):
+                if kwargs.pop("capture_output", False):
+                    kwargs["stderr"] = subprocess.PIPE
+                kwargs.setdefault("stdout", subprocess.PIPE)
+                kwargs.setdefault("stderr", subprocess.PIPE)
+                kwargs.setdefault("text", True)
+                kwargs.setdefault("encoding", "utf-8")
+                kwargs.setdefault("check", False)
+                completed = real_run(*args, **kwargs)
+                relayed = (completed.stdout or "") + (completed.stderr or "")
+                if relayed:
+                    stdout.write(relayed)
+                return completed
+
+            with mock.patch.dict(os.environ, {"CI": ""}), \
+                    mock.patch("scripts.verify.ROOT", root), \
+                    mock.patch(
+                        "scripts.verify.commands",
+                        side_effect=lambda python, base=None: [
+                            entry for entry in commands(python, base)
+                            if entry[0] == "source comment ratchet"
+                        ],
+                    ), \
+                    mock.patch("scripts.verify.subprocess.run", side_effect=run_and_relay), \
+                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = main([])
+            output = stdout.getvalue()
+            self.assertEqual(1, code)
+            self.assertIn("comment baseline grew by 1 occurrence(s)", output)
+            lines = output.rstrip("\n").splitlines()
+            self.assertEqual(1, sum(1 for line in lines if line.startswith("verification ")))
+            self.assertEqual(
+                "verification FAILED (1 of 1 gates failed: source comment ratchet)", lines[-1]
+            )
+            self.assertEqual(1, len(stderr.getvalue().strip().splitlines()))
 
     def test_package_verification_is_registered_as_a_gate(self) -> None:
         self.assertIn(
@@ -243,10 +273,68 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         interpreter = str(ROOT / "python with spaces")
         code, out, _ = run_main(["--python", interpreter], FakeRunner(codes={"unittest": 1}))
         command = [interpreter, "-m", "unittest", "discover", "-s", "tests"]
-        expected = subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
+        expected = rerun_command(command)
         self.assertEqual(1, code)
         self.assertIn(f"Rerun unit tests: {expected}", out)
         self.assertTrue(out.rstrip().endswith("verification FAILED (1 of " + str(GATE_COUNT) + " gates failed: unit tests)"))
+
+    def test_powershell_rerun_hint_invokes_a_spaced_interpreter(self) -> None:
+        command = ["C:\\Tools With Spaces\\python.exe", "-m", "unittest", "discover", "-s", "tests"]
+        self.assertEqual(
+            "& 'C:\\Tools With Spaces\\python.exe' -m unittest discover -s tests",
+            powershell_command(command),
+        )
+        self.assertEqual(powershell_command(command), rerun_command(command, windows=True))
+        self.assertEqual(
+            "'C:/Tools With Spaces/python.exe' -m unittest",
+            rerun_command(["C:/Tools With Spaces/python.exe", "-m", "unittest"], windows=False),
+        )
+        self.assertEqual("& cmd /c ver", rerun_command(["cmd", "/c", "ver"], windows=True))
+
+    def test_windows_platform_renders_the_powershell_rerun_hint(self) -> None:
+        interpreter = "C:\\Tools With Spaces\\python.exe"
+        command = [interpreter, "-m", "unittest", "discover", "-s", "tests"]
+        with mock.patch("os.name", "nt"):
+            code, out, _ = run_main(["--python", interpreter], FakeRunner(codes={"unittest": 1}))
+        self.assertEqual(1, code)
+        self.assertIn(f"Rerun unit tests: {powershell_command(command)}", out)
+        self.assertTrue(out.rstrip().endswith("verification FAILED (1 of " + str(GATE_COUNT) + " gates failed: unit tests)"))
+
+    def test_skip_count_comes_from_the_unittest_summary_line(self) -> None:
+        runner = FakeRunner(stderrs={"unittest": "Ran 10 tests in 0.1s\n\nOK (skipped=1)\nfixture skipped=9\n"})
+        code, out, _ = run_main(["--print-summary"], runner)
+        self.assertEqual(0, code)
+        payload, verdict = split_summary(out)
+        self.assertEqual("verification passed", verdict)
+        self.assertEqual(1, payload["skipped_tests"])
+        unit_gate = next(gate for gate in payload["gates"] if gate["label"] == "unit tests")
+        self.assertEqual(1, unit_gate["skipped"])
+
+    def test_failed_summary_line_reports_skips(self) -> None:
+        runner = FakeRunner(
+            codes={"unittest": 1},
+            stderrs={"unittest": "Ran 10 tests in 0.1s\n\nFAILED (failures=1, skipped=2)\n"},
+        )
+        code, out, _ = run_main(["--print-summary"], runner)
+        self.assertEqual(1, code)
+        payload, _ = split_summary(out)
+        self.assertEqual(2, payload["skipped_tests"])
+
+    def test_unencodable_stream_output_preserves_the_final_verdict(self) -> None:
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        runner = FakeRunner(stderrs={"unittest": "probe: \ufffd\nRan 1 test in 0.0s\n\nOK (skipped=1)\n"})
+        with mock.patch("subprocess.run", runner), mock.patch("subprocess.Popen", runner.popen), \
+                mock.patch("scripts.verify.default_base", return_value=None), \
+                contextlib.redirect_stdout(stream):
+            code = main(["--no-base"])
+        stream.flush()
+        captured = raw.getvalue().decode("cp1252")
+        self.assertEqual(0, code)
+        self.assertIn("probe: ?", captured)
+        self.assertIn("NOTE: 1 test(s) skipped on " + sys.platform, captured)
+        self.assertEqual("verification passed", captured.rstrip("\n").splitlines()[-1])
+        self.assertEqual(1, sum(1 for line in captured.splitlines() if line == "verification passed"))
 
     def test_multiple_failures_aggregate_into_one_line(self) -> None:
         runner = FakeRunner(codes={"unittest": 2, "excalidraw": 3})
