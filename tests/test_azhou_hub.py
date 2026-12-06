@@ -2286,6 +2286,53 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(["keep.txt"], sorted(item.name for item in unrelated.iterdir()))
             self.assertFalse((unrelated / "hub").exists() or (unrelated / "receipts").exists())
 
+    @unittest.skipIf(os.name == "nt", "symlink fixture requires POSIX privileges")
+    def test_windows_receipt_guard_refuses_a_non_empty_directory_swapped_in_before_it_is_held(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve()
+            unrelated = target / "unrelated"
+            unrelated.mkdir()
+            (unrelated / "keep.txt").write_text("keep\n", encoding="utf-8")
+            unrelated.chmod(0o755)
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            mkdir = Path.mkdir
+            adjusted: list[Path] = []
+
+            def create_then_swap(path, *args, **kwargs):
+                mkdir(path, *args, **kwargs)
+                if Path(path) == target / ".azhou":
+                    path.rename(target / ".azhou-moved")
+                    unrelated.rename(target / ".azhou")
+
+            class Guard:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_args):
+                    return None
+
+                def hold(self, item, *, directory, purpose="pin"):
+                    if Path(item).is_symlink():
+                        raise OSError(f"unsafe path component: {item}")
+
+                def private_mode(self, item):
+                    adjusted.append(Path(item))
+
+            published: list[Path] = []
+            fake = types.SimpleNamespace(PathGuard=Guard)
+            with mock.patch.dict(sys.modules, {"azhou_windows_path_guard": fake}), \
+                    mock.patch.object(Path, "mkdir", create_then_swap), \
+                    mock.patch.object(azhou_hub, "_receipt_path_problem", return_value=None), \
+                    mock.patch.object(azhou_hub, "_publish_receipt_through_path", side_effect=lambda leaf, *_args, **_kwargs: published.append(Path(leaf))):
+                with self.assertRaises(azhou_hub.ReceiptWriteError):
+                    azhou_hub._publish_receipt_behind_path_guard(receipt, receipt, target, b"record", None)
+            self.assertEqual([], published)
+            self.assertEqual([], adjusted)
+            swapped = target / ".azhou"
+            self.assertEqual(0o755, stat.S_IMODE(swapped.stat().st_mode))
+            self.assertEqual(["keep.txt"], sorted(item.name for item in swapped.iterdir()))
+            self.assertFalse((target / ".azhou-moved" / "hub").exists())
+
     @unittest.skipIf(os.name == "nt", "fakes the Windows API on POSIX hosts")
     def test_windows_path_guard_reads_ancestors_and_writes_only_mutated_components(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

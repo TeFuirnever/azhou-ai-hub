@@ -631,8 +631,18 @@ def _publish_receipt_behind_path_guard(
         cursor = target
         for part in leaf.parent.relative_to(target).parts:
             cursor /= part
-            cursor.mkdir(exist_ok=True, mode=0o700)
+            try:
+                cursor.mkdir(mode=0o700)
+                fresh = True
+            except FileExistsError:
+                fresh = False
             guard.hold(cursor, directory=True, purpose="mutate")
+            if fresh and any(cursor.iterdir()):
+                shown = _shell_words([str(cursor)])
+                raise ReceiptWriteError(
+                    f"a receipt directory component created by this command is not empty: {shown}",
+                    f"Stop concurrent changes and inspect {shown} manually; do not automatically delete or retry",
+                )
             guard.private_mode(cursor)
         problem = _receipt_path_problem(path, target)
         if problem:
