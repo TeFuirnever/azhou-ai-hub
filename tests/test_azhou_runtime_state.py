@@ -734,6 +734,78 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertFalse(target.exists() or target.is_symlink())
             self.assertTrue(source.is_dir())
 
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_cleanup_reports_foreign_entries_even_without_recorded_identities(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("source\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_open = os.open
+            planted: list[Path] = []
+
+            def plant_then_fail_source_open(path, flags, *args, **kwargs):
+                if Path(path) == source:
+                    stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+                    stranger = stage / "stranger.json"
+                    stranger.write_text("stranger\n", encoding="utf-8")
+                    planted.append(stranger)
+                    raise OSError(errno.EIO, "injected source failure")
+                return real_open(path, flags, *args, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state.os, "open", side_effect=plant_then_fail_source_open):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "entries this migration did not create",
+                ) as refused:
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertIn(str(planted[0].parent), str(refused.exception))
+            self.assertEqual("stranger\n", planted[0].read_text(encoding="utf-8"))
+            self.assertFalse(target.exists() or target.is_symlink())
+            self.assertTrue((source / "inventory.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_cleanup_reports_the_staging_path_when_the_withdrawal_review_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("source\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_publish = azhou_runtime_state._publish_exclusive_rename
+            real_tree = azhou_runtime_state._discard_created_tree
+
+            def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
+                if Path(target_path) == target:
+                    raise OSError(errno.EIO, "simulated publication failure")
+                real_publish(source_path, target_path, **kwargs)
+
+            def fail_review(*args, **kwargs):
+                raise OSError(errno.EIO, "injected listing failure")
+
+            with mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=fail_publish), \
+                    mock.patch.object(azhou_runtime_state, "_discard_created_tree", side_effect=fail_review):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.StateError,
+                    "injected listing failure",
+                ) as refused:
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertNotIsInstance(refused.exception, azhou_runtime_state.MigrationRace)
+            stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+            self.assertIn(str(stage), str(refused.exception))
+            self.assertTrue((stage / "inventory.json").is_file())
+            self.assertFalse(target.exists() or target.is_symlink())
+            self.assertTrue((source / "inventory.json").is_file())
+
     def test_apply_rejects_changed_plan_and_cleans_interrupted_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

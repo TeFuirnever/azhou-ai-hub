@@ -464,7 +464,9 @@ def _secure_tree_fd(fd: int, identities: dict[str, _CreatedIdentity], *, prefix:
     return seen
 
 
-def _discard_created_tree(root_fd: int, identities: dict[str, _CreatedIdentity], *, prefix: str = "") -> None:
+def _discard_created_tree(
+    root_fd: int, identities: dict[str, _CreatedIdentity], *, prefix: str = "", display: Path
+) -> None:
     """Delete a staging subtree through a held directory descriptor while every entry matches the identities this migration created."""
     for entry in sorted(os.listdir(root_fd)):
         relative = f"{prefix}{entry}"
@@ -475,7 +477,7 @@ def _discard_created_tree(root_fd: int, identities: dict[str, _CreatedIdentity],
             raise MigrationRace(f"migration staging entry vanished while the staging tree was being discarded: {relative}") from exc
         if recorded is None or (info.st_dev, info.st_ino) != (recorded.device, recorded.inode):
             raise MigrationRace(
-                f"migration staging tree holds entries this migration did not create; inspect the staging parent manually"
+                f"migration staging tree holds entries this migration did not create; inspect {display} manually"
             )
         if stat.S_ISDIR(info.st_mode):
             owned = recorded.descriptor is None
@@ -484,7 +486,7 @@ def _discard_created_tree(root_fd: int, identities: dict[str, _CreatedIdentity],
                 held = os.fstat(descriptor)
                 if (held.st_dev, held.st_ino) != (recorded.device, recorded.inode):
                     raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded: {relative}")
-                _discard_created_tree(descriptor, identities, prefix=f"{relative}/")
+                _discard_created_tree(descriptor, identities, prefix=f"{relative}/", display=display)
                 try:
                     current = os.stat(entry, dir_fd=root_fd, follow_symlinks=False)
                 except OSError as exc:
@@ -500,10 +502,10 @@ def _discard_created_tree(root_fd: int, identities: dict[str, _CreatedIdentity],
 
 
 def _discard_created_staging(
-    stage: Path, identities: dict[str, tuple[int, int]] | None, *, stage_identity: tuple[int, int] | None
+    stage: Path, identities: dict[str, _CreatedIdentity] | None, *, stage_identity: tuple[int, int] | None
 ) -> None:
     """Withdraw the staging tree only while every entry is provably one this migration created."""
-    if not DIR_FD_SUPPORTED or stage_identity is None or not identities:
+    if not DIR_FD_SUPPORTED or stage_identity is None:
         try:
             staged = os.lstat(stage)
         except OSError:
@@ -515,7 +517,10 @@ def _discard_created_staging(
         except OSError:
             pass
         return
-    parent_fd = os.open(stage.parent, _DIRECTORY_FLAGS)
+    try:
+        parent_fd = os.open(stage.parent, _DIRECTORY_FLAGS)
+    except OSError as exc:
+        raise StateError(f"migration staging tree could not be discarded: {exc}; inspect {stage} manually") from exc
     try:
         try:
             staged = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
@@ -523,44 +528,67 @@ def _discard_created_staging(
             return
         if (staged.st_dev, staged.st_ino) != stage_identity:
             return
-        descriptor = os.open(stage.name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+        try:
+            descriptor = os.open(stage.name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+        except OSError as exc:
+            raise StateError(f"migration staging tree could not be discarded: {exc}; inspect {stage} manually") from exc
         try:
             held = os.fstat(descriptor)
             if (held.st_dev, held.st_ino) != stage_identity:
                 return
-            _discard_created_tree(descriptor, identities)
+            try:
+                _discard_created_tree(descriptor, identities or {}, display=stage)
+            except OSError as exc:
+                raise StateError(f"migration staging tree could not be discarded: {exc}; inspect {stage} manually") from exc
+            try:
+                current = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+            except OSError as exc:
+                raise StateError(f"migration staging tree could not be re-verified: {exc}; inspect {stage} manually") from exc
+            if (current.st_dev, current.st_ino) != stage_identity:
+                raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded; inspect {stage.parent} manually")
+            try:
+                os.rmdir(stage.name, dir_fd=parent_fd)
+            except OSError as exc:
+                unclaimed: list[str] | None = None
+                if exc.errno == getattr(errno, "ENOTEMPTY", None):
+                    try:
+                        inspector = os.open(stage.name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+                    except OSError:
+                        inspector = None
+                    if inspector is not None:
+                        try:
+                            try:
+                                inspected = os.fstat(inspector)
+                            except OSError as stat_failure:
+                                raise StateError(
+                                    f"migration staging tree could not be inspected: {stat_failure}; inspect {stage} manually"
+                                ) from stat_failure
+                            if (inspected.st_dev, inspected.st_ino) != stage_identity:
+                                raise MigrationRace(
+                                    f"migration staging directory changed while the staging tree was being discarded; inspect {stage} manually"
+                                )
+                            try:
+                                unclaimed = []
+                                for leftover in sorted(os.listdir(inspector)):
+                                    info = os.stat(leftover, dir_fd=inspector, follow_symlinks=False)
+                                    recorded = identities.get(leftover) if identities else None
+                                    if recorded is None or (info.st_dev, info.st_ino) != (recorded.device, recorded.inode):
+                                        unclaimed.append(leftover)
+                            except OSError as inspection_failure:
+                                raise StateError(
+                                    f"migration staging tree could not be inspected: {inspection_failure}; inspect {stage} manually"
+                                ) from inspection_failure
+                        finally:
+                            os.close(inspector)
+                    if unclaimed:
+                        raise MigrationRace(
+                            f"migration staging tree holds entries this migration did not create; inspect {stage} manually"
+                        )
+                raise StateError(f"migration staging directory could not be withdrawn: {exc}; inspect {stage} manually")
         finally:
             os.close(descriptor)
-        try:
-            current = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            return
-        if (current.st_dev, current.st_ino) != stage_identity:
-            raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded; inspect {stage.parent} manually")
-        try:
-            os.rmdir(stage.name, dir_fd=parent_fd)
-        except OSError as exc:
-            unclaimed: list[str] | None = None
-            if exc.errno == getattr(errno, "ENOTEMPTY", None):
-                try:
-                    inspector = os.open(stage.name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
-                except OSError:
-                    inspector = None
-                if inspector is not None:
-                    try:
-                        unclaimed = []
-                        for leftover in sorted(os.listdir(inspector)):
-                            info = os.stat(leftover, dir_fd=inspector, follow_symlinks=False)
-                            recorded = identities.get(leftover) if identities else None
-                            if recorded is None or (info.st_dev, info.st_ino) != (recorded.device, recorded.inode):
-                                unclaimed.append(leftover)
-                    finally:
-                        os.close(inspector)
-                if unclaimed:
-                    raise MigrationRace(
-                        f"migration staging tree holds entries this migration did not create; inspect {stage} manually"
-                    )
-            raise StateError(f"migration staging directory could not be withdrawn: {exc}; inspect {stage} manually")
     finally:
         os.close(parent_fd)
 
