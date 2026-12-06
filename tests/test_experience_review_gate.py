@@ -50,9 +50,52 @@ class ExperienceReviewTest(unittest.TestCase):
             review.validate_pr('## Evidence\n- Experience review: pending human review', ['site/index.html'])
         with self.assertRaises(review.EvidenceError):
             review.validate_pr('## Evidence\n- Experience review:\n  - pending human review', ['site/index.html'])
-        for path in ('README.zh-CN.md', '.agents/skills/example/SKILL.md', 'scripts/verify.py', 'assets/icon.png'):
+        for path in ('README.zh-CN.md', '.agents/skills/example/SKILL.md', 'assets/icon.png'):
             with self.subTest(path=path), self.assertRaises(review.EvidenceError):
                 review.validate_pr('## Evidence\n- Experience review: N/A: only build metadata changed.', [path])
+
+    def test_internal_maintenance_scripts_are_exempt(self):
+        review.validate_pr('## Evidence\n- Experience review: Not applicable: internal policy scanners and gates only.', ['scripts/check_comments.py'])
+        review.validate_pr('## Evidence\n- Experience review: Not applicable: internal policy scanners and gates only.', ['scripts/verify.py'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review: Not applicable because no UI', ['scripts/azhou_hub.py'])
+
+    def test_unfinished_and_unverified_entries_are_rejected(self):
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review:\n  - [x] Install page: opened, message visible, exit 1\n  - [ ] Checkout page: opened', ['site/index.html'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review: Install page verified.\n  - Checkout page pending real-host check', ['site/index.html'])
+        unverified = ('## Evidence\n- Experience review:\n'
+                      '  - Simulated host fixtures exercised the sidebar states.\n'
+                      '  - Real-host invocation of the new entry remains unverified in this PR and requires separate verification.')
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr(unverified, ['skills/example/SKILL.md'])
+        review.validate_pr('## Evidence\n- Experience review:\n  - [x] Install page: opened, message visible, exit 1\n  - [x] Checkout page: opened and confirmed', ['site/index.html'])
+
+    def test_crlf_body_matches_lf(self):
+        lf = '## Evidence\n- Experience review: Opened install CLI; error message and exit 1 verified.\n- Benchmark: ok'
+        self.assertEqual(review.validate_pr(lf, ['scripts/azhou_hub.py']),
+                         review.validate_pr(lf.replace('\n', '\r\n'), ['scripts/azhou_hub.py']))
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\r\n- Benchmark: passed\r\n', ['site/index.html'])
+
+    def test_release_replay_skips_prs_with_unverified_scenarios(self):
+        body = ('## Evidence\n- Experience review:\n'
+                '  - Simulated host fixtures exercised the sidebar states.\n'
+                '  - Real-host invocation of the new entry remains unverified in this PR and requires separate verification.')
+        def api(path):
+            if path.endswith('/releases/latest'): return [{'tag_name': 'v1.2.3'}]
+            if '/commits/' in path: return [[{'number': 12, 'merged_at': 'now', 'merge_commit_sha': HEAD}]]
+            if path.endswith('/pulls/12'): return [{'merged_at': 'now', 'merge_commit_sha': HEAD, 'changed_files': 1, 'body': body}]
+            if '/pulls/12/files' in path: return [[{'filename': 'site/index.html'}]]
+            raise AssertionError(path)
+        def command(*args):
+            if args[1] == 'merge-base': return ''
+            if args[1] == 'rev-list': return HEAD + '\n'
+            raise AssertionError(args)
+        with mock.patch.object(review, 'api', side_effect=api), mock.patch.object(review, 'command', side_effect=command):
+            with self.assertRaises(review.EvidenceError):
+                review.release_references(REPO)
 
     def test_review_accepts_real_result_or_explained_non_visible_exception(self):
         review.validate_pr('## Evidence\n- Experience review: Opened install CLI; error message and exit 1 verified.', ['scripts/azhou_hub.py'])
@@ -69,8 +112,12 @@ class ExperienceReviewTest(unittest.TestCase):
         with mock.patch.object(review, 'api', return_value=[{'merged_at': None}]):
             with self.assertRaises(review.EvidenceError):
                 review.public_reference('#698', REPO)
-        with mock.patch.object(review, 'command', side_effect=['blob\n', HEAD + '\n']):
+        record = 'Review record\n\n- Experience review: Opened the install flow and confirmed the observed result.\n'
+        with mock.patch.object(review, 'command', side_effect=['blob\n', record, HEAD + '\n']):
             self.assertEqual(f'https://github.com/owner/hub/blob/{HEAD}/docs/review.md', review.public_reference('docs/review.md', REPO))
+        with mock.patch.object(review, 'command', side_effect=['blob\n', '0.4.1\n']):
+            with self.assertRaises(review.EvidenceError):
+                review.public_reference('VERSION', REPO)
         for value in ('../secret', '/Users/private/file', 'TBD', 'https://evil.test/pull/3', '#1\n#2', 'docs/token?secret=abc'):
             with self.subTest(value=value), self.assertRaises(review.EvidenceError):
                 review.public_reference(value, REPO)

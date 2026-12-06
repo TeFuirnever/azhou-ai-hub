@@ -13,11 +13,16 @@ import sys
 
 FIELD = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]*)?(?:\[experience review\]\([^\n)]*\)|experience review)[^\n:]*:[ \t]*([^\n]*)")
 PLACEHOLDER = re.compile(r"(?i)^(?:none|n/?a|not applicable|tbd|todo|pending|placeholder|待补充|无)[\s.:-]*$")
-PENDING = re.compile(r"(?i)^(?:tbd\b|todo\b|pending\b|placeholder\b|待补充|待复核)")
+PENDING = re.compile(r"(?i)\b(?:tbd|todo|pending|placeholder)\b|待补充|待复核")
+UNCHECKED = re.compile(r"\[[ \t]\]")
+UNVERIFIED = re.compile(r"(?i)\bnot[ \t]+(?:yet[ \t]+)?verified\b|\bunverified\b|尚未验证|还未验证|未验证|待验证")
 SECRET = re.compile(r"(?i)(?:gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|sk-(?:proj-)?[a-z0-9_-]{20,})")
 PR_REF = re.compile(r"^#([1-9][0-9]*)$")
 PUBLIC_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
+VISIBLE_PREFIXES = ('site/', 'skills/', '.agents/skills/', 'packages/', 'docs/', 'assets/')
+VISIBLE_FILES = {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CONTRIBUTING.md'}
+PUBLIC_CLI_ENTRYPOINTS = {'scripts/azhou_hub.py'}
 
 
 class EvidenceError(Exception):
@@ -59,8 +64,38 @@ def repository() -> str:
     return value
 
 
+def entry_text(fragment: str) -> str:
+    lines = fragment.splitlines()
+    match = FIELD.match(lines[0]) if lines else None
+    if not match:
+        raise EvidenceError('add an Experience review record under Evidence')
+    collected = [match.group(1).strip()] if match.group(1).strip() else []
+    for item in lines[1:]:
+        if re.match(r'^(?:##|[-*]\s+[^\s])', item):
+            break
+        if item.strip():
+            collected.append(item.strip())
+    line = re.sub(r'\s+', ' ', ' '.join(collected)).strip()
+    entries = [re.sub(r'^(?:[-*]\s*)+', '', entry) for entry in re.split(r'\s+[-*]\s+', line)]
+    if len(line) < 12:
+        raise EvidenceError('Experience review must describe entry points, scenarios, and observed results, or explain why it is not applicable')
+    for entry in entries:
+        if PLACEHOLDER.fullmatch(entry) or PENDING.search(entry):
+            raise EvidenceError('Experience review must describe entry points, scenarios, and observed results, or explain why it is not applicable')
+        if UNCHECKED.search(entry):
+            raise EvidenceError('complete every Experience review task; an unticked task cannot close the gate')
+        if UNVERIFIED.search(entry):
+            raise EvidenceError('Experience review must record observed results; scenarios marked as unverified cannot close the gate')
+    return line
+
+
+def normalize(body: str) -> str:
+    body = body.replace('\r\n', '\n').replace('\r', '\n')
+    return re.sub(r'<!--.*?-->', '', body, flags=re.S)
+
+
 def review_text(body: str) -> str:
-    body = re.sub(r'<!--.*?-->', '', body, flags=re.S)
+    body = normalize(body)
     section = re.search(r'(?im)^##[ \t]+Evidence[ \t]*$', body)
     if not section:
         raise EvidenceError('add an Evidence section to the PR')
@@ -71,26 +106,22 @@ def review_text(body: str) -> str:
     match = FIELD.search(body)
     if not match:
         raise EvidenceError('add an Experience review record under Evidence')
-    line = match.group(1).strip()
-    if not line:
-        continuation = body[match.end():].splitlines()
-        collected = []
-        for item in continuation:
-            if re.match(r'^(?:##|[-*]\s+[^\s])', item):
-                break
-            if item.strip():
-                collected.append(item.strip())
-        line = ' '.join(collected)
-    line = re.sub(r'\s+', ' ', line).strip()
-    entries = [re.sub(r'^(?:[-*]\s*)+', '', entry) for entry in re.split(r'\s+[-*]\s+', line)]
-    if len(line) < 12 or any(PLACEHOLDER.fullmatch(entry) or PENDING.match(entry) for entry in entries):
-        raise EvidenceError('Experience review must describe entry points, scenarios, and observed results, or explain why it is not applicable')
-    return line
+    return entry_text(body[match.start():])
+
+
+def record_text(content: str) -> str:
+    content = normalize(content)
+    match = FIELD.search(content)
+    if not match:
+        raise EvidenceError('the referenced record must contain an Experience review entry with entry points, scenarios, and observed results')
+    return entry_text(content[match.start():])
 
 
 def visible(paths: list[str]) -> bool:
-    prefixes = ('site/', 'skills/', '.agents/skills/', 'packages/', 'docs/', 'scripts/', 'assets/')
-    return any(path.startswith(prefixes) or path in {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CONTRIBUTING.md'} for path in paths)
+    return any(
+        path.startswith(VISIBLE_PREFIXES) or path in VISIBLE_FILES or path in PUBLIC_CLI_ENTRYPOINTS
+        for path in paths
+    )
 
 
 def validate_pr(body: str, paths: list[str]) -> str:
@@ -122,6 +153,7 @@ def public_reference(value: str, repo: str) -> str:
         raise EvidenceError('reference must be a merged PR or a tracked relative path')
     if command('git', 'cat-file', '-t', f'HEAD:{value}').strip() != 'blob':
         raise EvidenceError('reference must name a tracked file')
+    record_text(command('git', 'show', f'HEAD:{value}'))
     return f'https://github.com/{repo}/blob/{command("git", "rev-parse", "HEAD").strip()}/{value}'
 
 
