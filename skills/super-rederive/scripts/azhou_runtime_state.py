@@ -320,7 +320,10 @@ def _inventory_fd(fd: int, *, omit_receipt: bool = False, prefix: str = "") -> l
     return rows
 
 
-def _copy_tree_fd_relative(source_fd: int, destination_fd: int, *, omit_receipt: bool = False, prefix: str = "") -> None:
+def _copy_tree_fd_relative(
+    source_fd: int, destination_fd: int, *, omit_receipt: bool = False, prefix: str = ""
+) -> dict[str, tuple[int, int]]:
+    identities: dict[str, tuple[int, int]] = {}
     for name in sorted(os.listdir(source_fd)):
         relative = f"{prefix}{name}"
         if omit_receipt and relative == MIGRATION_RECEIPT:
@@ -329,47 +332,85 @@ def _copy_tree_fd_relative(source_fd: int, destination_fd: int, *, omit_receipt:
         if stat.S_ISLNK(info.st_mode):
             raise StateError(f"migration content cannot be a symlink: {relative}")
         if stat.S_ISDIR(info.st_mode):
-            os.mkdir(name, 0o700, dir_fd=destination_fd)
-            source_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=source_fd)
             try:
+                os.mkdir(name, 0o700, dir_fd=destination_fd)
                 destination_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=destination_fd)
+            except OSError as exc:
+                raise MigrationRace(
+                    f"migration staging subdirectory was replaced before it was copied into: {relative}"
+                ) from exc
+            try:
+                created = os.fstat(destination_child)
+                if os.listdir(destination_child):
+                    raise MigrationRace(
+                        f"migration staging subdirectory was replaced before it was copied into: {relative}"
+                    )
+                os.fchmod(destination_child, 0o700)
+                source_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=source_fd)
                 try:
-                    _copy_tree_fd_relative(source_child, destination_child, prefix=f"{relative}/")
+                    identities.update(_copy_tree_fd_relative(source_child, destination_child, prefix=f"{relative}/"))
                 finally:
-                    os.close(destination_child)
+                    os.close(source_child)
             finally:
-                os.close(source_child)
+                os.close(destination_child)
+            published = os.stat(name, dir_fd=destination_fd, follow_symlinks=False)
+            if (published.st_dev, published.st_ino) != (created.st_dev, created.st_ino):
+                raise MigrationRace(f"migration staging subdirectory was replaced while it was copied into: {relative}")
+            identities[relative] = (created.st_dev, created.st_ino)
             continue
         if not stat.S_ISREG(info.st_mode):
             raise StateError(f"migration content must be a regular file: {relative}")
         content = _read_regular_file(source_fd, name)
-        descriptor = os.open(name, _FILE_WRITE_FLAGS, 0o600, dir_fd=destination_fd)
+        try:
+            descriptor = os.open(name, _FILE_WRITE_FLAGS, 0o600, dir_fd=destination_fd)
+        except OSError as exc:
+            raise MigrationRace(f"migration staging entry appeared before it was copied into: {relative}") from exc
         try:
             offset = 0
             while offset < len(content):
                 offset += os.write(descriptor, content[offset:])
+            os.fchmod(descriptor, 0o600)
+            created = os.fstat(descriptor)
         finally:
             os.close(descriptor)
+        identities[relative] = (created.st_dev, created.st_ino)
+    return identities
 
 
-def _secure_tree_fd(fd: int) -> None:
+def _secure_tree_fd(fd: int, identities: dict[str, tuple[int, int]], *, prefix: str = "") -> set[str]:
+    seen: set[str] = set()
     for name in sorted(os.listdir(fd)):
+        relative = f"{prefix}{name}"
         info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISLNK(info.st_mode):
+            raise StateError(f"migration content cannot be a symlink: {relative}")
         if stat.S_ISDIR(info.st_mode):
-            child = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
+            descriptor = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
             try:
-                _secure_tree_fd(child)
+                current = os.fstat(descriptor)
+                if identities.get(relative) != (current.st_dev, current.st_ino):
+                    raise MigrationRace(f"migration staging entry is not the one this migration created: {relative}")
+                if stat.S_IMODE(current.st_mode) != 0o700:
+                    raise StateError(f"migration staging entry has unexpected permissions: {relative}")
+                seen.update(_secure_tree_fd(descriptor, identities, prefix=f"{relative}/"))
             finally:
-                os.close(child)
+                os.close(descriptor)
         elif stat.S_ISREG(info.st_mode):
             descriptor = os.open(name, _FILE_READ_FLAGS, dir_fd=fd)
             try:
-                os.fchmod(descriptor, 0o600)
+                current = os.fstat(descriptor)
+                if identities.get(relative) != (current.st_dev, current.st_ino):
+                    raise MigrationRace(f"migration staging entry is not the one this migration created: {relative}")
+                if stat.S_IMODE(current.st_mode) != 0o600:
+                    raise StateError(f"migration staging entry has unexpected permissions: {relative}")
             finally:
                 os.close(descriptor)
         else:
-            raise StateError(f"migration content must be a regular file: {name}")
-    os.fchmod(fd, 0o700)
+            raise StateError(f"migration content must be a regular file: {relative}")
+        seen.add(relative)
+    if prefix == "" and seen != set(identities):
+        raise MigrationRace("migration staging entries changed while the tree was being secured")
+    return seen
 
 
 def _normalized_sources(values: Iterable[str | Path]) -> tuple[str, ...]:
@@ -562,12 +603,12 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
             try:
                 if _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
                     raise StateError("runtime-state migration source changed while copying; run dry-run again")
-                _copy_tree_fd_relative(source_fd, stage_fd, omit_receipt=True)
+                identities = _copy_tree_fd_relative(source_fd, stage_fd, omit_receipt=True)
                 if _inventory_fd(stage_fd) != current["contents"] or _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
                     raise StateError("runtime-state migration source changed while copying; run dry-run again")
+                _secure_tree_fd(stage_fd, identities)
             finally:
                 os.close(source_fd)
-            _secure_tree_fd(stage_fd)
         else:
             shutil.copytree(source, stage, dirs_exist_ok=True, symlinks=False, ignore=shutil.ignore_patterns(MIGRATION_RECEIPT))
             if _inventory(stage) != current["contents"] or _inventory(source, omit_receipt=True) != current["contents"]:

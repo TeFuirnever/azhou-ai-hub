@@ -332,6 +332,106 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertEqual(1, len(replaced))
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_secures_and_publishes_a_nested_source_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".repo-pedant"
+            (source / "nested" / "deeper").mkdir(parents=True)
+            (source / "nested" / "deeper" / "payload.json").write_text("payload\n", encoding="utf-8")
+            (source / "top.json").write_text("top\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            applied = azhou_runtime_state.apply_directory_migration(plan)
+            self.assertEqual("migrated", applied["status"])
+            target = Path(plan["target"])
+            self.assertEqual("payload\n", (target / "nested" / "deeper" / "payload.json").read_text(encoding="utf-8"))
+            self.assertEqual("top\n", (target / "top.json").read_text(encoding="utf-8"))
+            if os.name != "nt":
+                self.assertEqual(0o600, stat.S_IMODE((target / "nested" / "deeper" / "payload.json").stat().st_mode))
+                self.assertEqual(0o700, stat.S_IMODE((target / "nested" / "deeper").stat().st_mode))
+            self.assertEqual("verified", azhou_runtime_state.verify_directory_migration(applied)["status"])
+            self.assertTrue((source / "nested" / "deeper" / "payload.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_refuses_a_populated_directory_swapped_into_a_new_staging_subdirectory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            (source / "nested").mkdir(parents=True)
+            (source / "nested" / "payload.json").write_text("payload\n", encoding="utf-8")
+            planted = root / "planted"
+            planted.mkdir(mode=0o755)
+            planted.chmod(0o755)
+            (planted / "keep.txt").write_text("keep\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            mkdir = os.mkdir
+            swapped: list[Path] = []
+
+            def create_then_swap(path, mode=0o777, *, dir_fd=None):
+                mkdir(path, mode, dir_fd=dir_fd)
+                stage = (
+                    next((root / ".azhou").glob(".repo-pedant-migration-*"), None)
+                    if dir_fd is not None and not str(path).startswith(".")
+                    else None
+                )
+                if stage is not None and not swapped:
+                    swapped.append(stage / path)
+                    (stage / path).rename(root / "created-nested")
+                    planted.rename(stage / path)
+
+            with mock.patch.object(azhou_runtime_state.os, "mkdir", side_effect=create_then_swap):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "replaced before it was copied into",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertEqual(0o755, stat.S_IMODE(swapped[0].stat().st_mode))
+            self.assertEqual(["keep.txt"], sorted(path.name for path in swapped[0].iterdir()))
+            self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+            self.assertTrue((source / "nested" / "payload.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_refuses_a_hard_link_swapped_in_after_content_verification(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            (source / "nested").mkdir(parents=True)
+            (source / "nested" / "payload.json").write_text("payload\n", encoding="utf-8")
+            victim = root / "victim.json"
+            victim.write_text("victim\n", encoding="utf-8")
+            victim.chmod(0o644)
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            inventory = azhou_runtime_state._inventory_fd
+            swapped: list[int] = []
+
+            def swap_after_stage_verification(entry, **kwargs):
+                rows = inventory(entry, **kwargs)
+                if not kwargs.get("omit_receipt") and not kwargs.get("prefix") and not swapped:
+                    swapped.append(entry)
+                    stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+                    created = stage / "nested" / "payload.json"
+                    created.unlink()
+                    os.link(victim, created)
+                return rows
+
+            with mock.patch.object(azhou_runtime_state, "_inventory_fd", side_effect=swap_after_stage_verification):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "not the one this migration created",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertEqual(0o644, stat.S_IMODE(victim.stat().st_mode))
+            self.assertEqual("victim\n", victim.read_text(encoding="utf-8"))
+            self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_private_directory_refuses_a_component_swapped_for_a_symlink_during_creation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
