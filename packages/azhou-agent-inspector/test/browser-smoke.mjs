@@ -157,11 +157,15 @@ const codexPage = `<!doctype html><body>${harness}<script>
     await until(() => !panel("#round").hidden && text("#round").includes("上一已完成轮"),
       "Codex lost the previous-turn label after interruption");
 
-    await until(() => panel("#feedback").hasAttribute("data-retiring"), "Codex feedback did not enter retiring fade state", 200);
-    if (text("#feedback") !== "已刷新。") throw new Error("Codex feedback cleared its text before fading out");
-    panel("#refresh").click();
-    if (panel("#feedback").hasAttribute("data-retiring")) throw new Error("A new refresh did not interrupt feedback retirement");
-    await until(() => text("#feedback") === "已刷新。", "Interrupted feedback retirement did not show the new confirmation");
+    if (frame.contentWindow.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      await until(() => text("#feedback") === "", "Codex feedback did not clear with reduced motion", 200);
+    } else {
+      await until(() => panel("#feedback").hasAttribute("data-retiring"), "Codex feedback did not enter retiring fade state", 200);
+      if (text("#feedback") !== "已刷新。") throw new Error("Codex feedback cleared its text before fading out");
+      panel("#refresh").click();
+      if (panel("#feedback").hasAttribute("data-retiring")) throw new Error("A new refresh did not interrupt feedback retirement");
+      await until(() => text("#feedback") === "已刷新。", "Interrupted feedback retirement did not show the new confirmation");
+    }
 
     if (frame.contentDocument.activeElement !== panel("#refresh")) throw new Error("Codex refresh stole focus");
 
