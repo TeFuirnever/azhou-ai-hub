@@ -28,6 +28,11 @@ DIR_FD_SUPPORTED = (
 _DIRECTORY_FLAGS = (
     os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 )
+_FILE_READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+_FILE_WRITE_FLAGS = (
+    os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
+)
 
 
 class StateError(RuntimeError):
@@ -278,6 +283,95 @@ def _inventory(directory: Path, *, omit_receipt: bool = False) -> list[dict[str,
     return rows
 
 
+def _read_regular_file(parent_fd: int, name: str) -> bytes:
+    descriptor = os.open(name, _FILE_READ_FLAGS, dir_fd=parent_fd)
+    chunks: list[bytes] = []
+    try:
+        while True:
+            chunk = os.read(descriptor, 1 << 16)
+            if not chunk:
+                return b"".join(chunks)
+            chunks.append(chunk)
+    finally:
+        os.close(descriptor)
+
+
+def _inventory_fd(fd: int, *, omit_receipt: bool = False, prefix: str = "") -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for name in sorted(os.listdir(fd)):
+        relative = f"{prefix}{name}"
+        if omit_receipt and relative == MIGRATION_RECEIPT:
+            continue
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISLNK(info.st_mode):
+            raise StateError(f"migration content cannot be a symlink: {relative}")
+        if stat.S_ISDIR(info.st_mode):
+            nested = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
+            try:
+                rows.extend(_inventory_fd(nested, omit_receipt=omit_receipt, prefix=f"{relative}/"))
+            finally:
+                os.close(nested)
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise StateError(f"migration content must be a regular file: {relative}")
+        content = _read_regular_file(fd, name)
+        rows.append({"path": relative, "sha256": _digest_bytes(content), "size": len(content)})
+    rows.sort(key=lambda row: row["path"])
+    return rows
+
+
+def _copy_tree_fd_relative(source_fd: int, destination_fd: int, *, omit_receipt: bool = False, prefix: str = "") -> None:
+    for name in sorted(os.listdir(source_fd)):
+        relative = f"{prefix}{name}"
+        if omit_receipt and relative == MIGRATION_RECEIPT:
+            continue
+        info = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
+        if stat.S_ISLNK(info.st_mode):
+            raise StateError(f"migration content cannot be a symlink: {relative}")
+        if stat.S_ISDIR(info.st_mode):
+            os.mkdir(name, 0o700, dir_fd=destination_fd)
+            source_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=source_fd)
+            try:
+                destination_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=destination_fd)
+                try:
+                    _copy_tree_fd_relative(source_child, destination_child, prefix=f"{relative}/")
+                finally:
+                    os.close(destination_child)
+            finally:
+                os.close(source_child)
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise StateError(f"migration content must be a regular file: {relative}")
+        content = _read_regular_file(source_fd, name)
+        descriptor = os.open(name, _FILE_WRITE_FLAGS, 0o600, dir_fd=destination_fd)
+        try:
+            offset = 0
+            while offset < len(content):
+                offset += os.write(descriptor, content[offset:])
+        finally:
+            os.close(descriptor)
+
+
+def _secure_tree_fd(fd: int) -> None:
+    for name in sorted(os.listdir(fd)):
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISDIR(info.st_mode):
+            child = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
+            try:
+                _secure_tree_fd(child)
+            finally:
+                os.close(child)
+        elif stat.S_ISREG(info.st_mode):
+            descriptor = os.open(name, _FILE_READ_FLAGS, dir_fd=fd)
+            try:
+                os.fchmod(descriptor, 0o600)
+            finally:
+                os.close(descriptor)
+        else:
+            raise StateError(f"migration content must be a regular file: {name}")
+    os.fchmod(fd, 0o700)
+
+
 def _normalized_sources(values: Iterable[str | Path]) -> tuple[str, ...]:
     normalized: list[str] = []
     for value in values:
@@ -360,9 +454,12 @@ def plan_directory_migration(
     return {**plan_binding, "planId": plan_id, "status": status, "applied": False}
 
 
-def _write_receipt(path: Path, payload: dict[str, Any]) -> None:
+def _write_receipt(path: Path, payload: dict[str, Any], *, directory_fd: int | None = None) -> None:
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    directory_fd = os.open(path.parent, _DIRECTORY_FLAGS) if DIR_FD_SUPPORTED else None
+    owned_fd = False
+    if directory_fd is None and DIR_FD_SUPPORTED:
+        directory_fd = os.open(path.parent, _DIRECTORY_FLAGS)
+        owned_fd = True
     stage_name = temporary.name if directory_fd is not None else str(temporary)
     final_name = path.name if directory_fd is not None else str(path)
     identity = None
@@ -411,7 +508,7 @@ def _write_receipt(path: Path, payload: dict[str, Any]) -> None:
         except FileNotFoundError:
             pass
         finally:
-            if directory_fd is not None:
+            if owned_fd and directory_fd is not None:
                 os.close(directory_fd)
 
 
@@ -451,17 +548,33 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
         if DIR_FD_SUPPORTED:
             stage_fd = os.open(stage, _DIRECTORY_FLAGS)
         snapshot = os.fstat(stage_fd) if stage_fd is not None else os.lstat(stage)
-        if os.listdir(stage) or not stat.S_ISDIR(snapshot.st_mode):
+        staged_names = os.listdir(stage_fd) if stage_fd is not None else os.listdir(stage)
+        if staged_names or not stat.S_ISDIR(snapshot.st_mode):
             raise StateError(f"migration staging directory was replaced before it was staged: {stage}")
         if os.name != "nt" and stat.S_IMODE(snapshot.st_mode) != 0o700:
             raise StateError(f"migration staging directory was replaced before it was staged: {stage}")
         stage_identity = (snapshot.st_dev, snapshot.st_ino)
-        shutil.copytree(source, stage, dirs_exist_ok=True, symlinks=False, ignore=shutil.ignore_patterns(MIGRATION_RECEIPT))
-        if _inventory(stage) != current["contents"] or _inventory(source, omit_receipt=True) != current["contents"]:
-            raise StateError("runtime-state migration source changed while copying; run dry-run again")
-        for path in stage.rglob("*"):
-            path.chmod(0o700 if path.is_dir() else 0o600)
-        stage.chmod(0o700)
+        if stage_fd is not None:
+            try:
+                source_fd = os.open(source, _DIRECTORY_FLAGS)
+            except OSError as exc:
+                raise StateError(f"migration source must be a non-symlink directory: {source}") from exc
+            try:
+                if _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
+                    raise StateError("runtime-state migration source changed while copying; run dry-run again")
+                _copy_tree_fd_relative(source_fd, stage_fd, omit_receipt=True)
+                if _inventory_fd(stage_fd) != current["contents"] or _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
+                    raise StateError("runtime-state migration source changed while copying; run dry-run again")
+            finally:
+                os.close(source_fd)
+            _secure_tree_fd(stage_fd)
+        else:
+            shutil.copytree(source, stage, dirs_exist_ok=True, symlinks=False, ignore=shutil.ignore_patterns(MIGRATION_RECEIPT))
+            if _inventory(stage) != current["contents"] or _inventory(source, omit_receipt=True) != current["contents"]:
+                raise StateError("runtime-state migration source changed while copying; run dry-run again")
+            for path in stage.rglob("*"):
+                path.chmod(0o700 if path.is_dir() else 0o600)
+            stage.chmod(0o700)
         receipt = {
             key: current[key]
             for key in (
@@ -479,7 +592,10 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
             )
         }
         receipt.update({"status": "migrated", "applied": True})
-        _write_receipt(stage / MIGRATION_RECEIPT, receipt)
+        if stage_fd is not None:
+            _write_receipt(stage / MIGRATION_RECEIPT, receipt, directory_fd=stage_fd)
+        else:
+            _write_receipt(stage / MIGRATION_RECEIPT, receipt)
         staged = os.lstat(stage)
         if (staged.st_dev, staged.st_ino) != stage_identity:
             raise MigrationRace(f"migration staging directory changed before publication; inspect {target.parent} manually")

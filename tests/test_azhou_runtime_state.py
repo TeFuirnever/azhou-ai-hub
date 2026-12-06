@@ -257,6 +257,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertFalse((root / ".azhou" / "super-repo-pedant").exists())
             self.assertEqual([], list((root / ".azhou").glob(".super-repo-pedant-migration-*")))
 
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_apply_rejects_source_change_during_copy_before_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -270,14 +271,13 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                 source=".repo-pedant",
                 allowed_sources=(".repo-pedant",),
             )
-            real_copytree = azhou_runtime_state.shutil.copytree
+            real_copy = azhou_runtime_state._copy_tree_fd_relative
 
-            def mutate_after_copy(source_path: Path, target_path: Path, **kwargs: object) -> Path:
-                result = real_copytree(source_path, target_path, **kwargs)
+            def mutate_after_copy(source_fd: int, destination_fd: int, **kwargs: object) -> None:
+                real_copy(source_fd, destination_fd, **kwargs)
                 payload.write_text("two\n", encoding="utf-8")
-                return result
 
-            with mock.patch.object(azhou_runtime_state.shutil, "copytree", side_effect=mutate_after_copy):
+            with mock.patch.object(azhou_runtime_state, "_copy_tree_fd_relative", side_effect=mutate_after_copy):
                 with self.assertRaisesRegex(
                     azhou_runtime_state.StateError,
                     "source changed while copying",
@@ -286,6 +286,50 @@ class AzhouRuntimeStateTest(unittest.TestCase):
 
             self.assertFalse((root / ".azhou" / "super-repo-pedant").exists())
             self.assertEqual([], list((root / ".azhou").glob(".super-repo-pedant-migration-*")))
+
+    @unittest.skipIf(os.name == "nt", "symlink fixture requires POSIX permissions")
+    def test_migration_does_not_write_through_a_replaced_staging_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("one\n", encoding="utf-8")
+            unrelated = root / "unrelated"
+            unrelated.mkdir(mode=0o755)
+            victim = unrelated / "inventory.json"
+            victim.write_text("victim\n", encoding="utf-8")
+            victim.chmod(0o644)
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_listdir = os.listdir
+            replaced: list[object] = []
+
+            def listdir_and_replace(entry):
+                names = real_listdir(entry)
+                hit = (
+                    not replaced and not names
+                    and (isinstance(entry, int) or ".repo-pedant-migration-" in str(entry))
+                )
+                stage = next((root / ".azhou").glob(".repo-pedant-migration-*"), None) if hit else None
+                if stage is not None:
+                    replaced.append(entry)
+                    stage.rename(root / "moved-stage")
+                    stage.symlink_to(unrelated, target_is_directory=True)
+                return names
+
+            with mock.patch.object(azhou_runtime_state.os, "listdir", side_effect=listdir_and_replace):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.StateError,
+                    "changed before publication",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+            self.assertEqual("victim\n", victim.read_text(encoding="utf-8"))
+            self.assertEqual(0o644, stat.S_IMODE(victim.stat().st_mode))
+            self.assertEqual(["inventory.json"], sorted(path.name for path in unrelated.iterdir()))
+            self.assertFalse(target.exists() or target.is_symlink())
+            self.assertEqual(1, len(replaced))
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_private_directory_refuses_a_component_swapped_for_a_symlink_during_creation(self) -> None:

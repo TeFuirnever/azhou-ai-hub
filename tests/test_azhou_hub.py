@@ -3996,9 +3996,9 @@ class AzhouHubCliTest(unittest.TestCase):
 
             self.assertEqual(
                 [
-                    (target, True), (receipt.parent, True),
-                    (target, True), (receipt.parent, True),
-                    (fresh, True), (new_receipt.parent, True),
+                    (target, True), (target / ".azhou", True), (target / ".azhou" / "hub", True), (receipt.parent, True),
+                    (target, True), (target / ".azhou", True), (target / ".azhou" / "hub", True), (receipt.parent, True),
+                    (fresh, True), (fresh / ".azhou", True), (fresh / ".azhou" / "hub", True), (new_receipt.parent, True),
                 ],
                 held,
             )
