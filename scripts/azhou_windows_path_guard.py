@@ -88,6 +88,11 @@ class PathGuard:
         if purpose == "mutate":
             access |= 0x100
         handle = self._open(str(path), access, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+        if handle == ctypes.c_void_p(-1).value and purpose == "pin" and directory:
+            denied = ctypes.get_last_error()
+            if denied == 5:
+                access = 0x20 | 0x80
+                handle = self._open(str(path), access, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
         if handle == ctypes.c_void_p(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
         self._handles.append(handle)

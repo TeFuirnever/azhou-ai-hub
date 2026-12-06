@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import ctypes
+from ctypes import wintypes
 import errno
 import hashlib
 import hmac
@@ -2489,6 +2490,67 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual([0x10], cleared)
             self.assertEqual(len(pinned.parents) + 1, closed[0])
 
+    @unittest.skipIf(os.name == "nt", "fakes the Windows API on POSIX hosts")
+    def test_windows_path_guard_falls_back_to_traverse_access_for_components_that_deny_listing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            sealed = root / "sealed"
+            sealed.mkdir()
+            pinned = sealed / "receipts"
+            pinned.mkdir()
+            document = sealed / "receipt.json"
+            document.write_text("record\n", encoding="utf-8")
+            opened: list[tuple[str, int]] = []
+            share_modes: list[int] = []
+            handles = iter(range(1, 1000))
+            invalid = ctypes.c_void_p(-1).value
+
+            def create_file(path, access, share, *_args):
+                path = str(path)
+                opened.append((path, access))
+                share_modes.append(share)
+                if access & 0x1 and path.startswith(str(sealed) + os.sep):
+                    ctypes.set_last_error(5)
+                    return invalid
+                return next(handles)
+
+            def get_information(handle, pointer):
+                info = ctypes.cast(pointer, ctypes.POINTER(azhou_windows_path_guard._FileInformation)).contents
+                info.attributes = 0x10
+                return 1
+
+            kernel = types.SimpleNamespace(
+                CreateFileW=create_file,
+                GetFileInformationByHandle=get_information,
+                SetFileInformationByHandle=lambda *_args: 1,
+                CloseHandle=lambda _handle: 1,
+            )
+            with self._fake_windows_api(kernel, []):
+                guard = azhou_windows_path_guard.PathGuard()
+                guard.hold(pinned, directory=True, purpose="pin")
+                self.assertEqual(
+                    [(str(sealed), 0x1 | 0x80)],
+                    [entry for entry in opened if entry[0] == str(sealed)],
+                )
+                self.assertEqual(
+                    [(str(pinned), 0x1 | 0x80), (str(pinned), 0x20 | 0x80)],
+                    [entry for entry in opened if entry[0] == str(pinned)],
+                )
+                self.assertEqual([], [share for share in share_modes if share & 0x4])
+                guard.__exit__()
+
+                opened.clear()
+                share_modes.clear()
+                fallback = azhou_windows_path_guard.PathGuard()
+                with self.assertRaises(OSError):
+                    fallback.hold(document, directory=False, purpose="pin")
+                self.assertEqual(
+                    [(str(document), 0x1 | 0x80)],
+                    [entry for entry in opened if entry[0] == str(document)],
+                )
+                self.assertEqual([], [share for share in share_modes if share & 0x4])
+                fallback.__exit__()
+
     @unittest.skipUnless(os.name == "nt", "Windows sharing semantics required")
     def test_windows_publication_blocks_cross_process_directory_and_receipt_renames(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2529,6 +2591,48 @@ class AzhouHubCliTest(unittest.TestCase):
             moved = records.with_name("uninstalled-moved")
             records.rename(moved)
             moved.rename(records)
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing semantics required")
+    def test_windows_traverse_only_pin_still_blocks_cross_process_rename_and_delete_opens(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            pinned = Path(directory).resolve() / "component"
+            pinned.mkdir()
+            (pinned / "keep.txt").write_text("keep\n", encoding="utf-8")
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            create_file = kernel.CreateFileW
+            create_file.argtypes = [
+                wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+            ]
+            create_file.restype = wintypes.HANDLE
+            invalid = ctypes.c_void_p(-1).value
+            handle = create_file(str(pinned), 0x20 | 0x80, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+            self.assertNotEqual(invalid, handle, ctypes.WinError(ctypes.get_last_error()))
+            try:
+                moved = pinned.with_name(pinned.name + "-moved")
+                command = (
+                    "import json, os, sys\n"
+                    "try: os.rename(sys.argv[1], sys.argv[2])\n"
+                    "except OSError as exc: print(json.dumps({'winerror': exc.winerror})); sys.exit(0)\n"
+                    "sys.exit(9)\n"
+                )
+                result = subprocess.run(
+                    [sys.executable, "-c", command, str(pinned), str(moved)],
+                    capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(0, result.returncode, f"{pinned}: {result.stderr}")
+                self.assertIn(json.loads(result.stdout)["winerror"], (5, 32, 33))
+                self.assertFalse(moved.exists())
+                delete_open = create_file(
+                    str(pinned), 0x10000, 0x1 | 0x2 | 0x4, None, 3, 0x02000000 | 0x00200000, None,
+                )
+                self.assertEqual(invalid, delete_open, "MS-FSA: an open requesting DELETE must fail while a handle without FILE_SHARE_DELETE is held")
+                self.assertEqual(32, ctypes.get_last_error())
+            finally:
+                kernel.CloseHandle(handle)
+            moved = pinned.with_name(pinned.name + "-moved")
+            self.assertFalse(moved.exists())
+            self.assertTrue((pinned / "keep.txt").is_file())
 
     @unittest.skipUnless(os.name == "nt", "Windows CLI acceptance required")
     def test_windows_cli_managed_install_uninstall_and_doctor(self) -> None:
