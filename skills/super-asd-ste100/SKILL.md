@@ -16,15 +16,15 @@ This skill borrows that same discipline for a different reader: an **AI agent or
 
 ## Brand protocol
 
-Emit this exact display event once, at the start of every run, with the resolved mode and input scope:
+The default response is the paste-ready rewrite. Use the following protocol only when the user asks for protocol or a receipt, or the entry point identifies a headless, CI, or machine consumer. In protocol mode, emit startup once with the selected mode and scope:
 
 ```text
 🦊 阿舟 · ASD-STE100 启动（mode=<strict|flavored>, scope=<text-or-files>）
 ```
 
-Use `✅ 验证通过` only after the rewritten text is delivered and the deterministic lint check has actually run. Use `❌ 验证失败` when the rewrite cannot be delivered or the linter cannot run, and `🔒 阿舟暂停这一项` when the request contradicts the boundary: precision-critical material such as spec review, security analysis, migration plans, or numerical or contractual claims stays in its requesting mode instead of being degraded into a rewrite. Emoji is display-only; keep JSON keys, schema values, digests, paths, commands, test names, and raw evidence emoji-free. A host without Unicode may remove the leading emoji while preserving the fixed text, `（k=v, k=v）` field groups, fields, and values. Raw evidence such as conversation excerpts or user paths stays out of the receipt unless the user supplied it.
+Use `✅ 验证通过` only after the rewritten text is delivered and the deterministic lint check has actually run. Use `❌ 验证失败` when the rewrite cannot be delivered or the linter cannot run, and `🔒 阿舟暂停这一项` when required input is missing or the task falls outside the boundaries below. Emoji is display-only; keep JSON keys, schema values, digests, paths, commands, test names, and raw evidence emoji-free. A host without Unicode may remove the leading emoji while preserving the fixed text, `（k=v, k=v）` field groups, fields, and values. Raw evidence such as conversation excerpts or user paths stays out of the receipt unless the user supplied it.
 
-In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<protocol-tail>` (S1). Peeling the leading `>` and paired `**` must restore the protocol line. Emit the startup broadcast **before any tool call**. Headless, CI logs, receipts, and machine fields stay protocol-only.
+In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<protocol-tail>` (S1). Peeling the leading `>` and paired `**` must restore the protocol line. In protocol mode, emit startup before tool calls. Emit each protocol event once across the whole turn. If the startup is already in a progress message, continue with the result and terminal event. Machine consumers receive plain protocol. If the default rewrite cannot be delivered or checked, explain the reason and one next action.
 
 ## When to Use This Skill
 
@@ -33,7 +33,7 @@ In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<pro
 - You are writing a prompt, system message, or tool description and want to remove ambiguity before a model ever sees it.
 - You want a **before/after** comparison showing exactly which rule was violated and how the rewrite fixes it. Ask for it — the default output is the rewritten text alone (see Output Format).
 
-This skill is not for creative or marketing copy — STE is deliberately flat and literal. Do not apply it to text where voice, nuance, or persuasion is the point.
+This skill is for rewriting supplied text. A request to review a specification, assess security, plan a migration, or validate a numerical or contractual claim stays in its requested workflow. You can rewrite supplied procedures and safety text when the user asks for a rewrite. Preserve every condition, number, and qualifier. Creative or marketing copy that depends on voice or persuasion stays in its original style. These boundaries apply in both ordinary replies and protocol output.
 
 ## Two Modes
 
@@ -156,7 +156,7 @@ Follow the table with a one-line note on anything you deliberately did **not** s
 
 ## Receipt
 
-The upstream output contract above (the rewritten text alone, no commentary) still governs the rewrite itself; this receipt is the hub's single permitted closing block after it.
+In protocol mode, append this receipt after the rewrite. Keep the ordinary rewrite ready to paste as specified in Output Format.
 
 ```text
 schema: super-asd-ste100.receipt.v1

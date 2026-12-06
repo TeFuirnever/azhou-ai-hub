@@ -1594,7 +1594,7 @@ def check_chat_presentation_examples(root: Path) -> list[str]:
             "🟡 阿舟提醒 — 需要跑 super-repo-pedant 收尾吗？",
         ),
         (
-            "> 🧠 **From 阿舟 memory（execution-protocol）—** validator pins stage order",
+            "> 🧠 **From 阿舟 memory**（execution-protocol）— validator pins stage order",
             "🧠 From 阿舟 memory（execution-protocol）— validator pins stage order",
         ),
     ]

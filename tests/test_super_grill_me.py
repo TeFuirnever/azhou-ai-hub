@@ -32,7 +32,7 @@ GL2_SENTENCE = (
     "not checked from an independent context window."
 )
 GL2_SENTENCE_SHA256 = "bacd5f8414ebbf1992c588ad608a674b2a3bc702c44d6f18c74098b1c8247d74"
-LOCAL_SKILL_SHA256 = "05e356f839278a294af9ec5dfd831c6fd3b42fba58b42fd0e49312b1859ffd4d"
+LOCAL_SKILL_SHA256 = "9e7ab0a3b7ca62460a214a89f82b1ab019294fac9d36bb22bfc4963401e4e593"
 NOTHING_NAMED_ANCHOR = "🔒 阿舟暂停这一项（reason=nothing-named）"
 SHOWCASE_SHIPPED_SHA256 = "1675128a0270a7c197beea639f0a218b50c8257ad4892850444b4ab399aa6461"
 
@@ -107,6 +107,12 @@ class SuperGrillMePackageTest(unittest.TestCase):
         rows = re.findall(r"^\| the request named nothing to grill \| `([^`]+)` \|$", layer, re.MULTILINE)
         self.assertEqual(rows, [NOTHING_NAMED_ANCHOR])
         self.assertEqual(entry.count(NOTHING_NAMED_ANCHOR), 1)
+
+    def test_entry_exposes_the_round_heading_on_normal_followups(self) -> None:
+        layer = (PACKAGE / "references" / "brand-layer.md").read_text(encoding="utf-8")
+        entry = (PACKAGE / "SKILL.md").read_text(encoding="utf-8")
+        heading, = re.findall(r"^\| a round is issued \| `([^`]+)` \|$", layer, re.MULTILINE)
+        self.assertEqual(entry.count(heading), 1)
 
     def test_repository_gate_accepts_the_package(self) -> None:
         errors = [error for error in check_skill_brand_contract(ROOT) if "super-grill-me" in error]

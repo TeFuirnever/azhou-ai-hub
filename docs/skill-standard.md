@@ -83,14 +83,18 @@ fidelity 轴按与上游 skill 的血缘关系把 canonical skill 分为三类�
 品牌属于仓库，能力属于 skill。每个交互式 skill 使用自己的英文 canonical name，并通过克制的阿舟锚点形成同族体验。播报文法与业界记忆署名惯例同构（参照 Hindsight 的 `🧠 From Hindsight memory（<page>）— …`）：标签在前，来源与字段用全角括号括起，叙述用破折号引出；不携带粗体等 Markdown 装饰，纯文本与 Markdown 两种渲染读到同一结构。
 
 1. 每个 canonical package 的 `SKILL.md` 必须在正文开头公开一次 `🦊 阿舟 · <Skill>` 身份和领域口号；这属于文档识别层，不要求各 skill 使用相同阶段 emoji。规则对全部 skill 统一，没有例外：普通回复禁止生命周期播报的模式 skill 同样在 `SKILL.md` 携带身份锚点，其阶段事件协议仍完整保留在 `references/brand-layer.md`。
-2. 启动时输出一次 `🦊 阿舟 · <Skill> 启动（mode=…, scope=…）`：全角括号包裹字段，字段为 `k=v` 形式、以 `, ` 分隔；同一协议必须在入口和品牌层逐字一致。启动行是运行时播报：字段值填充当下已知的具体值，无法命名时使用机器稳定字面量 `unresolved` 并在下一阶段事件回填；尖括号模板仅存在于契约示例，不得原样播出。
+2. 启动默认输出一次 `🦊 阿舟 · <Skill> 启动（mode=…, scope=…）`：全角括号包裹字段，字段为 `k=v` 形式、以 `, ` 分隔；同一协议必须在入口和品牌层逐字一致。启动行是运行时播报：字段值填充当下已知的具体值，无法命名时使用机器稳定字面量 `unresolved` 并在下一阶段事件回填；尖括号模板仅存在于契约示例，不得原样播出。
 3. 阶段事件只有两种固定形状：结构化事件 `<emoji> <label>（k=v, k=v）` 携带字段，叙述事件 `<emoji> <label> — <content>` 携带自然语言。字段值内允许 `,` 但禁止 `, `、`（`、`）`；旧的 `｜` 分隔符已废弃，不得出现在新播报里。多阶段 skill 将顺序、固定前缀、字段和分隔符写入 `references/brand-layer.md`；单阶段 Foundation adapter 可在 `SKILL.md` 内联同一最小合同。脆弱流程提供标准库 validator 与正反回归，不让 agent 自由改写阶段名。
 4. 记忆署名：记忆真正贡献了答案的段落才署名，格式固定为 `🧠 From <store> memory（<source>）— <content>`；`<store>` 按真实来源命名（如 `Hindsight`、`阿舟`、`wiki`），`<source>` 指名具体页面或条目。没有贡献的记忆不得署名，读不到的来源不得猜测；把记忆消费写进流程的 skill（如 super-repo-pedant）必须在自己的品牌层写明该署名格式。
 5. 成功、失败、跳过和 hold 分开表达；成功锚点只能在全部声明检查完成后发送，并且是最后阶段事件。
 6. checkpoint 只暂停缺少授权的动作，其他独立步骤继续。
-7. 结束时输出稳定收据：schema、status、current truth、artifacts/changes、verification、holds、next action、learning signal。收据属于机器证据层，不适用播报文法。
+7. 结束时默认输出稳定收据：schema、status、current truth、artifacts/changes、verification、holds、next action、learning signal。收据属于机器证据层，不适用播报文法。
 
 ### 聊天展示层（S1）
+
+由 Skill 的入口声明哪些普通对话可以简化展示。推荐和只读查询可把阿舟署名合入结论，直接给依据与下一步。可粘贴的改写按入口合同交付正文。会话模式在启用时说明如何退出，退出时确认一次，生效期间按任务本身反馈。连续问答直接送出当轮的阶段反馈。已经在进度消息发出的事件，在最终回复里无需重发。
+
+用户索要协议或收据时，以及入口明确可识别为无头、CI 或供程序读取时，使用该入口定义的协议。程序读取的输出使用纯协议。简化普通对话仍须说明影响使用的证据限制、授权暂停与已发生的写入，并为实际贡献结论的记忆署名。独立运行合同继续决定自身的阶段事件和收据。
 
 协议字节是权威。在可判定的 Markdown 聊天宿主里，品牌播报要求包一层展示皮，使过程与来源在扫读时跳出来；皮只是显示层，不改协议语义。
 
@@ -107,7 +111,7 @@ fidelity 轴按与上游 skill 的血缘关系把 canonical skill 分为三类�
 > 🧭 **范围锁定**（authority=user invocation, projects=1）
 > ✅ **验证通过**（checks=inventory,tests）
 > 🟡 **阿舟提醒** — 需要跑 super-repo-pedant 收尾吗？
-> 🧠 **From 阿舟 memory（execution-protocol）—** validator pins stage order
+> 🧠 **From 阿舟 memory**（execution-protocol）— validator pins stage order
 ```
 
 ```text

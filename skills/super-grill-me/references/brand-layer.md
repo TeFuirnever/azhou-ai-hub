@@ -12,14 +12,14 @@ Keep brand in status output, never in file paths, commands, schema keys, or raw 
 
 ## Start
 
-Emit once on the first turn, and once with `mode=resume` on each later turn that continues the interview:
+Emit once when the interview opens or when an active interview resumes after the reader explicitly paused it or it hit a hold. In ordinary chat an active interview continues with the next round or confirmation. In protocol mode as defined in `SKILL.md`, emit startup with `mode=resume` on every continuation of an active interview:
 
 ```text
 🦊 阿舟 · Grill Me 启动（mode=<start|resume>, scope=<plan-or-decision>）
 ```
 
 - `mode=start`：技能开始工作的第一回合。请求里没有可拷问的对象时也发这一行，scope 写 `unresolved`。
-- `mode=resume`：访谈已在进行，本回合继续；不重复宣布规则正文。
+- `mode=resume`：访谈已打开并继续进行。普通对话只在用户明确暂停或访谈实际受阻后恢复时播报启动。协议模式每次续轮都播报启动。两种展示模式的续轮终态收据都用此值。补上首次缺失的主题时用 `mode=start`。
 
 ## 启动行取值纪律
 
