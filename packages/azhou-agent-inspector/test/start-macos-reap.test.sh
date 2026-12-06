@@ -2,92 +2,26 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OVERLAY="$(cd "$HERE/../plugins/zcode/dashboard/overlay" && pwd)"
-START="$OVERLAY/start-macos.sh"
+PORT="17873"
+PROBE="http://127.0.0.1:${PORT}/api/live"
 WORK="$(mktemp -d "${TMPDIR%/}/start-macos-reap-test.XXXXXX")"
+INSTALL="$WORK/plugins/zcode/dashboard/overlay"
+PANEL_BIN="$INSTALL/build/OverlayPanel.app/Contents/MacOS/OverlayPanel"
+START="$INSTALL/start-macos.sh"
 RUN="$WORK/run"
-FAKE="$OVERLAY/server.mjs"
-PIDS_TO_KILL=""
+NOTE="$WORK/server-note.log"
+LP=""
+PANEL_PID=""
 PASSED=0
 FAILED=0
 
 cleanup() {
-    local p
-    for p in ${PIDS_TO_KILL:-}; do
-        kill "$p" 2>/dev/null || true
-    done
-    sleep 0.2
-    for p in ${PIDS_TO_KILL:-}; do
-        kill -9 "$p" 2>/dev/null || true
-    done
+    pkill -f "$INSTALL/" 2>/dev/null
+    sleep 0.3
+    pkill -9 -f "$INSTALL/" 2>/dev/null
     rm -rf "$WORK"
 }
 trap cleanup EXIT
-
-new_token() {
-    local t=""
-    if command -v uuidgen >/dev/null 2>&1; then
-        t="$(uuidgen 2>/dev/null | tr -d '-' | tr 'A-Z' 'a-z')"
-    fi
-    [ -n "$t" ] || t="$(head -c 16 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n')"
-    printf 'azhou-overlay-instance-%s\n' "$t"
-}
-
-spawn_service() {
-    local token="$1" out="$2"
-    ( exec -a "node $FAKE --port 17873 --instance $token" sleep 120 ) >/dev/null 2>&1 &
-    local pid=$!
-    sleep 0.3
-    kill -0 "$pid" 2>/dev/null || { echo "spawn_service: process $pid died immediately" >&2; return 1; }
-    printf '%s\n' "$pid" > "$out"
-}
-
-register() {
-    PIDS_TO_KILL="$PIDS_TO_KILL $1"
-}
-
-birth_of() {
-    ps -p "$1" -o lstart= 2>/dev/null | tr -s ' \t' '_'
-}
-
-run_reap() {
-    local pid="$1" birth="$2" token="$3" wait_budget="${4:-}"
-    ( cd "$WORK" && AZHOU_OVERLAY_RUN_DIR="$RUN" AZHOU_OVERLAY_REAP_PID="$pid" \
-        AZHOU_OVERLAY_REAP_BIRTH="$birth" AZHOU_OVERLAY_REAP_TOKEN="$token" \
-        AZHOU_OVERLAY_REAP_LOCK_WAIT="$wait_budget" \
-        bash "$START" ) >"$WORK/reap.out" 2>"$WORK/reap.err"
-}
-
-run_reap_bg() {
-    local pid="$1" birth="$2" token="$3" out="$4"
-    ( cd "$WORK" && AZHOU_OVERLAY_RUN_DIR="$RUN" AZHOU_OVERLAY_REAP_PID="$pid" \
-        AZHOU_OVERLAY_REAP_BIRTH="$birth" AZHOU_OVERLAY_REAP_TOKEN="$token" \
-        bash "$START" ) >"$WORK/reap.out" 2>"$WORK/reap.err" &
-    printf '%s\n' "$!" > "$out"
-}
-
-wait_exit() {
-    local pid="$1" limit="$2" scene="${3:-<unnamed>}" i
-    for i in $(seq 1 "$limit"); do
-        kill -0 "$pid" 2>/dev/null || return 0
-        sleep 1
-    done
-    printf 'FAIL: %s: process %s did not exit within %ss; leaving it for cleanup\n' "$scene" "$pid" "$limit"
-    FAILED=$((FAILED + 1))
-    return 1
-}
-
-natural_exit() {
-    wait "$1" 2>/dev/null
-    [ "$?" -eq "$2" ]
-}
-
-service_alive() {
-    kill -0 "$1" 2>/dev/null
-}
-
-service_dead() {
-    ! kill -0 "$1" 2>/dev/null
-}
 
 expect() {
     local label="$1"
@@ -101,178 +35,273 @@ expect() {
     fi
 }
 
+wait_for() {
+    local label="$1" limit="$2" i
+    shift 2
+    for i in $(seq 1 $((limit * 5))); do
+        "$@" && return 0
+        sleep 0.2
+    done
+    printf 'FAIL: %s: not settled within %ss\n' "$label" "$limit"
+    FAILED=$((FAILED + 1))
+    return 1
+}
+
+alive() {
+    kill -0 "$1" 2>/dev/null
+}
+
+gone() {
+    ! kill -0 "$1" 2>/dev/null
+}
+
+port_free() {
+    ! curl -fsS --max-time 1 "$PROBE" >/dev/null 2>&1
+}
+
+server_pid() {
+    read -r first _ < "$RUN/server.pid"
+    printf '%s\n' "$first"
+}
+
+panel_child() {
+    local child
+    for child in $(pgrep -P "$1"); do
+        [ "$child" != "${2:-}" ] && printf '%s\n' "$child"
+    done
+}
+
+launch() {
+    ( cd "$WORK" && exec env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" bash "$START" ) >"$WORK/$1.out" 2>"$WORK/$1.err" &
+    LP=$!
+    PANEL_PID=""
+    wait_for "launcher $1 reports its panel" 20 grep -q "启动悬浮面板" "$WORK/$1.out" || return 1
+    wait_for "launcher $1 has a panel process" 10 test -n "$(panel_child "$LP" "$(server_pid)")" || return 1
+    PANEL_PID="$(panel_child "$LP" "$(server_pid)")"
+}
+
 fresh_run_dir() {
+    pkill -f "$INSTALL/" 2>/dev/null
+    sleep 0.5
+    pkill -9 -f "$INSTALL/" 2>/dev/null
     rm -rf "$RUN"
     mkdir -p "$RUN"
-}
-
-hold_lock() {
-    sleep "$1" &
-    holder=$!
-    register "$holder"
-    mkdir "$RUN/lifecycle.lock"
-    printf '%s\n' "$holder" > "$RUN/lifecycle.lock/pid"
-}
-
-release_lock() {
-    kill "$holder" 2>/dev/null || true
-    wait "$holder" 2>/dev/null || true
-}
-
-flicker_lock() {
-    local i
-    for i in $(seq 1 "$1"); do
-        if mkdir "$RUN/lifecycle.lock" 2>/dev/null; then
-            printf '%s\n' "$$" > "$RUN/lifecycle.lock/pid"
-            sleep 1
-            rm -rf "$RUN/lifecycle.lock"
-        fi
-        sleep 1
-    done
+    : > "$NOTE"
+    wait_for "fixture: port ${PORT} is free again" 10 port_free
 }
 
 if pgrep -f "MacOS/OverlayPanel" >/dev/null 2>&1; then
     echo "FAIL: an OverlayPanel process is already running; results would not be trustworthy" >&2
     exit 1
 fi
-
-token_a="$(new_token)"
-token_b="$(new_token)"
-
-spawn_service "$token_a" "$WORK/svc-a.pid" || exit 1
-svc="$(cat "$WORK/svc-a.pid")"
-register "$svc"
-sleep 1.1
-sleep 3 &
-dead_probe=$!
-register "$dead_probe"
-dead_birth=$(birth_of "$dead_probe")
-kill "$dead_probe" 2>/dev/null || true
-wait "$dead_probe" 2>/dev/null || true
-svc_birth=$(birth_of "$svc")
-
-expect "fixture: exited process left a birth stamp" test -n "$dead_birth"
-expect "fixture: service process carries a birth stamp" test -n "$svc_birth"
-expect "fixture: the two birth stamps differ" test "$dead_birth" != "$svc_birth"
-expect "fixture: service command line matches the overlay pattern" grep -q "$FAKE --port 17873" <(ps -p "$svc" -o command=)
-expect "fixture: service command line carries the instance token" grep -q -- "$token_a" <(ps -p "$svc" -o command=)
-
-fresh_run_dir
-printf '%s %s %s %s\n' "$svc" "$dead_birth" "$token_a" "$FAKE" > "$RUN/server.pid"
-rc=0
-run_reap "$svc" "" "$token_a" || rc=$?
-expect "P1 pid-reuse: mismatched recorded birth keeps the service alive" service_alive "$svc"
-expect "P1 pid-reuse: reaper explains why it kept the service" grep -q "保留" "$WORK/reap.err"
-expect "P1 pid-reuse: reaper exits zero on a kept service" test "$rc" -eq 0
-expect "P1 pid-reuse: shared record is left untouched" cmp -s "$RUN/server.pid" <(printf '%s %s %s %s\n' "$svc" "$dead_birth" "$token_a" "$FAKE")
-
-fresh_run_dir
-printf '%s %s %s %s\n' "$svc" "$svc_birth" "$token_a" "$FAKE" > "$RUN/server.pid"
-run_reap "$svc" "$dead_birth" "$token_a"
-expect "P1 pid-reuse: caller-side birth wins over the shared record" service_alive "$svc"
-expect "P1 pid-reuse: caller-side mismatch is reported" grep -q "保留" "$WORK/reap.err"
-
-fresh_run_dir
-printf '%s %s %s %s\n' "$svc" "$svc_birth" "$token_b" "$FAKE" > "$RUN/server.pid"
-run_reap "$svc" "$svc_birth" "$token_b"
-expect "P1 pid-reuse: a same-second instance with a different token keeps the service" service_alive "$svc"
-expect "P1 pid-reuse: token mismatch is reported" grep -q "保留" "$WORK/reap.err"
-
-fresh_run_dir
-printf '%s %s %s %s\n' "$svc" "$svc_birth" "$token_a" "$FAKE" > "$RUN/server.pid"
-rc=0
-run_reap "$svc" "$svc_birth" "$token_a" || rc=$?
-if wait_exit "$svc" 5 "P1 pid-reuse: matching birth and token reclaim the service"; then
-    expect "P1 pid-reuse: matching birth and token reclaim the service" natural_exit "$svc" 143
-    expect "P1 pid-reuse: reclaimed service clears the shared record" test ! -e "$RUN/server.pid"
+if ! port_free; then
+    echo "FAIL: something already answers on ${PROBE}; results would not be trustworthy" >&2
+    exit 1
 fi
-expect "P1 pid-reuse: reaper exits zero after reclaiming" test "$rc" -eq 0
+for tool in node python3 curl; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: missing tool: $tool" >&2; exit 1; }
+done
+
+mkdir -p "$RUN" "$WORK/plugins/zcode/dashboard/overlay/build/OverlayPanel.app/Contents/MacOS"
+cp "$OVERLAY/start-macos.sh" "$OVERLAY/build-macos.sh" "$OVERLAY/OverlayPanel.swift" "$INSTALL/"
+{ shasum -a 256 "$INSTALL/OverlayPanel.swift" "$INSTALL/build-macos.sh" | shasum -a 256 | cut -c1-64; } > "$INSTALL/build/source.sha256"
+
+cat > "$PANEL_BIN" <<'PANEL'
+#!/bin/sh
+trap 'kill "$child" 2>/dev/null; exit 0' TERM HUP INT
+poll() {
+    while :; do
+        curl -fsS --max-time 2 "http://127.0.0.1:17873/api/live" >/dev/null 2>&1
+        sleep 1
+    done
+}
+poll &
+child=$!
+wait "$child"
+PANEL
+chmod +x "$PANEL_BIN"
+
+cat > "$INSTALL/server.mjs" <<'SERVER'
+#!/usr/bin/env node
+import fs from "node:fs";
+import http from "node:http";
+
+const args = process.argv.slice(2);
+const portAt = args.indexOf("--port");
+const idleAt = args.indexOf("--idle-exit");
+const idleMs = (idleAt === -1 ? 0.1 : Number(args[idleAt + 1])) * 60 * 1000;
+let lastRequestAt = Date.now();
+const server = http.createServer((req, res) => {
+  lastRequestAt = Date.now();
+  res.end("ok");
+});
+server.listen(portAt === -1 ? 17873 : Number(args[portAt + 1]), "127.0.0.1", () => {
+  console.log(`[fake-overlay-server] 已启动 pid ${process.pid}`);
+});
+setInterval(() => {
+  if (Date.now() - lastRequestAt > idleMs) {
+    console.log("[fake-overlay-server] 长时间无访问,悬浮窗服务自动退出");
+    if (process.env.FAKE_OVERLAY_NOTE) fs.appendFileSync(process.env.FAKE_OVERLAY_NOTE, "idle-exit\n");
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  }
+}, 500);
+SERVER
+
+cat > "$WORK/pty-launch.py" <<'PTY'
+import os, pty, select, subprocess, sys, time
+
+out_path, marker, pid_path, cwd = sys.argv[1:5]
+master, slave = pty.openpty()
+with open(out_path, "wb") as out:
+    proc = subprocess.Popen(
+        sys.argv[5:], cwd=cwd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave,
+        start_new_session=True,
+    )
+    os.close(slave)
+    with open(pid_path, "w") as handle:
+        handle.write(str(proc.pid))
+    seen = b""
+    deadline = time.time() + 30
+    while marker.encode() not in seen and time.time() < deadline:
+        if not select.select([master], [], [], 1)[0]:
+            continue
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        seen += data
+        out.write(data)
+        out.flush()
+os.close(master)
+PTY
+
+expect "fixture: a fake panel command line looks like an overlay panel" grep -q "MacOS/OverlayPanel" <(printf '%s\n' "$PANEL_BIN")
 
 fresh_run_dir
-spawn_service "$token_a" "$WORK/svc-d.pid" || exit 1
-svc="$(cat "$WORK/svc-d.pid")"
-register "$svc"
-printf '%s %s\n' "$svc" "$FAKE" > "$RUN/server.pid"
-run_reap "$svc" "" ""
-expect "P1 pid-reuse: legacy record without an instance token keeps the service" service_alive "$svc"
-expect "P1 pid-reuse: legacy-record keep names the missing instance token" grep -q "缺少实例令牌" "$WORK/reap.err"
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+launch joiner || exit 1
+JOINER="$LP"
+expect "shared server: the joiner reuses the owner's service" test "$(server_pid)" = "$svc"
+kill -TERM "$JOINER" 2>/dev/null
+wait "$JOINER" 2>/dev/null
+expect "shared server: an exiting launcher leaves by its own status 143" test "$?" -eq 143
+expect "shared server: the service is kept while another overlay is open" alive "$svc"
+expect "shared server: the kept service is reported" grep -q "仍被其他悬浮窗使用,已保留" "$WORK/joiner.out"
+expect "shared server: the kept service keeps its ownership record" test -e "$RUN/server.pid"
+expect "shared server: the exiting launcher unregisters itself" test ! -e "$RUN/launchers/$JOINER"
+expect "shared server: the exiting launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
+kill -TERM "$OWNER" 2>/dev/null
+wait_for "shared server: the owner exits" 10 gone "$OWNER"
+expect "shared server: the last overlay's exit stops the service" gone "$svc"
+expect "shared server: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+expect "shared server: the stop is reported" grep -q "已停止悬浮窗服务" "$WORK/owner.out"
+expect "shared server: no launcher stays registered" test -z "$(ls "$RUN/launchers")"
+
+for variant in birth token; do
+    fresh_run_dir
+    launch owner || exit 1
+    OWNER="$LP"
+    svc="$(server_pid)"
+    opanel="$PANEL_PID"
+    kill -9 "$OWNER" 2>/dev/null
+    wait "$OWNER" 2>/dev/null
+    kill -TERM "$opanel" 2>/dev/null
+    wait_for "forged $variant: the killed owner's panel is closed" 10 gone "$opanel" || continue
+    read -r rpid rbirth rtoken rpath < "$RUN/server.pid"
+    case "$variant" in
+        birth) printf '%s Thu_Jan_1_00:00:00_2026 %s %s\n' "$rpid" "$rtoken" "$rpath" > "$RUN/server.pid" ;;
+        token) printf '%s %s azhou-overlay-instance-00000000000000000000000000000000 %s\n' "$rpid" "$rbirth" "$rpath" > "$RUN/server.pid" ;;
+    esac
+    cp "$RUN/server.pid" "$WORK/forged"
+    launch joiner || exit 1
+    JOINER="$LP"
+    expect "forged $variant: a launcher does not claim the unproven service" grep -q "复用不是启动器启动的服务" "$WORK/joiner.out"
+    kill -TERM "$JOINER" 2>/dev/null
+    wait "$JOINER" 2>/dev/null
+    expect "forged $variant: the last exit keeps a service it cannot prove" alive "$svc"
+    expect "forged $variant: the forged record is left untouched" cmp -s "$RUN/server.pid" "$WORK/forged"
+done
 
 fresh_run_dir
-printf '%s %s %s %s\n' "999999" "$svc_birth" "$token_a" "$FAKE" > "$RUN/server.pid"
-run_reap "$svc" "" "$token_a"
-expect "P1 pid-reuse: record owned by another pid leaves the service alone" service_alive "$svc"
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+opanel="$PANEL_PID"
+kill -9 "$OWNER" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+kill -TERM "$opanel" 2>/dev/null
+wait_for "orphan: the killed owner's panel is closed" 10 gone "$opanel" || exit 1
+launch joiner || exit 1
+JOINER="$LP"
+expect "orphan: a later launcher recognises the recorded service" grep -q "复用由启动器启动的服务" "$WORK/joiner.out"
+kill -TERM "$JOINER" 2>/dev/null
+wait "$JOINER" 2>/dev/null
+expect "orphan: the last exit stops the service another launcher started" gone "$svc"
+expect "orphan: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+expect "orphan: the exiting launcher leaves no lock" test ! -e "$RUN/lifecycle.lock"
+expect "orphan: no launcher stays registered" test -z "$(ls "$RUN/launchers")"
 
 fresh_run_dir
-spawn_service "$token_a" "$WORK/svc-f.pid" || exit 1
-svc="$(cat "$WORK/svc-f.pid")"
-register "$svc"
-svc_birth=$(birth_of "$svc")
-printf '%s %s %s %s\n' "$svc" "$svc_birth" "$token_a" "$FAKE" > "$RUN/server.pid"
-hold_lock 60
-run_reap_bg "$svc" "$svc_birth" "$token_a" "$WORK/reap-f.pid"
-reaper="$(cat "$WORK/reap-f.pid")"
-register "$reaper"
-sleep 45
-release_lock
-if wait_exit "$reaper" 60 "P2 lock-timeout: reaper survives a long-held lock"; then
-    expect "P2 lock-timeout: reaper exits zero after the lock clears" natural_exit "$reaper" 0
-fi
-if wait_exit "$svc" 5 "P2 lock-timeout: reaper eventually reclaims after a long-held lock is released"; then
-    expect "P2 lock-timeout: reaper eventually reclaims after a long-held lock is released" natural_exit "$svc" 143
-    expect "P2 lock-timeout: reclaimed service clears the shared record" test ! -e "$RUN/server.pid"
-fi
-expect "P2 lock-timeout: reaper leaves no lock behind" test ! -e "$RUN/lifecycle.lock"
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+opanel="$PANEL_PID"
+kill -9 "$OWNER" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+kill -TERM "$opanel" 2>/dev/null
+wait_for "residual: the killed owner's panel is closed" 10 gone "$opanel" || exit 1
+sleep 2
+expect "residual: the service stays while no launcher exits" alive "$svc"
+expect "residual: the ownership record stays for the next launcher" test -e "$RUN/server.pid"
+wait_for "residual: the service ends by its own idle timeout" 20 grep -q "idle-exit" "$NOTE"
+expect "residual: the service process is gone after the idle exit" gone "$svc"
 
 fresh_run_dir
-spawn_service "$token_a" "$WORK/svc-g.pid" || exit 1
-svc="$(cat "$WORK/svc-g.pid")"
-register "$svc"
-svc_birth=$(birth_of "$svc")
-printf '%s %s %s %s\n' "$svc" "$svc_birth" "$token_a" "$FAKE" > "$RUN/server.pid"
-hold_lock 60
-start_ts=$(date +%s)
-rc=0
-run_reap "$svc" "$svc_birth" "$token_a" 2 || rc=$?
-elapsed=$(( $(date +%s) - start_ts ))
-expect "P2 lock-timeout: reaper gives up within the bounded budget" test "$elapsed" -lt 15
-expect "P2 lock-timeout: reaper reports the kept service on stderr" grep -q "保留" "$WORK/reap.err"
-expect "P2 lock-timeout: bounded give-up keeps the service alive" service_alive "$svc"
-expect "P2 lock-timeout: bounded give-up exits non-zero" test "$rc" -ne 0
-expect "P2 lock-timeout: shared record kept for the next owner" test -e "$RUN/server.pid"
-expect "P2 lock-timeout: give-up is visible in the failure record" grep -q "pid ${svc}" "$RUN/reap-failed.log"
-release_lock
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+( while curl -fsS --max-time 2 "$PROBE" >/dev/null 2>&1; do sleep 1; done ) &
+poller=$!
+mkdir "$RUN/lifecycle.lock"
+printf '%s\n' "$poller" > "$RUN/lifecycle.lock/pid"
+started="$(date +%s)"
+kill -TERM "$OWNER" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+elapsed=$(( $(date +%s) - started ))
+kill "$poller" 2>/dev/null
+wait "$poller" 2>/dev/null
+expect "lock held: the exiting launcher waits out the bounded lock budget" test "$elapsed" -ge 25
+expect "lock held: the service is kept" alive "$svc"
+expect "lock held: the kept service keeps its ownership record" test -e "$RUN/server.pid"
+expect "lock held: the report says this launcher does not stop the service" grep -q "协调锁,本次不停止悬浮窗服务" "$WORK/owner.err"
+expect "lock held: the report says how the service ends instead" grep -q "自行退出" "$WORK/owner.err"
+expect "lock held: the other launcher's lock is left alone" test "$(cat "$RUN/lifecycle.lock/pid")" = "$poller"
+expect "lock held: the kept service is not reported as stopped" test "$(grep -c "已停止" "$WORK/owner.out")" -eq 0
 
 fresh_run_dir
-spawn_service "$token_a" "$WORK/svc-h.pid" || exit 1
-svc="$(cat "$WORK/svc-h.pid")"
-register "$svc"
-svc_birth=$(birth_of "$svc")
-printf '%s %s %s %s\n' "$svc" "$svc_birth" "$token_a" "$FAKE" > "$RUN/server.pid"
-spawn_service "$token_b" "$WORK/svc-other.pid" || exit 1
-other_user="$(cat "$WORK/svc-other.pid")"
-register "$other_user"
-mkdir -p "$RUN/launchers"
-printf '%s\n' "$other_user" > "$RUN/launchers/$other_user"
-flicker_lock 5 &
-flicker_pid=$!
-register "$flicker_pid"
-run_reap_bg "$svc" "$svc_birth" "$token_a" "$WORK/reap-h.pid"
-reaper="$(cat "$WORK/reap-h.pid")"
-register "$reaper"
-(
-    sleep 13
-    kill "$other_user" 2>/dev/null || true
-    rm -f "$RUN/launchers/$other_user"
-) &
-closer=$!
-register "$closer"
-if wait_exit "$svc" 25 "P2 lock-budget: reaper reclaims once the last user leaves"; then
-    expect "P2 lock-budget: reaper reclaims once the last user leaves" natural_exit "$svc" 143
-    expect "P2 lock-budget: a briefly held lock does not spend the reaper's budget" natural_exit "$reaper" 0
-    expect "P2 lock-budget: reclaimed service clears the shared record" test ! -e "$RUN/server.pid"
-fi
-expect "P2 lock-budget: reaper leaves no lock behind" test ! -e "$RUN/lifecycle.lock"
-expect "P2 lock-budget: no failure record for the patient reaper" test ! -e "$RUN/reap-failed.log"
+launch owner || exit 1
+OWNER="$LP"
+svc="$(server_pid)"
+opanel="$PANEL_PID"
+kill -9 "$OWNER" 2>/dev/null
+wait "$OWNER" 2>/dev/null
+kill -TERM "$opanel" 2>/dev/null
+wait_for "dead terminal: the killed owner's panel is closed" 10 gone "$opanel" || exit 1
+( cd "$WORK" && python3 -I "$WORK/pty-launch.py" "$WORK/joiner.out" "启动悬浮面板" "$WORK/joiner.pid" "$WORK" \
+    env AZHOU_OVERLAY_RUN_DIR="$RUN" FAKE_OVERLAY_NOTE="$NOTE" bash "$START" )
+JOINER="$(cat "$WORK/joiner.pid")"
+expect "dead terminal: the launcher reached its panel before the terminal died" grep -q "启动悬浮面板" "$WORK/joiner.out"
+kill -TERM "$JOINER" 2>/dev/null
+wait_for "dead terminal: the launcher exits" 10 gone "$JOINER"
+expect "dead terminal: the last exit still stops the service" gone "$svc"
+expect "dead terminal: the stopped service loses its ownership record" test ! -e "$RUN/server.pid"
+expect "dead terminal: the coordination lock is released" test ! -e "$RUN/lifecycle.lock"
+expect "dead terminal: the launcher unregisters itself" test ! -e "$RUN/launchers/$JOINER"
 
 printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
