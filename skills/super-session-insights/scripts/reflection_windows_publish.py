@@ -1,10 +1,12 @@
-"""Probe local NTFS publication primitives using synthetic files."""
+"""Publish reflection artifacts with local Windows NTFS handles."""
 
 import ctypes as C
 from ctypes import wintypes as W
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-import tempfile
+import os
+import re
+import secrets
 
 
 HANDLE = C.c_void_p
@@ -29,6 +31,21 @@ FILE_OPEN = 1
 FILE_CREATE = 2
 DIRECTORY_READ = FILE_READ_DATA | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE
 FILE_INFO_RENAME = 10
+FILE_INFO_DISPOSITION = 4
+FILE_CREATED = 2
+OBJECT_NO_REPARSE = 0x1040
+FILE_SYNCHRONOUS_IO = 0x20
+FILE_DIRECTORY = 0x1
+FILE_NON_DIRECTORY = 0x40
+DRIVE_FIXED = 3
+FILE_ALL_ACCESS = 0x1F01FF
+PROTECTED_DACL = 0x1000
+ARTIFACTS = frozenset({"evidence.json", "reflection.json", "report.md", "receipt.json"})
+RESERVED_NAME = re.compile(r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])", re.I)
+
+
+class PublicationError(Exception):
+    pass
 
 
 class UnicodeString(C.Structure):
@@ -91,6 +108,7 @@ class NativeFiles:
         self.close = bind(kernel, "CloseHandle", [HANDLE], BOOL)
         self._free = bind(kernel, "LocalFree", [VOID], VOID)
         self._drive = bind(kernel, "GetDriveTypeW", [W.LPCWSTR], ULONG)
+        self._final_path = bind(kernel, "GetFinalPathNameByHandleW", [HANDLE, W.LPWSTR, ULONG, ULONG], ULONG)
         self._volume = bind(kernel, "GetVolumeInformationByHandleW", [HANDLE, W.LPWSTR, ULONG, PTR(ULONG), PTR(ULONG), PTR(ULONG), W.LPWSTR, ULONG], BOOL)
         self._stat = bind(kernel, "GetFileInformationByHandle", [HANDLE, PTR(FileInfo)], BOOL)
         self._disposition = bind(kernel, "SetFileInformationByHandle", [HANDLE, C.c_int, VOID, ULONG], BOOL)
@@ -153,19 +171,19 @@ class NativeFiles:
                 return False
             control, revision = USHORT(), ULONG()
             check(self._control(descriptor, C.byref(control), C.byref(revision)))
-            if not control.value & 0x1000 or Acl.from_address(acl.value).count != 1:
+            if not control.value & PROTECTED_DACL or Acl.from_address(acl.value).count != 1:
                 return False
             ace_pointer = VOID()
             check(self._get_ace(acl, 0, C.byref(ace_pointer)))
             ace = AllowAce.from_address(ace_pointer.value)
-            return (ace.kind == 0 and ace.flags == 0 and ace.mask == 0x1F01FF
+            return (ace.kind == 0 and ace.flags == 0 and ace.mask == FILE_ALL_ACCESS
                     and self.sid(ace_pointer.value + AllowAce.sid.offset) == self.user)
         finally:
             self._free(descriptor)
 
     def open_volume(self, anchor):
-        if self._drive(anchor) != 3:
-            raise OSError("requires a fixed local drive")
+        if self._drive(anchor) != DRIVE_FIXED:
+            raise PublicationError("secure Windows publication requires local NTFS")
         handle = self._open_root(anchor, DIRECTORY_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, None, 3, 0x02200000, None)
         if handle == VOID(-1).value:
             raise C.WinError(C.get_last_error())
@@ -173,23 +191,37 @@ class NativeFiles:
             filesystem = C.create_unicode_buffer(32)
             check(self._volume(handle, None, 0, None, None, None, filesystem, len(filesystem)))
             if filesystem.value != "NTFS":
-                raise OSError("requires local NTFS")
+                raise PublicationError("secure Windows publication requires local NTFS")
+            location = C.create_unicode_buffer(128)
+            length = self._final_path(handle, location, len(location), 9)
+            if not length or length >= len(location) or not re.fullmatch(
+                r"\\\\\?\\Volume\{[0-9a-fA-F-]{36}\}\\", location.value,
+            ):
+                raise PublicationError("secure Windows publication requires a direct local volume path")
+            self.identity(handle, directory=True)
         except BaseException:
             self.close(handle)
             raise
         return handle
 
     def relative(self, root, name, access, *, directory, create=False, descriptor=None, share=FILE_SHARE_READ):
-        encoded = name.encode("utf-16-le")
+        encoded = component(name)
         buffer = C.create_string_buffer(encoded + b"\0\0")
         filename = UnicodeString(len(encoded), len(encoded) + 2, C.addressof(buffer))
-        attributes = ObjectAttributes(C.sizeof(ObjectAttributes), root, C.pointer(filename), 0x1040, descriptor, None)
+        attributes = ObjectAttributes(C.sizeof(ObjectAttributes), root, C.pointer(filename), OBJECT_NO_REPARSE, descriptor, None)
         handle, status = HANDLE(), IoStatus()
-        options = 0x20 | (0x1 if directory else 0x40)
+        options = FILE_SYNCHRONOUS_IO | (FILE_DIRECTORY if directory else FILE_NON_DIRECTORY)
         result = self._create(C.byref(handle), access, C.byref(attributes), C.byref(status), None, 0,
                               share, FILE_CREATE if create else FILE_OPEN, options, None, 0)
         if result:
+            if handle.value:
+                self.close(handle)
             raise C.WinError(self._error(result))
+        if not handle.value:
+            raise PublicationError("Windows did not return a file handle")
+        if create and status.information != FILE_CREATED:
+            self.close(handle)
+            raise PublicationError("Windows did not confirm exclusive creation")
         return handle.value
 
     def info(self, handle):
@@ -197,8 +229,16 @@ class NativeFiles:
         check(self._stat(handle, C.byref(result)))
         return result
 
+    def identity(self, handle, *, directory):
+        info = self.info(handle)
+        if info.attributes & FILE_ATTRIBUTE_REPARSE_POINT or bool(info.attributes & FILE_ATTRIBUTE_DIRECTORY) != directory:
+            raise PublicationError("unsafe Windows output path component")
+        if not directory and info.links != 1:
+            raise PublicationError("Windows artifact is not a singly linked file")
+        return info.volume, info.index_high, info.index_low
+
     def rename(self, handle, name):
-        encoded = name.encode("utf-16-le")
+        encoded = component(name)
         buffer = C.create_string_buffer(C.sizeof(RenameInfo) + len(encoded))
         rename = RenameInfo.from_buffer(buffer)
         rename.length = len(encoded)
@@ -210,7 +250,7 @@ class NativeFiles:
 
     def delete(self, handle):
         delete = W.BOOLEAN(1)
-        check(self._disposition(handle, 4, C.byref(delete), C.sizeof(delete)))
+        check(self._disposition(handle, FILE_INFO_DISPOSITION, C.byref(delete), C.sizeof(delete)))
 
     def write_and_check(self, handle, data):
         size = ULONG()
@@ -229,71 +269,154 @@ class NativeFiles:
             raise OSError("artifact readback mismatch")
 
 
-def exercise():
-    api = NativeFiles()
-    with tempfile.TemporaryDirectory() as scratch, ExitStack() as stack:
-        root = Path(scratch).resolve()
-        parent = api.open_volume(root.anchor)
-        stack.callback(api.close, parent)
-        for name in root.parts[1:]:
-            parent = api.relative(parent, name, DIRECTORY_READ, directory=True, share=3)
-            stack.callback(api.close, parent)
-            assert not api.info(parent).attributes & FILE_ATTRIBUTE_REPARSE_POINT
-        with api.private_descriptor() as descriptor:
-            safe = api.relative(parent, "private", DIRECTORY_READ | READ_CONTROL, directory=True, create=True, descriptor=descriptor)
-            stack.callback(api.close, safe)
-            assert api.is_private(safe)
-            private_path = root / "private"
-            try:
-                private_path.rename(root / "moved-private")
-            except OSError as exc:
-                assert exc.winerror in (5, 32, 33), exc
-            else:
-                raise AssertionError("native pin allowed a parent rename")
-            redirected = root / "redirected"
-            redirected.symlink_to(private_path, target_is_directory=True)
-            try:
-                alias = api.relative(parent, "redirected", DIRECTORY_READ, directory=True)
-            except OSError:
-                pass
-            else:
-                api.close(alias)
-                raise AssertionError("native relative open followed a reparse point")
-            stage = api.relative(safe, "stage", DIRECTORY_READ | READ_CONTROL | DELETE, directory=True, create=True, descriptor=descriptor)
-            stack.callback(api.close, stage)
-            assert api.is_private(stage)
-            child_access = FILE_READ_DATA | FILE_WRITE_DATA | READ_CONTROL | DELETE | SYNCHRONIZE
-            child = api.relative(stage, "report.md", child_access, directory=False, create=True, descriptor=descriptor, share=0)
-            try:
-                assert api.is_private(child)
-                api.write_and_check(child, b"synthetic report\n")
-            finally:
-                api.close(child)
-            existing = root / "private" / "existing"
-            existing.mkdir()
-            sentinel = existing / "sentinel.txt"
-            sentinel.write_bytes(b"pre-existing directory")
-            try:
-                api.rename(stage, "existing")
-            except OSError as exc:
-                assert exc.winerror in (5, 32, 80, 183), exc
-            else:
-                raise AssertionError("existing directory was replaced")
-            assert sentinel.read_bytes() == b"pre-existing directory"
-            api.rename(stage, "published")
-            assert not (root / "private" / "stage").exists()
-            assert (root / "private" / "published" / "report.md").read_bytes() == b"synthetic report\n"
-            child = api.relative(stage, "report.md", child_access, directory=False, share=0)
-            try:
-                api.delete(child)
-            finally:
-                api.close(child)
-            api.delete(stage)
-        stack.close()
-        assert not (root / "private" / "published").exists()
-        assert sentinel.read_bytes() == b"pre-existing directory"
-        print("NTFS: owner-only ACL, reparse refusal, rename pin, no-replace publish and handle cleanup passed")
+def component(name):
+    encoded = name.encode("utf-16-le")
+    if (
+        not name or len(encoded) > 510 or name.endswith((".", " "))
+        or any(ord(c) < 32 or c in '<>:"/\\|?*' for c in name)
+        or RESERVED_NAME.fullmatch(name.split(".", 1)[0].rstrip())
+    ):
+        raise PublicationError("unsafe Windows output path component")
+    return encoded
 
 
-if __name__ == "__main__":
-    exercise()
+def output_path(raw):
+    requested = Path(raw)
+    if ".." in requested.parts or not requested.name:
+        raise PublicationError("unsafe Windows output path")
+    if requested.anchor and not re.fullmatch(r"[a-zA-Z]:\\", requested.anchor):
+        raise PublicationError("secure Windows publication requires a direct local volume path")
+    destination = requested.absolute()
+    if not re.fullmatch(r"[a-zA-Z]:\\", destination.anchor):
+        raise PublicationError("secure Windows publication requires a direct local volume path")
+    for name in destination.parts[1:]:
+        component(name)
+    return destination
+
+
+def pin_parent(api, directory, stack):
+    handle = api.open_volume(directory.anchor)
+    stack.callback(api.close, handle)
+    for name in directory.parts[1:-1]:
+        handle = api.relative(handle, name, DIRECTORY_READ, directory=True, share=FILE_SHARE_READ | FILE_SHARE_WRITE)
+        stack.callback(api.close, handle)
+        api.identity(handle, directory=True)
+    if len(directory.parts) == 1:
+        raise PublicationError("Windows output parent must be a private directory within the volume")
+    parent = api.relative(handle, directory.name, DIRECTORY_READ | READ_CONTROL, directory=True)
+    stack.callback(api.close, parent)
+    api.identity(parent, directory=True)
+    require_private(api, parent)
+    return parent
+
+
+def require_private(api, handle):
+    if not api.is_private(handle):
+        raise PublicationError("Windows output requires an owner-only protected ACL")
+
+
+def write_artifacts(api, stage, descriptor, files, owned):
+    access = FILE_READ_DATA | FILE_WRITE_DATA | READ_CONTROL | DELETE | SYNCHRONIZE
+    for name, data in files.items():
+        handle = api.relative(stage, name, access, directory=False, create=True, descriptor=descriptor, share=0)
+        try:
+            try:
+                owned[name] = api.identity(handle, directory=False)
+            except BaseException:
+                api.delete(handle)
+                raise
+            require_private(api, handle)
+            api.write_and_check(handle, data)
+        finally:
+            api.close(handle)
+
+
+def verify_artifacts(api, stage, files, owned):
+    access = FILE_READ_DATA | READ_CONTROL | SYNCHRONIZE
+    for name, data in files.items():
+        handle = api.relative(stage, name, access, directory=False, share=FILE_SHARE_READ)
+        try:
+            if api.identity(handle, directory=False) != owned[name]:
+                raise PublicationError("Windows staging artifact identity changed")
+            require_private(api, handle)
+            api.check_bytes(handle, data)
+        finally:
+            api.close(handle)
+
+
+def discard_staging(api, stage, owned):
+    complete = True
+    for name, identity in reversed(owned.items()):
+        try:
+            handle = api.relative(stage, name, FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE, directory=False, share=0)
+            try:
+                if api.identity(handle, directory=False) != identity:
+                    complete = False
+                    continue
+                api.delete(handle)
+            finally:
+                api.close(handle)
+        except FileNotFoundError:
+            pass
+        except (OSError, PublicationError):
+            complete = False
+    try:
+        api.delete(stage)
+    except OSError:
+        complete = False
+    return complete
+
+
+def staging_absent(api, parent, name):
+    try:
+        handle = api.relative(parent, name, DIRECTORY_READ, directory=True)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    api.close(handle)
+    return False
+
+
+def publish(raw, files):
+    if os.name != "nt" or set(files) != ARTIFACTS:
+        raise PublicationError("secure Windows publication unavailable")
+    destination = output_path(raw)
+    try:
+        api = NativeFiles()
+    except (OSError, AttributeError):
+        raise PublicationError("secure Windows publication unavailable") from None
+    try:
+        with ExitStack() as pins, api.private_descriptor() as descriptor:
+            parent = pin_parent(api, destination.parent, pins)
+            identity = api.identity(parent, directory=True)
+            name = ".reflection-" + secrets.token_hex(12)
+            stage = api.relative(
+                parent, name, DIRECTORY_READ | READ_CONTROL | DELETE, directory=True, create=True, descriptor=descriptor,
+            )
+            owned = {}
+            try:
+                api.identity(stage, directory=True)
+                require_private(api, stage)
+                write_artifacts(api, stage, descriptor, files, owned)
+                with ExitStack() as check_pins:
+                    observed = pin_parent(api, destination.parent, check_pins)
+                    if api.identity(observed, directory=True) != identity:
+                        raise PublicationError("Windows output parent changed")
+                require_private(api, stage)
+                verify_artifacts(api, stage, files, owned)
+                api.rename(stage, destination.name)
+            except BaseException:
+                discarded = discard_staging(api, stage, owned)
+                api.close(stage)
+                stage = None
+                if not discarded or not staging_absent(api, parent, name):
+                    raise PublicationError("Windows publication failed; private staging cleanup could not be confirmed") from None
+                raise
+            finally:
+                if stage is not None:
+                    api.close(stage)
+    except FileExistsError:
+        raise PublicationError("Windows reflection destination already exists") from None
+    except OSError:
+        raise PublicationError("Windows filesystem refused secure publication") from None

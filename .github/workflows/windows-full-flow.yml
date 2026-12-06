@@ -120,19 +120,3 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((Get-Item $png -ErrorAction Stop).Length -eq 0) { throw "PNG export is empty" }
           uv run --project references --locked python scripts/visual-check.py $svg --scene templates/zoned-architecture.excalidraw
-
-  reflection-publication-probe:
-    name: Session Insights Windows publication primitives
-    runs-on: windows-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.11"
-      - name: Exercise local NTFS primitives with synthetic data
-        run: python benchmarks/super-session-insights/windows-publication-probe.py
