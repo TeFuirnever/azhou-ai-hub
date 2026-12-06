@@ -675,6 +675,9 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
                 if _inventory_fd(stage_fd) != current["contents"] or _inventory_fd(source_fd, omit_receipt=True) != current["contents"]:
                     raise StateError("runtime-state migration source changed while copying; run dry-run again")
                 _secure_tree_fd(stage_fd, identities)
+                secured = os.fstat(stage_fd)
+                if os.name != "nt" and stat.S_IMODE(secured.st_mode) != 0o700:
+                    raise StateError(f"migration staging directory was relaxed while it was being secured: {stage}")
             finally:
                 os.close(source_fd)
         else:

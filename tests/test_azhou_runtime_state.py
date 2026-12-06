@@ -531,6 +531,35 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertTrue((source / "nested" / "payload.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_refuses_publication_when_the_staging_top_was_relaxed_during_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("one\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            real_copy = azhou_runtime_state._copy_tree_fd_relative
+
+            def relax_after_copy(source_fd: int, destination_fd: int, identities=None, **kwargs: object):
+                rows = real_copy(source_fd, destination_fd, identities, **kwargs)
+                stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+                os.chmod(stage, 0o777)
+                return rows
+
+            with mock.patch.object(azhou_runtime_state, "_copy_tree_fd_relative", side_effect=relax_after_copy):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.StateError,
+                    "relaxed",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+            self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
+            self.assertTrue((source / "inventory.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_private_directory_refuses_a_component_swapped_for_a_symlink_during_creation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
