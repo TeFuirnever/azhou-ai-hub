@@ -20,6 +20,14 @@ class _FileInformation(ctypes.Structure):
     ]
 
 
+class _FileBasicInfo(ctypes.Structure):
+    _fields_ = [
+        ("creation", wintypes.LARGE_INTEGER), ("access", wintypes.LARGE_INTEGER),
+        ("write", wintypes.LARGE_INTEGER), ("change", wintypes.LARGE_INTEGER),
+        ("attributes", wintypes.DWORD),
+    ]
+
+
 class PathGuard:
     """Pin every path component without granting other handles delete access."""
 
@@ -32,11 +40,14 @@ class PathGuard:
         self._info = kernel.GetFileInformationByHandle
         self._info.argtypes = [wintypes.HANDLE, ctypes.POINTER(_FileInformation)]
         self._info.restype = wintypes.BOOL
+        self._set_info = kernel.SetFileInformationByHandle
+        self._set_info.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        self._set_info.restype = wintypes.BOOL
         self._close = kernel.CloseHandle
         self._close.argtypes = [wintypes.HANDLE]
         self._close.restype = wintypes.BOOL
         self._handles: list[int] = []
-        self._paths: set[Path] = set()
+        self._paths: dict[Path, int] = {}
 
     def hold(self, path: Path, *, directory: bool) -> None:
         path = path.absolute()
@@ -46,8 +57,19 @@ class PathGuard:
         if path not in self._paths:
             self._hold_one(path, directory=directory)
 
+    def private_mode(self, path: Path) -> None:
+        """Clear the read-only attribute through the handle already pinned for ``path``."""
+        handle = self._paths[path.absolute()]
+        current = _FileInformation()
+        if not self._info(handle, ctypes.byref(current)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        basic = _FileBasicInfo()
+        basic.attributes = current.attributes & ~0x1
+        if not self._set_info(handle, 0, ctypes.byref(basic), ctypes.sizeof(basic)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
     def _hold_one(self, path: Path, *, directory: bool) -> None:
-        handle = self._open(str(path), 0x1 | 0x80, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+        handle = self._open(str(path), 0x1 | 0x80 | 0x100, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
         if handle == ctypes.c_void_p(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
         self._handles.append(handle)
@@ -56,7 +78,7 @@ class PathGuard:
             raise ctypes.WinError(ctypes.get_last_error())
         if info.attributes & 0x400 or bool(info.attributes & 0x10) != directory:
             raise OSError(f"unsafe path component: {path}")
-        self._paths.add(path)
+        self._paths[path] = handle
 
     def __enter__(self) -> PathGuard:
         return self

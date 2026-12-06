@@ -36,6 +36,9 @@ class PathGuardStub:
     def hold(self, path: Path, *, directory: bool) -> None:
         return None
 
+    def private_mode(self, path: Path) -> None:
+        return None
+
 
 ROOT = Path(__file__).parents[1]
 AZHOU_SKILL_NAMES = (
@@ -2181,41 +2184,65 @@ class AzhouHubCliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory).resolve()
             receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
-            actions = []
+            actions: list[tuple[str, Path]] = []
+            mkdir = Path.mkdir
+
+            def record_mkdir(path, *args, **kwargs):
+                actions.append(("mkdir", Path(path)))
+                return mkdir(path, *args, **kwargs)
 
             class Guard:
                 def __enter__(self):
                     return self
+
                 def __exit__(self, *_args):
                     return None
-                def hold(self, path, *, directory):
-                    actions.append(("hold", Path(path)))
+
+                def hold(self, item, *, directory):
+                    actions.append(("hold", Path(item)))
+
+                def private_mode(self, item):
+                    actions.append(("private_mode", Path(item)))
 
             fake = types.SimpleNamespace(PathGuard=Guard)
             with mock.patch.dict(sys.modules, {"azhou_windows_path_guard": fake}), \
-                    mock.patch.object(azhou_hub.azhou_runtime_state, "ensure_private_directory", side_effect=lambda path, **kwargs: actions.append(("mutate", path))), \
+                    mock.patch.object(Path, "mkdir", record_mkdir), \
                     mock.patch.object(azhou_hub, "_receipt_path_problem", return_value=None), \
                     mock.patch.object(azhou_hub, "_publish_receipt_through_path"):
                 azhou_hub._publish_receipt_behind_path_guard(receipt, receipt, target, b"record", None)
-            self.assertEqual(("hold", target), actions[0])
+            self.assertEqual(
+                [
+                    ("hold", target),
+                    ("mkdir", target / ".azhou"),
+                    ("hold", target / ".azhou"),
+                    ("private_mode", target / ".azhou"),
+                    ("mkdir", target / ".azhou" / "hub"),
+                    ("hold", target / ".azhou" / "hub"),
+                    ("private_mode", target / ".azhou" / "hub"),
+                    ("mkdir", target / ".azhou" / "hub" / "receipts"),
+                    ("hold", target / ".azhou" / "hub" / "receipts"),
+                    ("private_mode", target / ".azhou" / "hub" / "receipts"),
+                ],
+                actions,
+            )
 
     @unittest.skipIf(os.name == "nt", "symlink fixture requires POSIX privileges")
-    def test_windows_receipt_guard_pins_each_component_before_creating_the_next(self) -> None:
+    def test_windows_receipt_guard_refuses_a_component_swapped_in_before_it_is_held(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory).resolve()
             unrelated = target / "unrelated"
             unrelated.mkdir()
             (unrelated / "keep.txt").write_text("keep\n", encoding="utf-8")
+            unrelated.chmod(0o755)
             receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            mkdir = Path.mkdir
+            adjusted: list[Path] = []
 
-            def path_based_ensure(item, *, root, **_kwargs):
-                cursor = Path(root)
-                for part in Path(item).relative_to(root).parts:
-                    cursor /= part
-                    cursor.mkdir(exist_ok=True, mode=0o700)
-                    if cursor == target / ".azhou":
-                        cursor.rename(target / ".azhou-moved")
-                        (target / ".azhou").symlink_to(unrelated, target_is_directory=True)
+            def create_then_swap(path, *args, **kwargs):
+                mkdir(path, *args, **kwargs)
+                if Path(path) == target / ".azhou":
+                    path.rename(target / ".azhou-moved")
+                    (target / ".azhou").symlink_to(unrelated, target_is_directory=True)
 
             class Guard:
                 def __enter__(self):
@@ -2228,15 +2255,20 @@ class AzhouHubCliTest(unittest.TestCase):
                     if Path(item).is_symlink():
                         raise OSError(f"unsafe path component: {item}")
 
+                def private_mode(self, item):
+                    adjusted.append(Path(item))
+
             published: list[Path] = []
             fake = types.SimpleNamespace(PathGuard=Guard)
             with mock.patch.dict(sys.modules, {"azhou_windows_path_guard": fake}), \
-                    mock.patch.object(azhou_hub.azhou_runtime_state, "ensure_private_directory", side_effect=path_based_ensure), \
+                    mock.patch.object(Path, "mkdir", create_then_swap), \
                     mock.patch.object(azhou_hub, "_receipt_path_problem", return_value=None), \
                     mock.patch.object(azhou_hub, "_publish_receipt_through_path", side_effect=lambda leaf, *_args, **_kwargs: published.append(Path(leaf))):
                 with self.assertRaises(OSError):
                     azhou_hub._publish_receipt_behind_path_guard(receipt, receipt, target, b"record", None)
             self.assertEqual([], published)
+            self.assertEqual([], adjusted)
+            self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
             self.assertEqual(["keep.txt"], sorted(item.name for item in unrelated.iterdir()))
             self.assertFalse((unrelated / "hub").exists() or (unrelated / "receipts").exists())
 
@@ -4019,6 +4051,9 @@ class AzhouHubCliTest(unittest.TestCase):
 
             def hold(self, path: Path, *, directory: bool) -> None:
                 held.append((path, directory))
+
+            def private_mode(self, path: Path) -> None:
+                return None
 
         with tempfile.TemporaryDirectory() as directory:
             root, target, receipt = self._managed_fixture(directory, mode="copy")
