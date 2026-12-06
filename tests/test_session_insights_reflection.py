@@ -65,14 +65,14 @@ class ReflectionTest(unittest.TestCase):
         return self.run_cli('render', '--evidence', 'evidence.json', '--input', 'reflection.json', '--out-dir', target)
 
     @unittest.skipUnless(os.name == 'nt', 'requires native Windows')
-    def test_valid_input_cannot_publish_without_secure_directory_support(self):
+    def test_valid_input_cannot_publish_to_a_windows_device_path(self):
         validated = self.run_cli('validate-reflection', '--evidence', 'evidence.json', '--input', 'reflection.json')
         self.assertEqual(0, validated.returncode, validated.stderr)
-        rejected = self.render()
+        rejected = self.render(r'\\.\C:\reflection-output')
         self.assertEqual(1, rejected.returncode, rejected.stderr)
         receipt = json.loads(rejected.stdout)
         self.assertEqual('fail', receipt['status'])
-        self.assertIn('secure directory publication unavailable', receipt['holds'])
+        self.assertIn('secure Windows publication requires a direct local volume path', receipt['holds'])
         self.assertEqual({}, receipt['artifacts'])
         self.assertEqual({'evidence.json', 'reflection.json'}, {path.name for path in self.root.iterdir()})
 

@@ -26,7 +26,24 @@ python <skill-dir>/scripts/reflection.py review-citations --evidence <bundle.jso
 python <skill-dir>/scripts/reflection.py render --evidence <bundle.json> --input <reflection.json> --out-dir <new-run-dir>
 ```
 
-Inputs must be UTF-8 JSON; malformed input or contract failure exits 1, usage errors exit 2, success exits 0. Errors and failed render receipts omit input text; no successful run directory is published. `review-citations` returns the exact cited spans and their source metadata to the current model; use it only for excerpts explicitly authorized for that model. Its `semantic_review` remains `not_reviewed`. The destination must be new, with existing non-symlink directory ancestors and no `..`; explicitly choose an authorized parent owned by the current user and not writable by group or others. Directory descriptors pin the parent during publication; platforms without POSIX directory descriptors and an exclusive directory rename hold publication. The run directory and files are created with modes 0700 and 0600, read back, then published together without replacement. A platform without an exclusive directory rename holds publication. Do not write into a session store. Keep authorized redacted input, result, report and receipt locally under `.azhou/super-session-insights/reflection/<run-id>/` or a separately authorized destination. The user decides retention and removal; no automatic deletion or text index is created.
+Inputs must be UTF-8 JSON; malformed input or contract failure exits 1, usage errors exit 2, success exits 0. Errors and failed render receipts omit input text; no successful run directory is published. `review-citations` returns the exact cited spans and their source metadata to the current model; use it only for excerpts explicitly authorized for that model. Its `semantic_review` remains `not_reviewed`. Choose a new destination in an existing, explicitly authorized private parent. The publisher rejects traversal and linked directory ancestors. It stages the evidence, reflection, report and receipt under that parent, flushes and reads the files back, then publishes the directory with one exclusive rename. The filesystem must provide the required native operations. Do not write into a session store. Keep authorized redacted input, result, report and receipt locally under `.azhou/super-session-insights/reflection/<run-id>/` or a separately authorized destination. The user decides retention and removal; no automatic deletion or text index is created.
+
+## Output security by platform
+
+On macOS and Linux, use an owner-controlled parent with group and other writes disabled. The publisher pins the parent with directory descriptors and uses modes 0700 and 0600 for the directory and files.
+
+On Windows, use a direct path on a fixed local NTFS volume and an existing parent with a protected ACL granting full control only to the current user, who must own the directory. The publisher pins directories with native handles, refuses reparse points, and applies the protected ACL at creation. A failed publication removes only staging objects whose identity it can confirm. If cleanup cannot be confirmed, the failure receipt calls for manual inspection of the private staging directory. Network, redirected, and unsupported volumes hold publication.
+
+To prepare an empty parent under an authorized local directory in Windows PowerShell, select a fresh path and create it with the ACL already applied. Use a new child name beneath that parent for `--out-dir`. The publish command checks the ACL on each run.
+
+```powershell
+$privateParent = Join-Path $env:LOCALAPPDATA 'Azhou.Reflection'
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$acl = New-Object System.Security.AccessControl.DirectorySecurity
+$acl.SetSecurityDescriptorSddlForm("O:${sid}D:P(A;;FA;;;${sid})")
+[System.IO.Directory]::CreateDirectory($privateParent, $acl) | Out-Null
+```
+
 
 ## Evidence v1
 

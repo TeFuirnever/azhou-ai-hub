@@ -376,8 +376,25 @@ def publish_exclusive(parent_fd, source, dest):
         raise OSError(error, os.strerror(error))
 
 
+def render_files(e, r):
+    files = {'evidence.json': canonical(e) + b'\n', 'reflection.json': canonical(r) + b'\n', 'report.md': report_text(e, r)}
+    receipt = {'schema': RECEIPT, 'status': r['status'], 'evidence_digest': e['digest'], 'package_digest': package_digest(), 'host': r['host'], 'model': r['model'], 'authorization': e['authorization'], 'coverage': e['coverage'], 'artifacts': {name: sha(data) for name, data in files.items()}, 'exact_duplicate_segments': exact_duplicates(e), 'verification': {'structural_validation': 'pass', 'semantic_review': 'not_reviewed', 'outcome_evidence': 'not_observed', 'tool_boundary_verification': 'not_verified'}, 'holds': [] if r['status'] != 'hold' else ['reflection held'], 'next_action': 'Review the report and its privacy before sharing.', 'learning_signal': 'none', 'retention': 'Files remain in this run directory until the user removes them.'}
+    files['receipt.json'] = canonical(receipt) + b'\n'
+    return files
+
+
 def render(e, r, target):
     validate_reflection(e, r)
+    if os.name == 'nt':
+        try:
+            from reflection_windows_publish import PublicationError, publish
+        except (ImportError, OSError):
+            raise Invalid('secure Windows publication unavailable') from None
+        try:
+            publish(target, render_files(e, r))
+        except PublicationError as exc:
+            raise Invalid(str(exc)) from None
+        return
     parent_fd, dest, parent = open_parent(target)
     temp_name = None
     temp_fd = None
@@ -400,9 +417,7 @@ def render(e, r, target):
         temp_fd = os.open(temp_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
         os.fchmod(temp_fd, 0o700)
         temp_stat = os.fstat(temp_fd)
-        files = {'evidence.json': canonical(e) + b'\n', 'reflection.json': canonical(r) + b'\n', 'report.md': report_text(e, r)}
-        receipt = {'schema': RECEIPT, 'status': r['status'], 'evidence_digest': e['digest'], 'package_digest': package_digest(), 'host': r['host'], 'model': r['model'], 'authorization': e['authorization'], 'coverage': e['coverage'], 'artifacts': {name: sha(data) for name, data in files.items()}, 'exact_duplicate_segments': exact_duplicates(e), 'verification': {'structural_validation': 'pass', 'semantic_review': 'not_reviewed', 'outcome_evidence': 'not_observed', 'tool_boundary_verification': 'not_verified'}, 'holds': [] if r['status'] != 'hold' else ['reflection held'], 'next_action': 'Review the report and its privacy before sharing.', 'learning_signal': 'none', 'retention': 'Files remain in this run directory until the user removes them.'}
-        files['receipt.json'] = canonical(receipt) + b'\n'
+        files = render_files(e, r)
         for name, data in files.items():
             fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=temp_fd)
             with os.fdopen(fd, 'wb') as f:

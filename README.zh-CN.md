@@ -6,7 +6,7 @@
 
 官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
 
-macOS 和 Windows 的 CLI、CI 与桌面宿主验证范围见[操作系统支持矩阵](docs/support-matrix.md#operating-system-support-deterministic-gate)。 托管卸载只完成部分操作时，参阅[卸载记录与恢复说明](docs/foundations.md#managed-checkout-lifecycle-explicit-opt-in)。
+macOS 和 Windows 的 CLI、CI 与桌面宿主验证范围见[操作系统支持矩阵](docs/support-matrix.md#operating-system-support-deterministic-gate)。 托管卸载只完成部分操作时，参阅[卸载记录与恢复说明](docs/foundations.md#managed-checkout-lifecycle-explicit-opt-in)。 Session Insights 的 Windows 发布条件见[私有输出说明](skills/super-session-insights/references/reflection-contract.md#output-security-by-platform)。
 
 https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 

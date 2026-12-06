@@ -298,6 +298,11 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -p test_azhou_hub_windows_uninstall.py -v
+      - name: Session Insights native Windows publication
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONUTF8: "1"
+        run: python -m unittest discover -s tests -p test_session_insights_windows_publication.py -v
       - name: Full deterministic gate
         env:
           PYTHONDONTWRITEBYTECODE: "1"
