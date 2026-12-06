@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 ## Install Ask Azhou
 
-Start with Ask Azhou if you are unsure which skill to use. It recommends a skill for your task, which you can install when you need it.
+Start with Ask Azhou if you are unsure which skill to use. It gives you one recommendation, why it fits, and the next step.
 
 ### Let your agent install
 

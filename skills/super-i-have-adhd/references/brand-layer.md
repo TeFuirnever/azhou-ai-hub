@@ -12,15 +12,15 @@ Keep brand in status output, never in file paths, commands, schema keys, or raw 
 
 ## Start
 
-Emit once when the contract engages, with the selected mode:
+In protocol mode as defined in `SKILL.md`, emit once per state transition with the selected mode. The user-facing activation and exit confirmations are defined in `SKILL.md`:
 
 ```text
 🦊 阿舟 · i-have-adhd 启动（mode=<start|resume|stop>, scope=<session>）
 ```
 
 - `mode=start`：读者首次启用（`/super-i-have-adhd`、`/i-have-adhd`、拆步、或 "adhd mode"）。
-- `mode=resume`：合同已在生效状态，本回合继续适用；不重复宣布规则正文。
-- `mode=stop`：读者说出 "stop adhd mode" 或 "normal mode"；只用一行确认，然后回到默认风格。
+- `mode=resume`：用户明确恢复先前使用的模式。一般后续消息沿用当前状态。
+- `mode=stop`：读者要求关闭分步模式。用终止事件确认，然后回到默认风格。
 
 The `（k=v, k=v）` field grouping and ` — ` narrative dash are part of the protocol and must be followed by a verifiable fact or an explicit action; fixed prefixes are never replaced with near synonyms.
 
@@ -53,7 +53,7 @@ Emoji is the display mapping; the English value on the right is the stable statu
 
 ## Stable receipt
 
-End the completed workflow with these fields in this order:
+In protocol mode, end the completed workflow with these fields in this order:
 
 ```text
 schema: super-i-have-adhd.receipt.v1

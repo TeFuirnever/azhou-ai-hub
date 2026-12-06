@@ -51,7 +51,7 @@ Markdown 聊天宿主里，上述播报包一层展示皮；剥掉行首 `>` 与
 > 🗂️ **清单完成**（files=60, holds=0, out_of_scope=1）
 > 🔒 **阿舟暂停这一项**
 > 🟡 **阿舟提醒** — 需要跑 super-repo-pedant 收尾吗？
-> 🧠 **From 阿舟 memory（execution-protocol）—** <content>
+> 🧠 **From 阿舟 memory**（execution-protocol）— <content>
 ```
 
 推测完成只允许提醒一次：

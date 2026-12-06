@@ -12,14 +12,14 @@ Keep brand in status output, never in file paths, commands, schema keys, or raw 
 
 ## Start
 
-Emit once on the first turn, and once with `mode=resume` on each later turn that continues the interview:
+Emit once when the interview opens or when it resumes after an explicit pause. An answer to a question in an active interview leads directly into that round’s next question set or the confirmation question:
 
 ```text
 🦊 阿舟 · Grill Me 启动（mode=<start|resume>, scope=<plan-or-decision>）
 ```
 
 - `mode=start`：技能开始工作的第一回合。请求里没有可拷问的对象时也发这一行，scope 写 `unresolved`。
-- `mode=resume`：访谈已在进行，本回合继续；不重复宣布规则正文。
+- `mode=resume`：恢复一个已打开的访谈。恢复前必须有用户明确暂停或实际受阻。补上首次缺失的主题时用 `mode=start`。回答上一轮或澄清插话后直接发下一轮。
 
 ## 启动行取值纪律
 

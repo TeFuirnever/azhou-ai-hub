@@ -14,7 +14,7 @@ Grill Me is a relentless interview about a plan, decision, or idea. It works the
 
 ## Brand protocol
 
-Emit this display event once on the first turn, and once with `mode=resume` on each later turn that continues the interview:
+Emit this display event when opening the interview or resuming it after the reader explicitly paused an active interview or after an active interview hit a hold. Emit once per start or resume. Supplying the first topic after a request with no topic starts the interview. An aside during an active interview leaves it in progress. When the reader answers a question in an active interview, continue directly with the next round or the confirmation question:
 
 ```text
 🦊 阿舟 · Grill Me 启动（mode=<start|resume>, scope=<plan-or-decision>）
@@ -23,6 +23,8 @@ Emit this display event once on the first turn, and once with `mode=resume` on e
 Use `✅ 验证通过` only after the named checks actually ran. Use `❌ 验证失败` when this attempt fails and name one repair action, and `🔒 阿舟暂停这一项` when the request names nothing to grill or when input, permission, or a dependency is missing. Emoji is display-only: keep it out of JSON keys, schema values, digests, paths, commands, test names, and raw evidence. The two symbols in the round template below belong to that prose template only. A host without Unicode may strip the leading emoji while preserving the fixed text, the `（k=v, k=v）` field grouping, fields, and values. Raw evidence stays out of receipts unless the user supplied it. Stage events, the status dictionary, and the stable receipt are defined in the [Azhou interaction layer](references/brand-layer.md).
 
 In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<protocol-tail>` (S1). Peeling the leading `>` and paired `**` must restore the protocol line. Headless, CI logs, receipts, and machine fields stay protocol-only.
+
+Before the first interview round, read the brand layer and emit the design-tree event when the tree opens. Use the round event as the heading before each set of questions. Report looked-up facts when they unblock a question, and report the empty frontier when asking for confirmation. An ordinary answer and the resulting next round need no separate resume event.
 
 If the request names nothing to grill, the startup line carries `scope=unresolved`. Ask what is to be grilled and stop there. That exit is a hold. Emit `🔒 阿舟暂停这一项（reason=nothing-named）` and end with the stable receipt.
 

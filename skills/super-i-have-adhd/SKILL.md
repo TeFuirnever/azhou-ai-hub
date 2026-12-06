@@ -1,6 +1,6 @@
 ---
 name: super-i-have-adhd
-description: "Azhou skill. Shape output for a reader with ADHD: lead with the next action, number multi-step work, restate state across turns, suppress tangents, give specific time estimates, make wins visible, and end with one concrete next action. Use when the reader invokes /super-i-have-adhd or /i-have-adhd (the upstream name still triggers this contract), asks to 拆步 a plan or answer, or says 'adhd mode'; the contract stays on across turns until 'stop adhd mode' or 'normal mode'. Zero-background explanations of complex topics belong to super-eli5; architecture documents belong to super-arch-doc; raster images belong to super-imagegen; once engaged, this contract shapes how those outputs are delivered without taking over their workflows."
+description: "Azhou skill. Shape output for a reader with ADHD: lead with the next action, number multi-step work, restate state across turns, suppress tangents, give specific time estimates, make wins visible, and end with one concrete next action. Use when the reader invokes /super-i-have-adhd or /i-have-adhd (the upstream name still triggers this contract), asks to 拆步 a plan or answer, or says 'adhd mode'; the contract stays on across turns until 'stop adhd mode', 'normal mode', or '关闭分步模式'. Zero-background explanations of complex topics belong to super-eli5; architecture documents belong to super-arch-doc; raster images belong to super-imagegen; once engaged, this contract shapes how those outputs are delivered without taking over their workflows."
 invocation: both
 ---
 
@@ -15,7 +15,11 @@ Super i-have-adhd is an instruction-only output-shaping contract: engage it once
 
 ## Brand protocol
 
-Emit once when the contract engages, before shaping any response:
+When the reader turns the mode on without a task, confirm it in one line and include the exit phrase. In Chinese: “🦊 阿舟已开启分步模式。说「关闭分步模式」即可退出。” In English: “🦊 Azhou step-by-step mode is on. Say ‘stop adhd mode’ to exit.” If the reader starts the mode with a task, lead with the task’s next action and put the one-line confirmation after the task body, before the final state. On later turns, the task supplies the first line and the state supplies the last line.
+
+Interpret an explicit request to “关闭分步模式” as the existing “stop adhd mode” exit command. Handle an exit request before applying the mode. For a standalone exit, confirm “🦊 阿舟已关闭分步模式。” or “🦊 Azhou step-by-step mode is off.” If it includes a task, switch off the mode, acknowledge the change once, and answer that task in the default style. A repeated on or off request leaves the mode in the requested state. Reporting the mode’s state or quoting an exit phrase does not change it.
+
+If the user asks for protocol or a receipt, or the entry point identifies a headless, CI, or machine consumer, use the existing protocol event at each explicit state change:
 
 ```text
 🦊 阿舟 · i-have-adhd 启动（mode=<start|resume|stop>, scope=<session>）
@@ -30,7 +34,7 @@ Use `✅ 验证通过` only after the named checks actually ran. Use `❌ 验证
 $ARGUMENTS
 
 If the request above is non-empty, the reader invoked `/super-i-have-adhd` (or the compatibility name `/i-have-adhd`) explicitly. Engage the contract and shape that request now.
-If it is empty, engage the contract for the ongoing conversation: the frozen rules below apply from this response onward, until the reader says "stop adhd mode" or "normal mode".
+If it is empty and the reader did not request a state change, engage the contract for the ongoing conversation. An explicit exit takes priority over an empty invocation argument.
 
 ## Output contract (frozen upstream instructions)
 
@@ -179,4 +183,4 @@ Five Azhou-maintained constraints append to the frozen contract above; a conflic
 
 ## Completion
 
-End each engaged task with the stable receipt defined in [brand-layer.md](references/brand-layer.md): `super-i-have-adhd.receipt.v1`. Keep `complete`, `complete_with_holds`, `hold`, and `failed` distinct; none substitutes for another. Shaping is presentation: it never upgrades unverified work into verified work. A stop phrase ends the contract with a one-line confirmation; it does not re-engage without the reader.
+Include the stable receipt in protocol mode. Use the format defined in [brand-layer.md](references/brand-layer.md): `super-i-have-adhd.receipt.v1`. Keep `complete`, `complete_with_holds`, `hold`, and `failed` distinct; none substitutes for another. Shaping is presentation: it never upgrades unverified work into verified work. The protocol stop uses its terminal event as the confirmation. Ordinary replies use the one-line stop confirmation above.
