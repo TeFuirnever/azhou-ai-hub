@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 from scripts.verify import (
+    LAUNCH_FAILURE_EXIT,
     SUMMARY_SCHEMA,
     _run_unit_tests_gate,
     commands,
@@ -527,6 +528,37 @@ class VerifyFinalVerdictTest(unittest.TestCase):
                     "a byte-identical report written by this round must still be consumed",
                 )
             self.assertEqual(1, len(json.loads(report.read_text(encoding="utf-8"))["skipped"]))
+
+    def test_report_delivery_failure_reports_path_error_and_keeps_skips(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "report-dir"
+            target.mkdir()
+
+            def writing_popen(command: list[str], **kwargs):
+                with open(kwargs["env"]["AZHOU_UNIT_TEST_REPORT"], "w", encoding="utf-8") as stream:
+                    json.dump({"schema": "azhou-hub.unit-tests.v1", "skipped": ["a", "b"]}, stream)
+                process = mock.Mock()
+                process.stdout = io.StringIO("Ran 2 tests in 0.0s\nOK (skipped=9)\n")
+                process.wait.return_value = 0
+                return process
+
+            environment = os.environ.copy()
+            environment["AZHOU_UNIT_TEST_REPORT"] = str(target)
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch("subprocess.Popen", writing_popen), \
+                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                exit_code, skipped = _run_unit_tests_gate(
+                    ["python", "-m", "scripts.run_unittest"], environment
+                )
+            self.assertEqual(LAUNCH_FAILURE_EXIT, exit_code)
+            self.assertEqual(
+                2,
+                skipped,
+                "this round's structured skip count must survive a delivery failure",
+            )
+            message = stderr.getvalue()
+            self.assertIn(str(target), message)
+            self.assertIn("Is a directory", message)
 
     @unittest.skipUnless(os.name == "posix", "path-resolution symlinks are POSIX-only")
     def test_report_delivery_through_symlinked_directory_keeps_dot_dot_components(self) -> None:

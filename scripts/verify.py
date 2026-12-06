@@ -122,7 +122,15 @@ def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tup
         elif _is_unittest_summary(line):
             skipped = _parse_skipped_count(line)
         if caller_report is not None and current:
-            _deliver_unit_test_report(caller_report, current)
+            try:
+                _deliver_unit_test_report(caller_report, current)
+            except OSError as exc:
+                print(
+                    f"FAILED: unit test report delivery to {caller_report} ({exc})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                exit_code = exit_code or LAUNCH_FAILURE_EXIT
         return exit_code, skipped
     finally:
         try:
