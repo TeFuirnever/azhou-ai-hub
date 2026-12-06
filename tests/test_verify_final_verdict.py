@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import queue
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -19,6 +18,7 @@ from unittest import mock
 
 from scripts.verify import (
     SUMMARY_SCHEMA,
+    _run_unit_tests_gate,
     commands,
     main,
     powershell_command,
@@ -500,6 +500,71 @@ class VerifyFinalVerdictTest(unittest.TestCase):
                 "the stale report must not override this run's child output",
             )
 
+    def test_identical_consecutive_reports_are_both_consumed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "repeat-unit-tests.json"
+            payload = json.dumps({"schema": "azhou-hub.unit-tests.v1", "skipped": ["only"]})
+
+            def rewriting_popen(command: list[str], **kwargs):
+                with open(kwargs["env"]["AZHOU_UNIT_TEST_REPORT"], "w", encoding="utf-8") as stream:
+                    stream.write(payload)
+                process = mock.Mock()
+                process.stdout = io.StringIO("Ran 1 test in 0.0s\nOK (skipped=9)\n")
+                process.wait.return_value = 0
+                return process
+
+            environment = os.environ.copy()
+            environment["AZHOU_UNIT_TEST_REPORT"] = str(report)
+            for round_number in (1, 2):
+                with self.subTest(round=round_number), \
+                        mock.patch("subprocess.Popen", rewriting_popen), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    exit_code, skipped = _run_unit_tests_gate(["python", "-m", "scripts.run_unittest"], environment)
+                self.assertEqual(0, exit_code)
+                self.assertEqual(
+                    1,
+                    skipped,
+                    "a byte-identical report written by this round must still be consumed",
+                )
+            self.assertEqual(1, len(json.loads(report.read_text(encoding="utf-8"))["skipped"]))
+
+    @unittest.skipUnless(os.name == "posix", "path-resolution symlinks are POSIX-only")
+    def test_report_delivery_through_symlinked_directory_keeps_dot_dot_components(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            caller_dir = Path(directory)
+            (caller_dir / "real" / "sub").mkdir(parents=True)
+            os.symlink(caller_dir / "real" / "sub", caller_dir / "link")
+            expected_report = caller_dir / "real" / "unit-tests.json"
+
+            def writing_popen(command: list[str], **kwargs):
+                with open(kwargs["env"]["AZHOU_UNIT_TEST_REPORT"], "w", encoding="utf-8") as stream:
+                    json.dump({"schema": "azhou-hub.unit-tests.v1", "skipped": ["a"]}, stream)
+                process = mock.Mock()
+                process.stdout = io.StringIO("Ran 1 test in 0.0s\nOK (skipped=1)\n")
+                process.wait.return_value = 0
+                return process
+
+            environment = os.environ.copy()
+            environment["AZHOU_UNIT_TEST_REPORT"] = "link/../unit-tests.json"
+            previous_cwd = os.getcwd()
+            os.chdir(caller_dir)
+            try:
+                with mock.patch("subprocess.Popen", writing_popen), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    exit_code, skipped = _run_unit_tests_gate(["python", "-m", "scripts.run_unittest"], environment)
+            finally:
+                os.chdir(previous_cwd)
+            self.assertEqual(0, exit_code)
+            self.assertEqual(1, skipped)
+            self.assertTrue(
+                expected_report.is_file(),
+                "the report must follow the symlinked directory before the dot-dot component",
+            )
+            self.assertFalse(
+                (caller_dir / "unit-tests.json").exists(),
+                "the dot-dot component must not be collapsed against the caller directory",
+            )
+
     def test_colored_summary_line_is_parsed_for_the_skip_count(self) -> None:
         runner = FakeRunner(stderrs={"unittest": "Ran 10 tests in 0.1s\n\n\x1b[32mOK (skipped=4)\x1b[0m"})
         code, out, _ = run_main(["--print-summary"], runner)
@@ -581,12 +646,19 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         self.assertEqual([sys.executable, "-c", child, "/tmp/中文/arg"], argv)
         decode_line = next(line for line in output.splitlines() if line.startswith("Rerun decode+run probe gate: "))
         self.assertTrue(decode_line.isascii())
-        rerun = shlex.split(decode_line.split(": ", 1)[1])
-        self.assertEqual("python3", rerun[0])
-        rerun[0] = sys.executable
-        rerun_result = subprocess.run(rerun, capture_output=True, text=True, encoding="utf-8", check=False)
+        rerun_text = decode_line.split(": ", 1)[1]
+        if os.name == "nt":
+            rerun_result = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", rerun_text + "; exit $LASTEXITCODE"],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+        else:
+            rerun_result = subprocess.run(
+                rerun_text, shell=True, capture_output=True, text=True, encoding="utf-8", check=False,
+            )
         self.assertEqual(3, rerun_result.returncode)
 
+    @unittest.skipUnless(os.name == "posix", "surrogateescape filesystem decoding is POSIX-only")
     def test_surrogate_escaped_argument_keeps_verdict_and_roundtrips(self) -> None:
         raw = io.BytesIO()
         stream = io.TextIOWrapper(raw, encoding="utf-8", errors="strict")

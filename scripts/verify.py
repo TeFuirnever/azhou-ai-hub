@@ -66,20 +66,28 @@ def _read_report_bytes(report_path: str) -> bytes | None:
         return None
 
 
+def _bind_caller_report_path(caller_report: str | None) -> str | None:
+    if not caller_report:
+        return None
+    if os.path.isabs(caller_report):
+        return caller_report
+    return os.path.join(os.getcwd(), caller_report)
+
+
+def _deliver_unit_test_report(report_path: str, payload: bytes) -> None:
+    with open(report_path, "wb") as stream:
+        stream.write(payload)
+
+
 def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tuple[int, int]:
-    caller_report = environment.get("AZHOU_UNIT_TEST_REPORT")
-    owned_report = not caller_report
-    if owned_report:
-        handle, report_path = tempfile.mkstemp(prefix="azhou-hub-unit-tests-", suffix=".json")
-        os.close(handle)
-    else:
-        report_path = os.path.abspath(caller_report)
+    caller_report = _bind_caller_report_path(environment.get("AZHOU_UNIT_TEST_REPORT"))
+    handle, report_path = tempfile.mkstemp(prefix="azhou-hub-unit-tests-", suffix=".json")
+    os.close(handle)
     try:
         child_environment = dict(environment)
         child_environment["PYTHONIOENCODING"] = "utf-8"
         child_environment["NO_COLOR"] = "1"
         child_environment["AZHOU_UNIT_TEST_REPORT"] = report_path
-        baseline = _read_report_bytes(report_path)
         try:
             process = subprocess.Popen(
                 command,
@@ -108,20 +116,19 @@ def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tup
         process.stdout.close()
         exit_code = process.wait()
         current = _read_report_bytes(report_path)
-        reported = None
-        if current is not None and current != baseline:
-            reported = _read_reported_skips(report_path)
+        reported = _read_reported_skips(report_path) if current else None
         if reported is not None:
             skipped = reported
         elif _is_unittest_summary(line):
             skipped = _parse_skipped_count(line)
+        if caller_report is not None and current:
+            _deliver_unit_test_report(caller_report, current)
         return exit_code, skipped
     finally:
-        if owned_report:
-            try:
-                os.unlink(report_path)
-            except OSError:
-                pass
+        try:
+            os.unlink(report_path)
+        except OSError:
+            pass
 
 
 def _replace_unencodable(stream, text: str) -> str:
