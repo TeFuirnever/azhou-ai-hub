@@ -190,6 +190,54 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertFalse(Path(plan["target"]).exists())
             self.assertTrue(source.is_dir())
 
+    def test_migration_refuses_to_publish_when_the_receipt_name_was_swapped_after_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("source\n", encoding="utf-8")
+            victim = root / "victim.json"
+            victim.write_text("victim\n", encoding="utf-8")
+            victim_identity = (victim.stat().st_dev, victim.stat().st_ino)
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_write = azhou_runtime_state._write_receipt
+            swapped: list[Path] = []
+
+            def write_then_swap(path, payload, **kwargs):
+                identity = real_write(path, payload, **kwargs)
+                stage = path.parent
+                path.rename(root / "real-receipt.json")
+                os.link(victim, path)
+                swapped.append(path)
+                return identity
+
+            real_publish = azhou_runtime_state._publish_exclusive_rename
+
+            def fail_publish(source_path: str | Path, target_path: str | Path, **kwargs) -> None:
+                if Path(target_path) == target:
+                    raise OSError(errno.EIO, "simulated publication failure")
+                real_publish(source_path, target_path, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state, "_write_receipt", side_effect=write_then_swap), \
+                    mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=fail_publish):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "replaced after it was published",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertFalse(target.exists() or target.is_symlink())
+            stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
+            held = (stage / azhou_runtime_state.MIGRATION_RECEIPT).stat()
+            self.assertEqual(victim_identity, (held.st_dev, held.st_ino))
+            self.assertEqual("victim\n", (stage / azhou_runtime_state.MIGRATION_RECEIPT).read_text(encoding="utf-8"))
+            self.assertEqual("victim\n", victim.read_text(encoding="utf-8"))
+            preserved = json.loads((root / "real-receipt.json").read_text(encoding="utf-8"))
+            self.assertEqual(plan["planId"], preserved["planId"])
+
     def test_migration_does_not_delete_a_directory_substituted_for_its_stage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

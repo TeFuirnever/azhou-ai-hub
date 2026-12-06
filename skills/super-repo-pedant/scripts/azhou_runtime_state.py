@@ -561,7 +561,7 @@ def plan_directory_migration(
     return {**plan_binding, "planId": plan_id, "status": status, "applied": False}
 
 
-def _write_receipt(path: Path, payload: dict[str, Any], *, directory_fd: int | None = None) -> None:
+def _write_receipt(path: Path, payload: dict[str, Any], *, directory_fd: int | None = None) -> tuple[int, int]:
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     owned_fd = False
     if directory_fd is None and DIR_FD_SUPPORTED:
@@ -604,6 +604,7 @@ def _write_receipt(path: Path, payload: dict[str, Any], *, directory_fd: int | N
                 raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually") from exc
             if (published.st_dev, published.st_ino, published.st_mode) != identity:
                 raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually")
+            return (identity[0], identity[1])
     finally:
         try:
             current = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
@@ -705,9 +706,11 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
         }
         receipt.update({"status": "migrated", "applied": True})
         if stage_fd is not None:
-            _write_receipt(stage / MIGRATION_RECEIPT, receipt, directory_fd=stage_fd)
+            receipt_identity = _write_receipt(stage / MIGRATION_RECEIPT, receipt, directory_fd=stage_fd)
             recorded = os.stat(MIGRATION_RECEIPT, dir_fd=stage_fd, follow_symlinks=False)
-            identities[MIGRATION_RECEIPT] = (recorded.st_dev, recorded.st_ino)
+            if (recorded.st_dev, recorded.st_ino) != receipt_identity:
+                raise MigrationRace(f"migration receipt was replaced after it was published; inspect {target.parent} manually")
+            identities[MIGRATION_RECEIPT] = receipt_identity
         else:
             _write_receipt(stage / MIGRATION_RECEIPT, receipt)
         staged = os.lstat(stage)
