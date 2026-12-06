@@ -86,6 +86,27 @@ jobs:
         run: node --test 'test/*.test.mjs'
       - name: Test Codex server with synthetic sessions
         run: python -B -m unittest discover -s test -p desktop_monitor_test.py -v
+      - name: Check plugin manifests and copied package entry points
+        env:
+          WORKBENCH_TEST_PYTHON: python
+        run: node --test test/windows-package.test.mjs
+      - name: Check session and refresh browser bridges
+        env:
+          WORKBENCH_TEST_PYTHON: python
+        shell: pwsh
+        run: |
+          $env:CHROME_BIN = Join-Path $env:ProgramFiles "Google/Chrome/Application/chrome.exe"
+          node test/browser-smoke.mjs
+      - name: Check ZCode overlay HTTP routes
+        run: node plugins/zcode/dashboard/overlay/smoke-test.mjs
+      - name: Parse Windows overlay script
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD "plugins/zcode/dashboard/overlay.ps1"), [ref]$tokens, [ref]$parseErrors)
+          if ($parseErrors.Count -ne 0) { $parseErrors | Format-List; exit 1 }
 
   excalidraw:
     name: Excalidraw official export on Windows
