@@ -182,11 +182,12 @@ def _entry_step(path: Path, mode: int | None) -> str:
     return "Run this command again"
 
 
-def _remove_receipt_entry(name: str, directory_fd: int) -> None:
+def _remove_receipt_entry(name: str, directory_fd: int) -> bool:
     try:
         os.unlink(name, dir_fd=directory_fd)
     except OSError:
-        pass
+        return False
+    return True
 
 
 def _holds_identity(entry: os.stat_result | tuple[int, int, int] | None, identity: tuple[int, int, int] | None) -> bool:
@@ -308,9 +309,9 @@ def _publication_failure(
     written = os.fstat(descriptor)
     entry = _receipt_entry(path.name, directory_fd)
     present = _holds_identity(entry, (written.st_dev, written.st_ino, written.st_mode))
-    withdrawn = present and _read_receipt_entry(path.name, directory_fd) == content
-    if withdrawn:
-        _remove_receipt_entry(path.name, directory_fd)
+    withdrawable = present and _read_receipt_entry(path.name, directory_fd) == content
+    withdrawn = withdrawable and _remove_receipt_entry(path.name, directory_fd)
+    entry = _receipt_entry(path.name, directory_fd)
     kept = backup
     if backup is not None and _receipt_entry(path.name, directory_fd) is None and _holds_identity(_receipt_entry(backup, directory_fd), previous):
         try:
@@ -504,9 +505,15 @@ def _path_publication_failure(
     receipt, directory = _shell_words([str(path)]), _shell_words([str(path.parent)])
     inspect = f"Stop concurrent changes and inspect {directory} manually; do not automatically delete or retry"
     present = _holds_identity(_path_identity(path), staged)
-    withdrawn = present and _path_holds_content(path, content)
-    if withdrawn:
-        path.unlink()
+    withdrawn = False
+    if present and _path_holds_content(path, content):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        else:
+            withdrawn = True
+    present = _holds_identity(_path_identity(path), staged)
     kept = backup
     if backup is not None and _path_identity(path) is None and _holds_identity(_path_identity(backup), previous):
         try:
@@ -547,9 +554,9 @@ def _path_publication_failure(
         return ReceiptWriteError(
             f"{where}; the previous receipt could not be put back and is kept as {_shell_words([str(kept)])}", inspect, observation
         )
+    reason = "could not be removed" if present else "was moved before it could be verified"
     return ReceiptWriteError(
-        f"the receipt published at {receipt} was moved before it could be verified; the receipt written by this command may "
-        f"still be in {directory}",
+        f"the receipt published at {receipt} {reason}; the receipt written by this command may still be in {directory}",
         inspect,
         observation,
     )

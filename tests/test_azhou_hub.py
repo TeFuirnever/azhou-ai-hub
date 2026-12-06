@@ -3886,6 +3886,50 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertEqual(0o600, stat.S_IMODE(new_receipt.stat().st_mode))
             self.assertEqual([], [path.name for path in new_receipt.parent.iterdir() if path.name.startswith(".sample.json.")])
 
+    def test_path_receipt_withdrawal_failure_keeps_recovery_information(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            receipt.parent.mkdir(parents=True)
+            receipt.write_bytes(b"receipt")
+            identity = azhou_hub._path_identity(receipt)
+            with mock.patch.object(Path, "unlink", side_effect=PermissionError("injected")):
+                failure = azhou_hub._path_publication_failure(
+                    receipt, identity, b"receipt", None, True, OSError("injected"), None, target,
+                )
+            self.assertTrue(receipt.is_file())
+            self.assertEqual("present", failure.recovery["record_state"])
+            self.assertIn("inspect", failure.step.lower())
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
+    def test_failed_receipt_withdrawal_reports_that_it_remains(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, target = self._fixture_repo(directory)
+            target = target.resolve()
+            target.mkdir()
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            moved = Path(directory) / "moved-receipts"
+            real_link = os.link
+            switched = []
+
+            def publish_then_move(source, destination, *args, **kwargs):
+                result = real_link(source, destination, *args, **kwargs)
+                if not switched and str(source).startswith(".sample.json.stage-") and kwargs.get("src_dir_fd") is not None:
+                    switched.append(True)
+                    receipt.parent.rename(moved)
+                return result
+
+            argv = ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"]
+            with mock.patch.object(os, "link", side_effect=publish_then_move), \
+                    mock.patch.object(azhou_hub, "_remove_receipt_entry", return_value=False):
+                result, payload = self._json_main(argv, root=root)
+            self.assertEqual(1, result, payload)
+            self.assertEqual([True], switched)
+            self.assertTrue((moved / "sample.json").is_file())
+            self.assertEqual("present", payload["recovery"]["record_state"])
+            self.assertIn("could not be removed", payload["error"])
+            self.assertNotIn("receipt written into it was removed", payload["error"])
+
     @unittest.skipIf(os.name == "nt", "POSIX directory descriptors publish the receipt")
     def test_a_receipt_published_into_a_moved_directory_is_withdrawn_or_reported(self) -> None:
         for command in ("setup", "repair", "migrate"):
