@@ -91,6 +91,11 @@ class AsdSte100PackageTest(unittest.TestCase):
         self.assertIn("Reproduce ASD's official ~900-word dictionary", will_not)
         for in_scope_text in ("spec review", "security analysis", "migration plans", "precision-critical"):
             self.assertNotIn(in_scope_text, pause)
+        provenance = (SKILL_DIR / "references" / "provenance.md").read_text(encoding="utf-8")
+        adaptation = provenance.split("## Azhou-maintained adaptation", 1)[1]
+        self.assertIn(refused_copy, adaptation)
+        self.assertIn("non-redistributable official dictionary", adaptation)
+        self.assertNotIn("precision-critical", adaptation)
 
     def test_provenance_pins_the_locked_upstream(self) -> None:
         provenance = (SKILL_DIR / "references" / "provenance.md").read_text(encoding="utf-8")

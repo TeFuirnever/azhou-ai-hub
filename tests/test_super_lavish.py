@@ -126,7 +126,16 @@ class SuperLavishPackageTest(unittest.TestCase):
         for surface, text in (("SKILL.md", self.text), ("setup.md", self.setup)):
             with self.subTest(surface=surface):
                 self.assertNotIn("is ignored at the repository root", text)
-                self.assertIn("check the artifact's own path before writing it", text)
+                self.assertIn(
+                    "When the artifact's path lies inside the Git work tree the request runs in, "
+                    "check the artifact's own path before writing it",
+                    text,
+                )
+                self.assertIn(
+                    "A path outside that work tree — in another work tree of the same repository or anywhere else — "
+                    "gets no Git check, and neither does any path where no Git work tree exists",
+                    text,
+                )
                 self.assertIn("`git check-ignore -q <path>` exits 0", text)
                 self.assertIn("`git --literal-pathspecs ls-files -- <path>` exits 0 and prints nothing", text)
                 self.assertIn("already tracked", text)
@@ -148,18 +157,28 @@ class SuperLavishPackageTest(unittest.TestCase):
 
     def test_artifact_preflight_stops_on_symlinks_and_git_errors(self) -> None:
         for text in (self.text, self.setup):
-            self.assertIn("symbolic link in any existing path component", text)
+            self.assertIn(
+                "Wherever the request runs, stop before writing if there is a symbolic link in any existing path component",
+                text,
+            )
+            self.assertNotIn("In a Git work tree, stop before writing", text)
+            self.assertIn(
+                "The base directory is the work tree root inside a Git work tree and the working directory outside one",
+                text,
+            )
             self.assertIn("exit 1 alone means not ignored", text)
             self.assertIn("an exit other than 0 or 1, or a failed `git ls-files`", text)
             self.assertIn("stop before writing", text)
 
-    def test_artifact_path_checks_see_an_ignored_directory_before_it_exists_and_a_tracked_file_inside_one(self) -> None:
+    def test_artifact_path_checks_see_an_ignored_directory_and_a_tracked_file_and_fail_outside_the_work_tree(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            base = Path(directory)
+            root = base / "repo"
+            root.mkdir()
 
-            def git(*args: str) -> subprocess.CompletedProcess[str]:
+            def git(*args: str, cwd: Path = root) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(
-                    ["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    ["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
                     check=False,
                     capture_output=True,
                     text=True,
@@ -183,6 +202,17 @@ class SuperLavishPackageTest(unittest.TestCase):
             (root / ".gitignore").write_text(".lavish/*.html\n", encoding="utf-8")
             self.assertEqual(0, git("check-ignore", "-q", ".lavish/board.html").returncode)
             self.assertEqual(1, git("check-ignore", "-q", ".lavish/").returncode)
+            plain = base / "plain"
+            plain.mkdir()
+            outside = base / "outside" / "board.html"
+            for cwd, path in (
+                (root, str(outside)),
+                (root, "../outside/board.html"),
+                (plain, ".lavish/board.html"),
+            ):
+                with self.subTest(cwd=cwd.name, path=path):
+                    self.assertEqual(128, git("check-ignore", "-q", path, cwd=cwd).returncode)
+                    self.assertEqual(128, git("--literal-pathspecs", "ls-files", "--", path, cwd=cwd).returncode)
 
     def test_no_lavish_application_code_is_vendored(self) -> None:
         for forbidden in ("dist", "node_modules", "package.json", "package-lock.json"):

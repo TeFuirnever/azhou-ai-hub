@@ -140,23 +140,61 @@ class SuperImagegenPackageTest(unittest.TestCase):
     def _routing_item(self, needle: str) -> str:
         return next(item for item in self._routing_items() if needle in item)
 
-    def test_handoff_delivers_the_metadata_stripped_export_by_default(self) -> None:
-        handoff = self._step(4, "Verify and hand off.")
-        self.assertIn("is internal evidence", handoff)
-        self.assertIn("deliver the metadata-stripped export copy at the requested path", handoff)
-        self.assertIn("is never the delivered file", handoff)
-        self.assertNotIn("unless the user explicitly selects a sanitized copy", self.text)
-        self.assertIn("the engine-written original", self.text.split("## Authorization boundaries", 1)[1])
+    def _setup_rule(self, needle: str) -> str:
+        return next(rule for rule in self.setup.splitlines() if rule.startswith("- ") and needle in rule)[2:]
 
-    def test_routing_gives_the_run_area_a_private_default_and_names_run_dir(self) -> None:
+    def test_handoff_delivers_the_prompt_and_path_free_export_by_default(self) -> None:
+        handoff = self._step(4, "Verify and hand off.")
+        self.assertIn("For a plain image, the engine-written original is internal evidence", handoff)
+        self.assertIn("Plain images deliver the prompt- and path-free export copy at the requested path", handoff)
+        self.assertIn("it is never the delivered file", handoff)
+        boundaries = self.text.split("## Authorization boundaries", 1)[1]
+        self.assertIn("the engine-written original", boundaries)
+        self.assertIn("a plain image delivers only the prompt- and path-free export copy", boundaries)
+
+    def test_setup_carries_the_same_delivery_and_private_path_rules_as_the_entry(self) -> None:
+        self.assertIn("A plain image delivers the export copy by default", self.setup)
+        self.assertIn("keep every private path inside the authorized root and out of Git", self.setup)
+        for surface, text in (("SKILL.md", self.text), ("setup.md", self.setup)):
+            with self.subTest(surface=surface):
+                self.assertNotIn("unless the user explicitly selects a sanitized copy", text)
+                self.assertNotIn("metadata-stripped", text)
+                self.assertNotIn("or an ignored local path", text)
+
+    def test_handoff_names_the_attributes_the_exporter_gives_the_export_copy(self) -> None:
+        handoff = self._step(4, "Verify and hand off.")
+        self.assertIn("The copy is not metadata-free", handoff)
+        for key in ("Software", "AI_Generated", "Attribution", "Model", "Usage"):
+            self.assertIn(f"`{key}`", handoff)
+        self.assertIn("mode `0600`", handoff)
+        self.assertIn("other accounts cannot read it", handoff)
+
+    def test_prepared_candidate_request_hands_over_the_candidate_original(self) -> None:
+        handoff = self._step(4, "Verify and hand off.")
+        candidate = handoff.split("A prepared candidate request hands over", 1)[1]
+        candidate = candidate.split(" The internal original is never modified", 1)[0]
+        self.assertIn("the candidate original that its receipt names, unmodified", candidate)
+        self.assertIn("sanitized only before publishing", candidate)
+        self.assertIn("never withholds that original or replaces it with an export copy", candidate)
+
+    def test_entry_names_the_private_default_and_defers_the_preflight_to_setup(self) -> None:
         landing = self._routing_item("private paths")
-        self.assertIn("`.azhou/super-imagegen/`", landing)
-        self.assertIn("use `--run-dir` to place that run directory elsewhere", landing)
+        self.assertIn("by default under `.azhou/super-imagegen/` at the authorized project root", landing)
+        self.assertIn("the requested path receives only the delivered copy from step 4", landing)
+        self.assertIn("run the preflight in [setup](references/setup.md)", landing)
+        self.assertIn("Before any write and before the doctor gate", landing)
+        self.assertIn("a failed check stops this attempt with a named hold and no write", landing)
+        for detail in ("git check-ignore", "umask 077"):
+            self.assertNotIn(detail, self.text)
+
+    def test_setup_gives_the_run_area_a_private_default_and_names_run_dir(self) -> None:
+        landing = self._setup_rule("`--run-dir` to place that run directory elsewhere")
+        self.assertIn("write `--out` to a new file under `.azhou/super-imagegen/`", landing)
         self.assertIn("single-seed runs only", landing)
         self.assertIn("A prompt file this entry writes goes under `.azhou/super-imagegen/` as well", landing)
 
     def test_requested_delivery_path_is_checked_before_any_inference(self) -> None:
-        check = next((item for item in self._routing_items() if "Check the requested delivery path" in item), "")
+        check = self._setup_rule("Check the requested delivery path")
         self.assertIn("Check the requested delivery path before the doctor gate", check)
         self.assertIn("writes a new `.png` only", check)
         for condition in ("another extension", "already exists", "outside the authorized root"):
@@ -165,14 +203,14 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("No inference runs", check)
 
     def test_run_area_is_kept_private_in_its_file_modes(self) -> None:
-        modes = next((item for item in self._routing_items() if "umask 077" in item), "")
+        modes = self._setup_rule("umask 077")
         self.assertIn("create the run area's directories as `0700`", modes)
         self.assertIn("write any file of your own there as `0600`", modes)
         self.assertIn("run the generation command under `umask 077`", modes)
         self.assertIn("check those modes after the run", modes)
 
     def test_every_private_path_must_land_inside_the_authorized_root_without_symlinks(self) -> None:
-        gate = next((item for item in self._routing_items() if "symbolic link" in item), "")
+        gate = self._setup_rule("symbolic link")
         self.assertIn("Before any write, prove where each private path lands", gate)
         for path in ("the private `--out`", "wherever `--run-dir` puts it", "any prompt file this entry writes"):
             self.assertIn(path, gate)
@@ -181,7 +219,7 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("stops this attempt with a named hold and no write", gate)
 
     def test_git_gate_covers_every_private_path_inside_the_work_tree(self) -> None:
-        gate = self._routing_item("git check-ignore")
+        gate = self._setup_rule("git check-ignore")
         self.assertIn("for each private path inside it", gate)
         self.assertIn("`git check-ignore -q <path>` exits 0", gate)
         self.assertIn("with a trailing slash for a directory that does not exist yet", gate)
@@ -193,7 +231,7 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertNotIn("name it in the reply", gate)
 
     def test_multi_seed_preflight_checks_actual_output_and_run_paths(self) -> None:
-        gate = self._routing_item("multi-seed")
+        gate = self._setup_rule("For a multi-seed request")
         self.assertIn("`<stem>-seed-<seed><suffix>`", gate)
         self.assertIn("`<output>.run/`", gate)
         self.assertIn("each output and its own run directory", gate)
