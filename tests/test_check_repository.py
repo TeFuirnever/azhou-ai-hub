@@ -922,6 +922,22 @@ class RepositoryPolicyTest(unittest.TestCase):
         text = "~~~md\n[example](missing.md)\n~~~\n[real](docs/run.md)"
         self.assertEqual(["docs/run.md"], relative_markdown_targets(text))
 
+    def test_comment_fences_do_not_hide_later_links(self) -> None:
+        text = "<!--\n~~~\n-->\nSee [the guide](missing-file.md) for details.\n"
+        self.assertEqual(["missing-file.md"], relative_markdown_targets(text))
+
+    def test_commented_out_links_are_not_live_evidence(self) -> None:
+        text = "<!-- [the guide](missing-file.md) -->\n<!--\n~~~\n-->\n"
+        self.assertEqual([], relative_markdown_targets(text))
+
+    def test_image_embeds_are_not_link_targets(self) -> None:
+        text = "![screenshot](missing-image.png)\n[real](docs/run.md)"
+        self.assertEqual(["docs/run.md"], relative_markdown_targets(text))
+
+    def test_escaped_bang_links_are_link_targets(self) -> None:
+        text = "\\![brand layer](references/brand-layer.md)"
+        self.assertEqual(["references/brand-layer.md"], relative_markdown_targets(text))
+
     def test_broken_markdown_link_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1621,14 +1637,65 @@ class SkillSetupContractTest(unittest.TestCase):
                 any("missing a verification command" in error for error in check_skill_setup_contract(root))
             )
 
-    def test_quoted_hash_is_not_a_shell_comment(self) -> None:
-        self.assertEqual('echo "# -v"', check_repository._strip_shell_comment('echo "# -v"'))
-        self.assertEqual("x#y", check_repository._strip_shell_comment("x#y"))
-        self.assertEqual("", check_repository._strip_shell_comment("# heading"))
-        self.assertEqual(
-            ["command", "-v", "check-tool"],
-            check_repository._strip_shell_comment("command -v check-tool # probe").split(),
+    def test_shell_lexer_produces_argv_per_simple_command(self) -> None:
+        cases = (
+            ("npm install example # -v", [["npm", "install", "example"]]),
+            ("npm install example;# -v", [["npm", "install", "example"]]),
+            ('echo "# -v"', [["echo", "# -v"]]),
+            ('"x#y"', [["x#y"]]),
+            ("npx foo --verbose # -v", [["npx", "foo", "--verbose"]]),
+            ("npm install example -- -v", [["npm", "install", "example", "--", "-v"]]),
+            ("python scripts/azhou_hub.py doctor --json", [["python", "scripts/azhou_hub.py", "doctor", "--json"]]),
+            ("node bin/archify.mjs doctor", [["node", "bin/archify.mjs", "doctor"]]),
+            ("npx -y gh-axi@0.1.52 --version", [["npx", "-y", "gh-axi@0.1.52", "--version"]]),
+            (
+                "python -m scripts.run_unittest discover -s tests",
+                [["python", "-m", "scripts.run_unittest", "discover", "-s", "tests"]],
+            ),
+            ("command -v check-tool # probe", [["command", "-v", "check-tool"]]),
+            ("# heading", []),
+            ("a'#'b", [["a#b"]]),
+            ('echo a && node --version || npm doctor; python --check',
+             [["echo", "a"], ["node", "--version"], ["npm", "doctor"], ["python", "--check"]]),
+            ("echo 'a b' \"c#d\" # tail", [["echo", "a b", "c#d"]]),
+            ("git commit -m 'fix: x #1'", [["git", "commit", "-m", "fix: x #1"]]),
+            ("echo \\# tail # comment", [["echo", "#", "tail"]]),
         )
+        for command, expected in cases:
+            with self.subTest(command=command):
+                self.assertEqual(expected, check_repository._shell_tokens(command))
+
+    def test_verification_declaration_decides_per_simple_command(self) -> None:
+        cases = (
+            ("```sh\nnpm install example # -v\n```\n", False),
+            ("```sh\nnpm install example;# -v\n```\n", False),
+            ('```sh\necho "# -v"\n```\n', False),
+            ("```sh\nnpx foo --verbose # -v\n```\n", False),
+            ("```sh\nnpm install example -- -v\n```\n", False),
+            ("```sh\npython scripts/azhou_hub.py doctor --json\n```\n", True),
+            ("```sh\nnode bin/archify.mjs doctor\n```\n", True),
+            ("```sh\nnpx -y gh-axi@0.1.52 --version\n```\n", True),
+            ("```sh\npython -m scripts.run_unittest discover -s tests\n```\n", False),
+            ("Verify with `command -v check-tool`.\n", True),
+            ("```sh\nnpm install example && python scripts/azhou_hub.py doctor\n```\n", True),
+            ("```sh\nnpm install example; python --version\n```\n", True),
+        )
+        for text, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(expected, check_repository._declares_verification_command(text))
+
+    def test_comment_adjacent_to_statement_is_not_a_verification_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "skills/super-gh-axi/references"
+            package.mkdir(parents=True)
+            (package / "setup.md").write_text(
+                "# Setup\n\nRequires Node 20 or newer. Verify before first use.\n\n"
+                "```sh\nnpm install example;# -v\n```\n", encoding="utf-8"
+            )
+            self.assertTrue(
+                any("missing a verification command" in error for error in check_skill_setup_contract(root))
+            )
 
     def test_history_contract_cannot_be_replaced_with_tbd(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1654,6 +1721,7 @@ class SkillSetupContractTest(unittest.TestCase):
             package.mkdir(parents=True)
             shutil.copy(ROOT / "skills/super-excalidraw-diagram/references/setup.md", package / "setup.md")
             history = package / "history-evolution.md"
+            contract = package / "evolution-contract.md"
             boundaries = (
                 "# 历史执行与持续改进\n\n"
                 "每个可比较运行至少记录：runtime、model、工具权限。\n\n"
@@ -1662,6 +1730,7 @@ class SkillSetupContractTest(unittest.TestCase):
             )
             lead_in_only = boundaries + "形成候选前必须：\n"
             placeholder_list = boundaries + "形成候选前必须：\n\n1. 待补。\n"
+            bold_placeholder_list = boundaries + "形成候选前必须：\n\n1. **待补充。**\n"
             with_contract_link = (
                 boundaries
                 + "形成候选前必须：\n\n"
@@ -1672,13 +1741,19 @@ class SkillSetupContractTest(unittest.TestCase):
                 + "形成候选前必须：\n\n"
                 + "1. 写出可证伪假设；\n2. 冻结 baseline 与 candidate 的运行条件。\n"
             )
-            for content, expected_error in (
-                (lead_in_only, True),
-                (placeholder_list, True),
-                (with_contract_link, False),
-                (with_constraint_list, False),
+            for content, contract_exists, expected_error in (
+                (lead_in_only, False, True),
+                (placeholder_list, False, True),
+                (bold_placeholder_list, False, True),
+                (with_contract_link, False, True),
+                (with_contract_link, True, False),
+                (with_constraint_list, False, False),
             ):
-                with self.subTest(content=expected_error):
+                with self.subTest(content=expected_error, contract=contract_exists):
+                    if contract_exists:
+                        contract.write_text("# Evolution contract\n", encoding="utf-8")
+                    elif contract.exists():
+                        contract.unlink()
                     history.write_text(content, encoding="utf-8")
                     errors = [
                         error
@@ -1761,6 +1836,112 @@ class SkillSetupContractTest(unittest.TestCase):
                 any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
             )
 
+    def test_list_container_tilde_fence_hides_the_brand_link(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            prose = text.replace(link, "the interaction layer reference", 1)
+            skill.write_text(
+                prose + "\n1. Link syntax reference:\n\n    ~~~\n    " + link + "\n    ~~~\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(
+                any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
+            )
+
+    def test_quote_container_fence_hides_the_brand_link(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            prose = text.replace(link, "the interaction layer reference", 1)
+            skill.write_text(prose + "\n> ~~~\n> " + link + "\n> ~~~\n", encoding="utf-8")
+            self.assertTrue(
+                any(f"brand layer is not linked from: {relative}" in error for error in check_skill_brand_contract(root))
+            )
+
+    def test_escaped_bang_link_is_valid_brand_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            skill.write_text(text.replace(link, "\\!" + link, 1), encoding="utf-8")
+            self.assertEqual(
+                [],
+                [
+                    error
+                    for error in check_skill_brand_contract(root)
+                    if f"brand layer is not linked from: {relative}" in error
+                ],
+            )
+
+    def test_markdown_effective_extracts_evidence_in_document_order(self) -> None:
+        cases = (
+            ("backtick fence", "```sh\n[link](a.md)\n```\n[real](b.md)", ["[real](b.md)"], ["[link](a.md)"]),
+            ("tilde fence", "~~~\n[link](a.md)\n~~~\n[real](b.md)", ["[real](b.md)"], ["[link](a.md)"]),
+            ("tilde fence with info", "~~~text\n[link](a.md)\n~~~\n[real](b.md)", ["[real](b.md)"], ["[link](a.md)"]),
+            (
+                "list container indented fence",
+                "1. step\n    ~~~\n    [link](a.md)\n    ~~~\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            (
+                "quote container fence",
+                "> ~~~\n> [link](a.md)\n> ~~~\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            ("unclosed fence swallows to end", "```\n[link](a.md)\n[real](b.md)", [], ["[link](a.md)", "[real](b.md)"]),
+            (
+                "shorter close does not end a longer fence",
+                "~~~~\n[link](a.md)\n~~~\n[real](b.md)",
+                [],
+                ["[link](a.md)", "[real](b.md)"],
+            ),
+            (
+                "backtick fence info with a backtick stays prose",
+                "``` ```\n[real](b.md)\n```fake\n[fenced](a.md)\n",
+                ["[real](b.md)"],
+                ["[fenced](a.md)"],
+            ),
+            ("image syntax removed", "![alt](a.png) [real](b.md)", ["[real](b.md)"], ["![alt](a.png)"]),
+            (
+                "escaped bang keeps the clickable link",
+                "\\![alt](a.md) [real](b.md)",
+                ["![alt](a.md)", "[real](b.md)"],
+                [],
+            ),
+            (
+                "comment with a standalone tilde line",
+                "<!--\n~~~\n-->\n[real](b.md)",
+                ["[real](b.md)"],
+                ["~~~"],
+            ),
+            ("inline code removed", "`[link](a.md)` [real](b.md)", ["[real](b.md)"], ["[link](a.md)"]),
+            ("comment removed", "before <!-- [link](a.md) --> [real](b.md)", ["[real](b.md)"], ["[link](a.md)"]),
+        )
+        for label, body, kept, removed in cases:
+            with self.subTest(label=label):
+                effective = check_repository._markdown_effective(body)
+                for fragment in kept:
+                    self.assertIn(fragment, effective)
+                for fragment in removed:
+                    self.assertNotIn(fragment, effective)
+
     def test_image_brand_link_does_not_satisfy_the_link_contract(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1829,6 +2010,23 @@ class SkillSetupContractTest(unittest.TestCase):
             template.write_text(original.replace(entry, "~~~\n" + entry + "\n~~~", 1), encoding="utf-8")
             self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
 
+    def test_pr_template_entry_inside_indented_tilde_fence_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            entry = (
+                "- [Experience review](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/"
+                "docs/principles.md#上线前体验复核)"
+            )
+            self.assertIn(entry, original)
+            template.write_text(
+                original.replace(entry, "    ~~~\n    " + entry + "\n    ~~~", 1),
+                encoding="utf-8",
+            )
+            self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
     def test_pr_template_entry_as_image_fails(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1880,6 +2078,36 @@ class SkillSetupContractTest(unittest.TestCase):
             insecure = "http://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核"
             template.write_text(original.replace(target, insecure, 1), encoding="utf-8")
             self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_link_with_path_traversal_fails(self) -> None:
+        for traversal in (
+            "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/../../../evil/docs/principles.md#上线前体验复核",
+            "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/%2e%2e/%2e%2e/%2e%2e/evil/docs/principles.md#上线前体验复核",
+        ):
+            with self.subTest(traversal=traversal):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+                    template.parent.mkdir(parents=True)
+                    original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+                    target = "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核"
+                    self.assertIn(target, original)
+                    template.write_text(original.replace(target, traversal, 1), encoding="utf-8")
+                    self.assertTrue(any("Experience review entry" in error for error in check_required(root)))
+
+    def test_pr_template_link_with_dot_segments_passes_after_normalization(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+            template.parent.mkdir(parents=True)
+            original = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+            target = "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核"
+            self.assertIn(target, original)
+            dotted = "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/x/../docs/principles.md#上线前体验复核"
+            template.write_text(original.replace(target, dotted, 1), encoding="utf-8")
+            self.assertEqual(
+                [], [error for error in check_required(root) if "Experience review entry" in error]
+            )
 
     def test_pr_template_relative_principles_link_passes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

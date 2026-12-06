@@ -18,10 +18,14 @@ SHA_PIN = re.compile(r"^[0-9a-f]{40}$")
 MARKDOWN_LINK = re.compile(
     r"!?\[[^\]]*\]\((?P<target><[^>]+>|[^)\s]+)(?:\s+[\"'][^)]*)?\)"
 )
-HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-FENCE_OPENING_PATTERN = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
-IMAGE_EMBED = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-INLINE_CODE_SPAN = re.compile(r"`[^`\n]*`")
+HTML_COMMENT_START = "<!--"
+HTML_COMMENT_END = "-->"
+INLINE_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+IMAGE_EMBED = re.compile(r"(?<!\\)((?:\\\\)*)!\[[^\]]*\]\([^)]*\)")
+ESCAPED_BANG = "\\!"
+QUOTE_MARKER_PATTERN = re.compile(r"(?:[ \t]*>[ \t]?)+")
+FENCE_RUN_PATTERN = re.compile(r"[ \t]*(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
+FENCE_RUN_CLOSING = re.compile(r"[ \t]*(?P<fence>`{3,}|~{3,})[ \t]*$")
 ACTION_USE = re.compile(r"^\s*-\s+uses:\s*(?P<action>[^#\s]+)", re.MULTILINE)
 SECRET_PATTERNS = (
     ("aws-access-key", re.compile(rb"(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])")),
@@ -591,31 +595,66 @@ BASELINE_HASHES = {
 }
 
 
-def strip_fenced_code_blocks(text: str) -> str:
+def _markdown_effective(body: str) -> str:
     kept: list[str] = []
-    closing: re.Pattern[str] | None = None
-    for line in text.split("\n"):
-        if closing is not None:
-            if closing.match(line):
-                closing = None
+    fence: tuple[str, int, int, str] | None = None
+    in_comment = False
+    for line in body.split("\n"):
+        if fence is not None:
+            marker, length, indent, quote_prefix = fence
+            quote_match = QUOTE_MARKER_PATTERN.match(line)
+            matched_quote = quote_match.group(0) if quote_match else ""
+            peeled = line[quote_match.end():] if quote_match else line
+            if matched_quote == quote_prefix:
+                closing = FENCE_RUN_CLOSING.fullmatch(peeled)
+                if closing is not None:
+                    closing_fence = closing.group("fence")
+                    closing_indent = len(peeled) - len(peeled.lstrip(" \t"))
+                    if (
+                        closing_fence[0] == marker
+                        and len(closing_fence) >= length
+                        and closing_indent <= indent + 3
+                    ):
+                        fence = None
             continue
-        opening = FENCE_OPENING_PATTERN.match(line)
-        if opening:
-            fence = opening.group("fence")
-            if fence[0] == "`" and "`" in opening.group("info"):
-                kept.append(line)
+        if in_comment:
+            end = line.find(HTML_COMMENT_END)
+            if end == -1:
                 continue
-            closing = re.compile(
-                r"^ {0,3}" + re.escape(fence[0]) + "{%d,}[ \t]*$" % len(fence)
-            )
-            continue
+            in_comment = False
+            line = line[end + len(HTML_COMMENT_END):]
+        while True:
+            start = line.find(HTML_COMMENT_START)
+            if start == -1:
+                break
+            end = line.find(HTML_COMMENT_END, start + len(HTML_COMMENT_START))
+            if end == -1:
+                in_comment = True
+                line = line[:start]
+                break
+            line = line[:start] + line[end + len(HTML_COMMENT_END):]
+        quote_prefix = ""
+        quote_match = QUOTE_MARKER_PATTERN.match(line)
+        if quote_match:
+            quote_prefix = quote_match.group(0)
+        peeled = line[quote_match.end():] if quote_match else line
+        opening = FENCE_RUN_PATTERN.match(peeled)
+        if opening is not None:
+            fence_marker = opening.group("fence")
+            info = opening.group("info")
+            if not (fence_marker[0] == "`" and "`" in info):
+                fence = (
+                    fence_marker[0],
+                    len(fence_marker),
+                    len(peeled) - len(peeled.lstrip(" \t")),
+                    quote_prefix,
+                )
+                continue
         kept.append(line)
-    return "\n".join(kept)
-
-
-def effective_markdown_body(text: str) -> str:
-    body = strip_fenced_code_blocks(HTML_COMMENT.sub("", text))
-    return INLINE_CODE_SPAN.sub("", IMAGE_EMBED.sub("", body))
+    text = "\n".join(kept)
+    text = INLINE_CODE_SPAN.sub("", text)
+    text = IMAGE_EMBED.sub(r"\1", text)
+    return text.replace(ESCAPED_BANG, "!")
 
 
 def public_files(root: Path = ROOT) -> list[Path]:
@@ -632,7 +671,7 @@ def public_files(root: Path = ROOT) -> list[Path]:
 
 
 PR_TEMPLATE_EXPERIENCE_REVIEW = re.compile(
-    r"(?im)^\s*-\s*(?<!!)\[experience review\]\((?P<target>[^)]+)\)"
+    r"(?im)^\s*-\s*\[experience review\]\((?P<target>[^)]+)\)"
 )
 EXPERIENCE_REVIEW_SECTION = "上线前体验复核"
 EXPERIENCE_REVIEW_DOC = "docs/principles.md"
@@ -641,18 +680,33 @@ OFFICIAL_EXPERIENCE_REVIEW_URL_PATH = re.compile(
 )
 
 
+def _normalize_url_path(path: str) -> str:
+    absolute = path.startswith("/")
+    segments: list[str] = []
+    for segment in path.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if segments and segments[-1] != "..":
+                segments.pop()
+            elif not absolute:
+                segments.append("..")
+            continue
+        segments.append(segment)
+    normalized = "/".join(segments)
+    return f"/{normalized}" if absolute else (normalized or ".")
+
+
 def _targets_experience_review_section(target: str) -> bool:
     parsed = urlsplit(target.strip().strip("<>"))
     if parsed.scheme or parsed.netloc:
         if parsed.scheme != "https" or parsed.netloc != "github.com":
             return False
-        if not OFFICIAL_EXPERIENCE_REVIEW_URL_PATH.match(unquote(parsed.path)):
+        if not OFFICIAL_EXPERIENCE_REVIEW_URL_PATH.match(_normalize_url_path(unquote(parsed.path))):
             return False
         path = EXPERIENCE_REVIEW_DOC
     else:
-        path = unquote(parsed.path)
-        if path.startswith("./"):
-            path = path[2:]
+        path = _normalize_url_path(unquote(parsed.path))
     return path == EXPERIENCE_REVIEW_DOC and unquote(parsed.fragment) == EXPERIENCE_REVIEW_SECTION
 
 
@@ -668,7 +722,7 @@ def check_required(root: Path) -> list[str]:
         else:
             targets = [
                 match.group("target")
-                for match in PR_TEMPLATE_EXPERIENCE_REVIEW.finditer(effective_markdown_body(content))
+                for match in PR_TEMPLATE_EXPERIENCE_REVIEW.finditer(_markdown_effective(content))
             ]
             if not any(_targets_experience_review_section(target) for target in targets):
                 errors.append(
@@ -1097,40 +1151,70 @@ SETUP_COMMAND_SPAN = re.compile(r"`([^`\n]+)`")
 SCRIPT_OPERAND = re.compile(r"""[./"'$(<>*~]""")
 
 
-def _strip_shell_comment(command: str) -> str:
-    in_single = in_double = escaped = False
-    at_word_start = True
-    for index, char in enumerate(command):
-        if escaped:
-            escaped = False
-            at_word_start = False
-            continue
+def _shell_tokens(command: str) -> list[list[str]]:
+    commands: list[list[str]] = []
+    current: list[str] = []
+    buffer: list[str] = []
+    in_single = False
+    in_double = False
+    word_open = False
+    index = 0
+    size = len(command)
+
+    def end_word() -> None:
+        nonlocal word_open
+        if buffer:
+            current.append("".join(buffer))
+            buffer.clear()
+        word_open = False
+
+    def end_command() -> None:
+        nonlocal current
+        end_word()
+        if current:
+            commands.append(current)
+            current = []
+
+    while index < size:
+        char = command[index]
         if in_single:
-            in_single = char != "'"
-            at_word_start = False
-            continue
-        if in_double:
-            if char == '"':
+            if char == "'":
+                in_single = False
+            else:
+                buffer.append(char)
+        elif in_double:
+            if char == "\\" and index + 1 < size and command[index + 1] in "\"\\$`":
+                buffer.append(command[index + 1])
+                index += 1
+            elif char == '"':
                 in_double = False
-            elif char == "\\":
-                escaped = True
-            at_word_start = False
-            continue
-        if char == "\\":
-            escaped = True
-            continue
-        if char == "'":
+            else:
+                buffer.append(char)
+        elif char == "\\":
+            if index + 1 < size:
+                buffer.append(command[index + 1])
+                index += 1
+            word_open = True
+        elif char == "'":
             in_single = True
-            at_word_start = False
-            continue
-        if char == '"':
+            word_open = True
+        elif char == '"':
             in_double = True
-            at_word_start = False
-            continue
-        if char == "#" and at_word_start:
-            return command[:index]
-        at_word_start = char in " \t"
-    return command
+            word_open = True
+        elif char == "#" and not word_open:
+            break
+        elif char in " \t":
+            end_word()
+        elif char in ";|&\n":
+            end_command()
+            if char in "|&" and index + 1 < size and command[index + 1] == char:
+                index += 1
+        else:
+            buffer.append(char)
+            word_open = True
+        index += 1
+    end_command()
+    return commands
 
 
 def _requests_verification(arguments: list[str]) -> bool:
@@ -1158,13 +1242,11 @@ def _declares_verification_command(text: str) -> bool:
     candidates = [line.strip() for line in text.splitlines()]
     candidates.extend(match.group(1) for match in SETUP_COMMAND_SPAN.finditer(text))
     for candidate in candidates:
-        tokens = _strip_shell_comment(candidate).split()
-        if not tokens:
-            continue
-        if tokens[0] == "command" and tokens[1:2] == ["-v"] and len(tokens) > 2:
-            return True
-        if tokens[0] in SETUP_VERIFY_EXECUTABLES and _requests_verification(tokens[1:]):
-            return True
+        for argv in _shell_tokens(candidate):
+            if argv[0] == "command" and argv[1:2] == ["-v"] and len(argv) > 2:
+                return True
+            if argv[0] in SETUP_VERIFY_EXECUTABLES and _requests_verification(argv[1:]):
+                return True
     return False
 
 
@@ -1174,8 +1256,6 @@ HISTORY_CONTRACTS = {
     ),
     "super-excalidraw-diagram": (
         r"可比较运行至少记录", r"原始对话[^\n]+留在 Git 外", r"观察分类为一个机制",
-        r"形成候选前必须[^\n]*\n\s*1\.\s+(?!\s*(?:待补|TBD|TODO))[^\n]{8,}"
-        r"|\[[^\]]*\]\(evolution-contract\.md\)",
     ),
     "super-repo-pedant": (
         r"collect comparable runs", r"keep raw conversations[^\n]+out of Git",
@@ -1186,6 +1266,26 @@ HISTORY_CONTRACTS = {
         r"if the old report is missing, record the user's correction", r"requires its own authorization[^\n]+promotion contract",
     ),
 }
+PROMOTION_CONTRACT_PACKAGES = frozenset({"super-excalidraw-diagram"})
+PROMOTION_PLACEHOLDER_PATTERN = re.compile(
+    r"(?i)待补|待定|稍后|tbd|todo|to be (?:determined|done|written|filled)|placeholder"
+)
+MARKDOWN_EMPHASIS_PATTERN = re.compile(r"[`*_~]+")
+EXCALIDRAW_CONTRACT_LINK_PATTERN = re.compile(r"\[[^\]]*\]\(evolution-contract\.md\)")
+EXCALIDRAW_CONTRACT_TARGET = "evolution-contract.md"
+
+
+def _excalidraw_promotion_satisfied(body: str, references_dir: Path) -> bool:
+    for match in re.finditer(r"(?m)^\s*1\.\s+([^\n]*)$", body):
+        item = MARKDOWN_EMPHASIS_PATTERN.sub("", match.group(1)).strip()
+        if len(item) >= 8 and PROMOTION_PLACEHOLDER_PATTERN.search(item) is None:
+            return True
+    if (
+        EXCALIDRAW_CONTRACT_LINK_PATTERN.search(body)
+        and (references_dir / EXCALIDRAW_CONTRACT_TARGET).is_file()
+    ):
+        return True
+    return False
 CLAUSE_SPLIT_PATTERN = re.compile(r"(?:[;；。]|\.(?=\s|$))")
 NON_INVOKING_PROHIBITION_PATTERN = re.compile(
     r"(?i)(?:\b(?:do\s+not|don't|never|must\s+not|should\s+not|shouldn't|cannot|can't|avoid|"
@@ -1409,10 +1509,14 @@ def check_skill_setup_contract(root: Path) -> list[str]:
                     errors.append(
                         f"skill history-evolution reference is empty: {history_path.relative_to(root).as_posix()}"
                     )
-                history_body = effective_markdown_body(history_text)
+                history_body = _markdown_effective(history_text)
                 for label, pattern in zip(("evidence", "privacy", "failure", "promotion"), HISTORY_CONTRACTS.get(package, ())):
                     if not re.search(pattern, history_body, re.IGNORECASE | re.DOTALL):
                         errors.append(f"skill history-evolution missing {label} boundary: {history_path.relative_to(root).as_posix()}")
+                if package in PROMOTION_CONTRACT_PACKAGES and not _excalidraw_promotion_satisfied(
+                    history_body, history_path.parent
+                ):
+                    errors.append(f"skill history-evolution missing promotion boundary: {history_path.relative_to(root).as_posix()}")
     return errors
 
 
@@ -1618,7 +1722,7 @@ def check_skill_brand_contract(root: Path) -> list[str]:
         if not brand_relative and (unexpected_brand.exists() or "references/brand-layer.md" in skill):
             errors.append(f"skill brand layer is not registered: {relative}")
         if brand_relative:
-            if not re.search(r"(?<!!)\[[^\]]*\]\(references/brand-layer\.md\)", effective_markdown_body(skill)):
+            if not re.search(r"\[[^\]]*\]\(references/brand-layer\.md\)", _markdown_effective(skill)):
                 errors.append(f"skill brand layer is not linked from: {relative}")
             brand_path = root / brand_relative
             if not brand_path.is_file():
@@ -1809,10 +1913,8 @@ def check_json(files: list[Path], root: Path) -> list[str]:
 
 
 def relative_markdown_targets(text: str) -> list[str]:
-    text = strip_fenced_code_blocks(text)
-    text = re.sub(r"`[^`\n]*`", "", text)
     targets: list[str] = []
-    for match in MARKDOWN_LINK.finditer(text):
+    for match in MARKDOWN_LINK.finditer(_markdown_effective(text)):
         raw = match.group("target").strip("<>")
         parsed = urlsplit(raw)
         if parsed.scheme or raw.startswith("#"):
@@ -1902,7 +2004,6 @@ REFERENCE_SCRIPT_EXCLUDED_SEGMENTS = (
     "/node_modules/",
     "/references/upstream/",
 )
-INLINE_CODE_SPAN = re.compile(r"`([^`\n]+)`")
 REFERENCE_SCRIPT_SPAN = re.compile(
     r"scripts/[\w][\w./-]*\.(?:py|sh|bash|zsh|js|mjs|cjs|ts)"
 )
