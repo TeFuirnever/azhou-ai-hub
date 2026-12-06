@@ -19,7 +19,7 @@ Emit once when the interview opens or when an active interview resumes after the
 ```
 
 - `mode=start`：技能开始工作的第一回合。请求里没有可拷问的对象时也发这一行，scope 写 `unresolved`。
-- `mode=resume`：恢复一个已打开的访谈。恢复前必须有用户明确暂停或实际受阻。补上首次缺失的主题时用 `mode=start`。持续进行的访谈用 `mode=resume` 写收据。普通答复可直接发当轮阶段，协议模式保留续轮启动事件。
+- `mode=resume`：访谈已打开并继续进行。普通对话只在用户明确暂停或访谈实际受阻后恢复时播报启动。协议模式每次续轮都播报启动。两种展示模式的续轮终态收据都用此值。补上首次缺失的主题时用 `mode=start`。
 
 ## 启动行取值纪律
 
