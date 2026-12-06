@@ -715,6 +715,17 @@ def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:
                     if marker.is_symlink() or _path_identity(marker) != _path_identity(path):
                         return None, "receipt_invalid: uninstall record does not match receipt"
                     payload["lifecycle_state"] = "uninstalled"
+                elif marker.parent.is_dir():
+                    identity = _path_identity(path)
+                    if identity is None or identity[1] == 0:
+                        return None, "receipt_invalid: cannot verify receipt identity"
+                    for candidate in marker.parent.iterdir():
+                        candidate_stat = candidate.lstat()
+                        candidate_identity = (candidate_stat.st_dev, candidate_stat.st_ino, candidate_stat.st_mode)
+                        if candidate_identity == identity:
+                            payload["lifecycle_state"] = "uninstalled"
+                            payload["_uninstall_record_ambiguous"] = True
+                            return payload, "receipt_invalid: receipt identity matches a differently named uninstall record; stop and inspect both records before retrying"
             except (OSError, ValueError, PackageError, azhou_runtime_state.StateError) as exc:
                 return None, f"receipt_invalid: cannot check uninstall record: {exc}"
     return payload, None
@@ -1031,13 +1042,13 @@ def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str,
         for path in sorted(receipts.iterdir(), key=lambda item: item.name)
         if path.name != azhou_runtime_state.MIGRATION_RECEIPT
     ]
-    unsupported = [path for path in managed if path.is_symlink() or not path.is_file() or path.suffix != ".json"]
+    unsupported = [path for path in managed if path.is_symlink() or not path.is_file()]
     if unsupported:
         listed = ", ".join(_shell_words([str(path)]) for path in unsupported)
         singular = len(unsupported) == 1
         return "fail", (
             f".azhou/hub/receipts contains {'an unsupported entry' if singular else 'unsupported entries'}: {listed}. "
-            "Only regular .json receipts may stay here. Nothing on disk was changed. Move "
+            "Only regular receipt files may stay here. Nothing on disk was changed. Move "
             f"{'it' if singular else 'them'} out of {_shell_words([str(receipts)])} (not into a subdirectory of it), "
             "then run this command again"
         ), managed_receipts
@@ -1535,7 +1546,8 @@ def setup_skills(
             if row["status"] != "planned":
                 continue
             reasons = [
-                _uninstalled_receipt_details(path) if receipt.get("lifecycle_state") == "uninstalled"
+                _ambiguous_uninstall_details(path) if receipt.get("_uninstall_record_ambiguous")
+                else _uninstalled_receipt_details(path) if receipt.get("lifecycle_state") == "uninstalled"
                 else _absent_installation_details(receipt, path, target, root)
                 for path, receipt in _receipts_describing(target, root, row["name"])
                 if path.name != own_name
@@ -1979,6 +1991,12 @@ def _receipt_describes(
     )
 
 
+def _ambiguous_uninstall_details(receipt_path: Path) -> str:
+    shown = _shell_words([str(receipt_path)])
+    return (f"the receipt at {shown} matches a differently named uninstall record. Nothing on disk was changed. "
+            "Stop concurrent changes and inspect both records manually; do not automatically move or retry")
+
+
 def _uninstalled_receipt_details(
     receipt_path: Path, *, clearing: bool = False, then: str | None = "run this command again"
 ) -> str:
@@ -2095,8 +2113,8 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
             continue
         receipt, error = _load_receipt(path)
         uninstalled_for_target = bool(
-            not error
-            and receipt is not None
+            receipt is not None
+            and (not error or receipt.get("_uninstall_record_ambiguous"))
             and receipt.get("lifecycle_state") == "uninstalled"
             and Path(receipt["target"]).resolve() == target
             and receipt["skills"][0]["name"] == name
@@ -2113,7 +2131,9 @@ def _default_receipt_blockers(root: Path, target: Path, rows: list[dict[str, str
             continue
         reasons: list[str] = []
         for path, receipt in _receipts_describing(target, root, row["name"]):
-            if receipt.get("lifecycle_state") == "uninstalled":
+            if receipt.get("_uninstall_record_ambiguous"):
+                reasons.append(_ambiguous_uninstall_details(path))
+            elif receipt.get("lifecycle_state") == "uninstalled":
                 reasons.append(_uninstalled_receipt_details(path))
             elif row["status"] == "planned":
                 reasons.append(_absent_installation_details(receipt, path, target, root))

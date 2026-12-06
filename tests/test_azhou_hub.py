@@ -3459,6 +3459,41 @@ class AzhouHubCliTest(unittest.TestCase):
                 f"Move '{receipt}' out of '{receipt.parent}', then run this command again", plan["skills"][0]["details"],
             )
 
+    def test_doctor_accepts_valid_custom_receipt_names(self) -> None:
+        for name in ("custom-receipt", "custom-receipt.bak"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root, _source, target = self._fixture_repo(directory)
+                target = target.resolve()
+                receipt = target / ".azhou" / "hub" / "receipts" / name
+                setup = ["setup", "--managed", "--receipt", str(receipt), "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"]
+                result, payload = self._json_main(setup, root=root)
+                self.assertEqual(0, result, payload)
+                result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                self.assertEqual(0, result, report)
+                self.assertEqual("pass", self._receipt_row(report)["status"])
+                self.assertTrue(receipt.is_file())
+
+    def test_renamed_uninstalled_receipt_still_blocks_reinstallation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            target, receipt = target.resolve(), receipt.resolve()
+            result, payload = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, payload)
+            renamed = receipt.with_name("custom-receipt")
+            receipt.rename(renamed)
+            result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+            self.assertEqual("fail", self._receipt_row(report)["status"], report)
+            self.assertIn("differently named uninstall record", self._receipt_row(report)["details"])
+            result, payload = self._json_main(
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root,
+            )
+            self.assertEqual(1, result, payload)
+            self.assertIn("differently named uninstall record", str(payload).lower())
+            self.assertIn("do not automatically move or retry", str(payload).lower())
+            self.assertTrue(renamed.is_file())
+
     def test_doctor_receipt_rows_name_the_entry_and_the_next_step(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _target, _receipt = self._managed_fixture(directory, mode="copy")
@@ -3488,12 +3523,7 @@ class AzhouHubCliTest(unittest.TestCase):
 
             result, report = self._json_main(doctor, root=root)
             self.assertEqual(1, result, report)
-            details = self._receipt_row(report)["details"]
-            self.assertIn(f"contains an unsupported entry: {renamed}", details)
-            self.assertIn(
-                f"Move it out of {receipt.parent} (not into a subdirectory of it), then run this command again",
-                details.replace("'", ""),
-            )
+            self.assertIn("differently named uninstall record", self._receipt_row(report)["details"])
             self.assertTrue(renamed.is_file())
 
             archived = receipt.parent / "archive"
