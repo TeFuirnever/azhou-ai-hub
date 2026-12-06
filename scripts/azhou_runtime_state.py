@@ -354,6 +354,7 @@ def _copy_tree_fd_relative(
                     raise MigrationRace(
                         f"migration staging subdirectory was replaced before it was copied into: {relative}"
                     )
+                identities[relative] = (created.st_dev, created.st_ino)
                 os.fchmod(destination_child, 0o700)
                 source_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=source_fd)
                 try:
@@ -363,9 +364,8 @@ def _copy_tree_fd_relative(
             finally:
                 os.close(destination_child)
             published = os.stat(name, dir_fd=destination_fd, follow_symlinks=False)
-            if (published.st_dev, published.st_ino) != (created.st_dev, created.st_ino):
+            if (published.st_dev, published.st_ino) != identities[relative]:
                 raise MigrationRace(f"migration staging subdirectory was replaced while it was copied into: {relative}")
-            identities[relative] = (created.st_dev, created.st_ino)
             continue
         if not stat.S_ISREG(info.st_mode):
             raise StateError(f"migration content must be a regular file: {relative}")

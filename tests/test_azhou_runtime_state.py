@@ -644,6 +644,38 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                     self.assertTrue((source / "inventory.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_cleans_a_newly_created_subdirectory_when_a_nested_write_hits_resource_limits(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            (source / "later").mkdir(parents=True)
+            (source / "later" / "payload.json").write_text("payload\n", encoding="utf-8")
+            (source / "a.json").write_text("a\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            real_write = os.write
+            exhausted: list[int] = []
+
+            def exhaust_after_first_write(descriptor: int, data: bytes) -> int:
+                if exhausted:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                exhausted.append(descriptor)
+                return real_write(descriptor, data)
+
+            with mock.patch.object(azhou_runtime_state.os, "write", side_effect=exhaust_after_first_write):
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.StateError,
+                    "No space left on device",
+                ) as refused:
+                    azhou_runtime_state.apply_directory_migration(plan)
+            self.assertNotIsInstance(refused.exception, azhou_runtime_state.MigrationRace)
+            self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+            self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
+            self.assertTrue((source / "later" / "payload.json").is_file())
+            self.assertTrue((source / "a.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_reports_and_cleans_up_when_a_staging_write_hits_resource_limits(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
