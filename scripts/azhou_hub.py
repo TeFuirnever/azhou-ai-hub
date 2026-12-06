@@ -225,10 +225,43 @@ def _uninstall_record_observation(fd: int, marker: Path, receipt: Path, identity
         entry_identity, state = None, "missing"
     except (OSError, NotImplementedError, TypeError):
         entry_identity, state = None, "unknown"
+    return _uninstall_recovery(
+        marker, receipt, identity, directory_identity,
+        _directory_fd_path(fd, directory_identity), state, entry_identity,
+    )
+
+
+def _windows_uninstall_record_observation(
+    marker: Path, receipt: Path, identity: tuple[int, int, int],
+    directory_identity: tuple[int, int, int] | None,
+) -> dict[str, Any]:
+    observed_directory = None
+    entry_identity = None
+    state = "unknown"
+    if directory_identity is not None and _path_identity(marker.parent) == directory_identity:
+        observed_directory = str(marker.parent)
+        try:
+            entry = marker.lstat()
+            entry_identity = (entry.st_dev, entry.st_ino, entry.st_mode)
+            state = "present"
+        except FileNotFoundError:
+            state = "missing"
+        except OSError:
+            pass
+    return _uninstall_recovery(
+        marker, receipt, identity, directory_identity, observed_directory, state, entry_identity,
+    )
+
+
+def _uninstall_recovery(
+    marker: Path, receipt: Path, identity: tuple[int, int, int],
+    directory_identity: tuple[int, int, int] | None,
+    observed_directory: str | None, state: str, entry_identity: tuple[int, int, int] | None,
+) -> dict[str, Any]:
     return {
         "receipt": str(receipt),
         "expected_directory": str(marker.parent),
-        "observed_directory": _directory_fd_path(fd, directory_identity),
+        "observed_directory": observed_directory,
         "directory_identity": _identity_payload(directory_identity),
         "record_name": marker.name,
         "record_state": state,
@@ -254,7 +287,7 @@ def _mark_receipt_uninstalled(path: Path, receipt: dict[str, Any], target: Path,
     if error or current is None or current.get("integrity_digest") != receipt.get("integrity_digest"):
         raise PackageError("receipt changed while uninstall was running")
     marker = _uninstall_marker(path, receipt)
-    posix_observation = None
+    observation = None
     try:
         if LINK_SUPPORTS_DIR_FD:
             flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -287,7 +320,7 @@ def _mark_receipt_uninstalled(path: Path, receipt: dict[str, Any], target: Path,
                     _verify_uninstall_record(path, receipt, target, identity, target_identity, marker)
                 except (OSError, ValueError, PackageError) as exc:
                     raise UninstallRecordReview(str(exc), _uninstall_record_observation(dst_fd, marker, path, identity)) from exc
-                posix_observation = _uninstall_record_observation(dst_fd, marker, path, identity)
+                observation = _uninstall_record_observation(dst_fd, marker, path, identity)
         elif os.name == "nt":
             from azhou_windows_path_guard import PathGuard
 
@@ -301,7 +334,14 @@ def _mark_receipt_uninstalled(path: Path, receipt: dict[str, Any], target: Path,
                 current, error = _load_receipt(path)
                 if error or current is None or _path_identity(path) != identity or current.get("integrity_digest") != receipt.get("integrity_digest"):
                     raise PackageError("receipt changed while uninstall was running")
-                os.link(path, marker, follow_symlinks=False)
+                directory_identity = _path_identity(marker.parent)
+                try:
+                    os.link(path, marker, follow_symlinks=False)
+                    _verify_uninstall_record(path, receipt, target, identity, target_identity, marker)
+                except (OSError, ValueError, PackageError) as exc:
+                    recovery = _windows_uninstall_record_observation(marker, path, identity, directory_identity)
+                    raise UninstallRecordReview(str(exc), recovery) from exc
+                observation = _windows_uninstall_record_observation(marker, path, identity, directory_identity)
         else:
             raise PackageError("safe uninstall recording is unavailable on this platform")
     except azhou_runtime_state.StateError as exc:
@@ -309,8 +349,8 @@ def _mark_receipt_uninstalled(path: Path, receipt: dict[str, Any], target: Path,
     try:
         _verify_uninstall_record(path, receipt, target, identity, target_identity, marker)
     except (OSError, ValueError, PackageError) as exc:
-        if posix_observation is not None:
-            raise UninstallRecordReview(str(exc), posix_observation) from exc
+        if observation is not None:
+            raise UninstallRecordReview(str(exc), observation) from exc
         raise
 
 
