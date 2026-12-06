@@ -2139,7 +2139,6 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
             receipt is not None
             and receipt.get("_uninstall_record_unverifiable")
             and Path(receipt["target"]).resolve() == target
-            and Path(receipt["source_root"]).resolve() == (root / "skills").resolve()
             and receipt["skills"][0]["name"] == name
         )
         uninstalled_for_target = bool(

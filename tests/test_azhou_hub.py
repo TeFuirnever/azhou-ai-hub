@@ -3024,6 +3024,62 @@ class AzhouHubCliTest(unittest.TestCase):
                 checks = {check["name"]: check for check in report["checks"]}
                 self.assertEqual(["pass", "pass"], [checks["target:sample"]["status"], checks["target:hub-receipts"]["status"]], report)
 
+    def test_setup_refuses_reinstall_of_uninstall_records_left_by_another_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            source = root / "skills" / "sample"
+            source.mkdir(parents=True)
+            (source / "SKILL.md").write_text("sample\n", encoding="utf-8")
+            (root / "README.md").write_text("fixture\n", encoding="utf-8")
+            (root / "docs").mkdir()
+            (root / "docs" / "skill-standard.md").write_text("fixture\n", encoding="utf-8")
+            (root / "scripts").mkdir()
+            (root / "scripts" / "verify.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+            other = Path(directory) / "other-checkout"
+            other_source = other / "skills" / "sample"
+            other_source.mkdir(parents=True)
+            (other_source / "SKILL.md").write_text("sample\n", encoding="utf-8")
+            (other / "README.md").write_text("fixture\n", encoding="utf-8")
+            (other / "docs").mkdir()
+            (other / "docs" / "skill-standard.md").write_text("fixture\n", encoding="utf-8")
+            (other / "scripts").mkdir()
+            (other / "scripts" / "verify.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+            target = Path(directory) / "installed"
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            result, payload = self._json_main(
+                ["setup", "--managed", "--receipt", str(receipt), "--skill", "sample", "--target", str(target),
+                 "--mode", "copy", "--apply", "--json"], root=other,
+            )
+            self.assertEqual(0, result, payload)
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=other,
+            )
+            self.assertEqual(0, result, removed)
+            records = receipt.parent.parent / "uninstalled"
+            records.chmod(0o000)
+            try:
+                result, plan = self._json_main(
+                    ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root,
+                )
+                self.assertEqual(1, result, plan)
+                self.assertEqual("fail", plan["status"])
+                details = plan["skills"][0]["details"]
+                self.assertIn(str(receipt), details)
+                self.assertIn("cannot be determined", details)
+                self.assertIn("Nothing on disk was changed", details)
+                self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+
+                result, managed = self._json_main(
+                    ["setup", "--managed", "--receipt", str(receipt.parent / "again.json"), "--skill", "sample",
+                     "--target", str(target), "--mode", "copy", "--json"], root=root,
+                )
+                self.assertEqual(1, result, managed)
+                self.assertEqual("fail", managed["status"])
+                self.assertIn("cannot be determined", managed["skills"][0]["details"])
+                self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+            finally:
+                records.chmod(0o700)
+
     def test_setup_refuses_reinstall_while_uninstall_records_are_unreadable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _target, _receipt = self._managed_fixture(directory, mode="copy")
