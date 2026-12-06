@@ -32,6 +32,7 @@ from scripts.check_repository import (
     peel_chat_presentation,
     check_public_boundaries,
     check_reference_script_paths,
+    check_required,
     check_rename_residue,
     check_secret_patterns,
     check_skill_brand_contract,

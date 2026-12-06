@@ -272,28 +272,28 @@ class VerifyFinalVerdictTest(unittest.TestCase):
     def test_failed_gate_reports_a_runnable_command_before_the_verdict(self) -> None:
         interpreter = str(ROOT / "python with spaces")
         code, out, _ = run_main(["--python", interpreter], FakeRunner(codes={"unittest": 1}))
-        command = [interpreter, "-m", "unittest", "discover", "-s", "tests"]
+        command = [interpreter, "-m", "scripts.run_unittest", "discover", "-s", "tests"]
         expected = rerun_command(command)
         self.assertEqual(1, code)
         self.assertIn(f"Rerun unit tests: {expected}", out)
         self.assertTrue(out.rstrip().endswith("verification FAILED (1 of " + str(GATE_COUNT) + " gates failed: unit tests)"))
 
     def test_powershell_rerun_hint_invokes_a_spaced_interpreter(self) -> None:
-        command = ["C:\\Tools With Spaces\\python.exe", "-m", "unittest", "discover", "-s", "tests"]
+        command = ["C:\\Tools With Spaces\\python.exe", "-m", "scripts.run_unittest", "discover", "-s", "tests"]
         self.assertEqual(
-            "& 'C:\\Tools With Spaces\\python.exe' -m unittest discover -s tests",
+            "& 'C:\\Tools With Spaces\\python.exe' -m scripts.run_unittest discover -s tests",
             powershell_command(command),
         )
         self.assertEqual(powershell_command(command), rerun_command(command, windows=True))
         self.assertEqual(
-            "'C:/Tools With Spaces/python.exe' -m unittest",
-            rerun_command(["C:/Tools With Spaces/python.exe", "-m", "unittest"], windows=False),
+            "'C:/Tools With Spaces/python.exe' -m scripts.run_unittest",
+            rerun_command(["C:/Tools With Spaces/python.exe", "-m", "scripts.run_unittest"], windows=False),
         )
         self.assertEqual("& cmd /c ver", rerun_command(["cmd", "/c", "ver"], windows=True))
 
     def test_windows_platform_renders_the_powershell_rerun_hint(self) -> None:
         interpreter = "C:\\Tools With Spaces\\python.exe"
-        command = [interpreter, "-m", "unittest", "discover", "-s", "tests"]
+        command = [interpreter, "-m", "scripts.run_unittest", "discover", "-s", "tests"]
         with mock.patch("os.name", "nt"):
             code, out, _ = run_main(["--python", interpreter], FakeRunner(codes={"unittest": 1}))
         self.assertEqual(1, code)
