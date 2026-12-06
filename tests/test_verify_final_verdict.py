@@ -289,7 +289,19 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             "'C:/Tools With Spaces/python.exe' -m scripts.run_unittest",
             rerun_command(["C:/Tools With Spaces/python.exe", "-m", "scripts.run_unittest"], windows=False),
         )
-        self.assertEqual("& cmd /c ver", rerun_command(["cmd", "/c", "ver"], windows=True))
+        self.assertEqual("& 'cmd' /c ver", rerun_command(["cmd", "/c", "ver"], windows=True))
+
+    def test_powershell_rerun_hints_quote_metacharacter_paths(self) -> None:
+        command = ["C:\\R&D\\python.exe", "-m", "scripts.run_unittest", "discover", "-s", "tests"]
+        self.assertEqual(
+            "& 'C:\\R&D\\python.exe' -m scripts.run_unittest discover -s tests",
+            powershell_command(command),
+        )
+        self.assertEqual("& 'cmd' /c 'a&b'", powershell_command(["cmd", "/c", "a&b"]))
+        self.assertEqual(
+            "& 'C:\\R&D\\python.exe' -m scripts.run_unittest",
+            rerun_command(["C:\\R&D\\python.exe", "-m", "scripts.run_unittest"], windows=True),
+        )
 
     def test_windows_platform_renders_the_powershell_rerun_hint(self) -> None:
         interpreter = "C:\\Tools With Spaces\\python.exe"
@@ -320,6 +332,48 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         payload, _ = split_summary(out)
         self.assertEqual(2, payload["skipped_tests"])
 
+    def test_structured_unit_test_report_beats_a_trailing_fake_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            suite = Path(directory) / "tests"
+            suite.mkdir()
+            (suite / "test_one_skip.py").write_text(
+                "import atexit\nimport unittest\n\n"
+                "atexit.register(lambda: print('OK (skipped=9)', flush=True))\n\n"
+                "class OneSkip(unittest.TestCase):\n"
+                "    def test_skipped(self) -> None:\n"
+                "        self.skipTest('platform gate')\n",
+                encoding="utf-8",
+            )
+            script = (
+                "import json, os, sys\n"
+                "from unittest.mock import patch\n"
+                "from scripts.verify import run_gates\n"
+                f"command = [sys.executable, '-m', 'scripts.run_unittest', 'discover', '-s', {str(suite)!r}]\n"
+                "with patch('scripts.verify.commands', return_value=[('unit tests', command)]):\n"
+                " print('RESULT ' + json.dumps(run_gates(sys.executable, environment=os.environ.copy())))\n"
+            )
+            process = subprocess.Popen(
+                [sys.executable, "-u", "-c", script], cwd=ROOT,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+            )
+            output, _ = process.communicate(timeout=120)
+            self.assertEqual(0, process.returncode)
+            self.assertIn("OK (skipped=9)", output)
+            result_line = next(line for line in output.splitlines() if line.startswith("RESULT "))
+            payload = json.loads(result_line[len("RESULT "):])
+            self.assertEqual(0, payload[0]["exit_code"])
+            self.assertEqual(1, payload[0]["skipped"])
+
+    def test_colored_summary_line_is_parsed_for_the_skip_count(self) -> None:
+        runner = FakeRunner(stderrs={"unittest": "Ran 10 tests in 0.1s\n\n\x1b[32mOK (skipped=4)\x1b[0m"})
+        code, out, _ = run_main(["--print-summary"], runner)
+        self.assertEqual(0, code)
+        payload, verdict = split_summary(out)
+        self.assertEqual("verification passed", verdict)
+        self.assertEqual(4, payload["skipped_tests"])
+        unit_gate = next(gate for gate in payload["gates"] if gate["label"] == "unit tests")
+        self.assertEqual(4, unit_gate["skipped"])
+
     def test_unencodable_stream_output_preserves_the_final_verdict(self) -> None:
         raw = io.BytesIO()
         stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
@@ -335,6 +389,29 @@ class VerifyFinalVerdictTest(unittest.TestCase):
         self.assertIn("NOTE: 1 test(s) skipped on " + sys.platform, captured)
         self.assertEqual("verification passed", captured.rstrip("\n").splitlines()[-1])
         self.assertEqual(1, sum(1 for line in captured.splitlines() if line == "verification passed"))
+
+    def test_cp1252_redirect_survives_a_non_ascii_interpreter_in_rerun_hints(self) -> None:
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        runner = FakeRunner(codes={"": 127})
+        interpreter = "/tmp/中文解释器/python"
+        with mock.patch("subprocess.run", runner), mock.patch("subprocess.Popen", runner.popen), \
+                mock.patch("scripts.verify.default_base", return_value=None), \
+                contextlib.redirect_stdout(stream):
+            code = main(["--no-base", "--python", interpreter])
+        stream.flush()
+        captured = raw.getvalue().decode("cp1252")
+        labels = ", ".join(label for label, _ in commands(sys.executable))
+        self.assertEqual(127, code)
+        self.assertIn(
+            f"Rerun unit tests: '/tmp/{'?' * len('中文解释器')}/python' -m scripts.run_unittest discover -s tests",
+            captured,
+        )
+        self.assertEqual(
+            f"verification FAILED ({GATE_COUNT} of {GATE_COUNT} gates failed: {labels})",
+            captured.rstrip("\n").splitlines()[-1],
+        )
+        self.assertNotIn("verification passed", captured)
 
     def test_multiple_failures_aggregate_into_one_line(self) -> None:
         runner = FakeRunner(codes={"unittest": 2, "excalidraw": 3})

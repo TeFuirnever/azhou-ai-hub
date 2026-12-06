@@ -17,27 +17,91 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
 SUMMARY_SCHEMA = "azhou-hub.verify-summary.v1"
 SUCCESS_LINE = "verification passed"
 LAUNCH_FAILURE_EXIT = 127
+UNITTEST_REPORT_SCHEMA = "azhou-hub.unit-tests.v1"
 UNITTEST_SUMMARY_LINE = re.compile(r"^(?:OK|FAILED)\s*(?:\((?P<details>[^)]*)\))?\s*$")
 UNITTEST_SKIPPED_PATTERN = re.compile(r"\bskipped=(\d+)\b")
-POWERSHELL_QUOTING = re.compile(r"""[\s']""")
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+POWERSHELL_QUOTING = re.compile(r"""[\s'"`@$;|&<>(){}#,]""")
 
 
 def _is_unittest_summary(line: str) -> bool:
-    return UNITTEST_SUMMARY_LINE.match(line.strip()) is not None
+    return UNITTEST_SUMMARY_LINE.match(ANSI_ESCAPE.sub("", line).strip()) is not None
 
 
 def _parse_skipped_count(line: str) -> int:
-    match = UNITTEST_SUMMARY_LINE.match(line.strip())
+    match = UNITTEST_SUMMARY_LINE.match(ANSI_ESCAPE.sub("", line).strip())
     if match is None:
         return 0
     skipped = UNITTEST_SKIPPED_PATTERN.search(match.group("details") or "")
     return int(skipped.group(1)) if skipped else 0
+
+
+def _read_reported_skips(report_path: str) -> int | None:
+    try:
+        payload = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or payload.get("schema") != UNITTEST_REPORT_SCHEMA:
+        return None
+    skipped = payload.get("skipped")
+    if not isinstance(skipped, list):
+        return None
+    return len(skipped)
+
+
+def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tuple[int, int]:
+    handle, report_path = tempfile.mkstemp(prefix="azhou-hub-unit-tests-", suffix=".json")
+    os.close(handle)
+    try:
+        child_environment = dict(environment)
+        child_environment["PYTHONIOENCODING"] = "utf-8"
+        child_environment["NO_COLOR"] = "1"
+        child_environment["AZHOU_UNIT_TEST_REPORT"] = report_path
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=ROOT,
+                env=child_environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+            )
+        except OSError:
+            return LAUNCH_FAILURE_EXIT, 0
+        skipped = 0
+        line = ""
+        assert process.stdout is not None
+        while char := process.stdout.read(1):
+            sys.stdout.write(_replace_unencodable(sys.stdout, char))
+            sys.stdout.flush()
+            line = (line + char)[-4096:]
+            if char == "\n":
+                if _is_unittest_summary(line):
+                    skipped = _parse_skipped_count(line)
+                line = ""
+        process.stdout.close()
+        exit_code = process.wait()
+        reported = _read_reported_skips(report_path)
+        if reported is not None:
+            skipped = reported
+        elif _is_unittest_summary(line):
+            skipped = _parse_skipped_count(line)
+        return exit_code, skipped
+    finally:
+        try:
+            os.unlink(report_path)
+        except OSError:
+            pass
 
 
 def _replace_unencodable(stream, text: str) -> str:
@@ -56,9 +120,13 @@ def _powershell_atom(argument: str) -> str:
 
 
 def powershell_command(command: list[str]) -> str:
-    rendered = ["& " + _powershell_atom(command[0])]
+    rendered = ["& " + _powershell_quote_executable(command[0])]
     rendered.extend(_powershell_atom(argument) for argument in command[1:])
     return " ".join(rendered)
+
+
+def _powershell_quote_executable(path: str) -> str:
+    return "'" + path.replace("'", "''") + "'"
 
 
 def rerun_command(command: list[str], windows: bool | None = None) -> str:
@@ -107,33 +175,7 @@ def run_gates(python: str, *, environment: dict[str, str], base: str | None = No
         skipped = 0
         try:
             if label == "unit tests":
-                child_environment = dict(environment)
-                child_environment["PYTHONIOENCODING"] = "utf-8"
-                process = subprocess.Popen(
-                    command,
-                    cwd=ROOT,
-                    env=child_environment,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    bufsize=1,
-                )
-                line = ""
-                assert process.stdout is not None
-                while char := process.stdout.read(1):
-                    sys.stdout.write(_replace_unencodable(sys.stdout, char))
-                    sys.stdout.flush()
-                    line = (line + char)[-4096:]
-                    if char == "\n":
-                        if _is_unittest_summary(line):
-                            skipped = _parse_skipped_count(line)
-                        line = ""
-                process.stdout.close()
-                exit_code = process.wait()
-                if _is_unittest_summary(line):
-                    skipped = _parse_skipped_count(line)
+                exit_code, skipped = _run_unit_tests_gate(command, environment)
             else:
                 result = subprocess.run(command, cwd=ROOT, env=environment, check=False)
                 exit_code = result.returncode
@@ -219,7 +261,10 @@ def main(argv: list[str] | None = None) -> int:
     payload = summary_payload(results)
     for result in results:
         if result["exit_code"]:
-            print(f"Rerun {result['label']}: {result['command']}", flush=True)
+            print(
+                _replace_unencodable(sys.stdout, f"Rerun {result['label']}: {result['command']}"),
+                flush=True,
+            )
     if payload["verdict"] == "passed" and payload["skipped_tests"] > 0:
         print(f"NOTE: {payload['skipped_tests']} test(s) skipped on {sys.platform}", flush=True)
     if args.print_summary:
