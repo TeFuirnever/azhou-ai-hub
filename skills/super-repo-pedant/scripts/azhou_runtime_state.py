@@ -162,9 +162,11 @@ def _create_private_directory(name: str, *, parent_fd: int, display: Path) -> in
         fd = os.open(stage, _DIRECTORY_FLAGS, dir_fd=parent_fd)
         created = os.fstat(fd)
         identity = (created.st_dev, created.st_ino, created.st_mode)
+        if not stat.S_ISDIR(created.st_mode) or os.listdir(fd):
+            raise StateError(f"new private directory is not a freshly created empty directory: {display}")
         staged = os.stat(stage, dir_fd=parent_fd, follow_symlinks=False)
         if (staged.st_dev, staged.st_ino) != identity[:2]:
-            raise StateError(f"new private directory changed before it was opened: {display}")
+            raise StateError(f"new private directory changed before it was published: {display}")
         try:
             _publish_exclusive_rename(stage, name, directory_fd=parent_fd)
         except FileExistsError as exc:
