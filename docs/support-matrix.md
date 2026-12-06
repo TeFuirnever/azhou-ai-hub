@@ -137,7 +137,7 @@ The [unified installer](installation.md#install-hub-components-in-codex) support
 
 ## Agent Rules Books
 
-The 14 book skills ship from the Hub repository under `.agents/skills/`. Hub contributors use the checkout's copy. External projects install selected skills from the same source through the [Agent Rules Books install path](installation.md#install-agent-rules-books).
+The 14 book skills ship from `packages/agent-rules-books/skills/`. Codex users install selected rules through the [Agent Rules Books install path](installation.md#install-agent-rules-books).
 
 On 2026-11-26, Skills CLI 1.9.0 listed all 14 book skills and installed them in a disposable Codex project. The installed entries, rules and license notices matched the Hub source files byte-for-byte. Codex App Server reported all 14 as enabled from that project's own skill directory. This check covered package installation and Codex discovery. Per-book invocation and other hosts have separate evidence requirements.
 

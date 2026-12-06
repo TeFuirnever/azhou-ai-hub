@@ -16,7 +16,6 @@ from scripts.check_repository import (
     check_chat_presentation_examples,
     check_command_surface,
     check_fidelity_axis, check_azhou_description_brand,
-    check_internal_skill_metadata,
     check_skill_effect_artwork,
     check_skill_frontmatter_name,
     check_skill_frontmatter_yaml,
@@ -32,7 +31,6 @@ from scripts.check_repository import (
     peel_chat_presentation,
     check_public_boundaries,
     check_reference_script_paths,
-    check_required,
     check_rename_residue,
     check_secret_patterns,
     check_skill_brand_contract,
@@ -384,7 +382,6 @@ class AzhouDescriptionBrandTest(unittest.TestCase):
 class SkillFrontmatterYamlTest(unittest.TestCase):
     def test_repository_skill_frontmatter_is_strict_yaml(self) -> None:
         self.assertEqual([], check_skill_frontmatter_yaml(public_files(ROOT), ROOT))
-        self.assertEqual([], check_internal_skill_metadata(ROOT))
 
     def test_unquoted_colon_space_in_description_fails_the_gate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -460,35 +457,13 @@ class SkillFrontmatterYamlTest(unittest.TestCase):
         )
         self.assertEqual('Azhou skill. Explain "quoted" text.', parsed["description"])
 
-    def test_project_local_skill_without_internal_metadata_fails_the_gate(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            relative = ".agents/skills/agent-experience/SKILL.md"
-            skill = root / relative
-            skill.parent.mkdir(parents=True)
-            skill.write_text(
-                '---\nname: agent-experience\ndescription: "Local tool skill."\n---\n# Probe\n',
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                [f"project-local skill must set metadata.internal: {relative}"],
-                check_internal_skill_metadata(root),
-            )
-            skill.write_text(
-                "---\nname: agent-experience\ndescription: \"Local tool skill.\"\n"
-                "metadata:\n  internal: true\n---\n# Probe\n",
-                encoding="utf-8",
-            )
-            self.assertEqual([], check_internal_skill_metadata(root))
-            self.assertTrue(parse_skill_frontmatter(skill.read_text(encoding="utf-8"))["metadata"]["internal"])
-
     def test_public_book_skill_requires_discovery_and_the_upstream_notice(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             notice = root / "LICENSES/agent-rules-books-MIT.txt"
             notice.parent.mkdir()
             notice.write_bytes(b"upstream copyright and permission notice\n")
-            relative = ".agents/skills/refactoring/SKILL.md"
+            relative = "packages/agent-rules-books/skills/refactoring/SKILL.md"
             skill = root / relative
             skill.parent.mkdir(parents=True)
             book = "---\nname: refactoring\ndescription: Refactor code.\n"
@@ -496,7 +471,7 @@ class SkillFrontmatterYamlTest(unittest.TestCase):
             self.assertEqual(
                 [
                     f"book skill must be publicly discoverable: {relative}",
-                    "book skill must include its upstream notice: .agents/skills/refactoring/LICENSE",
+                    "book skill must include its upstream notice: packages/agent-rules-books/skills/refactoring/LICENSE",
                 ],
                 check_book_skill_packages(root),
             )
@@ -927,27 +902,10 @@ class RepositoryPolicyTest(unittest.TestCase):
             local = root / ".agents/skills/dep-refs/SKILL.md"
             local.parent.mkdir(parents=True)
             local.write_text("project workflow", encoding="utf-8")
-            self.assertEqual([], check_skill_discovery([*expected, local], root))
-            stray_local = root / ".agents/skills/unknown/SKILL.md"
-            self.assertIn("unexpected installable skill: .agents/skills/unknown/SKILL.md",
-                          check_skill_discovery([*expected, local, stray_local], root))
-
-    def test_pinned_upstream_notice_is_verified_before_ignoring_its_links(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            relative = Path(".agents/skills/dep-refs/NOTICE-ZCode.md")
-            notice = root / relative
-            notice.parent.mkdir(parents=True)
-            shutil.copyfile(ROOT / relative, notice)
-            self.assertEqual([], check_markdown_links([notice], root))
-            notice.write_text("[changed](missing.md)", encoding="utf-8")
-            self.assertEqual([f"upstream notice changed: {relative.as_posix()}"],
-                             check_markdown_links([notice], root))
-
-    def test_project_local_workflows_are_required_public_files(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            errors = check_required(Path(directory))
-            self.assertIn("required public file missing: .agents/skills/dep-refs/SKILL.md", errors)
+            self.assertEqual(
+                ["unexpected installable skill: .agents/skills/dep-refs/SKILL.md"],
+                check_skill_discovery([*expected, local], root),
+            )
 
     def test_relative_markdown_targets_skip_remote_and_anchor_links(self) -> None:
         text = "[local](docs/run.md) [remote](https://example.com/x) [anchor](#install)"

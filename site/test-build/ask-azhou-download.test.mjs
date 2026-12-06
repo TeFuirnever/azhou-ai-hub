@@ -144,7 +144,7 @@ test("the site serves exactly the committed bytes of every Hub Skill and Agent R
 
 test("every install command the site shows downloads an archive from this build with the size overrides it needs", async () => {
   await publishedSizes();
-  const books = new Set(packages.filter(({ sources }) => sources[0].startsWith(".agents/skills/")).map(({ name }) => name));
+  const books = new Set(packages.filter(({ sources }) => sources[0].startsWith("packages/agent-rules-books/skills/")).map(({ name }) => name));
   for (const page of PAGES) {
     const shown = new Set();
     const { document } = parseHTML(await readFile(join(built, page, "index.html"), "utf8"));

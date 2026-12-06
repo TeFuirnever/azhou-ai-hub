@@ -92,7 +92,7 @@ class ComponentInstallCliTest(unittest.TestCase):
         }
         self.assertEqual(skill_names | set(self.books), {path.name for path in self.target.iterdir() if path.name != ".azhou"})
         for name in skill_names | set(self.books):
-            source = ROOT / (".agents/skills" if name in self.books else "skills") / name / "SKILL.md"
+            source = ROOT / ("packages/agent-rules-books/skills" if name in self.books else "skills") / name / "SKILL.md"
             self.assertEqual(source.read_bytes(), (self.target / name / "SKILL.md").read_bytes())
         self.assertFalse(self.home.exists())
         self.assertFalse((self.project / ".agents" / "hooks.json").exists())

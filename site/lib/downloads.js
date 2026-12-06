@@ -39,7 +39,7 @@ function catalog() {
   }
   const packages = [
     ...require("../_data/skills")().map(({ name }) => ({ name, sources: ["LICENSE", `skills/${name}`] })),
-    ...books.map((name) => ({ name, sources: [`.agents/skills/${name}`] })),
+    ...books.map((name) => ({ name, sources: [`packages/agent-rules-books/skills/${name}`] })),
   ];
   if (new Set(packages.map(({ name }) => name)).size !== packages.length) {
     throw new Error("site/lib/downloads.js: two packages share a name");

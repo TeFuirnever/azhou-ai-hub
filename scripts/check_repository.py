@@ -89,52 +89,22 @@ INSTALLABLE_SKILL_PATHS = {
 }
 REPOSITORY_EXTENSION_SKILL_PATHS = set()
 BOOK_SKILL_PATHS = {
-    ".agents/skills/a-philosophy-of-software-design/SKILL.md",
-    ".agents/skills/clean-architecture/SKILL.md",
-    ".agents/skills/clean-code/SKILL.md",
-    ".agents/skills/code-complete/SKILL.md",
-    ".agents/skills/designing-data-intensive-applications/SKILL.md",
-    ".agents/skills/domain-driven-design-distilled/SKILL.md",
-    ".agents/skills/domain-driven-design/SKILL.md",
-    ".agents/skills/implementing-domain-driven-design/SKILL.md",
-    ".agents/skills/patterns-of-enterprise-application-architecture/SKILL.md",
-    ".agents/skills/refactoring-guru/SKILL.md",
-    ".agents/skills/refactoring/SKILL.md",
-    ".agents/skills/release-it/SKILL.md",
-    ".agents/skills/the-pragmatic-programmer/SKILL.md",
-    ".agents/skills/working-effectively-with-legacy-code/SKILL.md",
+    "packages/agent-rules-books/skills/a-philosophy-of-software-design/SKILL.md",
+    "packages/agent-rules-books/skills/clean-architecture/SKILL.md",
+    "packages/agent-rules-books/skills/clean-code/SKILL.md",
+    "packages/agent-rules-books/skills/code-complete/SKILL.md",
+    "packages/agent-rules-books/skills/designing-data-intensive-applications/SKILL.md",
+    "packages/agent-rules-books/skills/domain-driven-design-distilled/SKILL.md",
+    "packages/agent-rules-books/skills/domain-driven-design/SKILL.md",
+    "packages/agent-rules-books/skills/implementing-domain-driven-design/SKILL.md",
+    "packages/agent-rules-books/skills/patterns-of-enterprise-application-architecture/SKILL.md",
+    "packages/agent-rules-books/skills/refactoring-guru/SKILL.md",
+    "packages/agent-rules-books/skills/refactoring/SKILL.md",
+    "packages/agent-rules-books/skills/release-it/SKILL.md",
+    "packages/agent-rules-books/skills/the-pragmatic-programmer/SKILL.md",
+    "packages/agent-rules-books/skills/working-effectively-with-legacy-code/SKILL.md",
 }
 BOOK_SKILL_LICENSE = "LICENSES/agent-rules-books-MIT.txt"
-PROJECT_LOCAL_SKILL_PATHS = {
-    ".agents/skills/agent-experience/SKILL.md",
-    ".agents/skills/architecture-governance/SKILL.md",
-    ".agents/skills/cordis-styling-nitpicking/SKILL.md",
-    ".agents/skills/delete-comment/SKILL.md",
-    ".agents/skills/dep-refs/SKILL.md",
-    ".agents/skills/dsh-archive-agent-notes/SKILL.md",
-    ".agents/skills/dsh-ci-test-reliability/SKILL.md",
-    ".agents/skills/dsh-client-ui-ux/SKILL.md",
-    ".agents/skills/dsh-code-review/SKILL.md",
-    ".agents/skills/dsh-create-upgrade-guide/SKILL.md",
-    ".agents/skills/dsh-doc/SKILL.md",
-    ".agents/skills/dsh-error-handling/SKILL.md",
-    ".agents/skills/dsh-find-simplifications/SKILL.md",
-    ".agents/skills/dsh-pre-push-checks/SKILL.md",
-    ".agents/skills/dsh-prose-standard/SKILL.md",
-    ".agents/skills/dsh-responsive-ui/SKILL.md",
-    ".agents/skills/dsh-speed-up-perf/SKILL.md",
-    ".agents/skills/dsh-translate-docs/SKILL.md",
-    ".agents/skills/dsh-trim-cot-leakage/SKILL.md",
-    ".agents/skills/e2e-case-lifecycle/SKILL.md",
-    ".agents/skills/feature-boundary-planner/SKILL.md",
-    ".agents/skills/record-browser-gif/SKILL.md",
-    ".agents/skills/verify-hub-foundation/SKILL.md",
-    ".agents/skills/verify-promotion-approval/SKILL.md",
-}
-ZCODE_NOTICE_SHA256 = "c946abfb46cf3920fefeb756c526620201a3ce29bf84953b540763605b33d9ea"
-ZCODE_NOTICES = {f".agents/skills/{name}/NOTICE-ZCode.md" for name in (
-    "architecture-governance", "dep-refs", "e2e-case-lifecycle", "feature-boundary-planner"
-)}
 INVOCATION_CLASSES = (
     "user-invoked orchestrator",
     "model-invoked discipline",
@@ -465,22 +435,6 @@ def check_skill_frontmatter_name(root: Path) -> list[str]:
     return errors
 
 
-def check_internal_skill_metadata(root: Path) -> list[str]:
-    """Keep project-local .agents skills hidden from the public skills listing."""
-    errors: list[str] = []
-    for relative in sorted(PROJECT_LOCAL_SKILL_PATHS):
-        skill_path = root / relative
-        if not skill_path.is_file():
-            continue
-        try:
-            parsed = parse_skill_frontmatter(skill_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, SkillFrontmatterError):
-            continue
-        if not _is_internal_skill_metadata(parsed.get("metadata")):
-            errors.append(f"project-local skill must set metadata.internal: {relative}")
-    return errors
-
-
 def check_book_skill_packages(root: Path) -> list[str]:
     """Keep the book skills discoverable and retain their notice in each install."""
     source_notice = root / BOOK_SKILL_LICENSE
@@ -647,7 +601,7 @@ def public_files(root: Path = ROOT) -> list[Path]:
 
 
 def check_required(root: Path) -> list[str]:
-    required = (*REQUIRED_PATHS, *sorted(PROJECT_LOCAL_SKILL_PATHS | BOOK_SKILL_PATHS))
+    required = (*REQUIRED_PATHS, *sorted(BOOK_SKILL_PATHS))
     return [f"required public file missing: {name}" for name in required if not (root / name).is_file()]
 
 
@@ -738,7 +692,7 @@ def check_skill_discovery(files: list[Path], root: Path) -> list[str]:
         path for path in REPOSITORY_EXTENSION_SKILL_PATHS if (root / path).is_file()
     }
     expected = INSTALLABLE_SKILL_PATHS | repository_extensions | {
-        path for path in PROJECT_LOCAL_SKILL_PATHS | BOOK_SKILL_PATHS if (root / path).is_file()
+        path for path in BOOK_SKILL_PATHS if (root / path).is_file()
     }
     errors = [f"installable skill missing: {path}" for path in sorted(expected - actual)]
     errors.extend(f"unexpected installable skill: {path}" for path in sorted(actual - expected))
@@ -1695,10 +1649,6 @@ def check_markdown_links(files: list[Path], root: Path) -> list[str]:
         relative = path.relative_to(root).as_posix()
         if relative.startswith(VENDORED_ROOTS + VENDORED_SKILL_SUBTREES):
             continue
-        if relative in ZCODE_NOTICES:
-            if hashlib.sha256(path.read_bytes()).hexdigest() != ZCODE_NOTICE_SHA256:
-                errors.append(f"upstream notice changed: {relative}")
-            continue
         if relative.startswith(OVERLAY_ROOT):
             base = root / OVERLAY_HOME / relative[len(OVERLAY_ROOT):]
             link_parent = base.parent
@@ -2013,7 +1963,6 @@ def run_checks(root: Path = ROOT) -> list[str]:
     errors.extend(check_fidelity_axis(root))
     errors.extend(check_skill_frontmatter_yaml(files, root))
     errors.extend(check_skill_frontmatter_name(root))
-    errors.extend(check_internal_skill_metadata(root))
     errors.extend(check_book_skill_packages(root))
     errors.extend(check_azhou_description_brand(root))
     errors.extend(check_rename_residue(files, root))

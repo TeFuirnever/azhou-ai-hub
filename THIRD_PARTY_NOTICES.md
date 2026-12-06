@@ -30,9 +30,9 @@ To reproduce this import, retain the local bindings on lines 1–4 of `site/vend
 
 The project includes 14 book-inspired engineering skills by Maciej Ciemborowicz from [ciembor/agent-rules-books at the imported revision](https://github.com/ciembor/agent-rules-books/tree/893a88a6fce3a80c565bf39ac65021b43a8b2990). The upstream [MIT notice](LICENSES/agent-rules-books-MIT.txt) covers the rule files. The [upstream catalog](https://github.com/ciembor/agent-rules-books/blob/893a88a6fce3a80c565bf39ac65021b43a8b2990/README.md#release-matrix) lists the books. Each directory name doubles as its project skill name.
 
-Hub contributors use the book rules from `.agents/skills/`. The [external install](docs/installation.md#install-agent-rules-books) uses those same directories from the Hub repository.
+The [Agent Rules Books installer](docs/installation.md#install-agent-rules-books) uses the packages in `packages/agent-rules-books/skills/`.
 
-To reproduce the import, check out the linked commit. For each top-level book directory containing `SKILL.md`, copy its four Markdown files to the matching directory under `.agents/skills/`. Keep the full, mini, and nano rule texts byte-for-byte. Copy the root `LICENSE` to `LICENSES/agent-rules-books-MIT.txt` and into each book skill so it accompanies a standalone installation.
+To reproduce the import, check out the linked commit. For each top-level book directory containing `SKILL.md`, copy its four Markdown files to the matching directory under `packages/agent-rules-books/skills/`. Keep the full, mini, and nano rule texts byte-for-byte. Copy the root `LICENSE` to `LICENSES/agent-rules-books-MIT.txt` and into each book skill so it accompanies a standalone installation.
 
 For an update, review the upstream diff and license at the proposed commit first. Reapply the import to the reviewed book directories, update the revision links here, and register any added or removed entries in `BOOK_SKILL_PATHS` in `scripts/check_repository.py` and the [Ask Azhou book list](skills/super-ask-azhou/references/book-skills.txt). Verify the changed files with `python3 scripts/verify.py`.
 
@@ -55,10 +55,6 @@ Agent Skin's character, wallpaper, entry portrait and icon source are the mainta
 - Copyright: DeepSeek, 2026
 - License: [MIT](LICENSES/DeepSeek-Harness-MIT.txt)
 - Update path: compare the pinned source and tests at an immutable revision, review changed behavior and notices, adapt only compatible changes, and run the Hub scope and repository gates.
-
-## Project-local engineering workflows
-
-The tracked workflows under `.agents/skills/` adapt [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159) (MIT) and [ZCode](https://github.com/zai-org/ZCode/tree/a9fe401eede6e6e5e01be9048679c206fe6f02d9) (Apache-2.0). Each workflow retains its upstream license, applicable notice, source pin and adaptation boundary. The GIF encoder and its regression tests are derived from the DeepSeek Harness source at that pin. To update, compare the pinned source and its license to the proposed revision, review the local adaptation and run the relevant checks.
 
 ## Azhou brand assets
 

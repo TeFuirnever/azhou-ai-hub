@@ -93,7 +93,7 @@ Repo Pedant's [evolution safeguards](skills/super-repo-pedant/references/evoluti
 
 ## Agent Rules Books
 
-Use engineering books to guide design, refactoring, and reviews. [Browse the 14 rules](docs/agent-rules-books.md) · [Install a rule](docs/installation.md#install-agent-rules-books)
+Use engineering books to guide design, refactoring, and reviews. Install the rule in the workspace where you want to use it. [Browse the 14 rules](docs/agent-rules-books.md) · [Install a rule](docs/installation.md#install-agent-rules-books)
 
 <details>
 <summary>Install a single rule manually in Codex</summary>

@@ -127,15 +127,13 @@ If Ask Azhou is missing from a project, [choose the installation route for your 
 
 ## Install Agent Rules Books
 
-Hub contributors use the book skills tracked under `.agents/skills/` in their checkout. If a book skill is missing, check the current branch and restore the tracked files from the intended revision.
-
-In another project, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm. Confirm the project install as in the [first install](#first-install-in-codex). The installer asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it.
+In the project where you want to use the rule, choose a name from the [Agent Rules Books catalog](agent-rules-books.md). Run the command in that project's directory, using Node.js and npm. Confirm the project install as in the [first install](#first-install-in-codex). The installer asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it.
 
 ~~~bash
 npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.tgz --agent codex
 ~~~
 
-Open a new Codex session in the same project and look for `$refactoring`. Use `npx skills list --agent codex` to confirm the installed name and scope if the skill is missing. The archive follows Hub's default branch; [verify a copy against the published digest](#verify-what-you-installed). To pin a Hub revision, install from the repository source with its full commit hash: `npx skills add TeFuirnever/azhou-ai-hub@<full-commit-hash> --skill refactoring --agent codex`. That downloads a full repository snapshot and can take minutes on a slow network; if it runs past Skills CLI's five-minute limit, 1.10.1 reports `[SKILLS_GIT_CLONE_FAILED]` with `Remote branch … not found`. Retry on a faster network, put `SKILLS_CLONE_TIMEOUT_MS=900000` in front of the command, or install the `.tgz` and verify it against the published digest. For an existing Skills CLI install, use its [current scope when you update or remove it](#upgrade-or-uninstall).
+Open a new Codex session in the same project and look for `$refactoring`. Use `npx skills list --agent codex` to confirm the installed name and scope if the skill is missing. The archive follows Hub's default branch; [verify a copy against the published digest](#verify-what-you-installed). To pin a Hub revision, install from the repository source with its full commit hash: `npx skills add TeFuirnever/azhou-ai-hub@<full-commit-hash> --full-depth --skill refactoring --agent codex`. That downloads a full repository snapshot and can take minutes on a slow network; if it runs past Skills CLI's five-minute limit, 1.10.1 reports `[SKILLS_GIT_CLONE_FAILED]` with `Remote branch … not found`. Retry on a faster network, put `SKILLS_CLONE_TIMEOUT_MS=900000` in front of the command, or install the `.tgz` and verify it against the published digest. For an existing Skills CLI install, use its [current scope when you update or remove it](#upgrade-or-uninstall).
 
 ## Package-manager install
 
@@ -191,7 +189,7 @@ The Hub website builds every download archive from its current default branch co
 )
 ~~~
 
-Set `NAME` to the installed package name and `SKILLS_HOME` to its parent directory (the destination shown by the package manager). For an Agent Rules Book, replace `skills/$NAME` with `.agents/skills/$NAME`. The comparison reports changed and extra files.
+Set `NAME` to the installed package name and `SKILLS_HOME` to its parent directory (the destination shown by the package manager). For an Agent Rules Book, replace `skills/$NAME` with `packages/agent-rules-books/skills/$NAME`. The comparison reports changed and extra files.
 
 **Receipt-backed verification (managed checkout-assisted installs).** For checkout-assisted installs, `setup --apply` writes a managed receipt only when you specify `--managed`; ordinary setup does not. Set `SKILL` to the installed package name and `SKILLS_HOME` to its parent directory, then check the skill and any managed receipts in the target:
 

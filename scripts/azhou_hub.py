@@ -796,7 +796,7 @@ def setup_skills(
     for name in sorted(set(skills)):
         try:
             source = (
-                _skill_source(root / ".agents" / "skills", name)
+                _skill_source(root / "packages" / "agent-rules-books" / "skills", name)
                 if name in book_skills else canonical_source(root, name)
             )
         except PackageError as exc:
