@@ -293,6 +293,11 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -p test_azhou_hub_lifecycle_cli.py -v
+      - name: Native Windows uninstall recovery and path guards
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONUTF8: "1"
+        run: python -m unittest discover -s tests -p test_azhou_hub_windows_uninstall.py -v
       - name: Full deterministic gate
         env:
           PYTHONDONTWRITEBYTECODE: "1"
