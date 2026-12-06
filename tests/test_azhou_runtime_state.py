@@ -238,6 +238,140 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             preserved = json.loads((root / "real-receipt.json").read_text(encoding="utf-8"))
             self.assertEqual(plan["planId"], preserved["planId"])
 
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_keeps_the_receipt_descriptor_open_until_publication_and_cleanup_finish(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            source.mkdir()
+            (source / "inventory.json").write_text("source\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_write = azhou_runtime_state._write_receipt
+            real_publish = azhou_runtime_state._publish_exclusive_rename
+            real_discard = azhou_runtime_state._discard_created_staging
+            real_close = os.close
+            held: dict[str, int] = {}
+            events: list[tuple[str, int | None]] = []
+
+            def write_and_record(path, payload, **kwargs):
+                descriptor, identity = real_write(path, payload, **kwargs)
+                held["receipt"] = descriptor
+                return descriptor, identity
+
+            def publish_and_observe(source_path, target_path, **kwargs):
+                if Path(target_path) != target:
+                    return real_publish(source_path, target_path, **kwargs)
+                events.append(("publish", held.get("receipt")))
+                os.fstat(held["receipt"])
+                raise OSError(errno.EIO, "simulated publication failure")
+
+            def discard_and_record(*args, **kwargs):
+                events.append(("cleanup", None))
+                real_discard(*args, **kwargs)
+                events.append(("cleanup-done", None))
+
+            def close_and_record(descriptor: int) -> None:
+                events.append(("close", descriptor))
+                real_close(descriptor)
+
+            with mock.patch.object(azhou_runtime_state, "_write_receipt", side_effect=write_and_record), \
+                    mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=publish_and_observe), \
+                    mock.patch.object(azhou_runtime_state, "_discard_created_staging", side_effect=discard_and_record), \
+                    mock.patch.object(azhou_runtime_state.os, "close", side_effect=close_and_record):
+                with self.assertRaisesRegex(OSError, "simulated publication failure"):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertTrue(any(kind == "cleanup-done" for kind, _ in events))
+            publish_at = events.index(("publish", held["receipt"]))
+            cleanup_done_at = events.index(("cleanup-done", None))
+            receipt_closes = [
+                index for index, (kind, descriptor) in enumerate(events)
+                if kind == "close" and descriptor == held["receipt"] and index > publish_at
+            ]
+            self.assertTrue(receipt_closes)
+            self.assertGreater(min(receipt_closes), cleanup_done_at)
+            self.assertFalse(target.exists() or target.is_symlink())
+            self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
+            self.assertTrue(source.is_dir())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_holds_staging_subdirectory_descriptors_until_the_final_recheck_and_removal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".repo-pedant"
+            (source / "later").mkdir(parents=True)
+            (source / "later" / "payload.json").write_text("payload\n", encoding="utf-8")
+            (source / "a.json").write_text("a\n", encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+            )
+            target = Path(plan["target"])
+            real_copy = azhou_runtime_state._copy_tree_fd_relative
+            real_publish = azhou_runtime_state._publish_exclusive_rename
+            real_discard = azhou_runtime_state._discard_created_staging
+            real_close = os.close
+            real_rmdir = os.rmdir
+            descriptors: list[int] = []
+            observations: list[bool] = []
+            events: list[tuple[str, int | None]] = []
+
+            def copy_and_capture(source_fd, destination_fd, identities=None, **kwargs):
+                rows = real_copy(source_fd, destination_fd, identities, **kwargs)
+                descriptors.extend(entry.descriptor for entry in rows.values() if entry.descriptor is not None)
+                return rows
+
+            def publish_and_fail(source_path, target_path, **kwargs):
+                if Path(target_path) != target:
+                    return real_publish(source_path, target_path, **kwargs)
+                raise OSError(errno.EIO, "simulated publication failure")
+
+            def discard_and_record(*args, **kwargs):
+                events.append(("cleanup", None))
+                real_discard(*args, **kwargs)
+                events.append(("cleanup-done", None))
+
+            def close_and_record(descriptor: int) -> None:
+                events.append(("close", descriptor))
+                real_close(descriptor)
+
+            def rmdir_and_observe(path, *args, **kwargs):
+                if not descriptors:
+                    return real_rmdir(path, *args, **kwargs)
+                observed = []
+                for descriptor in descriptors:
+                    try:
+                        os.fstat(descriptor)
+                        observed.append(True)
+                    except OSError:
+                        observed.append(False)
+                observations.append(all(observed))
+                return real_rmdir(path, *args, **kwargs)
+
+            with mock.patch.object(azhou_runtime_state, "_copy_tree_fd_relative", side_effect=copy_and_capture), \
+                    mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=publish_and_fail), \
+                    mock.patch.object(azhou_runtime_state, "_discard_created_staging", side_effect=discard_and_record), \
+                    mock.patch.object(azhou_runtime_state.os, "close", side_effect=close_and_record), \
+                    mock.patch.object(azhou_runtime_state.os, "rmdir", side_effect=rmdir_and_observe):
+                with self.assertRaisesRegex(OSError, "simulated publication failure"):
+                    azhou_runtime_state.apply_directory_migration(plan)
+
+            self.assertTrue(observations)
+            self.assertTrue(all(observations))
+            self.assertTrue(any(kind == "cleanup-done" for kind, _ in events))
+            cleanup_done = events.index(("cleanup-done", None))
+            for descriptor in descriptors:
+                closes = [
+                    index for index, (kind, closed) in enumerate(events)
+                    if kind == "close" and closed == descriptor and index > cleanup_done
+                ]
+                self.assertTrue(closes, descriptor)
+            self.assertFalse(target.exists() or target.is_symlink())
+            self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
+            self.assertTrue(source.is_dir())
+
     def test_migration_does_not_delete_a_directory_substituted_for_its_stage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

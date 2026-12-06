@@ -14,7 +14,7 @@ import shutil
 import stat
 import sys
 import tempfile
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable, Iterator, NamedTuple
 import uuid
 
 
@@ -46,6 +46,12 @@ class StateError(RuntimeError):
 
 class MigrationRace(StateError):
     """A migration staging entry changed and must be preserved for inspection."""
+
+
+class _CreatedIdentity(NamedTuple):
+    descriptor: int | None
+    device: int
+    inode: int
 
 
 def _canonical_root(root: Path | str) -> Path:
@@ -326,9 +332,9 @@ def _inventory_fd(fd: int, *, omit_receipt: bool = False, prefix: str = "") -> l
 
 
 def _copy_tree_fd_relative(
-    source_fd: int, destination_fd: int, identities: dict[str, tuple[int, int]] | None = None, *,
+    source_fd: int, destination_fd: int, identities: dict[str, _CreatedIdentity] | None = None, *,
     omit_receipt: bool = False, prefix: str = ""
-) -> dict[str, tuple[int, int]]:
+) -> dict[str, _CreatedIdentity]:
     if identities is None:
         identities = {}
     for name in sorted(os.listdir(source_fd)):
@@ -348,23 +354,20 @@ def _copy_tree_fd_relative(
                 raise MigrationRace(
                     f"migration staging subdirectory was replaced before it was copied into: {relative}"
                 ) from exc
+            created = os.fstat(destination_child)
+            identities[relative] = _CreatedIdentity(destination_child, created.st_dev, created.st_ino)
+            if os.listdir(destination_child):
+                raise MigrationRace(
+                    f"migration staging subdirectory was replaced before it was copied into: {relative}"
+                )
+            os.fchmod(destination_child, 0o700)
+            source_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=source_fd)
             try:
-                created = os.fstat(destination_child)
-                if os.listdir(destination_child):
-                    raise MigrationRace(
-                        f"migration staging subdirectory was replaced before it was copied into: {relative}"
-                    )
-                identities[relative] = (created.st_dev, created.st_ino)
-                os.fchmod(destination_child, 0o700)
-                source_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=source_fd)
-                try:
-                    _copy_tree_fd_relative(source_child, destination_child, identities, prefix=f"{relative}/")
-                finally:
-                    os.close(source_child)
+                _copy_tree_fd_relative(source_child, destination_child, identities, prefix=f"{relative}/")
             finally:
-                os.close(destination_child)
+                os.close(source_child)
             published = os.stat(name, dir_fd=destination_fd, follow_symlinks=False)
-            if (published.st_dev, published.st_ino) != identities[relative]:
+            if (published.st_dev, published.st_ino) != (created.st_dev, created.st_ino):
                 raise MigrationRace(f"migration staging subdirectory was replaced while it was copied into: {relative}")
             continue
         if not stat.S_ISREG(info.st_mode):
@@ -401,11 +404,11 @@ def _copy_tree_fd_relative(
             raise StateError(f"cannot stage migration content {relative}: {exc}") from exc
         finally:
             os.close(descriptor)
-        identities[relative] = (created.st_dev, created.st_ino)
+        identities[relative] = _CreatedIdentity(None, created.st_dev, created.st_ino)
     return identities
 
 
-def _secure_tree_fd(fd: int, identities: dict[str, tuple[int, int]], *, prefix: str = "") -> set[str]:
+def _secure_tree_fd(fd: int, identities: dict[str, _CreatedIdentity], *, prefix: str = "") -> set[str]:
     seen: set[str] = set()
     for name in sorted(os.listdir(fd)):
         relative = f"{prefix}{name}"
@@ -416,7 +419,8 @@ def _secure_tree_fd(fd: int, identities: dict[str, tuple[int, int]], *, prefix: 
             descriptor = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
             try:
                 current = os.fstat(descriptor)
-                if identities.get(relative) != (current.st_dev, current.st_ino):
+                recorded = identities.get(relative)
+                if recorded is None or (current.st_dev, current.st_ino) != (recorded.device, recorded.inode):
                     raise MigrationRace(f"migration staging entry is not the one this migration created: {relative}")
                 if stat.S_IMODE(current.st_mode) != 0o700:
                     raise StateError(f"migration staging entry has unexpected permissions: {relative}")
@@ -427,7 +431,8 @@ def _secure_tree_fd(fd: int, identities: dict[str, tuple[int, int]], *, prefix: 
             descriptor = os.open(name, _FILE_READ_FLAGS, dir_fd=fd)
             try:
                 current = os.fstat(descriptor)
-                if identities.get(relative) != (current.st_dev, current.st_ino):
+                recorded = identities.get(relative)
+                if recorded is None or (current.st_dev, current.st_ino) != (recorded.device, recorded.inode):
                     raise MigrationRace(f"migration staging entry is not the one this migration created: {relative}")
                 if stat.S_IMODE(current.st_mode) != 0o600:
                     raise StateError(f"migration staging entry has unexpected permissions: {relative}")
@@ -441,34 +446,37 @@ def _secure_tree_fd(fd: int, identities: dict[str, tuple[int, int]], *, prefix: 
     return seen
 
 
-def _discard_created_tree(root_fd: int, identities: dict[str, tuple[int, int]], *, prefix: str = "") -> None:
+def _discard_created_tree(root_fd: int, identities: dict[str, _CreatedIdentity], *, prefix: str = "") -> None:
     """Delete a staging subtree through a held directory descriptor while every entry matches the identities this migration created."""
     for entry in sorted(os.listdir(root_fd)):
         relative = f"{prefix}{entry}"
+        recorded = identities.get(relative)
         try:
             info = os.stat(entry, dir_fd=root_fd, follow_symlinks=False)
         except OSError as exc:
             raise MigrationRace(f"migration staging entry vanished while the staging tree was being discarded: {relative}") from exc
-        if (info.st_dev, info.st_ino) != identities.get(relative):
+        if recorded is None or (info.st_dev, info.st_ino) != (recorded.device, recorded.inode):
             raise MigrationRace(
                 f"migration staging tree holds entries this migration did not create; inspect the staging parent manually"
             )
         if stat.S_ISDIR(info.st_mode):
-            descriptor = os.open(entry, _DIRECTORY_FLAGS, dir_fd=root_fd)
+            owned = recorded.descriptor is None
+            descriptor = recorded.descriptor if recorded.descriptor is not None else os.open(entry, _DIRECTORY_FLAGS, dir_fd=root_fd)
             try:
                 held = os.fstat(descriptor)
-                if (held.st_dev, held.st_ino) != (info.st_dev, info.st_ino):
+                if (held.st_dev, held.st_ino) != (recorded.device, recorded.inode):
                     raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded: {relative}")
                 _discard_created_tree(descriptor, identities, prefix=f"{relative}/")
+                try:
+                    current = os.stat(entry, dir_fd=root_fd, follow_symlinks=False)
+                except OSError as exc:
+                    raise MigrationRace(f"migration staging entry vanished while the staging tree was being discarded: {relative}") from exc
+                if (current.st_dev, current.st_ino) != (recorded.device, recorded.inode):
+                    raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded: {relative}")
+                os.rmdir(entry, dir_fd=root_fd)
             finally:
-                os.close(descriptor)
-            try:
-                current = os.stat(entry, dir_fd=root_fd, follow_symlinks=False)
-            except OSError as exc:
-                raise MigrationRace(f"migration staging entry vanished while the staging tree was being discarded: {relative}") from exc
-            if (current.st_dev, current.st_ino) != identities.get(relative):
-                raise MigrationRace(f"migration staging directory changed while the staging tree was being discarded: {relative}")
-            os.rmdir(entry, dir_fd=root_fd)
+                if owned:
+                    os.close(descriptor)
         else:
             os.unlink(entry, dir_fd=root_fd)
 
@@ -601,7 +609,9 @@ def plan_directory_migration(
     return {**plan_binding, "planId": plan_id, "status": status, "applied": False}
 
 
-def _write_receipt(path: Path, payload: dict[str, Any], *, directory_fd: int | None = None) -> tuple[int, int]:
+def _write_receipt(
+    path: Path, payload: dict[str, Any], *, directory_fd: int | None = None
+) -> tuple[int | None, tuple[int, int]]:
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     owned_fd = False
     if directory_fd is None and DIR_FD_SUPPORTED:
@@ -610,18 +620,20 @@ def _write_receipt(path: Path, payload: dict[str, Any], *, directory_fd: int | N
     stage_name = temporary.name if directory_fd is not None else str(temporary)
     final_name = path.name if directory_fd is not None else str(path)
     identity = None
+    descriptor: int | None = None
     try:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-        fd = os.open(stage_name, flags, 0o600, dir_fd=directory_fd) if directory_fd is not None else os.open(stage_name, flags, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            if os.name != "nt":
-                os.fchmod(handle.fileno(), 0o600)
-            created = os.fstat(handle.fileno())
-            identity = (created.st_dev, created.st_ino, created.st_mode)
-            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        opened = os.open(stage_name, flags, 0o600, dir_fd=directory_fd) if directory_fd is not None else os.open(stage_name, flags, 0o600)
+        try:
+            with os.fdopen(os.dup(opened), "w", encoding="utf-8") as handle:
+                if os.name != "nt":
+                    os.fchmod(handle.fileno(), 0o600)
+                created = os.fstat(handle.fileno())
+                identity = (created.st_dev, created.st_ino, created.st_mode)
+                json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
             try:
                 staged = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
             except FileNotFoundError as exc:
@@ -644,7 +656,15 @@ def _write_receipt(path: Path, payload: dict[str, Any], *, directory_fd: int | N
                 raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually") from exc
             if (published.st_dev, published.st_ino, published.st_mode) != identity:
                 raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually")
-            return (identity[0], identity[1])
+            if directory_fd is None:
+                os.close(opened)
+                opened = None
+            else:
+                descriptor = opened
+            return (descriptor, (identity[0], identity[1]))
+        finally:
+            if opened is not None and descriptor is None:
+                os.close(opened)
     finally:
         try:
             current = os.stat(stage_name, dir_fd=directory_fd, follow_symlinks=False) if directory_fd is not None else temporary.lstat()
@@ -692,7 +712,7 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
     stage = Path(tempfile.mkdtemp(prefix=f".{current['namespace']}-migration-", dir=target.parent))
     stage_fd = None
     stage_identity = None
-    identities: dict[str, tuple[int, int]] | None = {}
+    identities: dict[str, _CreatedIdentity] | None = {}
     try:
         if DIR_FD_SUPPORTED:
             stage_fd = os.open(stage, _DIRECTORY_FLAGS)
@@ -746,13 +766,15 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
         }
         receipt.update({"status": "migrated", "applied": True})
         if stage_fd is not None:
-            receipt_identity = _write_receipt(stage / MIGRATION_RECEIPT, receipt, directory_fd=stage_fd)
+            receipt_descriptor, receipt_identity = _write_receipt(stage / MIGRATION_RECEIPT, receipt, directory_fd=stage_fd)
+            identities[MIGRATION_RECEIPT] = _CreatedIdentity(receipt_descriptor, receipt_identity[0], receipt_identity[1])
             recorded = os.stat(MIGRATION_RECEIPT, dir_fd=stage_fd, follow_symlinks=False)
             if (recorded.st_dev, recorded.st_ino) != receipt_identity:
                 raise MigrationRace(f"migration receipt was replaced after it was published; inspect {target.parent} manually")
-            identities[MIGRATION_RECEIPT] = receipt_identity
         else:
-            _write_receipt(stage / MIGRATION_RECEIPT, receipt)
+            receipt_descriptor, _ = _write_receipt(stage / MIGRATION_RECEIPT, receipt)
+            if receipt_descriptor is not None:
+                os.close(receipt_descriptor)
         staged = os.lstat(stage)
         if (staged.st_dev, staged.st_ino) != stage_identity:
             raise MigrationRace(f"migration staging directory changed before publication; inspect {target.parent} manually")
@@ -771,6 +793,12 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
     finally:
         if stage_fd is not None:
             os.close(stage_fd)
+        for entry in (identities or {}).values():
+            if entry.descriptor is not None:
+                try:
+                    os.close(entry.descriptor)
+                except OSError:
+                    pass
     return {**current, "status": "migrated", "applied": True}
 
 
