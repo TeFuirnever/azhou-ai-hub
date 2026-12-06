@@ -13,16 +13,30 @@ import sys
 
 FIELD = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]*)?(?:\[experience review\]\([^\n)]*\)|experience review)[^\n:]*:[ \t]*([^\n]*)")
 PLACEHOLDER = re.compile(r"(?i)^(?:none|n/?a|not applicable|tbd|todo|pending|placeholder|待补充|无)[\s.:-]*$")
-PENDING = re.compile(r"(?i)\b(?:tbd|todo|pending|placeholder)\b|待补充|待复核")
+PENDING = re.compile(r"(?i)\b(?:tbd|todo|placeholder)\b|待补充|待复核"
+                     r"|\bpending\b[ \t]+(?:[a-z-]+[ \t]+){0,2}?(?:reviews?|checks?|verification|validation|confirmation|approval|sign-?off|decision|re-?runs?|audit)\b"
+                     r"|(?:reviews?|checks?|verification|validation|confirmation|approval|sign-?off|decisions?|results?|outcomes?|re-?runs?|audit)\b[ \t]+(?:is[ \t]+|are[ \t]+|was[ \t]+|were[ \t]+|still[ \t]+|remains?[ \t]+|left[ \t]+)*pending\b")
 UNCHECKED = re.compile(r"\[[ \t]\]")
-UNVERIFIED = re.compile(r"(?i)\bnot[ \t]+(?:yet[ \t]+)?verified\b|\bunverified\b|尚未验证|还未验证|未验证|待验证")
+UNVERIFIED = re.compile(r"(?i)(?:\b(?:not|never|cannot)\b|\w+n't\b)[ \t]+(?:(?:be|been|yet|still|fully|completely|actually|really|entirely|properly)[ \t]+)*verified\b"
+                        r"|\bunverified\b|尚未验证|还未验证|未验证|未经验证|待验证")
 SECRET = re.compile(r"(?i)(?:gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|sk-(?:proj-)?[a-z0-9_-]{20,})")
 PR_REF = re.compile(r"^#([1-9][0-9]*)$")
 PUBLIC_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
+NOT_APPLICABLE = re.compile(r"(?i)^(?:n/?a\b|not applicable\b|无须|不适用)")
 VISIBLE_PREFIXES = ('site/', 'skills/', '.agents/skills/', 'packages/', 'docs/', 'assets/')
 VISIBLE_FILES = {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CONTRIBUTING.md'}
-PUBLIC_CLI_ENTRYPOINTS = {'scripts/azhou_hub.py'}
+PUBLIC_CLI_ENTRYPOINTS = {
+    'scripts/azhou_hub.py',
+    'scripts/azhou_integrations.py',
+    'scripts/azhou_runtime_state.py',
+    'scripts/azhou_windows_path_guard.py',
+    'scripts/codex_skill_discovery.py',
+    'scripts/integration_common.py',
+    'scripts/integration_pstack.py',
+    'scripts/integration_pstack_antigravity.py',
+    'scripts/integration_agent_inspector.py',
+}
 
 
 class EvidenceError(Exception):
@@ -114,7 +128,11 @@ def record_text(content: str) -> str:
     match = FIELD.search(content)
     if not match:
         raise EvidenceError('the referenced record must contain an Experience review entry with entry points, scenarios, and observed results')
-    return entry_text(content[match.start():])
+    text = entry_text(content[match.start():])
+    first = re.sub(r'^(?:[-*]\s*)+', '', text)
+    if NOT_APPLICABLE.match(first):
+        raise EvidenceError('the release evidence record must contain the actual experience-review results, not a not-applicable disclaimer')
+    return text
 
 
 def visible(paths: list[str]) -> bool:
@@ -127,7 +145,7 @@ def visible(paths: list[str]) -> bool:
 def validate_pr(body: str, paths: list[str]) -> str:
     text = review_text(body)
     first = re.sub(r'^(?:[-*]\s*)+', '', text)
-    if visible(paths) and re.match(r'(?i)^(?:n/?a\b|not applicable\b|无须|不适用)', first):
+    if visible(paths) and NOT_APPLICABLE.match(first):
         raise EvidenceError('user-visible changes require recorded experience-review results')
     return text
 
