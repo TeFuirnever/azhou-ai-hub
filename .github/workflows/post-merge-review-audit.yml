@@ -1,0 +1,25 @@
+name: Post-merge review audit
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  audit:
+    name: Check recently merged review threads
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check unresolved review threads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_post_merge_threads.py

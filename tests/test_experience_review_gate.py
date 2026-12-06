@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from scripts import check_experience_review as review
+from scripts import check_post_merge_threads as threads
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = 'a' * 40
+HEAD = 'b' * 40
+REPO = 'owner/hub'
+
+
+class ExperienceReviewTest(unittest.TestCase):
+    def test_template_placeholder_does_not_count_as_review(self):
+        body = '## Evidence\n- [Experience review](https://example.test/docs):\n  <!-- List entry points and results. -->\n- Benchmark case / attempt:'
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr(body, ['skills/example/SKILL.md'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review: N/A', ['skills/example/SKILL.md'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review: Not applicable because no UI', ['scripts/azhou_hub.py'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review:\n  - N/A: No UI involved.', ['scripts/azhou_hub.py'])
+
+    def test_review_accepts_real_result_or_explained_non_visible_exception(self):
+        review.validate_pr('## Evidence\n- Experience review: Opened install CLI; error message and exit 1 verified.', ['scripts/azhou_hub.py'])
+        review.validate_pr('## Evidence\n- Experience review: Not applicable: only build metadata changed.', ['.github/workflows/ci.yml'])
+        review.validate_pr('## Evidence\n- [Experience review](https://example.test/doc):\n  Opened the CLI and verified the failure path.\n- Other: value', ['skills/example/SKILL.md'])
+        review.validate_pr('## Evidence\n- Experience review:\n  - Opened the CLI and checked the error.\n  - Confirmed exit 1.\n- Other: value', ['scripts/azhou_hub.py'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Intent\n- Experience review: Opened CLI and checked the result.\n## Evidence\nNone', ['scripts/azhou_hub.py'])
+
+    def test_manual_override_accepts_only_existing_public_references(self):
+        with mock.patch.object(review, 'api', return_value=[{'merged_at': '2026-12-01T00:00:00Z'}]):
+            self.assertEqual('https://github.com/owner/hub/pull/698', review.public_reference('#698', REPO))
+            self.assertEqual('https://github.com/owner/hub/pull/698', review.public_reference('https://github.com/owner/hub/pull/698', REPO))
+        with mock.patch.object(review, 'api', return_value=[{'merged_at': None}]):
+            with self.assertRaises(review.EvidenceError):
+                review.public_reference('#698', REPO)
+        with mock.patch.object(review, 'command', side_effect=['blob\n', HEAD + '\n']):
+            self.assertEqual(f'https://github.com/owner/hub/blob/{HEAD}/docs/review.md', review.public_reference('docs/review.md', REPO))
+        for value in ('../secret', '/Users/private/file', 'TBD', 'https://evil.test/pull/3', '#1\n#2', 'docs/token?secret=abc'):
+            with self.subTest(value=value), self.assertRaises(review.EvidenceError):
+                review.public_reference(value, REPO)
+
+    def test_release_collects_usable_references_from_range(self):
+        def api(path):
+            if path.endswith('/releases/latest'): return [{'tag_name': 'v1.2.3'}]
+            if '/commits/' in path: return [[{'number': 12, 'merged_at': 'now', 'merge_commit_sha': HEAD}]]
+            if path.endswith('/pulls/12'): return [{'merged_at': 'now', 'merge_commit_sha': HEAD, 'changed_files': 1, 'body': '## Evidence\n- Experience review: Opened the install flow and confirmed the result.'}]
+            if '/pulls/12/files' in path: return [[{'filename': 'site/index.html'}]]
+            raise AssertionError(path)
+        def command(*args):
+            if args[1] == 'merge-base': return ''
+            if args[1] == 'rev-list': return HEAD + '\n'
+            raise AssertionError(args)
+        with mock.patch.object(review, 'api', side_effect=api), mock.patch.object(review, 'command', side_effect=command):
+            self.assertEqual(['https://github.com/owner/hub/pull/12'], review.release_references(REPO))
+        with mock.patch.object(review, 'api', side_effect=lambda path: [{'tag_name': 'v1.2.3'}] if path.endswith('/latest') else [[]]), mock.patch.object(review, 'command', side_effect=command):
+            with self.assertRaises(review.EvidenceError):
+                review.release_references(REPO)
+
+    def test_draft_without_evidence_keeps_existing_notes_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            log = tmp / 'calls.json'
+            git = tmp / 'git'
+            git.write_text('#!/bin/sh\ncase "$1" in check-ref-format) exit 0;; ls-remote) exit 2;; esac\nexit 1\n')
+            git.chmod(0o755)
+            gh = tmp / 'gh'
+            gh.write_text('#!/usr/bin/env python3\nimport json,os,sys\nopen(os.environ["CALL_LOG"],"w").write(json.dumps(sys.argv[1:]))\n')
+            gh.chmod(0o755)
+            env = {**os.environ, 'PATH': str(tmp) + ':' + os.environ['PATH'], 'CALL_LOG': str(log), 'GITHUB_SHA': HEAD, 'GITHUB_SERVER_URL': 'https://github.com', 'GITHUB_REPOSITORY': REPO}
+            env.pop('EXPERIENCE_REVIEW_NOTES', None)
+            args = ['bash', str(ROOT / 'scripts/draft_release.sh'), 'v1.2.3', 'manifest.json', '--notes', 'signed rehearsal notes']
+            result = subprocess.run(args, env=env, text=True, capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            call = json.loads(log.read_text())
+            self.assertEqual(1, call.count('--notes'))
+            self.assertEqual('signed rehearsal notes', call[call.index('--notes') + 1])
+            env['EXPERIENCE_REVIEW_NOTES'] = 'Experience review: https://github.com/owner/hub/pull/12'
+            result = subprocess.run(['bash', str(ROOT / 'scripts/draft_release.sh'), 'v1.2.3', 'manifest.json', '--generate-notes'], env=env, text=True, capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            call = json.loads(log.read_text())
+            self.assertEqual(env['EXPERIENCE_REVIEW_NOTES'], call[call.index('--notes') + 1])
+            self.assertIn('--generate-notes', call)
+
+
+class ThreadAuditTest(unittest.TestCase):
+    def test_recent_cutoff_and_unresolved_page_pagination(self):
+        cutoff = datetime.now(timezone.utc) - timedelta(days=14)
+        recent = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        old = (cutoff - timedelta(days=1)).isoformat()
+        with mock.patch.object(threads, 'run_gh', return_value=[{'updated_at': recent, 'merged_at': recent, 'number': 1, 'html_url': 'https://example/1'}, {'updated_at': old, 'merged_at': old, 'number': 2, 'html_url': 'https://example/2'}]):
+            self.assertEqual([(1, 'https://example/1')], list(threads.recent_pulls(REPO, cutoff)))
+        first = [{'updated_at': recent, 'merged_at': None}] * 100
+        second = [{'updated_at': recent, 'merged_at': recent, 'number': 3, 'html_url': 'https://example/3'}]
+        with mock.patch.object(threads, 'run_gh', side_effect=[first, second]) as request:
+            self.assertEqual([(3, 'https://example/3')], list(threads.recent_pulls(REPO, cutoff)))
+            self.assertIn('page=2', request.call_args.args[1])
+        def page(resolved, has_next, cursor):
+            return {'data': {'repository': {'pullRequest': {'reviewThreads': {'nodes': [{'isResolved': resolved, 'comments': {'nodes': [{'url': 'https://example/thread'}]}}], 'pageInfo': {'hasNextPage': has_next, 'endCursor': cursor}}}}}}
+        with mock.patch.object(threads, 'run_gh', side_effect=[page(True, True, 'next'), page(False, False, None)]):
+            self.assertEqual(['https://example/thread'], list(threads.unresolved(REPO, 1)))
+
+    def test_unresolved_thread_fails_and_query_errors_fail_closed(self):
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO}), mock.patch.object(threads, 'recent_pulls', return_value=[(1, 'https://example/1')]), mock.patch.object(threads, 'unresolved', return_value=['https://example/thread']), mock.patch('sys.argv', ['audit']), redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(1, threads.main())
+            self.assertIn('https://example/thread', error.getvalue())
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO}), mock.patch.object(threads, 'recent_pulls', side_effect=RuntimeError('access denied')), mock.patch('sys.argv', ['audit']), redirect_stderr(io.StringIO()):
+            self.assertEqual(1, threads.main())
+
+
+if __name__ == '__main__':
+    unittest.main()

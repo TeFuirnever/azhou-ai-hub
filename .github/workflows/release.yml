@@ -7,6 +7,10 @@ on:
         description: SemVer tag to create, for example v0.1.0
         required: true
         type: string
+      experience_review_evidence:
+        description: Optional merged PR reference or tracked review record; otherwise collect PR reviews since the previous release
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -38,13 +42,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ inputs.tag }}
+      EXPERIENCE_REVIEW_EVIDENCE: ${{ inputs.experience_review_evidence }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Validate tag and create draft
         run: |
@@ -71,4 +78,5 @@ jobs:
           fi
           release_manifest="$RUNNER_TEMP/azhou-hub-release.json"
           python3 scripts/release_manifest.py build "$RELEASE_TAG" --commit "$GITHUB_SHA" >"$release_manifest"
-          bash scripts/draft_release.sh "$RELEASE_TAG" "$release_manifest" --title "$RELEASE_TAG" --generate-notes
+          review_notes="$(python3 scripts/check_experience_review.py release)"
+          EXPERIENCE_REVIEW_NOTES="$review_notes" bash scripts/draft_release.sh "$RELEASE_TAG" "$release_manifest" --title "$RELEASE_TAG" --generate-notes

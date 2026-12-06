@@ -270,6 +270,23 @@ jobs:
             git show --check --format= HEAD
           fi
 
+  experience-review:
+    name: Experience review evidence
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check experience-review record
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check_experience_review.py pr --base "$BASE_SHA"
+
   verify-windows:
     name: Verify on Windows
     needs: changes
@@ -330,6 +347,7 @@ jobs:
       - verify-windows
       - pstack-native
       - agent-inspector
+      - experience-review
     runs-on: ubuntu-latest
     timeout-minutes: 2
     env:
@@ -343,6 +361,8 @@ jobs:
       WINDOWS_RESULT: ${{ needs.verify-windows.result }}
       AGENT_INSPECTOR_RESULT: ${{ needs.agent-inspector.result }}
       PSTACK_RESULT: ${{ needs.pstack-native.result }}
+      EXPERIENCE_RESULT: ${{ needs.experience-review.result }}
+      EVENT_NAME: ${{ github.event_name }}
     steps:
       - name: Require every CI gate
         run: |
@@ -354,6 +374,11 @@ jobs:
           test "$POLICY_RESULT" = "success"
           test "$PSTACK_RESULT" = "success"
           test "$AGENT_INSPECTOR_RESULT" = "success"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            test "$EXPERIENCE_RESULT" = "success"
+          else
+            test "$EXPERIENCE_RESULT" = "skipped"
+          fi
           for result in "$WINDOWS_RESULT"; do
             case "$result" in
               success) ;;
