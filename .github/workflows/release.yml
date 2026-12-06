@@ -35,18 +35,20 @@ jobs:
       - name: Full deterministic gate
         run: python scripts/verify.py
 
-  draft:
-    name: Create draft
+  evidence:
+    name: Collect experience-review references
     needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ inputs.tag }}
       EXPERIENCE_REVIEW_EVIDENCE: ${{ inputs.experience_review_evidence }}
+    outputs:
+      notes: ${{ steps.collect.outputs.notes }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,10 +56,37 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Collect experience-review references
+        id: collect
         run: |
           review_notes="$(python3 scripts/check_experience_review.py release)"
-          printf 'EXPERIENCE_REVIEW_NOTES=%s\n' "$review_notes" >> "$GITHUB_ENV"
+          {
+            echo 'notes<<NOTES_EOF'
+            printf '%s\n' "$review_notes"
+            echo 'NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+  draft:
+    name: Create draft
+    needs: [verify, evidence]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      EXPERIENCE_REVIEW_NOTES: ${{ needs.evidence.outputs.notes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Validate tag and create draft
+        permissions:
+          contents: write
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "draft releases may only be created from main (got $GITHUB_REF)" >&2

@@ -193,6 +193,20 @@ class ExperienceReviewTest(unittest.TestCase):
             self.assertLess(call.index('--notes'), call.index('--generate-notes'))
 
 
+class WorkflowContractTest(unittest.TestCase):
+    def test_release_collects_evidence_in_read_only_job(self):
+        release = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        evidence = release.split('\n  evidence:', 1)[1].split('\n  draft:', 1)[0]
+        self.assertNotIn('contents: write', evidence)
+        self.assertIn('check_experience_review.py release', evidence)
+        draft = release.split('\n  draft:', 1)[1]
+        self.assertEqual(2, len(re.findall(r"(?m)^    if: github\.ref == 'refs/heads/main'$", release)))
+        self.assertNotIn('GH_TOKEN', draft.split('- name: Validate tag and create draft', 1)[0])
+        draft_step = draft.split('- name: Validate tag and create draft', 1)[1]
+        self.assertIn('contents: write', draft_step)
+        self.assertIn('GH_TOKEN', draft_step)
+
+
 class ThreadAuditTest(unittest.TestCase):
     def test_recent_cutoff_and_unresolved_page_pagination(self):
         cutoff = datetime.now(timezone.utc) - timedelta(days=14)
