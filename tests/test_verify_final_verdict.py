@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import io
@@ -22,6 +23,7 @@ from scripts.verify import (
     main,
     powershell_command,
     rerun_command,
+    run_gates,
     summary_payload,
 )
 
@@ -364,6 +366,67 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             self.assertEqual(0, payload[0]["exit_code"])
             self.assertEqual(1, payload[0]["skipped"])
 
+    def test_caller_reported_unit_test_report_is_read_and_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "windows-unit-tests.json"
+            suite = Path(directory) / "tests"
+            suite.mkdir()
+            (suite / "test_one_skip.py").write_text(
+                "import unittest\n\n"
+                "class OneSkip(unittest.TestCase):\n"
+                "    def test_skipped(self) -> None:\n"
+                "        self.skipTest('platform gate')\n",
+                encoding="utf-8",
+            )
+            script = (
+                "import json, os, sys\n"
+                "from unittest.mock import patch\n"
+                "from scripts.verify import run_gates\n"
+                f"command = [sys.executable, '-m', 'scripts.run_unittest', 'discover', '-s', {str(suite)!r}]\n"
+                "with patch('scripts.verify.commands', return_value=[('unit tests', command)]):\n"
+                " environment = os.environ.copy()\n"
+                f" environment['AZHOU_UNIT_TEST_REPORT'] = {str(report)!r}\n"
+                " print('RESULT ' + json.dumps(run_gates(sys.executable, environment=environment)))\n"
+            )
+            process = subprocess.Popen(
+                [sys.executable, "-u", "-c", script], cwd=ROOT,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+            )
+            output, _ = process.communicate(timeout=120)
+            self.assertEqual(0, process.returncode)
+            result_line = next(line for line in output.splitlines() if line.startswith("RESULT "))
+            payload = json.loads(result_line[len("RESULT "):])
+            self.assertEqual(0, payload[0]["exit_code"])
+            self.assertEqual(1, payload[0]["skipped"])
+            report_data = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual("azhou-hub.unit-tests.v1", report_data["schema"])
+            self.assertEqual(1, len(report_data["skipped"]))
+
+    def test_report_reading_is_independent_of_platform_simulation(self) -> None:
+        def fake_popen(command: list[str], **kwargs):
+            report = kwargs["env"]["AZHOU_UNIT_TEST_REPORT"]
+            with open(report, "w", encoding="utf-8") as stream:
+                json.dump({"schema": "azhou-hub.unit-tests.v1", "skipped": ["a", "b", "c"]}, stream)
+            process = mock.Mock()
+            process.stdout = io.StringIO("Ran 9 tests in 0.0s\nOK (skipped=9)\n")
+            process.wait.return_value = 0
+            return process
+
+        with mock.patch("os.name", "nt"), \
+                mock.patch("subprocess.Popen", fake_popen), \
+                mock.patch(
+                    "scripts.verify.commands",
+                    return_value=[("unit tests", ["python", "-m", "scripts.run_unittest"])],
+                ):
+            with contextlib.redirect_stdout(io.StringIO()):
+                results = run_gates(sys.executable, environment=os.environ.copy())
+        self.assertEqual(0, results[0]["exit_code"])
+        self.assertEqual(
+            3,
+            results[0]["skipped"],
+            "the structured report must beat the trailing fake summary",
+        )
+
     def test_colored_summary_line_is_parsed_for_the_skip_count(self) -> None:
         runner = FakeRunner(stderrs={"unittest": "Ran 10 tests in 0.1s\n\n\x1b[32mOK (skipped=4)\x1b[0m"})
         code, out, _ = run_main(["--print-summary"], runner)
@@ -407,6 +470,10 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             f"Rerun unit tests: '/tmp/{'?' * len('中文解释器')}/python' -m scripts.run_unittest discover -s tests",
             captured,
         )
+        hint = next(line for line in captured.splitlines() if line.startswith("Rerun b64 unit tests: "))
+        recovered = base64.b64decode(hint.split(": ", 1)[1]).decode("utf-8")
+        self.assertIn(interpreter, recovered)
+        self.assertIn("-m scripts.run_unittest discover -s tests", recovered)
         self.assertEqual(
             f"verification FAILED ({GATE_COUNT} of {GATE_COUNT} gates failed: {labels})",
             captured.rstrip("\n").splitlines()[-1],

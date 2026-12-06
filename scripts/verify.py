@@ -10,6 +10,7 @@ machine-readable JSON summary before that verdict line.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -45,7 +46,8 @@ def _parse_skipped_count(line: str) -> int:
 
 def _read_reported_skips(report_path: str) -> int | None:
     try:
-        payload = json.loads(Path(report_path).read_text(encoding="utf-8"))
+        with open(report_path, encoding="utf-8") as stream:
+            payload = json.load(stream)
     except (OSError, UnicodeError, ValueError):
         return None
     if not isinstance(payload, dict) or payload.get("schema") != UNITTEST_REPORT_SCHEMA:
@@ -57,8 +59,13 @@ def _read_reported_skips(report_path: str) -> int | None:
 
 
 def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tuple[int, int]:
-    handle, report_path = tempfile.mkstemp(prefix="azhou-hub-unit-tests-", suffix=".json")
-    os.close(handle)
+    caller_report = environment.get("AZHOU_UNIT_TEST_REPORT")
+    owned_report = not caller_report
+    if owned_report:
+        handle, report_path = tempfile.mkstemp(prefix="azhou-hub-unit-tests-", suffix=".json")
+        os.close(handle)
+    else:
+        report_path = caller_report
     try:
         child_environment = dict(environment)
         child_environment["PYTHONIOENCODING"] = "utf-8"
@@ -98,10 +105,11 @@ def _run_unit_tests_gate(command: list[str], environment: dict[str, str]) -> tup
             skipped = _parse_skipped_count(line)
         return exit_code, skipped
     finally:
-        try:
-            os.unlink(report_path)
-        except OSError:
-            pass
+        if owned_report:
+            try:
+                os.unlink(report_path)
+            except OSError:
+                pass
 
 
 def _replace_unencodable(stream, text: str) -> str:
@@ -261,10 +269,12 @@ def main(argv: list[str] | None = None) -> int:
     payload = summary_payload(results)
     for result in results:
         if result["exit_code"]:
-            print(
-                _replace_unencodable(sys.stdout, f"Rerun {result['label']}: {result['command']}"),
-                flush=True,
-            )
+            hint = f"Rerun {result['label']}: {result['command']}"
+            rendered = _replace_unencodable(sys.stdout, hint)
+            print(rendered, flush=True)
+            if rendered != hint:
+                encoded = base64.b64encode(str(result["command"]).encode("utf-8")).decode("ascii")
+                print(f"Rerun b64 {result['label']}: {encoded}", flush=True)
     if payload["verdict"] == "passed" and payload["skipped_tests"] > 0:
         print(f"NOTE: {payload['skipped_tests']} test(s) skipped on {sys.platform}", flush=True)
     if args.print_summary:
