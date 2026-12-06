@@ -3492,6 +3492,12 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(1, result, payload)
             self.assertIn("differently named uninstall record", str(payload).lower())
             self.assertIn("do not automatically move or retry", str(payload).lower())
+            for command in ("repair", "uninstall"):
+                result, payload = self._json_main(
+                    [command, "--receipt", str(renamed), "--target", str(target), "--apply", "--json"], root=root,
+                )
+                self.assertEqual(1, result, payload)
+                self.assertIn("differently named uninstall record", str(payload).lower())
             self.assertTrue(renamed.is_file())
 
     def test_doctor_receipt_rows_name_the_entry_and_the_next_step(self) -> None:
