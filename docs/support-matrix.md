@@ -111,6 +111,15 @@ The deterministic verification gate (`python scripts/verify.py`) requires Python
 | Repository gate `scripts/verify.py` | enforced: `Required` CI job (ubuntu-latest, `.github/workflows/ci.yml`) | verified on the maintainer macOS checkout for every landing | enforced: `Verify on Windows` CI job (windows-latest), folded into the `Required` gate by win-13 after the residual divergences were root-caused and fixed (evidence/windows-ci-receipt-2026-09-09.md). Confirmed docs-only changes skip this job; manual CI runs execute it. |
 | Host lifecycle hooks, MCP transports and memory APIs | per harness rows above | per harness rows above | not claimed beyond those rows; hooks and transports stay host-local |
 
+The `Verify on Windows` job publishes `windows-unit-tests.json` in the `windows-unit-tests` artifact. It comes from the root `unittest` run inside the gate and records test IDs and reasons for skips. Package and benchmark steps report their own results in the job log.
+
+The separately dispatched [Windows full-flow workflow](../.github/workflows/windows-full-flow.yml) checks Foundation managed link and copy installs in disposable roots. It requires the reviewed plan, the expected installed artifact, a receipt tied to the checkout commit, and a Doctor result verifying one receipt. Negative cases cover a changed managed plan, an absent or malformed receipt, and a displaced install. Historical [October 17](../evidence/windows-full-flow-receipt-2026-10-17.md) and [September 13](../evidence/windows-full-flow-receipt-2026-09-13.md) setup commands omitted `--managed`.
+
+- **Session Insights selected-material reflection**. Validation and citation review are exercised through the script CLI. Secure publication is unsupported on native Windows. The Windows test requires a fail-closed receipt and no output files for valid input.
+- **Workbench**. The full-flow workflow runs synthetic ZCode adapter and shared-metrics tests and synthetic Codex session-store tests. Real Windows installation, discovery, binding, refresh, and desktop panel interaction remain unverified. Antigravity metrics require POSIX state primitives.
+- **Source Library and Excalidraw**. The workflow runs the locked Source Library component suite and a bundled-scene SVG and PNG export with headless Chromium. Desktop rendering, human visual review, and host invocation remain unverified on Windows.
+- **Pointer and Cursor Pendant**. The Mousecape assets and AppKit app target macOS.
+
 ## Meaning of “supported”
 
 - **Supported**: implemented in the repository and covered by deterministic checks or a documented real adapter.

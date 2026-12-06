@@ -6,6 +6,8 @@ Give your agent a skill to draw diagrams, explain complex ideas, or review code.
 
 Official website support is limited to Google Chrome and Safari on desktop. See [website compatibility](docs/support-matrix.md#website).
 
+For macOS and Windows CLI, CI, and desktop-host coverage, see the [operating system support matrix](docs/support-matrix.md#operating-system-support-deterministic-gate).
+
 https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 ## Install Ask Azhou

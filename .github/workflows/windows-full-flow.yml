@@ -15,11 +15,9 @@ jobs:
     name: info → setup → doctor on windows-latest
     runs-on: windows-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
     env:
       PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,89 +30,93 @@ jobs:
           python-version: "3.11"
       - name: Install comment lexer
         run: "python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt"
-      - name: Start the receipt summary
-        run: |
-          {
-            echo "# Windows full-flow receipt (info → setup → doctor)"
-            echo
-            echo "- Runner: windows-latest"
-            echo "- Commit: ${{ github.sha }}"
-            echo
-            echo "## 1. info"
-            echo
-            echo '```json'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: info
-        run: |
-          rc=0
-          python scripts/azhou_hub.py info --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
-          if [ "$rc" -ne 0 ]; then echo "exit=$rc" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-          exit "$rc"
-      - name: End of info section, start setup plan
-        run: |
-          {
-            echo '```'
-            echo
-            echo "## 2. setup plan (dry run)"
-            echo
-            echo '```json'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Plan the managed install
-        run: |
-          SKILLS_HOME="$RUNNER_TEMP/skills-home"
-          rc=0
-          python scripts/azhou_hub.py setup --skill super-session-insights --target "$SKILLS_HOME" --mode link --json 2>&1 | tee plan.json | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
-          if [ "$rc" -ne 0 ]; then echo "exit=$rc" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-          exit "$rc"
-      - name: End of plan section, start setup apply
-        run: |
-          {
-            echo '```'
-            echo
-            echo "## 3. setup apply"
-            echo
-            echo '```json'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Apply the managed install
-        run: |
-          SKILLS_HOME="$RUNNER_TEMP/skills-home"
-          PLAN_ID=$(python -c "import json;plan=json.load(open('plan.json'));print(plan.get('planId',''))") || true
-          if [ -z "$PLAN_ID" ]; then
-            echo "exit=1: the setup plan produced no planId - the dry-run step failed; see its output above" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          rc=0
-          python scripts/azhou_hub.py setup --skill super-session-insights --target "$SKILLS_HOME" --mode link --apply --plan-id "$PLAN_ID" --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
-          if [ "$rc" -ne 0 ]; then echo "exit=$rc" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-          exit "$rc"
-      - name: End of apply section, start doctor
-        run: |
-          {
-            echo '```'
-            echo
-            echo "## 4. doctor (receipt-backed verification)"
-            echo
-            echo '```json'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Doctor the installed skill
-        run: |
-          SKILLS_HOME="$RUNNER_TEMP/skills-home"
-          rc=0
-          python scripts/azhou_hub.py doctor --skill super-session-insights --target "$SKILLS_HOME" --verify --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
-          if [ "$rc" -ne 0 ]; then echo "exit=$rc" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-          exit "$rc"
-      - name: End of doctor section, start repository gate
-        run: |
-          {
-            echo '```'
-            echo
-            echo "## 5. repository gate"
-            echo
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check managed install and Doctor with link and copy
+        run: python -m unittest discover -s tests -p test_azhou_hub_lifecycle_cli.py -k test_info_setup_doctor_managed -v
       - name: Repository gate
+        run: python scripts/verify.py
+
+  source-library:
+    name: Source Library component tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.15.0"
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.11.14"
+          python-version: "3.11"
+          enable-cache: false
+      - name: Test Source Library
+        working-directory: packages/source-library
+        env:
+          PYTHONUTF8: "1"
+        run: uv run --locked python -m unittest -v test_library
+
+  workbench:
+    name: Workbench synthetic component tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/azhou-agent-inspector
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.15.0"
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - name: Test ZCode adapter fixtures and shared metrics
+        run: node --test 'test/*.test.mjs'
+      - name: Test Codex server with synthetic sessions
+        run: python -B -m unittest discover -s test -p desktop_monitor_test.py -v
+
+  excalidraw:
+    name: Excalidraw official export on Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: skills/super-excalidraw-diagram
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.11.14"
+          python-version: "3.11"
+          enable-cache: false
+      - name: Set up locked headless Chromium
         run: |
-          rc=0
-          python scripts/verify.py 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
-          if [ "$rc" -ne 0 ]; then echo "exit=$rc" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-          exit "$rc"
+          uv run --project references --locked playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --project references --locked python scripts/check-playwright-runtime.py
+      - name: Export a bundled scene to SVG and PNG
+        run: |
+          $svg = Join-Path $env:RUNNER_TEMP "zoned-architecture.svg"
+          $png = Join-Path $env:RUNNER_TEMP "zoned-architecture.png"
+          uv run --project references --locked python scripts/export-official-svg.py templates/zoned-architecture.excalidraw $svg --png $png
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Item $png -ErrorAction Stop).Length -eq 0) { throw "PNG export is empty" }
+          uv run --project references --locked python scripts/visual-check.py $svg --scene templates/zoned-architecture.excalidraw

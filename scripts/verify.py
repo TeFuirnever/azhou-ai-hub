@@ -38,7 +38,7 @@ def commands(python: str) -> list[tuple[str, list[str]]]:
             "retired-surface reverse scan",
             [python, "scripts/check_retired_surfaces.py"],
         ),
-        ("unit tests", [python, "-m", "unittest", "discover", "-s", "tests"]),
+        ("unit tests", [python, "-m", "scripts.run_unittest", "discover", "-s", "tests"]),
         ("package manifests and POSIX lifecycle suites", [python, "scripts/verify_packages.py"]),
         ("super-repo-pedant benchmark", [python, "benchmarks/super-repo-pedant/benchmark.py", "check"]),
         (

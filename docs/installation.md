@@ -305,7 +305,7 @@ All shell examples in this document are POSIX (`bash`/`zsh`) syntax. On Windows,
 - Some skill scripts print brand emoji to the console. On Chinese Windows the legacy code page (cp936) cannot encode them; if you see `UnicodeEncodeError`, prefix commands with `PYTHONUTF8=1` (PowerShell: `$env:PYTHONUTF8 = "1"`).
 - Hook commands rendered by super-repo-pedant are POSIX shell syntax executed by the host shell: on Windows they require Git Bash; a PowerShell fallback is outside the supported claim.
 
-Checked-in Windows full-flow receipts exist: the managed flow (info → setup → doctor) and the repository gate pass fully green on a real Windows runner with the default Git Bash console encoding ([evidence/windows-full-flow-receipt-2026-10-17.md](../evidence/windows-full-flow-receipt-2026-10-17.md), after the #236 UTF-8 console fix); the 2026-09-13 receipt ([evidence/windows-full-flow-receipt-2026-09-13.md](../evidence/windows-full-flow-receipt-2026-09-13.md)) records the pre-fix cp1252 divergence for history.
+Use the [Windows full-flow workflow](../.github/workflows/windows-full-flow.yml) to check receipt-owned `info → setup --managed → doctor` for both link and copy on a hosted runner. Link verification uses the runner's symlink privileges. The October 17 and September 13 receipts describe historical setup runs whose commands omitted `--managed`. See the [Windows verification scope](support-matrix.md#operating-system-support-deterministic-gate).
 
 ## One-path rule
 
