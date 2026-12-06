@@ -14,7 +14,20 @@ PANEL_SOURCE="${SCRIPT_DIR}/OverlayPanel.swift"
 PANEL_BUILD="${SCRIPT_DIR}/build"
 PANEL_BIN="${PANEL_BUILD}/OverlayPanel.app/Contents/MacOS/OverlayPanel"
 PANEL_STAMP="${PANEL_BUILD}/source.sha256"
-RUN_DIR="${TMPDIR:-/tmp}"
+# TMPDIR can differ between launchers. Use macOS's per-user directory so
+# every launcher that shares the server also shares its lifecycle lock.
+if ! RUN_DIR="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)"; then
+    echo "[start-macos] 错误:无法确定当前用户的悬浮窗协调目录" >&2
+    exit 1
+fi
+case "$RUN_DIR" in
+    /*) ;;
+    *) echo "[start-macos] 错误:当前用户的悬浮窗协调目录无效" >&2; exit 1 ;;
+esac
+if [ ! -d "$RUN_DIR" ] || [ ! -w "$RUN_DIR" ]; then
+    echo "[start-macos] 错误:当前用户的悬浮窗协调目录不可用" >&2
+    exit 1
+fi
 RUN_DIR="${RUN_DIR%/}/zcode-tps-overlay-${PORT}-$(id -u)"
 OWNER_FILE="${RUN_DIR}/server.pid"
 USERS_DIR="${RUN_DIR}/launchers"
