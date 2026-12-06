@@ -1920,6 +1920,25 @@ class SkillSetupContractTest(unittest.TestCase):
                 ],
             )
 
+    def test_cross_line_inline_comment_close_keeps_the_brand_link(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_skill_brand_surfaces(root)
+            relative = "skills/super-grill-me/SKILL.md"
+            skill = root / relative
+            link = "[Azhou interaction layer](references/brand-layer.md)"
+            text = skill.read_text(encoding="utf-8")
+            self.assertIn(link, text)
+            skill.write_text(text.replace(link, "shown <!-- note\nstill hidden --> " + link, 1), encoding="utf-8")
+            self.assertEqual(
+                [],
+                [
+                    error
+                    for error in check_skill_brand_contract(root)
+                    if f"brand layer is not linked from: {relative}" in error
+                ],
+            )
+
     def test_markdown_effective_extracts_evidence_in_document_order(self) -> None:
         cases = (
             ("backtick fence", "```sh\n[link](a.md)\n```\n[real](b.md)", ["[real](b.md)"], ["[link](a.md)"]),
@@ -2066,6 +2085,12 @@ class SkillSetupContractTest(unittest.TestCase):
                 "before <!-- note --> - [link](a.md) after [real](b.md)",
                 ["[link](a.md)", "[real](b.md)"],
                 ["<!-- note -->"],
+            ),
+            (
+                "cross-line inline comment close releases its line tail",
+                "before <!-- note\nstill hidden --> [link](a.md) [real](b.md)",
+                ["[link](a.md)", "[real](b.md)"],
+                ["still hidden"],
             ),
         )
         for label, body, kept, removed in cases:
