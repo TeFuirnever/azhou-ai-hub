@@ -316,7 +316,7 @@ def require_private(api, handle):
 
 
 def write_artifacts(api, stage, descriptor, files, owned):
-    access = FILE_READ_DATA | FILE_WRITE_DATA | READ_CONTROL | DELETE | SYNCHRONIZE
+    access = FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | DELETE | SYNCHRONIZE
     for name, data in files.items():
         handle = api.relative(stage, name, access, directory=False, create=True, descriptor=descriptor, share=0)
         try:
@@ -332,7 +332,7 @@ def write_artifacts(api, stage, descriptor, files, owned):
 
 
 def verify_artifacts(api, stage, files, owned):
-    access = FILE_READ_DATA | READ_CONTROL | SYNCHRONIZE
+    access = FILE_READ_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE
     for name, data in files.items():
         handle = api.relative(stage, name, access, directory=False, share=FILE_SHARE_READ)
         try:
