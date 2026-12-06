@@ -190,12 +190,18 @@ def _create_private_directory(name: str, *, parent_fd: int, display: Path) -> in
         try:
             _publish_exclusive_rename(stage, name, directory_fd=parent_fd)
         except FileExistsError as exc:
-            raise StateError(f"private directory entry appeared before publication: {display}") from exc
+            raise StateError(
+                f"private directory entry appeared before publication: {display}; another process may have created it just "
+                f"before this command published its own. Run this command again; if it keeps failing, stop concurrent "
+                f"changes and inspect {display} manually"
+            ) from exc
         published = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
         if (published.st_dev, published.st_ino) != identity[:2]:
             raise StateError(f"new private directory changed while it was published: {display}")
         result, fd = fd, None
         return result
+    except OSError as exc:
+        raise StateError(f"cannot secure private directory: {display}: {exc}") from exc
     finally:
         try:
             staged = os.stat(stage, dir_fd=parent_fd, follow_symlinks=False)
@@ -225,7 +231,10 @@ def _secure_directory_fd(name: str, *, parent_fd: int | None, display: Path) -> 
 @contextmanager
 def _secured_directory_chain(canonical_root: Path, parts: tuple[str, ...]) -> Iterator[int]:
     with ExitStack() as stack:
-        fd = os.open(canonical_root, _DIRECTORY_FLAGS)
+        try:
+            fd = os.open(canonical_root, _DIRECTORY_FLAGS)
+        except OSError as exc:
+            raise _directory_error(os.fspath(canonical_root), parent_fd=None, display=canonical_root, error=exc) from exc
         stack.callback(os.close, fd)
         for index, part in enumerate(parts, 1):
             fd = _secure_directory_fd(part, parent_fd=fd, display=canonical_root.joinpath(*parts[:index]))
@@ -258,11 +267,11 @@ def ensure_private_directory(path: Path | str, *, root: Path | str) -> Path:
             raise StateError(f"private directory contains a symlink: {cursor}")
         if cursor.exists() and not cursor.is_dir():
             raise StateError(f"private directory ancestor is not a directory: {cursor}")
-        cursor.mkdir(exist_ok=True, mode=0o700)
         try:
+            cursor.mkdir(exist_ok=True, mode=0o700)
             cursor.chmod(0o700)
         except OSError as exc:
-            raise StateError(f"cannot secure private directory: {cursor}") from exc
+            raise StateError(f"cannot secure private directory: {cursor}: {exc}") from exc
     return destination
 
 
@@ -336,11 +345,9 @@ def _inventory_fd(fd: int, *, omit_receipt: bool = False, prefix: str = "") -> l
 
 
 def _copy_tree_fd_relative(
-    source_fd: int, destination_fd: int, identities: dict[str, _CreatedIdentity] | None = None, *,
+    source_fd: int, destination_fd: int, identities: dict[str, _CreatedIdentity], *,
     omit_receipt: bool = False, prefix: str = ""
 ) -> dict[str, _CreatedIdentity]:
-    if identities is None:
-        identities = {}
     for name in sorted(os.listdir(source_fd)):
         relative = f"{prefix}{name}"
         if omit_receipt and relative == MIGRATION_RECEIPT:
@@ -679,10 +686,6 @@ def _write_receipt(
     path: Path, payload: dict[str, Any], *, directory_fd: int | None = None
 ) -> tuple[int | None, tuple[int, int]]:
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    owned_fd = False
-    if directory_fd is None and DIR_FD_SUPPORTED:
-        directory_fd = os.open(path.parent, _DIRECTORY_FLAGS)
-        owned_fd = True
     stage_name = temporary.name if directory_fd is not None else str(temporary)
     final_name = path.name if directory_fd is not None else str(path)
     identity = None
@@ -722,6 +725,8 @@ def _write_receipt(
             raise MigrationRace(f"migration receipt appeared during publication; inspect {path.parent} manually") from exc
         except FileNotFoundError as exc:
             raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually") from exc
+        except OSError as exc:
+            raise StateError(f"cannot publish the migration receipt {path}: {exc}") from exc
         if (published_entry.st_dev, published_entry.st_ino, published_entry.st_mode) != identity:
             raise MigrationRace(f"migration receipt changed during publication; inspect {path.parent} manually")
         published = True
@@ -746,8 +751,6 @@ def _write_receipt(
                     descriptor = opened
                 else:
                     os.close(opened)
-            if owned_fd and directory_fd is not None:
-                os.close(directory_fd)
     return (descriptor, (identity[0], identity[1]))
 
 
@@ -843,9 +846,7 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
             if (recorded.st_dev, recorded.st_ino) != receipt_identity:
                 raise MigrationRace(f"migration receipt was replaced after it was published; inspect {target.parent} manually")
         else:
-            receipt_descriptor, _ = _write_receipt(stage / MIGRATION_RECEIPT, receipt)
-            if receipt_descriptor is not None:
-                os.close(receipt_descriptor)
+            _write_receipt(stage / MIGRATION_RECEIPT, receipt)
         staged = os.lstat(stage)
         if (staged.st_dev, staged.st_ino) != stage_identity:
             raise MigrationRace(f"migration staging directory changed before publication; inspect {target.parent} manually")

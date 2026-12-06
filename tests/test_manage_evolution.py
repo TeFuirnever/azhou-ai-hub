@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import redirect_stderr, redirect_stdout
+import errno
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -1163,6 +1166,23 @@ class ManageEvolutionTest(unittest.TestCase):
             self.assertTrue(payload["declining"])
             self.assertEqual("investigate", payload["action"])
             self.assertFalse(payload["promotion_authority"])
+
+    @unittest.skipUnless(MODULE.azhou_runtime_state.DIR_FD_SUPPORTED, "private directory publication needs directory descriptors")
+    def test_private_directory_publication_failure_is_reported_without_a_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                MODULE.azhou_runtime_state, "_publish_exclusive_rename",
+                side_effect=OSError(errno.EIO, "injected publication failure"),
+            ), redirect_stdout(stdout), redirect_stderr(stderr):
+                code = MODULE.main(self.add_signal_args(project, session="raced"))
+            self.assertEqual(2, code)
+            self.assertEqual("", stdout.getvalue())
+            self.assertIn("cannot secure private directory", stderr.getvalue())
+            self.assertIn("injected publication failure", stderr.getvalue())
+            self.assertNotIn("Traceback", stderr.getvalue())
+            self.assertEqual([], list(project.iterdir()))
 
 
 if __name__ == "__main__":

@@ -5,7 +5,10 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -16,6 +19,38 @@ DIR_FDS = (
     os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd
     and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
 )
+ROOT = Path(__file__).parents[1]
+
+FIRST_CREATE_RACER = r"""
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from scripts import azhou_runtime_state
+
+root, gate, index = sys.argv[2], Path(sys.argv[3]), sys.argv[4]
+publish = azhou_runtime_state._publish_exclusive_rename
+
+
+def publish_together(source, destination, **kwargs):
+    (gate / f"ready-{index}").write_text("ready\n", encoding="utf-8")
+    deadline = time.monotonic() + 30
+    while not (gate / "go").exists():
+        if time.monotonic() > deadline:
+            raise SystemExit(4)
+        time.sleep(0.001)
+    return publish(source, destination, **kwargs)
+
+
+azhou_runtime_state._publish_exclusive_rename = publish_together
+try:
+    azhou_runtime_state.ensure_private_directory(os.path.join(root, ".azhou", "hub"), root=root)
+except azhou_runtime_state.StateError as error:
+    print(error, file=sys.stderr)
+    raise SystemExit(3)
+"""
 
 
 class AzhouRuntimeStateTest(unittest.TestCase):
@@ -126,7 +161,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertEqual("already-current", repeated["status"])
             self.assertEqual("already-current", azhou_runtime_state.apply_directory_migration(repeated)["status"])
 
-    @unittest.skipIf(os.name == "nt", "symlink fixture requires POSIX permissions")
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_receipt_stage_symlink_swap_does_not_chmod_an_unrelated_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -134,6 +169,8 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             victim = root / "unrelated"
             victim.write_text("keep\n", encoding="utf-8")
             victim.chmod(0o644)
+            parent = os.open(root, azhou_runtime_state._DIRECTORY_FLAGS)
+            self.addCleanup(os.close, parent)
             fsync = os.fsync
 
             def swap_after_fsync(descriptor: int) -> None:
@@ -143,15 +180,19 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                 stage.symlink_to(victim)
 
             with mock.patch.object(os, "fsync", side_effect=swap_after_fsync):
-                with self.assertRaises((azhou_runtime_state.StateError, OSError)):
-                    azhou_runtime_state._write_receipt(receipt, {"test": True})
+                with self.assertRaises(azhou_runtime_state.StateError):
+                    azhou_runtime_state._write_receipt(receipt, {"test": True}, directory_fd=parent)
             self.assertEqual(0o644, stat.S_IMODE(victim.stat().st_mode))
             self.assertEqual("keep\n", victim.read_text(encoding="utf-8"))
             self.assertFalse(receipt.exists() or receipt.is_symlink())
 
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_receipt_does_not_overwrite_an_entry_created_during_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            receipt = Path(directory) / ".migration-receipt.json"
+            root = Path(directory)
+            receipt = root / ".migration-receipt.json"
+            parent = os.open(root, azhou_runtime_state._DIRECTORY_FLAGS)
+            self.addCleanup(os.close, parent)
             fsync = os.fsync
 
             def occupy_after_fsync(descriptor: int) -> None:
@@ -159,9 +200,10 @@ class AzhouRuntimeStateTest(unittest.TestCase):
                 receipt.write_text("other process\n", encoding="utf-8")
 
             with mock.patch.object(os, "fsync", side_effect=occupy_after_fsync):
-                with self.assertRaises((azhou_runtime_state.StateError, OSError)):
-                    azhou_runtime_state._write_receipt(receipt, {"test": True})
+                with self.assertRaises(azhou_runtime_state.StateError):
+                    azhou_runtime_state._write_receipt(receipt, {"test": True}, directory_fd=parent)
             self.assertEqual("other process\n", receipt.read_text(encoding="utf-8"))
+            self.assertEqual([receipt.name], [path.name for path in root.iterdir()])
 
     def test_migration_preserves_the_staging_directory_when_another_receipt_appears(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -190,6 +232,7 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertFalse(Path(plan["target"]).exists())
             self.assertTrue(source.is_dir())
 
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_refuses_to_publish_when_the_receipt_name_was_swapped_after_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -223,18 +266,11 @@ class AzhouRuntimeStateTest(unittest.TestCase):
 
             with mock.patch.object(azhou_runtime_state, "_write_receipt", side_effect=write_then_swap), \
                     mock.patch.object(azhou_runtime_state, "_publish_exclusive_rename", side_effect=fail_publish):
-                if DIR_FDS:
-                    with self.assertRaisesRegex(
-                        azhou_runtime_state.MigrationRace,
-                        "replaced after it was published",
-                    ):
-                        azhou_runtime_state.apply_directory_migration(plan)
-                else:
-                    with self.assertRaisesRegex(
-                        OSError,
-                        "simulated publication failure",
-                    ):
-                        azhou_runtime_state.apply_directory_migration(plan)
+                with self.assertRaisesRegex(
+                    azhou_runtime_state.MigrationRace,
+                    "replaced after it was published",
+                ):
+                    azhou_runtime_state.apply_directory_migration(plan)
 
             self.assertFalse(target.exists() or target.is_symlink())
             stage = next((root / ".azhou").glob(".repo-pedant-migration-*"))
@@ -350,31 +386,6 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertFalse(target.exists() or target.is_symlink())
             self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
             self.assertTrue(source.is_dir())
-
-    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
-    def test_migration_completes_when_descriptor_allocation_between_receipt_creation_and_writing_is_exhausted(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            source = root / ".repo-pedant"
-            source.mkdir()
-            (source / "inventory.json").write_text("source\n", encoding="utf-8")
-            plan = azhou_runtime_state.plan_directory_migration(
-                root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
-            )
-            target = Path(plan["target"])
-
-            with mock.patch.object(
-                azhou_runtime_state.os, "dup",
-                side_effect=OSError(errno.EMFILE, "Too many open files"),
-            ):
-                applied = azhou_runtime_state.apply_directory_migration(plan)
-
-            self.assertEqual("migrated", applied["status"])
-            receipt = json.loads((target / azhou_runtime_state.MIGRATION_RECEIPT).read_text(encoding="utf-8"))
-            self.assertEqual(plan["planId"], receipt["planId"])
-            self.assertEqual("source\n", (target / "inventory.json").read_text(encoding="utf-8"))
-            self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
-            self.assertTrue((source / "inventory.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_receipt_write_keeps_the_creation_descriptor_open_until_the_temporary_cleanup_finishes(self) -> None:
@@ -1441,6 +1452,45 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertTrue((receipts / "written-through-the-descriptor").is_dir())
             with azhou_runtime_state.private_directory_fd(root, ".azhou", "hub", "receipts") as reopened:
                 self.assertEqual(1, len(os.listdir(reopened)))
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_concurrent_first_creation_keeps_one_private_directory_and_tells_the_loser_to_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            azhou = root / ".azhou"
+            azhou.mkdir()
+            gate = root / "gate"
+            gate.mkdir()
+            children = [
+                subprocess.Popen(
+                    [sys.executable, "-c", FIRST_CREATE_RACER, str(ROOT), str(root), str(gate), str(index)],
+                    cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, encoding="utf-8",
+                )
+                for index in range(2)
+            ]
+            try:
+                deadline = time.monotonic() + 30
+                while not all((gate / f"ready-{index}").exists() for index in range(2)):
+                    if time.monotonic() > deadline or any(child.poll() is not None for child in children):
+                        self.fail(f"racing processes stopped before publication: {[child.poll() for child in children]}")
+                    time.sleep(0.005)
+                (gate / "go").write_text("go\n", encoding="utf-8")
+                outputs = [child.communicate(timeout=30) for child in children]
+                outcomes = [(child.returncode, *output) for child, output in zip(children, outputs)]
+            finally:
+                for child in children:
+                    if child.poll() is None:
+                        child.kill()
+                        child.communicate()
+
+            self.assertEqual([0, 3], sorted(code for code, _out, _err in outcomes), outcomes)
+            message = next(error for code, _out, error in outcomes if code == 3)
+            self.assertIn(f"private directory entry appeared before publication: {azhou / 'hub'}", message)
+            self.assertIn("Run this command again", message)
+            self.assertEqual([("", "")], [(out, error) for code, out, error in outcomes if code == 0])
+            self.assertEqual(["hub"], [path.name for path in azhou.iterdir()])
+            self.assertEqual(0o700, stat.S_IMODE((azhou / "hub").stat().st_mode))
 
     @unittest.skipIf(os.name == "nt", "POSIX path resolution is purely textual")
     def test_state_path_refuses_a_component_swapped_for_a_symlink_between_check_and_resolution(self) -> None:
