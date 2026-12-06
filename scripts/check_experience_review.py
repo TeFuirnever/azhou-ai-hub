@@ -82,7 +82,8 @@ def review_text(body: str) -> str:
                 collected.append(item.strip())
         line = ' '.join(collected)
     line = re.sub(r'\s+', ' ', line).strip()
-    if len(line) < 12 or PLACEHOLDER.fullmatch(line) or PENDING.match(line):
+    entries = [re.sub(r'^(?:[-*]\s*)+', '', entry) for entry in re.split(r'\s+[-*]\s+', line)]
+    if len(line) < 12 or any(PLACEHOLDER.fullmatch(entry) or PENDING.match(entry) for entry in entries):
         raise EvidenceError('Experience review must describe entry points, scenarios, and observed results, or explain why it is not applicable')
     return line
 

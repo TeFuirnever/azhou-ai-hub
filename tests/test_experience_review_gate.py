@@ -33,6 +33,8 @@ class ExperienceReviewTest(unittest.TestCase):
             review.validate_pr('## Evidence\n- Experience review:\n  - N/A: No UI involved.', ['scripts/azhou_hub.py'])
         with self.assertRaises(review.EvidenceError):
             review.validate_pr('## Evidence\n- Experience review: pending human review', ['site/index.html'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review:\n  - pending human review', ['site/index.html'])
         for path in ('README.zh-CN.md', '.agents/skills/example/SKILL.md', 'scripts/verify.py', 'assets/icon.png'):
             with self.subTest(path=path), self.assertRaises(review.EvidenceError):
                 review.validate_pr('## Evidence\n- Experience review: N/A: only build metadata changed.', [path])
