@@ -33,8 +33,10 @@ _FILE_WRITE_FLAGS = (
     os.O_WRONLY | os.O_CREAT | os.O_EXCL
     | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
 )
-_STAGING_RESOURCE_ERRNOS = frozenset(
-    value for value in (errno.ENOSPC, errno.EIO, getattr(errno, "EDQUOT", None)) if value is not None
+_STAGING_RACE_ERRNOS = frozenset(
+    value for value in (
+        errno.EEXIST, errno.ENOTDIR, errno.EISDIR, errno.ELOOP, getattr(errno, "ENOTEMPTY", None),
+    ) if value is not None
 )
 
 
@@ -341,7 +343,7 @@ def _copy_tree_fd_relative(
                 os.mkdir(name, 0o700, dir_fd=destination_fd)
                 destination_child = os.open(name, _DIRECTORY_FLAGS, dir_fd=destination_fd)
             except OSError as exc:
-                if exc.errno in _STAGING_RESOURCE_ERRNOS:
+                if exc.errno not in _STAGING_RACE_ERRNOS:
                     raise StateError(f"cannot stage migration content {relative}: {exc}") from exc
                 raise MigrationRace(
                     f"migration staging subdirectory was replaced before it was copied into: {relative}"
@@ -371,7 +373,7 @@ def _copy_tree_fd_relative(
         try:
             descriptor = os.open(name, _FILE_WRITE_FLAGS, 0o600, dir_fd=destination_fd)
         except OSError as exc:
-            if exc.errno in _STAGING_RESOURCE_ERRNOS:
+            if exc.errno not in _STAGING_RACE_ERRNOS:
                 raise StateError(f"cannot stage migration content {relative}: {exc}") from exc
             raise MigrationRace(f"migration staging entry appeared before it was copied into: {relative}") from exc
         try:

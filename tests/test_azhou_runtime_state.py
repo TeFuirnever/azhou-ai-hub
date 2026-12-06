@@ -613,6 +613,37 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertTrue((source / "inventory.json").is_file())
 
     @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
+    def test_migration_reports_original_failure_for_non_race_staging_errors(self) -> None:
+        for error_number, message in ((errno.EMFILE, "Too many open files"), (errno.EACCES, "Permission denied")):
+            with self.subTest(errno=error_number):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory).resolve()
+                    source = root / ".repo-pedant"
+                    source.mkdir()
+                    (source / "inventory.json").write_text("payload\n", encoding="utf-8")
+                    plan = azhou_runtime_state.plan_directory_migration(
+                        root, namespace="repo-pedant", source=".repo-pedant", allowed_sources=(".repo-pedant",),
+                    )
+                    real_open = os.open
+
+                    def deny_staging_creation(path, flags, *args, **kwargs):
+                        if flags & os.O_CREAT and kwargs.get("dir_fd") is not None:
+                            raise OSError(error_number, message)
+                        return real_open(path, flags, *args, **kwargs)
+
+                    with mock.patch.object(azhou_runtime_state.os, "open", side_effect=deny_staging_creation):
+                        with self.assertRaisesRegex(
+                            azhou_runtime_state.StateError,
+                            message,
+                        ) as refused:
+                            azhou_runtime_state.apply_directory_migration(plan)
+                    self.assertNotIsInstance(refused.exception, azhou_runtime_state.MigrationRace)
+                    self.assertEqual(error_number, refused.exception.__cause__.errno)
+                    self.assertFalse(Path(plan["target"]).exists() or Path(plan["target"]).is_symlink())
+                    self.assertEqual([], list((root / ".azhou").glob(".repo-pedant-migration-*")))
+                    self.assertTrue((source / "inventory.json").is_file())
+
+    @unittest.skipUnless(DIR_FDS, "directory descriptors are unavailable")
     def test_migration_reports_and_cleans_up_when_a_staging_write_hits_resource_limits(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
