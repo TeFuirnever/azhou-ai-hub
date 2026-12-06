@@ -1660,6 +1660,19 @@ class SkillSetupContractTest(unittest.TestCase):
             ("echo 'a b' \"c#d\" # tail", [["echo", "a b", "c#d"]]),
             ("git commit -m 'fix: x #1'", [["git", "commit", "-m", "fix: x #1"]]),
             ("echo \\# tail # comment", [["echo", "#", "tail"]]),
+            ("echo example >| python --version", [["echo", "example", "--version"]]),
+            ('"" python --version', [["", "python", "--version"]]),
+            ("a >| b # -v", [["a"]]),
+            ("X='' python --version", [["python", "--version"]]),
+            ("npm install 2>&1 # -v", [["npm", "install"]]),
+            ("npm install > log.txt # -v", [["npm", "install"]]),
+            ("X=1 npm doctor", [["npm", "doctor"]]),
+            ("python X=1 --version", [["python", "X=1", "--version"]]),
+            ('"X"=1 python --version', [["X=1", "python", "--version"]]),
+            ("echo a|python --version", [["echo", "a"], ["python", "--version"]]),
+            ("npm install ;; python --check", [["npm", "install"], ["python", "--check"]]),
+            ("cat <<'EOF' && python --version", [["cat"], ["python", "--version"]]),
+            ("echo a<<EOF && python --version", [["echo", "a"], ["python", "--version"]]),
         )
         for command, expected in cases:
             with self.subTest(command=command):
@@ -1741,6 +1754,16 @@ class SkillSetupContractTest(unittest.TestCase):
                 + "形成候选前必须：\n\n"
                 + "1. 写出可证伪假设；\n2. 冻结 baseline 与 candidate 的运行条件。\n"
             )
+            bold_lead_in_with_constraint = (
+                boundaries
+                + "**形成候选前必须：**\n\n"
+                + "1. 冻结 baseline 与 candidate 的运行条件。\n"
+            )
+            bold_lead_in_with_placeholder = (
+                boundaries
+                + "**形成候选前必须：**\n\n"
+                + "1. **待补充。**\n"
+            )
             unrelated_list = (
                 boundaries
                 + "按可信度优先使用：\n\n1. 用户对交付物的明确纠正、接受或拒绝；\n\n"
@@ -1750,6 +1773,8 @@ class SkillSetupContractTest(unittest.TestCase):
                 (lead_in_only, False, True),
                 (placeholder_list, False, True),
                 (bold_placeholder_list, False, True),
+                (bold_lead_in_with_constraint, False, False),
+                (bold_lead_in_with_placeholder, False, True),
                 (with_contract_link, False, True),
                 (with_contract_link, True, False),
                 (with_constraint_list, False, False),
@@ -1939,6 +1964,54 @@ class SkillSetupContractTest(unittest.TestCase):
             ),
             ("inline code removed", "`[link](a.md)` [real](b.md)", ["[real](b.md)"], ["[link](a.md)"]),
             ("comment removed", "before <!-- [link](a.md) --> [real](b.md)", ["[real](b.md)"], ["[link](a.md)"]),
+            (
+                "list first line fence",
+                "- ~~~\n  [link](a.md)\n  ~~~\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            (
+                "list first line fence with info",
+                "- ~~~text\n  [link](a.md)\n  ~~~\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            (
+                "shallow line exits the list fence",
+                "- ~~~\n[link](a.md)\n[real](b.md)",
+                ["[link](a.md)", "[real](b.md)"],
+                [],
+            ),
+            (
+                "tight quote fence opens and closes",
+                ">~~~\n> [link](a.md)\n> ~~~\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)"],
+            ),
+            (
+                "quote fence exits on shallower container",
+                ">~~~\n[link](a.md)\n[real](b.md)",
+                ["[link](a.md)", "[real](b.md)"],
+                [],
+            ),
+            (
+                "inline code hides comment markers",
+                "`<!--` [real](b.md)",
+                ["[real](b.md)"],
+                [],
+            ),
+            (
+                "fence beats same line comment opener",
+                "~~~ <!--\n[link](a.md)\n~~~\n[real](b.md)",
+                ["[real](b.md)"],
+                ["[link](a.md)", "<!--"],
+            ),
+            (
+                "comment swallows fence marker then releases links",
+                "<!--\n~~~\n-->\n[link](missing.md)",
+                ["[link](missing.md)"],
+                [],
+            ),
         )
         for label, body, kept, removed in cases:
             with self.subTest(label=label):
@@ -2089,6 +2162,7 @@ class SkillSetupContractTest(unittest.TestCase):
         for traversal in (
             "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/../../../evil/docs/principles.md#上线前体验复核",
             "https://github.com/TeFuirnever/azhou-ai-hub/blob/main/%2e%2e/%2e%2e/%2e%2e/evil/docs/principles.md#上线前体验复核",
+            "https://github.com/other//../TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md#上线前体验复核",
         ):
             with self.subTest(traversal=traversal):
                 with tempfile.TemporaryDirectory() as directory:
@@ -2133,6 +2207,25 @@ class SkillSetupContractTest(unittest.TestCase):
             self.assertEqual(
                 [], [error for error in check_required(root) if "Experience review entry" in error]
             )
+
+    def test_url_path_normalization_follows_remove_dot_segments(self) -> None:
+        cases = (
+            ("/a//../b/", "/a/b/"),
+            ("/other//../TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md", "/other/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md"),
+            ("/TeFuirnever/azhou-ai-hub/blob/main/../../evil/docs/principles.md", "/TeFuirnever/azhou-ai-hub/evil/docs/principles.md"),
+            ("/TeFuirnever/azhou-ai-hub/blob/main/x/../docs/principles.md", "/TeFuirnever/azhou-ai-hub/blob/main/docs/principles.md"),
+            ("docs/./principles.md", "docs/principles.md"),
+            ("../docs/principles.md", "docs/principles.md"),
+            ("../other/../docs/principles.md", "docs/principles.md"),
+            ("/x/../..", "/"),
+            ("/", "/"),
+            (".", "."),
+            ("..", "."),
+            ("", "."),
+        )
+        for path, expected in cases:
+            with self.subTest(path=path):
+                self.assertEqual(expected, check_repository._normalize_url_path(path))
 
     def test_pr_template_experience_review_link_to_the_principles_section_passes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

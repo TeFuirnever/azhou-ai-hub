@@ -595,62 +595,116 @@ BASELINE_HASHES = {
 }
 
 
+QUOTE_LAYER_PATTERN = re.compile(r"[ \t]*>[ \t]?")
+LIST_ITEM_MARKER_PATTERN = re.compile(r"(?:[-*+]|\d{1,9}[.)])[ \t]+")
+
+
+def _peel_quote_layers(line: str, depth: int) -> int | None:
+    position = 0
+    for _ in range(depth):
+        match = QUOTE_LAYER_PATTERN.match(line, position)
+        if match is None:
+            return None
+        position = match.end()
+    return position
+
+
+def _fence_open(peeled: str, quote_depth: int) -> tuple[str, int, int, int] | None:
+    rest = peeled
+    width = 0
+    while True:
+        list_match = LIST_ITEM_MARKER_PATTERN.match(rest)
+        if list_match is None:
+            break
+        width += list_match.end()
+        rest = rest[list_match.end():]
+    opening = FENCE_RUN_PATTERN.match(rest)
+    if opening is None:
+        return None
+    fence_marker = opening.group("fence")
+    info = opening.group("info")
+    if fence_marker[0] == "`" and "`" in info:
+        return None
+    return (fence_marker[0], len(fence_marker), width + len(rest) - len(rest.lstrip(" \t")), quote_depth)
+
+
+def _code_span_spans(line: str) -> list[tuple[int, int]]:
+    return [match.span() for match in INLINE_CODE_SPAN.finditer(line)]
+
+
+def _find_outside_code_spans(line: str, needle: str, start: int, spans: list[tuple[int, int]]) -> int:
+    position = start
+    while True:
+        found = line.find(needle, position)
+        if found == -1:
+            return -1
+        for span_start, span_end in spans:
+            if span_start <= found < span_end:
+                position = span_end
+                break
+        else:
+            return found
+
+
 def _markdown_effective(body: str) -> str:
     kept: list[str] = []
-    fence: tuple[str, int, int, str] | None = None
+    fence: tuple[str, int, int, int] | None = None
     in_comment = False
-    for line in body.split("\n"):
+    for raw_line in body.split("\n"):
+        line = raw_line
         if fence is not None:
-            marker, length, indent, quote_prefix = fence
-            quote_match = QUOTE_MARKER_PATTERN.match(line)
-            matched_quote = quote_match.group(0) if quote_match else ""
-            peeled = line[quote_match.end():] if quote_match else line
-            if matched_quote == quote_prefix:
-                closing = FENCE_RUN_CLOSING.fullmatch(peeled)
+            marker, length, indent, depth = fence
+            layers_end = _peel_quote_layers(line, depth)
+            if layers_end is None:
+                fence = None
+            else:
+                content = line[layers_end:]
+                closing = FENCE_RUN_CLOSING.fullmatch(content)
                 if closing is not None:
                     closing_fence = closing.group("fence")
-                    closing_indent = len(peeled) - len(peeled.lstrip(" \t"))
+                    closing_indent = len(content) - len(content.lstrip(" \t"))
                     if (
                         closing_fence[0] == marker
                         and len(closing_fence) >= length
                         and closing_indent <= indent + 3
                     ):
                         fence = None
-            continue
+                        continue
+                if content.strip() and len(content) - len(content.lstrip(" \t")) < indent:
+                    fence = None
+                else:
+                    continue
+        quote_match = QUOTE_MARKER_PATTERN.match(line)
+        quote_width = quote_match.end() if quote_match else 0
+        quote_depth = quote_match.group(0).count(">") if quote_match else 0
+        peeled = line[quote_width:]
         if in_comment:
-            end = line.find(HTML_COMMENT_END)
+            end = peeled.find(HTML_COMMENT_END)
             if end == -1:
                 continue
+            peeled = peeled[end + len(HTML_COMMENT_END):]
             in_comment = False
-            line = line[end + len(HTML_COMMENT_END):]
-        while True:
-            start = line.find(HTML_COMMENT_START)
-            if start == -1:
-                break
-            end = line.find(HTML_COMMENT_END, start + len(HTML_COMMENT_START))
+        opened = _fence_open(peeled, quote_depth)
+        if opened is not None:
+            fence = opened
+            continue
+        spans = _code_span_spans(peeled)
+        start = _find_outside_code_spans(peeled, HTML_COMMENT_START, 0, spans)
+        while start != -1:
+            end = _find_outside_code_spans(peeled, HTML_COMMENT_END, start + len(HTML_COMMENT_START), spans)
             if end == -1:
                 in_comment = True
-                line = line[:start]
+                peeled = peeled[:start]
                 break
-            line = line[:start] + line[end + len(HTML_COMMENT_END):]
-        quote_prefix = ""
-        quote_match = QUOTE_MARKER_PATTERN.match(line)
-        if quote_match:
-            quote_prefix = quote_match.group(0)
-        peeled = line[quote_match.end():] if quote_match else line
-        opening = FENCE_RUN_PATTERN.match(peeled)
-        if opening is not None:
-            fence_marker = opening.group("fence")
-            info = opening.group("info")
-            if not (fence_marker[0] == "`" and "`" in info):
-                fence = (
-                    fence_marker[0],
-                    len(fence_marker),
-                    len(peeled) - len(peeled.lstrip(" \t")),
-                    quote_prefix,
-                )
+            peeled = peeled[:start] + peeled[end + len(HTML_COMMENT_END):]
+            spans = _code_span_spans(peeled)
+            start = _find_outside_code_spans(peeled, HTML_COMMENT_START, 0, spans)
+        if not in_comment:
+            reopened = _fence_open(peeled, quote_depth)
+            if reopened is not None:
+                fence = reopened
                 continue
-        kept.append(line)
+        kept.append(line[:quote_width] + peeled)
     text = "\n".join(kept)
     text = INLINE_CODE_SPAN.sub("", text)
     text = IMAGE_EMBED.sub(r"\1", text)
@@ -680,21 +734,46 @@ OFFICIAL_EXPERIENCE_REVIEW_URL_PATH = re.compile(
 )
 
 
+def _remove_dot_segments(path: str) -> str:
+    output: list[str] = []
+    remaining = path
+    while remaining:
+        if remaining.startswith("../"):
+            remaining = remaining[3:]
+        elif remaining.startswith("./"):
+            remaining = remaining[2:]
+        elif remaining.startswith("/./"):
+            remaining = remaining[2:]
+        elif remaining == "/.":
+            remaining = "/"
+        elif remaining.startswith("/../"):
+            remaining = remaining[3:]
+            if output:
+                output.pop()
+        elif remaining == "/..":
+            remaining = "/"
+            if output:
+                output.pop()
+        elif remaining in (".", ".."):
+            remaining = ""
+        else:
+            cut = remaining.find("/", 1) if remaining.startswith("/") else remaining.find("/")
+            if cut == -1:
+                output.append(remaining)
+                remaining = ""
+            else:
+                output.append(remaining[:cut])
+                remaining = remaining[cut:]
+    return "".join(output)
+
+
 def _normalize_url_path(path: str) -> str:
-    absolute = path.startswith("/")
-    segments: list[str] = []
-    for segment in path.split("/"):
-        if segment in ("", "."):
-            continue
-        if segment == "..":
-            if segments and segments[-1] != "..":
-                segments.pop()
-            elif not absolute:
-                segments.append("..")
-            continue
-        segments.append(segment)
-    normalized = "/".join(segments)
-    return f"/{normalized}" if absolute else (normalized or ".")
+    normalized = _remove_dot_segments(path)
+    if path.startswith("/"):
+        return normalized if normalized.startswith("/") else "/" + normalized
+    if normalized.startswith("/"):
+        normalized = normalized[1:]
+    return normalized or "."
 
 
 def _targets_experience_review_section(target: str) -> bool:
@@ -1151,70 +1230,123 @@ SETUP_COMMAND_SPAN = re.compile(r"`([^`\n]+)`")
 SCRIPT_OPERAND = re.compile(r"""[./"'$(<>*~]""")
 
 
-def _shell_tokens(command: str) -> list[list[str]]:
-    commands: list[list[str]] = []
-    current: list[str] = []
-    buffer: list[str] = []
-    in_single = False
-    in_double = False
-    word_open = False
+SHELL_OPERATOR_TABLE = {
+    3: (";;&", "<<-", "<<<"),
+    2: (";;", ";&", "||", "&&", "|&", ">>", "<<", "<>", ">|", "<&", ">&"),
+    1: (";", "|", "&", "(", ")", "<", ">"),
+}
+SHELL_REDIRECTION_OPERATORS = frozenset({"<", ">", "<<", "<<-", "<<<", ">>", "<>", ">|", "<&", ">&"})
+SHELL_ASSIGNMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _shell_lex(command: str) -> list[tuple[str, str, int | None]]:
+    tokens: list[tuple[str, str, int | None]] = []
     index = 0
     size = len(command)
-
-    def end_word() -> None:
-        nonlocal word_open
-        if buffer:
-            current.append("".join(buffer))
-            buffer.clear()
-        word_open = False
-
-    def end_command() -> None:
-        nonlocal current
-        end_word()
-        if current:
-            commands.append(current)
-            current = []
-
     while index < size:
         char = command[index]
-        if in_single:
-            if char == "'":
-                in_single = False
-            else:
-                buffer.append(char)
-        elif in_double:
-            if char == "\\" and index + 1 < size and command[index + 1] in "\"\\$`":
-                buffer.append(command[index + 1])
-                index += 1
-            elif char == '"':
-                in_double = False
-            else:
-                buffer.append(char)
-        elif char == "\\":
-            if index + 1 < size:
-                buffer.append(command[index + 1])
-                index += 1
-            word_open = True
-        elif char == "'":
-            in_single = True
-            word_open = True
-        elif char == '"':
-            in_double = True
-            word_open = True
-        elif char == "#" and not word_open:
+        if char in " \t\n":
+            index += 1
+            continue
+        if char == "#":
             break
-        elif char in " \t":
-            end_word()
-        elif char in ";|&\n":
-            end_command()
-            if char in "|&" and index + 1 < size and command[index + 1] == char:
+        operator = next(
+            (chunk for length in (3, 2, 1) if (chunk := command[index:index + length]) in SHELL_OPERATOR_TABLE[length]),
+            None,
+        )
+        if operator is not None:
+            tokens.append(("operator", operator, None))
+            index += len(operator)
+            continue
+        if char in "0123456789":
+            probe = index
+            while probe < size and command[probe] in "0123456789":
+                probe += 1
+            if probe < size and command[probe] in "<>":
+                tokens.append(("io_number", command[index:probe], None))
+                index = probe
+                continue
+        word: list[str] = []
+        quoted: list[bool] = []
+        assign_at: int | None = None
+        while index < size:
+            char = command[index]
+            if char in " \t\n" or char in ";|&()<>":
+                break
+            if char == "\\":
+                if index + 1 < size:
+                    word.append(command[index + 1])
+                    quoted.append(True)
+                    index += 2
+                else:
+                    index += 1
+                continue
+            if char == "'":
+                close = command.find("'", index + 1)
+                if close == -1:
+                    segment = command[index + 1:]
+                    word.extend(segment)
+                    quoted.extend([True] * len(segment))
+                    index = size
+                    continue
+                word.extend(command[index + 1:close])
+                quoted.extend([True] * (close - index - 1))
+                index = close + 1
+                continue
+            if char == '"':
                 index += 1
-        else:
-            buffer.append(char)
-            word_open = True
-        index += 1
-    end_command()
-    return commands
+                while index < size:
+                    inner = command[index]
+                    if inner == "\\" and index + 1 < size and command[index + 1] in "\"\\$`":
+                        word.append(command[index + 1])
+                        quoted.append(True)
+                        index += 2
+                    elif inner == '"':
+                        index += 1
+                        break
+                    else:
+                        word.append(inner)
+                        quoted.append(True)
+                        index += 1
+                    continue
+                continue
+            if char == "=" and not any(quoted) and assign_at is None:
+                if SHELL_ASSIGNMENT_NAME.fullmatch("".join(word)):
+                    assign_at = len(word)
+            word.append(char)
+            quoted.append(False)
+            index += 1
+        tokens.append(("word", "".join(word), assign_at))
+    return tokens
+
+
+def _shell_tokens(command: str) -> list[list[str]]:
+    argvs: list[list[str]] = []
+    argv: list[str] = []
+    prefix_open = True
+    skip_redirect_target = False
+    for kind, text, assign_at in _shell_lex(command):
+        if skip_redirect_target:
+            skip_redirect_target = False
+            continue
+        if kind == "operator":
+            if text in SHELL_REDIRECTION_OPERATORS:
+                skip_redirect_target = True
+                continue
+            if argv:
+                argvs.append(argv)
+                argv = []
+            prefix_open = True
+            continue
+        if kind == "io_number":
+            continue
+        if prefix_open and assign_at is not None:
+            continue
+        argv.append(text)
+        prefix_open = False
+    if argv:
+        argvs.append(argv)
+    return argvs
 
 
 def _requests_verification(arguments: list[str]) -> bool:
@@ -1277,8 +1409,9 @@ EXCALIDRAW_CONTRACT_TARGET = "evolution-contract.md"
 
 
 def _excalidraw_promotion_satisfied(body: str, references_dir: Path) -> bool:
-    for lead in PROMOTION_LEAD_IN_PATTERN.finditer(body):
-        item_match = re.match(r"(?:[ \t]*\n)*[ \t]*1\.\s+([^\n]*)", body[lead.end():])
+    rendered = MARKDOWN_EMPHASIS_PATTERN.sub("", body)
+    for lead in PROMOTION_LEAD_IN_PATTERN.finditer(rendered):
+        item_match = re.match(r"(?:[ \t]*\n)*[ \t]*1\.\s+([^\n]*)", rendered[lead.end():])
         if item_match is None:
             continue
         item = MARKDOWN_EMPHASIS_PATTERN.sub("", item_match.group(1)).strip()
