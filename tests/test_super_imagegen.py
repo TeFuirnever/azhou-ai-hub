@@ -143,7 +143,7 @@ class SuperImagegenPackageTest(unittest.TestCase):
     def _setup_rule(self, needle: str) -> str:
         return next(rule for rule in self.setup.splitlines() if rule.startswith("- ") and needle in rule)[2:]
 
-    def test_handoff_delivers_the_prompt_and_path_free_export_by_default(self) -> None:
+    def test_handoff_delivers_the_prompt_and_path_free_export_copy(self) -> None:
         handoff = self._step(4, "Verify and hand off.")
         self.assertIn("For a plain image, the engine-written original is internal evidence", handoff)
         self.assertIn("Plain images deliver the prompt- and path-free export copy at the requested path", handoff)
@@ -153,7 +153,7 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("a plain image delivers only the prompt- and path-free export copy", boundaries)
 
     def test_setup_carries_the_same_delivery_and_private_path_rules_as_the_entry(self) -> None:
-        self.assertIn("A plain image delivers the export copy by default", self.setup)
+        self.assertIn("A plain image delivers the export copy:", self.setup)
         self.assertIn("keep every private path inside the authorized root and out of Git", self.setup)
         for surface, text in (("SKILL.md", self.text), ("setup.md", self.setup)):
             with self.subTest(surface=surface):
@@ -227,7 +227,7 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("stop before the write with a named hold", gate)
         self.assertIn("which path failed", gate)
         self.assertIn("leave the project's ignore rules alone", gate)
-        self.assertIn("names a location outside the Git work tree", gate)
+        self.assertIn("names a location outside every Git work tree", gate)
         self.assertNotIn("name it in the reply", gate)
 
     def test_multi_seed_preflight_checks_actual_output_and_run_paths(self) -> None:
@@ -238,13 +238,17 @@ class SuperImagegenPackageTest(unittest.TestCase):
         self.assertIn("before any write", gate)
         self.assertIn("stop the entire attempt", gate)
 
-    def test_git_gate_commands_judge_a_missing_directory_by_its_trailing_slash_and_see_tracked_files(self) -> None:
+    def test_git_gate_commands_judge_a_missing_directory_by_its_trailing_slash_and_see_tracked_files_from_the_owning_work_tree_only(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            base = Path(directory).resolve()
+            root = base / "repo"
+            root.mkdir()
 
-            def git(*args: str) -> subprocess.CompletedProcess[str]:
+            def git(*args: str, cwd: Path = root) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(
-                    ["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    ["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
                     check=False,
                     capture_output=True,
                     text=True,
@@ -271,6 +275,23 @@ class SuperImagegenPackageTest(unittest.TestCase):
             self.assertEqual(1, git("check-ignore", "-q", "exports/private.run").returncode)
             self.assertEqual(0, git("check-ignore", "-q", "exports/private.run/").returncode)
             self.assertEqual(1, git("check-ignore", "-q", "exports/").returncode)
+            linked = base / "linked"
+            git("worktree", "add", "-q", str(linked), "-b", "side")
+            receipt = linked / ".azhou" / "super-imagegen" / "old-receipt.json"
+            owner = git("rev-parse", "--show-toplevel", cwd=receipt.parent)
+            self.assertEqual(0, owner.returncode, owner.stderr)
+            self.assertEqual(linked, Path(owner.stdout.strip()).resolve())
+            self.assertEqual(1, git("check-ignore", "-q", str(receipt), cwd=receipt.parent).returncode)
+            listed = git("--literal-pathspecs", "ls-files", "--", str(receipt), cwd=receipt.parent)
+            self.assertEqual(["old-receipt.json"], listed.stdout.split())
+            self.assertEqual(128, git("check-ignore", "-q", str(receipt)).returncode)
+            self.assertEqual(128, git("--literal-pathspecs", "ls-files", "--", str(receipt)).returncode)
+            plain = base / "plain"
+            plain.mkdir()
+            self.assertNotEqual(0, git("rev-parse", "--show-toplevel", cwd=plain).returncode)
+            (root / ".git" / "HEAD").unlink()
+            self.assertNotEqual(0, git("rev-parse", "--show-toplevel", cwd=root / ".azhou" / "super-imagegen").returncode)
+            self.assertTrue((root / ".git").exists())
 
     def test_routing_stops_a_plain_request_that_carries_a_reference_image(self) -> None:
         hold = self._routing_item("reference image")
