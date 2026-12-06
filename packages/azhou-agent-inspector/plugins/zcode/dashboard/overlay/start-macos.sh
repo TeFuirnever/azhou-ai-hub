@@ -37,6 +37,7 @@ LIFECYCLE_LOCK="${RUN_DIR}/lifecycle.lock"
 BUILD_LOCK="${RUN_DIR}/build.lock"
 SERVER_PID=""
 SERVER_BIRTH=""
+SERVER_TOKEN=""
 PANEL_PID=""
 JOINED=""
 HELD_LOCKS=()
@@ -47,6 +48,22 @@ alive() {
 
 first_line() {
     head -n 1 "$1" 2>/dev/null || true
+}
+
+new_instance_token() {
+    local t=""
+    if command -v uuidgen >/dev/null 2>&1; then
+        t="$(uuidgen 2>/dev/null | tr -d '-' | tr 'A-Z' 'a-z')"
+    fi
+    [ -n "$t" ] || t="$(head -c 16 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n')"
+    printf 'azhou-overlay-instance-%s\n' "$t"
+}
+
+confirm_token_pid() {
+    local found
+    [ -n "$1" ] && [ -n "$2" ] || return 1
+    found="$(pgrep -f -- "$1" 2>/dev/null)" || return 1
+    printf '%s\n' "$found" | grep -qx -- "$2"
 }
 
 if ! mkdir -p "$RUN_DIR" 2>/dev/null || [ ! -w "$RUN_DIR" ]; then
@@ -153,17 +170,36 @@ owner_server() {
         *" "*) rest="${record#* }" ;;
         *) printf '%s\n' "$SERVER_JS"; return 0 ;;
     esac
+    rest="${rest#* }"
     case "$rest" in
-        *" "*) printf '%s\n' "${rest#* }" ;;
+        azhou-overlay-instance-*\ *) printf '%s\n' "${rest#* }" ;;
+        azhou-overlay-instance-*) return 0 ;;
         *) printf '%s\n' "$rest" ;;
     esac
 }
 
+owner_token() {
+    local record rest
+    record="$(first_line "$OWNER_FILE")"
+    case "$record" in
+        *" "**" "*) rest="${record#* * }" ;;
+        *) return 0 ;;
+    esac
+    case "$rest" in
+        azhou-overlay-instance-*) printf '%s\n' "${rest%% *}" ;;
+    esac
+}
+
 known_process_instance() {
-    local now=""
-    [ -n "$1" ] || return 1
+    local command_line now=""
+    [ -n "$1" ] && [ -n "$3" ] || return 1
     alive "$1" || return 1
-    runs_overlay_server "$1" "${3:-}" || return 1
+    runs_overlay_server "$1" "${4:-}" || return 1
+    command_line="$(ps -p "$1" -o command= 2>/dev/null)" || return 1
+    case "$command_line" in
+        *"$3"*) ;;
+        *) return 1 ;;
+    esac
     if [ -n "$2" ]; then
         now="$(server_birth "$1" 2>/dev/null)" || now=""
         [ -n "$now" ] && [ "$now" = "$2" ] || return 1
@@ -172,18 +208,19 @@ known_process_instance() {
 }
 
 record_owner() {
-    if [ -n "$3" ]; then
-        record "$OWNER_FILE" "$1 $3 $2"
+    if [ -n "$3" ] && [ -n "$4" ]; then
+        record "$OWNER_FILE" "$1 $3 $4 $2"
     else
         record "$OWNER_FILE" "$1 $2"
     fi
 }
 
 owned_server() {
-    local owner birth
+    local owner birth token
     owner="$(owner_pid)"
     birth="$(owner_birth)"
-    if known_process_instance "$owner" "$birth" "$(owner_server)"; then
+    token="$(owner_token)"
+    if known_process_instance "$owner" "$birth" "$token" "$(owner_server)"; then
         printf '%s\n' "$owner"
         return 0
     fi
@@ -209,15 +246,18 @@ other_overlay_users() {
 if [ -n "${AZHOU_OVERLAY_REAP_PID:-}" ]; then
     reap_pid="$AZHOU_OVERLAY_REAP_PID"
     reap_birth="${AZHOU_OVERLAY_REAP_BIRTH:-}"
-    unset AZHOU_OVERLAY_REAP_PID AZHOU_OVERLAY_REAP_BIRTH
+    reap_token="${AZHOU_OVERLAY_REAP_TOKEN:-}"
+    unset AZHOU_OVERLAY_REAP_PID AZHOU_OVERLAY_REAP_BIRTH AZHOU_OVERLAY_REAP_TOKEN
     case "$reap_pid" in *[!0-9]*|'') exit 1 ;; esac
     case "$reap_birth" in ''|*[!A-Za-z0-9_:]*) reap_birth="" ;; esac
     [ -n "$LIFECYCLE_LOCK" ] || exit 1
     reap_wait="${AZHOU_OVERLAY_REAP_LOCK_WAIT:-120}"
     case "$reap_wait" in *[!0-9]*|'') reap_wait=120 ;; esac
-    reap_deadline=$((SECONDS + reap_wait))
+    reap_waited=0
     while :; do
+        reap_tick="$SECONDS"
         if take_lock "$LIFECYCLE_LOCK" 1; then
+            reap_waited=0
             if [ "$(owner_pid)" != "$reap_pid" ] || ! alive "$reap_pid" \
                 || ! runs_overlay_server "$reap_pid" "$(owner_server)"; then
                 drop_lock "$LIFECYCLE_LOCK"
@@ -225,9 +265,15 @@ if [ -n "${AZHOU_OVERLAY_REAP_PID:-}" ]; then
             fi
             reap_expected="$reap_birth"
             [ -n "$reap_expected" ] || reap_expected="$(owner_birth)"
-            if [ -z "$reap_expected" ] \
-                || ! known_process_instance "$reap_pid" "$reap_expected" "$(owner_server)"; then
-                echo "[start-macos] 无法确认悬浮窗服务(pid ${reap_pid})仍是启动时的进程实例,已保留,不回收" >&2
+            reap_record_token="$(owner_token)"
+            if [ -z "$reap_expected" ] || [ -z "$reap_record_token" ] \
+                || [ "$reap_token" != "$reap_record_token" ] \
+                || ! known_process_instance "$reap_pid" "$reap_expected" "$reap_token" "$(owner_server)"; then
+                if [ -z "$reap_record_token" ]; then
+                    echo "[start-macos] 归属记录缺少实例令牌,无法确认服务实例,已保留,不回收(pid ${reap_pid})" >&2
+                else
+                    echo "[start-macos] 无法确认悬浮窗服务(pid ${reap_pid})仍是启动时的进程实例,已保留,不回收" >&2
+                fi
                 drop_lock "$LIFECYCLE_LOCK"
                 exit 0
             fi
@@ -235,21 +281,28 @@ if [ -n "${AZHOU_OVERLAY_REAP_PID:-}" ]; then
                 drop_lock "$LIFECYCLE_LOCK"
                 sleep 1
             else
-                kill "$reap_pid" 2>/dev/null || true
-                for _ in $(seq 1 20); do
-                    alive "$reap_pid" || break
-                    sleep 0.1
-                done
+                if confirm_token_pid "$reap_token" "$reap_pid"; then
+                    kill "$reap_pid" 2>/dev/null || true
+                    for _ in $(seq 1 20); do
+                        alive "$reap_pid" || break
+                        sleep 0.1
+                    done
+                fi
                 if ! alive "$reap_pid" && [ "$(owner_pid)" = "$reap_pid" ]; then
                     rm -f "$OWNER_FILE"
+                else
+                    echo "[start-macos] 回收后无法确认服务实例已终止,保留归属记录(pid ${reap_pid})" >&2
                 fi
                 drop_lock "$LIFECYCLE_LOCK"
                 exit 0
             fi
-        elif [ "$SECONDS" -ge "$reap_deadline" ]; then
-            echo "[start-macos] 协调锁持续被占用,放弃回收,悬浮窗服务保留(pid ${reap_pid})" >&2
+        elif [ $((reap_waited + SECONDS - reap_tick)) -ge "$reap_wait" ]; then
+            reap_note="$(date '+%Y-%m-%dT%H:%M:%S') 协调锁持续被占用,放弃回收,悬浮窗服务保留(pid ${reap_pid})"
+            printf '%s\n' "$reap_note" >> "${RUN_DIR}/reap-failed.log" 2>/dev/null || true
+            echo "[start-macos] ${reap_note};失败记录:${RUN_DIR}/reap-failed.log" >&2
             exit 1
         else
+            reap_waited=$((reap_waited + SECONDS - reap_tick))
             sleep 0.5
         fi
     done
@@ -262,8 +315,8 @@ release_server() {
         rm -f "${USERS_DIR}/$$" 2>/dev/null || true
         if [ -n "$SERVER_PID" ] && ! alive "$SERVER_PID" && [ "$(owner_pid)" = "$SERVER_PID" ]; then
             rm -f "$OWNER_FILE"
-        elif [ -n "$SERVER_PID" ] && [ -n "$SERVER_BIRTH" ] \
-            && known_process_instance "$SERVER_PID" "$SERVER_BIRTH"; then
+        elif [ -n "$SERVER_PID" ] && [ -n "$SERVER_TOKEN" ] \
+            && known_process_instance "$SERVER_PID" "$SERVER_BIRTH" "$SERVER_TOKEN"; then
             server_pid="$SERVER_PID"
         fi
         if [ -n "$server_pid" ] && other_overlay_users; then
@@ -271,23 +324,28 @@ release_server() {
             if [ -n "$LIFECYCLE_LOCK" ]; then
                 nohup env AZHOU_OVERLAY_REAP_PID="$server_pid" \
                     AZHOU_OVERLAY_REAP_BIRTH="$SERVER_BIRTH" \
+                    AZHOU_OVERLAY_REAP_TOKEN="$SERVER_TOKEN" \
                     bash "$SCRIPT_DIR/start-macos.sh" </dev/null >/dev/null 2>&1 &
             fi
         elif [ -n "$server_pid" ]; then
-            kill "$server_pid" 2>/dev/null || true
-            for _ in $(seq 1 20); do
-                alive "$server_pid" || break
-                sleep 0.1
-            done
-            if alive "$server_pid"; then
-                echo "[start-macos] 无法确认悬浮窗服务已停止,保留归属记录(pid ${server_pid})" >&2
-            elif [ -n "$PANEL_PID" ]; then
-                echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})"
-            else
-                echo "[start-macos] 已停止没有就绪的悬浮窗服务(pid ${server_pid})"
+            if confirm_token_pid "$SERVER_TOKEN" "$server_pid"; then
+                kill "$server_pid" 2>/dev/null || true
+                for _ in $(seq 1 20); do
+                    alive "$server_pid" || break
+                    sleep 0.1
+                done
             fi
-            if ! alive "$server_pid" && [ "$(owner_pid)" = "$server_pid" ]; then
-                rm -f "$OWNER_FILE"
+            if ! alive "$server_pid"; then
+                if [ -n "$PANEL_PID" ]; then
+                    echo "[start-macos] 最后一个悬浮窗已退出,已停止悬浮窗服务(pid ${server_pid})"
+                else
+                    echo "[start-macos] 已停止没有就绪的悬浮窗服务(pid ${server_pid})"
+                fi
+                if [ "$(owner_pid)" = "$server_pid" ]; then
+                    rm -f "$OWNER_FILE"
+                fi
+            else
+                echo "[start-macos] 无法确认悬浮窗服务已停止,保留归属记录(pid ${server_pid})" >&2
             fi
         fi
     elif [ -n "$JOINED" ]; then
@@ -369,10 +427,11 @@ else
         fi
     fi
     if [ -z "$reused" ]; then
-        nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" >"$SERVER_LOG" 2>&1 &
+        SERVER_TOKEN="$(new_instance_token)"
+        nohup node "$SERVER_JS" --cwd "$PWD" --port "$PORT" --instance "$SERVER_TOKEN" >"$SERVER_LOG" 2>&1 &
         SERVER_PID=$!
         SERVER_BIRTH="$(server_birth "$SERVER_PID" 2>/dev/null || true)"
-        record_owner "$SERVER_PID" "$SERVER_JS" "$SERVER_BIRTH"
+        record_owner "$SERVER_PID" "$SERVER_JS" "$SERVER_BIRTH" "$SERVER_TOKEN"
         echo "[start-macos] 服务启动中(日志:${SERVER_LOG})……"
         if ! wait_for_server 32; then
             echo "[start-macos] 错误:服务在等待窗口内未就绪,请查看日志:${SERVER_LOG}" >&2
