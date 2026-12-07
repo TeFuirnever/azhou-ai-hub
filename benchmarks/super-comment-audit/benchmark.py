@@ -1,4 +1,4 @@
-"""Deterministic wiring benchmark for super-delete-comment.
+"""Deterministic wiring benchmark for super-comment-audit.
 
 Fixtures prove verifier wiring only; they never evaluate model classification
 or real codebase cleanup decisions.
@@ -16,7 +16,7 @@ from pathlib import Path
 import tokenize
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL_DIR = ROOT / "skills" / "super-delete-comment"
+SKILL_DIR = ROOT / "skills" / "super-comment-audit"
 RATCHET_TEST = ROOT / "tests" / "test_comment_ratchet.py"
 
 
@@ -65,13 +65,13 @@ def check_package_and_contract_wiring() -> dict[str, str]:
             "status": "failed",
             "detail": f"missing categories in SKILL.md: {missing_terms}",
         }
-    if "super-delete-comment.receipt.v1" not in brand_text:
+    if "super-comment-audit.receipt.v1" not in brand_text:
         return {
             "name": "package_and_contract_wiring",
             "status": "failed",
             "detail": "missing receipt schema in references/brand-layer.md",
         }
-    if "test_delete_comment_batch_preserves_ast_and_ratchets_exact_tokens" not in test_text:
+    if "test_comment_audit_batch_preserves_ast_and_ratchets_exact_tokens" not in test_text:
         return {
             "name": "package_and_contract_wiring",
             "status": "failed",
@@ -160,7 +160,7 @@ def cmd_check() -> int:
     errors = [f"{item['name']}: {item['detail']}" for item in checks if item["status"] == "failed"]
     payload = {
         "schema_version": 1,
-        "skill": "super-delete-comment",
+        "skill": "super-comment-audit",
         "note": "fixtures prove verifier wiring only",
         "package_digest": package_digest(),
         "checks": checks,
