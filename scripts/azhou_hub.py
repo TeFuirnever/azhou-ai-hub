@@ -3404,7 +3404,7 @@ def _print_lifecycle(command: str, payload: dict[str, Any], target: Path) -> Non
 
     print(status)
     if payload.get("error"):
-        print(payload["error"])
+        print("".join(ch for ch in str(payload["error"]) if ord(ch) >= 32 or ch in "\n\t"))
     if payload.get("details"):
         print(payload["details"])
     if payload.get("warning"):
