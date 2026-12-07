@@ -419,6 +419,7 @@ def step_envs(block: str) -> list:
 
 
 class WorkflowContractTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "shebang path-shim fixtures run on POSIX")
     def test_edited_pull_request_rereads_latest_body(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         triggers = ci.split('\njobs:', 1)[0]
@@ -473,6 +474,7 @@ class WorkflowContractTest(unittest.TestCase):
             self.assertNotEqual(0, result.returncode, result.stdout)
             self.assertFalse(output.exists() and output.read_text(encoding='utf-8'))
 
+    @unittest.skipIf(os.name == "nt", "shebang path-shim fixtures run on POSIX")
     def test_required_gate_blocks_skipped_or_failed_jobs(self):
         script = step_script('ci', 'Require every CI gate')
         results = {
