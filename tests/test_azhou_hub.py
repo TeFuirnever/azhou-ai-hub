@@ -3419,7 +3419,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertEqual(1, result, plan)
                 self.assertEqual("fail", plan["status"])
                 details = plan["skills"][0]["details"]
-                self.assertIn(str(receipt), details)
+                self.assertIn(str(receipt.resolve()), details)
                 self.assertIn("cannot be determined", details)
                 self.assertIn("Nothing on disk was changed", details)
                 self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
@@ -4268,7 +4268,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("precious-data\n", victim.read_text(encoding="utf-8"))
             self.assertFalse(receipt.exists() or receipt.is_symlink())
             planted = next(path for path in receipts.iterdir() if path.name.startswith(".sample.json."))
-            self.assertEqual(victim, Path(os.readlink(planted)))
+            self.assertEqual(os.path.normcase(os.path.realpath(victim)), os.path.normcase(os.path.realpath(planted)))
             planted.unlink()
             self.assertEqual([], list(receipts.iterdir()))
 
@@ -4932,7 +4932,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
                 self.assertEqual("precious-data\n", victim.read_text(encoding="utf-8"))
                 if planted == "symlink":
-                    self.assertEqual(victim, Path(os.readlink(receipt)))
+                    self.assertEqual(os.path.normcase(os.path.realpath(victim)), os.path.normcase(os.path.realpath(receipt)))
                 else:
                     self.assertEqual("another process owns this\n", receipt.read_text(encoding="utf-8"))
                 self.assertEqual(["sample.json"], sorted(path.name for path in receipt.parent.iterdir()))
@@ -4986,7 +4986,7 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertEqual(original, kept.read_bytes())
                     self.assertEqual("precious-data\n", victim.read_text(encoding="utf-8"))
                     if planted == "symlink":
-                        self.assertEqual(victim, Path(os.readlink(receipt)))
+                        self.assertEqual(os.path.normcase(os.path.realpath(victim)), os.path.normcase(os.path.realpath(receipt)))
                     else:
                         self.assertEqual("another process owns this\n", receipt.read_text(encoding="utf-8"))
                     failure = payload["error"]
@@ -5064,7 +5064,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 )
                 self.assertEqual("precious-data\n", victim.read_text(encoding="utf-8"))
                 if planted == "symlink":
-                    self.assertEqual(victim, Path(os.readlink(receipt)))
+                    self.assertEqual(os.path.normcase(os.path.realpath(victim)), os.path.normcase(os.path.realpath(receipt)))
                     self.assertIn(
                         f"Remove the symlink {receipt} after confirming nothing depends on it, then run this command again",
                         refused.exception.step.replace("'", ""),
