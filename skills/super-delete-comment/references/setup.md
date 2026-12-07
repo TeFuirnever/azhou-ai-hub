@@ -1,0 +1,3 @@
+# Setup
+
+This instruction-only package has no external runtime dependency of its own. Verification equals loading: confirm the host can discover the canonical SKILL.md and read every linked reference. This does not verify an audit or the host’s slash-command registration. In a target repository, use the already available parser, lint, test and issue tools that fit the approved scope. Verify their actual capabilities before editing; a missing language-aware lexer blocks that portion rather than falling back to broad regex deletion. In Git use the target repository's own branch and lint conventions. Do not install tools, add external dependencies or file public issues merely because this Skill was loaded.
