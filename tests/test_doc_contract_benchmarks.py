@@ -15,8 +15,8 @@ SKILLS = (
     "super-brainstorming",
     "super-frontend-design",
     "super-grill-me",
-    "super-comment-audit",
-    "super-prompt-depth",
+    "super-margin-sieve",
+    "super-sounding-line",
 )
 
 

@@ -1,16 +1,16 @@
 ---
-name: super-comment-audit
+name: super-margin-sieve
 description: "Azhou skill. Audit source-code comments in a specified repository or code section, move durable decisions to ADRs, and ratchet out new comments. Use for an explicit source-comment audit or cleanup request."
 invocation: user-invoked orchestrator
 ---
 
-# Super Comment Audit
+# Super Margin Sieve
 
-**🦊 阿舟 · Super Comment Audit**
+**🦊 阿舟 · Super Margin Sieve**
 
 > 删除噪音，保留决策。
 
-Start with `🦊 阿舟 · Super Comment Audit 启动（mode=<audit|apply>, scope=<repo-or-path>）`. Use audit mode for review or an unspecified write request; apply only within the user's approved scope. See [stage events and receipt](references/brand-layer.md).
+Start with `🦊 阿舟 · Super Margin Sieve 启动（mode=<audit|apply>, scope=<repo-or-path>）`. Use audit mode for review or an unspecified write request; apply only within the user's approved scope. See [stage events and receipt](references/brand-layer.md).
 
 ## Inventory
 

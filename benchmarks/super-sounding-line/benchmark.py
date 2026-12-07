@@ -1,4 +1,4 @@
-"""Verify the Prompt Depth package and bounded evaluation contract wiring."""
+"""Verify the Sounding Line package and bounded evaluation contract wiring."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL = ROOT / "skills" / "super-prompt-depth"
+SKILL = ROOT / "skills" / "super-sounding-line"
 CASES = Path(__file__).with_name("README.md")
 STEPS = ("Expert move.", "Primary material.", "Method and tools.", "Independent proof.", "## Rewrite")
 
@@ -29,9 +29,9 @@ def check() -> int:
     brand = (SKILL / files[1]).read_text(encoding="utf-8") if not missing else ""
     contract = (
         not missing
-        and "\nname: super-prompt-depth\n" in text
+        and "\nname: super-sounding-line\n" in text
         and "\ninvocation: user-invoked orchestrator\n" in text
-        and "super-prompt-depth.receipt.v1" in brand
+        and "super-sounding-line.receipt.v1" in brand
         and ordered_contract(text)
         and not ordered_contract(text.replace("Independent proof.", "", 1))
         and "Do not execute the underlying task" in text
@@ -49,7 +49,7 @@ def check() -> int:
     ]
     errors = [item["name"] for item in checks if item["status"] == "failed"]
     print(json.dumps({
-        "schema_version": 1, "skill": "super-prompt-depth",
+        "schema_version": 1, "skill": "super-sounding-line",
         "note": "fixtures prove verifier wiring only", "package_digest": digest.hexdigest(),
         "valid": not errors, "checks": checks, "errors": errors,
     }, indent=2))

@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "skill": "super-comment-audit",
+  "skill": "super-sounding-line",
   "category": "doc-contract",
   "wiring_only": true,
   "note": "fixtures prove verifier wiring only",
   "checks": [
-    "package_and_contract_wiring",
-    "ast_and_line_accounting_wiring"
+    "contract_wiring",
+    "case_wiring"
   ]
 }

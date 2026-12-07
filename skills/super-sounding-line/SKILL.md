@@ -1,12 +1,12 @@
 ---
-name: super-prompt-depth
+name: super-sounding-line
 description: "Azhou skill. Deepen an existing task prompt without expanding its goal, audience, or deliverable. Before rewriting, identify the expert move, primary material, concrete method and tools, and independent proof. Use for 'deeper, not bigger' or '做深不做大' prompt rewrites, not for executing the underlying task."
 invocation: user-invoked orchestrator
 ---
 
-# Super Prompt Depth
+# Super Sounding Line
 
-**🦊 阿舟 · Super Prompt Depth**
+**🦊 阿舟 · Super Sounding Line**
 
 > 做深一件事，不做大一圈。
 
@@ -25,4 +25,4 @@ If no task is available in the request or its referenced context, ask for the or
 
 After the four short findings, provide one paste-ready prompt in its own block. Fold all four findings into that prompt as usable instructions. Preserve the original deliverable and all explicit limits; do not widen the target, add a second deliverable or relax safety or permissions. Name a stopping point. Do not execute the underlying task or claim its promised evidence has been observed.
 
-Use the user's chosen language for the four findings and the requested target language for the prompt; absent a target language, preserve the original prompt's language. Use the compact chat form by default. For protocol or receipt requests, use the [brand layer](references/brand-layer.md), including startup `🦊 阿舟 · Super Prompt Depth 启动（mode=<rewrite>, scope=<task>）`.
+Use the user's chosen language for the four findings and the requested target language for the prompt; absent a target language, preserve the original prompt's language. Use the compact chat form by default. For protocol or receipt requests, use the [brand layer](references/brand-layer.md), including startup `🦊 阿舟 · Super Sounding Line 启动（mode=<rewrite>, scope=<task>）`.

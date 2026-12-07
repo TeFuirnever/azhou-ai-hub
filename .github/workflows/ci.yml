@@ -269,10 +269,10 @@ jobs:
         run: python benchmarks/super-lavish/benchmark.py check
       - name: Super i-have-adhd
         run: python benchmarks/super-i-have-adhd/benchmark.py check
-      - name: Super Comment Audit
-        run: python benchmarks/super-comment-audit/benchmark.py check
-      - name: Super Prompt Depth
-        run: python benchmarks/super-prompt-depth/benchmark.py check
+      - name: Super Margin Sieve
+        run: python benchmarks/super-margin-sieve/benchmark.py check
+      - name: Super Sounding Line
+        run: python benchmarks/super-sounding-line/benchmark.py check
 
   policy:
     name: Repository policy
