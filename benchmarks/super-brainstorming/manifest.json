@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "skill": "super-brainstorming",
+  "category": "doc-contract",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "package_surfaces",
+    "server_help_safe",
+    "node_server_smoke"
+  ]
+}

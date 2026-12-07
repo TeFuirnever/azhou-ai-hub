@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "skill": "super-archify",
+  "category": "scripted-core",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "package_surfaces",
+    "check_render_output_wiring"
+  ]
+}

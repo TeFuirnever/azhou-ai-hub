@@ -51,3 +51,7 @@ Next action: run one session with a human reader to an empty frontier and a `com
 ## Next check
 
 Repeat the plan-given Claude Code probe in a disposable project when the configured model route is available. Check for one design-tree anchor and one `round=1` before the reader replies, and confirm that tool results do not advance the round. Record the tested package digest and whether the host opened the brand reference.
+
+## Deterministic wiring check
+
+Run `python benchmarks/super-grill-me/benchmark.py check` to verify package surfaces, receipt schema negative controls, and walkthrough contract retention. Fixtures prove verifier wiring only and never replace the manual walkthrough or human-in-the-loop sessions above.

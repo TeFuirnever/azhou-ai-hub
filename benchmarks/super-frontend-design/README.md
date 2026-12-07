@@ -25,3 +25,7 @@ Quality floor for a passing run: the artifact names its one deliberate bold move
 ## Judge record format
 
 Each run records: date, brief digest, package digest, a per-tell verdict (present or absent, with the pointing evidence), the quality-floor verdicts, and a one-paragraph judge summary. No run, no claim: until a recorded run exists, every mention of this contract stays marked exploratory.
+
+## Deterministic wiring check
+
+Run `python benchmarks/super-frontend-design/benchmark.py check` to verify package surfaces, rubric contract anchors, and synthetic judge-record schema validation. Fixtures prove verifier wiring only and never count as an exploratory or real-task run.

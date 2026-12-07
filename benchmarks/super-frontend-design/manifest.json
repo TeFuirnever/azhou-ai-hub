@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "skill": "super-frontend-design",
+  "category": "doc-contract",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "package_surfaces",
+    "rubric_contract",
+    "judge_record_wiring"
+  ]
+}
