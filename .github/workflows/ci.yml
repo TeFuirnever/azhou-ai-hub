@@ -269,8 +269,8 @@ jobs:
         run: python benchmarks/super-lavish/benchmark.py check
       - name: Super i-have-adhd
         run: python benchmarks/super-i-have-adhd/benchmark.py check
-      - name: Super Delete Comment
-        run: python benchmarks/super-delete-comment/benchmark.py check
+      - name: Super Comment Audit
+        run: python benchmarks/super-comment-audit/benchmark.py check
 
   policy:
     name: Repository policy

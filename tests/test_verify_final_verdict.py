@@ -266,7 +266,7 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             ("benchmarks/super-imagegen/benchmark.py", "check"),
             ("benchmarks/super-lavish/benchmark.py", "check"),
             ("benchmarks/super-i-have-adhd/benchmark.py", "check"),
-            ("benchmarks/super-delete-comment/benchmark.py", "check"),
+            ("benchmarks/super-comment-audit/benchmark.py", "check"),
         }
         self.assertTrue(expected.issubset(registered))
 

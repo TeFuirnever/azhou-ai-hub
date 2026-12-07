@@ -73,7 +73,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Archify](skills/super-archify/SKILL.md) | Turn a system, plan, or codebase into an interactive HTML map. |
 | [Lavish](skills/super-lavish/SKILL.md) | Make agent output reviewable in HTML and send annotations back. |
 | [Imagegen](skills/super-imagegen/SKILL.md) | Use the installed private azhou-imagegen skill to generate plain images without a reference and deliver prompt- and path-free export copies, or to run prepared candidate requests. |
-| [Super Delete Comment](skills/super-delete-comment/SKILL.md) | Remove stale and redundant code comments, preserve decisions in ADRs, and prevent comment debt from returning. |
+| [Super Comment Audit](skills/super-comment-audit/SKILL.md) | Audit source-code comments, preserve durable decisions in ADRs, and prevent comment debt with a ratchet. |
 | [Rederive](skills/super-rederive/SKILL.md) | Understand a codebase by working through how its design could be derived. |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | Put the next action first and give ADHD readers fewer steps at once. |
 | [Gh Axi](skills/super-gh-axi/SKILL.md) | Use an agent-oriented CLI for GitHub operations. |

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "skill": "super-delete-comment",
+  "skill": "super-comment-audit",
   "category": "doc-contract",
   "wiring_only": true,
   "note": "fixtures prove verifier wiring only",

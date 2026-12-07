@@ -270,8 +270,8 @@ def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]
             [python, "benchmarks/super-i-have-adhd/benchmark.py", "check"],
         ),
         (
-            "super-delete-comment benchmark wiring",
-            [python, "benchmarks/super-delete-comment/benchmark.py", "check"],
+            "super-comment-audit benchmark wiring",
+            [python, "benchmarks/super-comment-audit/benchmark.py", "check"],
         ),
         ("working-tree whitespace", ["git", "diff", "--check"]),
         ("staged whitespace", ["git", "diff", "--cached", "--check"]),
