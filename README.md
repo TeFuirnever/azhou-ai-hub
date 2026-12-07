@@ -140,7 +140,7 @@ Each adapter delegates to the checkout's zero-dependency Foundation CLI, so the 
 |---|---|---|
 | `super-azhou-info` | `info`, `version` | Read-only project, runtime, Git revision and dirty-state facts. |
 | `super-azhou-doctor` | `doctor` | Repository, explicit install-target and host stale-install diagnostics without auto-repair. The optional Treehouse lease probe reads a recorded lease and Git registration without repairing pool state; see [Treehouse diagnostics](docs/foundations.md#treehouse-diagnostics). With `--verify`, the verification subprocess has a 10-minute deadline and reports the last output line if available. |
-| `super-azhou-setup` | `setup`, `repair`, `migrate`, `uninstall` | Dry-run first. Setup binds apply to the reviewed plan. Repair, migrate and uninstall require a managed receipt and recheck current state when applied. |
+| `super-azhou-setup` | `setup`, `repair`, `migrate`, `uninstall` | Dry-run first. Setup binds apply to the reviewed plan. Repair, migrate and uninstall require a managed receipt and recheck current state when applied. Managed receipt publication and uninstall recording require filesystem hard-link support on POSIX. |
 | `super-azhou-verify` | `verify` | Runs the reproducible public repository-integrity gate: a Foundation setup JSON result captured in the gate output makes the verdict red when it is malformed, truncated, or records a status other than `pass` or `dry_run`. |
 
 ~~~bash
