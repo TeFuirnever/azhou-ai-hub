@@ -52,7 +52,7 @@ def check_svg(p: Path, need_cjk: bool, need_virgil: bool) -> list[str]:
     if need_virgil and not any("virgil" in f.lower() for f in faces):
         issues.append(f"no Virgil @font-face embedded (found: {sorted(faces)})")
     if need_cjk and not any("xiaolai" in f.lower() for f in faces):
-        issues.append(f"no Xiaolai @font-face embedded (found: {sorted(faces)})")
+        issues.append(f"no Xiaolai @font-face embedded (found: {sorted(faces)}); rerun export-official-svg.py --deliver without --no-cjk to generate the CJK subset")
     return issues
 
 

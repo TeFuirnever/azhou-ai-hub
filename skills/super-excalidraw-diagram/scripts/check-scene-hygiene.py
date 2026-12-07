@@ -28,7 +28,12 @@ import sys
 from pathlib import Path
 
 GEOM = {"rectangle", "ellipse", "diamond", "arrow", "line"}
-ARROWHEADS = {None, "arrow", "bar", "dot", "triangle"}
+ARROWHEADS = {
+    None, "arrow", "bar", "circle", "circle_outline", "triangle", "triangle_outline",
+    "diamond", "diamond_outline", "cardinality_one", "cardinality_many",
+    "cardinality_one_or_many", "cardinality_exactly_one", "cardinality_zero_or_one",
+    "cardinality_zero_or_many", "dot", "crowfoot_one", "crowfoot_many", "crowfoot_one_or_many",
+}
 
 
 def check_scene(data: dict) -> list[dict]:
@@ -107,18 +112,22 @@ def main() -> int:
     args = ap.parse_args()
 
     total = 0
+    reports = []
     for p in args.scenes:
         data = json.loads(p.read_text(encoding="utf-8"))
         diags = check_scene(data)
         total += len(diags)
         if args.json:
-            print(json.dumps({"scene": p.name, "diagnostics": diags}, ensure_ascii=False))
+            reports.append({"scene": p.name, "diagnostics": diags})
         else:
             for d in diags:
                 print(f"{d['code']}: {d['subject']} — {d['evidence']} — fixes: {' | '.join(d['fixes'])}")
             if not diags:
                 print(f"{p.name}: HYGIENE CLEAN")
-    print(f"HYGIENE ISSUES: {total}")
+    if args.json:
+        print(json.dumps({"scenes": reports, "total": total}, ensure_ascii=False))
+    else:
+        print(f"HYGIENE ISSUES: {total}")
     return 1 if total else 0
 
 

@@ -184,7 +184,7 @@ cd "$SKILL_DIR/references"
 uv run python "$SKILL_DIR/scripts/export-official-svg.py" \
   /absolute/diagram.excalidraw \
   /absolute/diagram.svg \
-  --png /absolute/diagram.official.png
+  --png /absolute/diagram.official.png --deliver
 
 uv run python "$SKILL_DIR/scripts/check-handdrawn-style.py" \
   /absolute/diagram.excalidraw
