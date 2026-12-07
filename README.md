@@ -72,7 +72,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | Rewrite agent instructions in controlled English using ASD-STE100 rules. |
 | [Archify](skills/super-archify/SKILL.md) | Turn a system, plan, or codebase into an interactive HTML map. |
 | [Lavish](skills/super-lavish/SKILL.md) | Make agent output reviewable in HTML and send annotations back. |
-| [Imagegen](skills/super-imagegen/SKILL.md) | Run a prepared image request when the private azhou-imagegen skill is already available. |
+| [Imagegen](skills/super-imagegen/SKILL.md) | Use the installed private azhou-imagegen skill to generate plain images without a reference and deliver prompt- and path-free export copies, or to run prepared candidate requests. |
 | [Rederive](skills/super-rederive/SKILL.md) | Understand a codebase by working through how its design could be derived. |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | Put the next action first and give ADHD readers fewer steps at once. |
 | [Gh Axi](skills/super-gh-axi/SKILL.md) | Use an agent-oriented CLI for GitHub operations. |

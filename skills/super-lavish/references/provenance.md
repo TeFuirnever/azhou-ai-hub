@@ -27,6 +27,7 @@ Azhou AI Hub keeps the upstream CLI-first design: the current workflow, design d
 - pins npm execution to `0.1.98` for reproducibility where upstream instructs the unpinned `npx -y lavish-axi`;
 - adds the Azhou identity, stage language, status dictionary, and stable receipt ([brand-layer](brand-layer.md));
 - adds setup, provenance, capability mapping, and explicit authorization checkpoints (publication, global installs, hook installs, session reopening);
+- adds the write gate that the artifact workflow in `SKILL.md` and [setup](setup.md) carry: the artifact's path is checked before anything is written;
 - keeps the pre-rename `/lavish` name working as a compatibility trigger;
 - names the functional boundaries with `super-archify`, `super-excalidraw-diagram`, and `super-imagegen` in the description.
 

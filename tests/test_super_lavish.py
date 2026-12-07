@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -119,6 +121,128 @@ class SuperLavishPackageTest(unittest.TestCase):
         self.assertIn("Node 22+", self.setup)
         self.assertIn("Fail closed", self.setup)
         self.assertIn("Do not fall back to a different version", self.setup)
+
+    def test_artifact_path_is_checked_for_ignore_and_tracking_before_it_is_written(self) -> None:
+        for surface, text in (("SKILL.md", self.text), ("setup.md", self.setup)):
+            with self.subTest(surface=surface):
+                self.assertNotIn("is ignored at the repository root", text)
+                self.assertIn(
+                    "When the artifact's path lies inside a Git work tree — the one the request runs in or any other, "
+                    "of this repository or a different one — check the artifact's own path before writing it",
+                    text,
+                )
+                self.assertIn(
+                    "lies outside every work tree, and gets no Git check, only if that directory "
+                    "and every directory above it hold no `.git` entry",
+                    text,
+                )
+                self.assertIn("`git check-ignore -q <path>` exits 0", text)
+                self.assertIn("`git --literal-pathspecs ls-files -- <path>` exits 0 and prints nothing", text)
+                self.assertIn("already tracked", text)
+                self.assertIn("ignore rules", text)
+                self.assertIn("unless the user explicitly selects a sanitized file for version control", text)
+                self.assertNotIn("git check-ignore -q .lavish/", text)
+
+    def test_tracked_artifact_path_gets_no_write_and_the_artifact_moves_to_an_untracked_ignored_path(self) -> None:
+        for surface, text in (("SKILL.md", self.text), ("setup.md", self.setup)):
+            with self.subTest(surface=surface):
+                unignored = next((part for part in text.split(". ") if "path that is not ignored and not tracked" in part), "")
+                self.assertIn("gets a reminder", unignored)
+                self.assertIn("ignore rules stay untouched", unignored)
+                tracked = next((part for part in text.split(". ") if "already tracked" in part), "")
+                self.assertIn("gets no write", tracked)
+                self.assertIn("even where Git reports it as not ignored", tracked)
+                self.assertIn("under another path that passes the same two checks", tracked)
+                self.assertIn("hold the write when the request leaves no such path", tracked)
+
+    def test_artifact_preflight_stops_on_symlinks_and_git_errors(self) -> None:
+        for text in (self.text, self.setup):
+            self.assertIn(
+                "Wherever the request runs, stop before writing if there is a symbolic link in any existing path component",
+                text,
+            )
+            self.assertNotIn("In a Git work tree, stop before writing", text)
+            self.assertIn(
+                "The base directory is the work tree root inside a Git work tree and the working directory outside one",
+                text,
+            )
+            self.assertIn("exit 1 alone means not ignored", text)
+            self.assertIn("an exit other than 0 or 1, or a failed `git ls-files`", text)
+            self.assertIn("stop before writing", text)
+
+    def test_artifact_path_checks_see_ignore_rules_and_tracked_files_from_the_owning_work_tree_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            root = base / "repo"
+            root.mkdir()
+
+            def git(*args: str, cwd: Path = root) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                )
+
+            git("init", "-q")
+            self.assertEqual(1, git("check-ignore", "-q", ".lavish/board.html").returncode)
+            (root / ".gitignore").write_text(".lavish/\n", encoding="utf-8")
+            self.assertEqual(0, git("check-ignore", "-q", ".lavish/board.html").returncode)
+            tracked = root / ".lavish" / "old.html"
+            tracked.parent.mkdir()
+            tracked.write_text("<p>old</p>\n", encoding="utf-8")
+            git("add", "-f", ".lavish/old.html")
+            git("commit", "-q", "-m", "track an artifact")
+            self.assertEqual([".lavish/old.html"], git("ls-files", "--", ".lavish/old.html").stdout.split())
+            self.assertEqual([], git("ls-files", "--", ".lavish/board.html").stdout.split())
+            self.assertEqual(1, git("check-ignore", "-q", ".lavish/old.html").returncode)
+            self.assertEqual(0, git("check-ignore", "-q", ".lavish/old-review.html").returncode)
+            self.assertEqual([], git("ls-files", "--", ".lavish/old-review.html").stdout.split())
+            (root / ".gitignore").write_text(".lavish/*.html\n", encoding="utf-8")
+            self.assertEqual(0, git("check-ignore", "-q", ".lavish/board.html").returncode)
+            self.assertEqual(1, git("check-ignore", "-q", ".lavish/").returncode)
+            plain = base / "plain"
+            plain.mkdir()
+            outside = base / "outside" / "board.html"
+            for cwd, path in (
+                (root, str(outside)),
+                (root, "../outside/board.html"),
+                (plain, ".lavish/board.html"),
+            ):
+                with self.subTest(cwd=cwd.name, path=path):
+                    self.assertEqual(128, git("check-ignore", "-q", path, cwd=cwd).returncode)
+                    self.assertEqual(128, git("--literal-pathspecs", "ls-files", "--", path, cwd=cwd).returncode)
+            self.assertNotEqual(0, git("rev-parse", "--show-toplevel", cwd=plain).returncode)
+            linked = base / "linked"
+            git("worktree", "add", "-q", str(linked), "-b", "side")
+            solo = base / "solo"
+            solo.mkdir()
+            git("init", "-q", cwd=solo)
+            (solo / ".lavish").mkdir()
+            (solo / ".lavish" / "board.html").write_text("<p>solo</p>\n", encoding="utf-8")
+            git("add", ".lavish/board.html", cwd=solo)
+            git("commit", "-q", "-m", "track a solo artifact", cwd=solo)
+            for work_tree, tracked, relative in (
+                (linked, linked / ".lavish" / "old.html", "../linked/.lavish/old.html"),
+                (solo, solo / ".lavish" / "board.html", "../solo/.lavish/board.html"),
+            ):
+                with self.subTest(work_tree=work_tree.name):
+                    owner = git("rev-parse", "--show-toplevel", cwd=tracked.parent)
+                    self.assertEqual(0, owner.returncode, owner.stderr)
+                    self.assertEqual(work_tree, Path(owner.stdout.strip()).resolve())
+                    listed = git("--literal-pathspecs", "ls-files", "--", str(tracked), cwd=tracked.parent)
+                    self.assertEqual([tracked.name], listed.stdout.split())
+                    as_written = git("--literal-pathspecs", "ls-files", "--", relative, cwd=tracked.parent)
+                    self.assertEqual(0, as_written.returncode, as_written.stderr)
+                    self.assertEqual([], as_written.stdout.split())
+                    self.assertEqual(1, git("check-ignore", "-q", str(tracked), cwd=tracked.parent).returncode)
+                    from_request = ("check-ignore", "-q", str(tracked)), ("--literal-pathspecs", "ls-files", "--", str(tracked))
+                    for command in from_request:
+                        self.assertEqual(128, git(*command).returncode, command[0])
+            (root / ".git" / "HEAD").unlink()
+            self.assertNotEqual(0, git("rev-parse", "--show-toplevel", cwd=root / ".lavish").returncode)
+            self.assertTrue((root / ".git").exists())
 
     def test_no_lavish_application_code_is_vendored(self) -> None:
         for forbidden in ("dist", "node_modules", "package.json", "package-lock.json"):

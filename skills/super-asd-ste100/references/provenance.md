@@ -32,7 +32,7 @@ ASD-STE100 itself (Issue 9, January 2025) is free to obtain but not free to redi
 
 - keeps the upstream `SKILL.md` capability body verbatim, including the two modes, the structural/lexical rule split, the scan checklist, the process, the output format and the boundaries section;
 - normalizes frontmatter to the hub contract (`name`, `description`, `invocation`), moving the upstream `version` field into this record (upstream v0.4.0 at the locked commit);
-- adds the Azhou brand protocol, the explicit hold boundary for precision-critical asks, and the stable receipt (`super-asd-ste100.receipt.v1`);
+- adds the Azhou brand protocol, the explicit hold boundary for creative, marketing, or persuasive copy where voice and nuance are the point and for requests to reproduce or certify wording against ASD's non-redistributable official dictionary, and the stable receipt (`super-asd-ste100.receipt.v1`);
 - adds this provenance record and the upstream compatibility map.
 
 Classification: `faithful` — the complete upstream capability (the controlled-English rewrite discipline and its deterministic linter) is retained, and every local addition (frontmatter normalization, brand protocol, receipt, provenance and compatibility records) is packaging or interaction layer, which skill-standard §2.3 excludes from `adapted`. Precedent: verbatim retention of the entire upstream capability with packaging-only additions decides `faithful`. Skill-standard §2.3.

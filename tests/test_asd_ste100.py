@@ -80,6 +80,23 @@ class AsdSte100PackageTest(unittest.TestCase):
         self.assertIn("raw evidence", self.text)
         self.assertIn("super-asd-ste100.receipt.v1", self.text)
 
+    def test_pause_boundary_matches_the_will_not_list(self) -> None:
+        brand = self.text.split("## Brand protocol", 1)[1].split("## When to Use This Skill", 1)[0]
+        pause = brand[brand.index("🔒 阿舟暂停这一项") :].split(". Emoji is display-only", 1)[0]
+        will_not = self.text.split("**Will not:**", 1)[1].split("## Additional Resources", 1)[0]
+        refused_copy = "creative, marketing, or persuasive copy where voice and nuance are the point"
+        self.assertIn(refused_copy, pause)
+        self.assertIn(refused_copy, will_not)
+        self.assertIn("non-redistributable official dictionary", pause)
+        self.assertIn("Reproduce ASD's official ~900-word dictionary", will_not)
+        for in_scope_text in ("spec review", "security analysis", "migration plans", "precision-critical"):
+            self.assertNotIn(in_scope_text, pause)
+        provenance = (SKILL_DIR / "references" / "provenance.md").read_text(encoding="utf-8")
+        adaptation = provenance.split("## Azhou-maintained adaptation", 1)[1]
+        self.assertIn(refused_copy, adaptation)
+        self.assertIn("non-redistributable official dictionary", adaptation)
+        self.assertNotIn("precision-critical", adaptation)
+
     def test_provenance_pins_the_locked_upstream(self) -> None:
         provenance = (SKILL_DIR / "references" / "provenance.md").read_text(encoding="utf-8")
         self.assertIn(UPSTREAM_COMMIT, provenance)
