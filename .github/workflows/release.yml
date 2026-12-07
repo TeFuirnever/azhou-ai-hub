@@ -7,6 +7,10 @@ on:
         description: SemVer tag to create, for example v0.1.0
         required: true
         type: string
+      experience_review_evidence:
+        description: Optional merged PR reference or tracked review record; otherwise collect PR reviews since the previous release
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,21 +35,58 @@ jobs:
       - name: Full deterministic gate
         run: python scripts/verify.py
 
-  draft:
-    name: Create draft
+  evidence:
+    name: Collect experience-review references
     needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ inputs.tag }}
+      EXPERIENCE_REVIEW_EVIDENCE: ${{ inputs.experience_review_evidence }}
+    outputs:
+      notes: ${{ steps.collect.outputs.notes }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Collect experience-review references
+        id: collect
+        run: |
+          review_notes="$(python3 scripts/check_experience_review.py release)"
+          {
+            echo 'notes<<NOTES_EOF'
+            printf '%s\n' "$review_notes"
+            echo 'NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+  draft:
+    name: Create draft
+    needs: [verify, evidence]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      EXPERIENCE_REVIEW_NOTES: ${{ needs.evidence.outputs.notes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Require experience-review evidence
+        run: |
+          if [ -z "${EXPERIENCE_REVIEW_NOTES:-}" ]; then
+            echo "experience-review evidence output is empty; rerun the workflow or provide the experience_review_evidence input" >&2
+            exit 1
+          fi
       - name: Validate tag and create draft
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
@@ -72,3 +113,5 @@ jobs:
           release_manifest="$RUNNER_TEMP/azhou-hub-release.json"
           python3 scripts/release_manifest.py build "$RELEASE_TAG" --commit "$GITHUB_SHA" >"$release_manifest"
           bash scripts/draft_release.sh "$RELEASE_TAG" "$release_manifest" --title "$RELEASE_TAG" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

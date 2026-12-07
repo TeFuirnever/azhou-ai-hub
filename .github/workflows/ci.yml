@@ -2,6 +2,11 @@ name: CI
 
 on:
   pull_request:
+    types:
+      - opened
+      - edited
+      - reopened
+      - synchronize
   push:
     branches:
       - main
@@ -270,6 +275,29 @@ jobs:
             git show --check --format= HEAD
           fi
 
+  experience-review:
+    name: Experience review evidence
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check experience-review record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          PR_BODY="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"
+          export PR_BODY
+          python3 scripts/check_experience_review.py pr --base "$BASE_SHA"
+
   verify-windows:
     name: Verify on Windows
     needs: changes
@@ -330,6 +358,7 @@ jobs:
       - verify-windows
       - pstack-native
       - agent-inspector
+      - experience-review
     runs-on: ubuntu-latest
     timeout-minutes: 2
     env:
@@ -343,6 +372,8 @@ jobs:
       WINDOWS_RESULT: ${{ needs.verify-windows.result }}
       AGENT_INSPECTOR_RESULT: ${{ needs.agent-inspector.result }}
       PSTACK_RESULT: ${{ needs.pstack-native.result }}
+      EXPERIENCE_RESULT: ${{ needs.experience-review.result }}
+      EVENT_NAME: ${{ github.event_name }}
     steps:
       - name: Require every CI gate
         run: |
@@ -354,6 +385,11 @@ jobs:
           test "$POLICY_RESULT" = "success"
           test "$PSTACK_RESULT" = "success"
           test "$AGENT_INSPECTOR_RESULT" = "success"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            test "$EXPERIENCE_RESULT" = "success"
+          else
+            test "$EXPERIENCE_RESULT" = "skipped"
+          fi
           for result in "$WINDOWS_RESULT"; do
             case "$result" in
               success) ;;

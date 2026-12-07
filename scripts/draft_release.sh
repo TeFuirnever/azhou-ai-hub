@@ -46,6 +46,9 @@ verify_commit "$before"
 if [[ -n "$before" ]]; then
   set -- --verify-tag "$@"
 fi
+if [[ -n "${EXPERIENCE_REVIEW_NOTES:-}" ]]; then
+  set -- --notes "$EXPERIENCE_REVIEW_NOTES" "$@"
+fi
 gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" "$@"
 
 if ! after="$(tag_commit)" || ! verify_commit "$after" || [[ -n "$before" && -z "$after" ]]; then
