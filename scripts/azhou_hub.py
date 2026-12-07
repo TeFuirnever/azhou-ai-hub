@@ -2390,7 +2390,7 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
     for path, unreadable in entries:
         receipt, error = (None, unreadable) if unreadable else _load_receipt(path)
         unconfirmed = _unconfirmed_uninstall_details(path, receipt, error)
-        if unconfirmed is not None and not CHECKOUT_RECEIPT_NAME.fullmatch(path.name):
+        if unconfirmed is not None and receipt is None and not CHECKOUT_RECEIPT_NAME.fullmatch(path.name):
             continue
         for_target = bool(
             receipt is not None and Path(receipt["target"]).resolve() == target and receipt["skills"][0]["name"] == name

@@ -4653,6 +4653,43 @@ class AzhouHubCliTest(unittest.TestCase):
                 result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
                 self.assertEqual(0, result, report)
 
+    def test_parsed_custom_receipt_without_suffix_blocks_reinstall_when_uninstall_records_unreadable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, _target = self._fixture_repo(directory)
+            target = (Path(directory) / "workspace" / ".agents" / "skills").resolve()
+            target.mkdir(parents=True)
+            receipt = target / ".azhou" / "hub" / "receipts" / "kept-without-a-suffix"
+            result, installed = self._json_main(
+                ["setup", "--managed", "--receipt", str(receipt), "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                root=root,
+            )
+            self.assertEqual(0, result, installed)
+            result, removed = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, removed)
+            receipt_bytes = receipt.read_bytes()
+            records = receipt.parent.parent / "uninstalled"
+            commands = (
+                ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"],
+                ["install", "--component", "hub-skills", "--workspace", str(target.parent.parent), "--dry-run"],
+                ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"],
+                ["setup", "--managed", "--receipt", str(receipt.with_name("second-name.json")), "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"],
+            )
+            with self._unreadable_uninstall_records(records):
+                for argv in commands:
+                    with self.subTest(command=" ".join(argv[1:5])):
+                        stdout, stderr = io.StringIO(), io.StringIO()
+                        with redirect_stdout(stdout), redirect_stderr(stderr):
+                            result = azhou_hub.main(argv, root=root)
+                        self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
+                        output = (stdout.getvalue() + stderr.getvalue()).replace("'", "").replace("\\\\", "\\")
+                        self.assertIn(str(receipt.resolve()), output)
+                        self.assertIn("cannot be determined", output)
+                        self.assertIn("Nothing on disk was changed", output)
+                        self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
+                        self.assertEqual(receipt_bytes, receipt.read_bytes())
+
     def test_uninstalled_receipt_from_another_checkout_blocks_plain_reinstall(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, target, receipt = self._managed_fixture(directory, mode="copy")
