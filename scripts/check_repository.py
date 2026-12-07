@@ -18,6 +18,14 @@ SHA_PIN = re.compile(r"^[0-9a-f]{40}$")
 MARKDOWN_LINK = re.compile(
     r"!?\[[^\]]*\]\((?P<target><[^>]+>|[^)\s]+)(?:\s+[\"'][^)]*)?\)"
 )
+HTML_COMMENT_START = "<!--"
+HTML_COMMENT_END = "-->"
+INLINE_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+IMAGE_EMBED = re.compile(r"(?<!\\)((?:\\\\)*)!\[[^\]]*\]\([^)]*\)")
+ESCAPED_BANG = "\\!"
+QUOTE_MARKER_PATTERN = re.compile(r"(?:[ \t]*>[ \t]?)+")
+FENCE_RUN_PATTERN = re.compile(r"[ \t]*(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
+FENCE_RUN_CLOSING = re.compile(r"[ \t]*(?P<fence>`{3,}|~{3,})[ \t]*$")
 ACTION_USE = re.compile(r"^\s*-\s+uses:\s*(?P<action>[^#\s]+)", re.MULTILINE)
 SECRET_PATTERNS = (
     ("aws-access-key", re.compile(rb"(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])")),
@@ -587,6 +595,143 @@ BASELINE_HASHES = {
 }
 
 
+QUOTE_LAYER_PATTERN = re.compile(r"[ \t]*>[ \t]?")
+LIST_ITEM_MARKER_PATTERN = re.compile(r"[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}")
+
+
+def _peel_quote_layers(line: str, depth: int) -> int | None:
+    position = 0
+    for _ in range(depth):
+        match = QUOTE_LAYER_PATTERN.match(line, position)
+        if match is None:
+            return None
+        position = match.end()
+    return position
+
+
+def _fence_open(peeled: str, quote_depth: int, container: int) -> tuple[str, int, int, int, int] | None:
+    opening = FENCE_RUN_PATTERN.match(peeled, container)
+    if opening is None:
+        return None
+    fence_marker = opening.group("fence")
+    info = opening.group("info")
+    if fence_marker[0] == "`" and "`" in info:
+        return None
+    indent = opening.start("fence") - container
+    if indent > 3:
+        return None
+    return (fence_marker[0], len(fence_marker), container, indent, quote_depth)
+
+
+def _code_span_spans(line: str) -> list[tuple[int, int]]:
+    return [match.span() for match in INLINE_CODE_SPAN.finditer(line)]
+
+
+def _find_outside_code_spans(line: str, needle: str, start: int, spans: list[tuple[int, int]]) -> int:
+    position = start
+    while True:
+        found = line.find(needle, position)
+        if found == -1:
+            return -1
+        for span_start, span_end in spans:
+            if span_start <= found < span_end:
+                position = span_end
+                break
+        else:
+            return found
+
+
+def _markdown_effective(body: str) -> str:
+    kept: list[str] = []
+    fence: tuple[str, int, int, int, int] | None = None
+    block_comment = False
+    inline_comment = False
+    container = 0
+    for raw_line in body.split("\n"):
+        line = raw_line
+        if fence is not None:
+            marker, length, requirement, indent, depth = fence
+            layers_end = _peel_quote_layers(line, depth)
+            if layers_end is None:
+                fence = None
+            else:
+                content = line[layers_end:]
+                body_indent = len(content) - len(content.lstrip(" \t"))
+                closing = FENCE_RUN_CLOSING.fullmatch(content)
+                if (
+                    closing is not None
+                    and body_indent >= requirement
+                    and closing.group("fence")[0] == marker
+                    and len(closing.group("fence")) >= length
+                    and body_indent - requirement <= indent + 3
+                ):
+                    fence = None
+                    continue
+                if content.strip() and body_indent < requirement:
+                    fence = None
+                else:
+                    continue
+        quote_match = QUOTE_MARKER_PATTERN.match(line)
+        quote_width = quote_match.end() if quote_match else 0
+        quote_depth = quote_match.group(0).count(">") if quote_match else 0
+        peeled = line[quote_width:]
+        if block_comment:
+            if HTML_COMMENT_END not in peeled:
+                continue
+            block_comment = False
+            continue
+        stripped = peeled.lstrip(" \t")
+        if not stripped:
+            kept.append(line[:quote_width] + peeled)
+            inline_comment = False
+            continue
+        indent = len(peeled) - len(stripped)
+        if indent < container:
+            container = 0
+        if indent - container <= 3:
+            while True:
+                list_match = LIST_ITEM_MARKER_PATTERN.match(peeled, container)
+                if list_match is None:
+                    break
+                container = list_match.end()
+        opened = _fence_open(peeled, quote_depth, container)
+        if opened is not None:
+            fence = opened
+            inline_comment = False
+            continue
+        if inline_comment:
+            end = peeled.find(HTML_COMMENT_END)
+            if end == -1:
+                continue
+            inline_comment = False
+            peeled = peeled[end + len(HTML_COMMENT_END):]
+            stripped = peeled.lstrip(" \t")
+            if not stripped:
+                kept.append(line[:quote_width] + peeled)
+                continue
+        elif indent - container <= 3 and stripped.startswith(HTML_COMMENT_START):
+            if HTML_COMMENT_END in peeled:
+                continue
+            block_comment = True
+            continue
+        spans = _code_span_spans(peeled)
+        start = _find_outside_code_spans(peeled, HTML_COMMENT_START, 0, spans)
+        while start != -1:
+            end = peeled.find(HTML_COMMENT_END, start + len(HTML_COMMENT_START))
+            if end == -1:
+                inline_comment = True
+                peeled = peeled[:start]
+                break
+            peeled = peeled[:start] + peeled[end + len(HTML_COMMENT_END):]
+            spans = _code_span_spans(peeled)
+            start = _find_outside_code_spans(peeled, HTML_COMMENT_START, 0, spans)
+        kept.append(line[:quote_width] + peeled)
+    text = "\n".join(kept)
+    text = INLINE_CODE_SPAN.sub("", text)
+    text = IMAGE_EMBED.sub(r"\1", text)
+    return text.replace(ESCAPED_BANG, "!")
+
+
 def public_files(root: Path = ROOT) -> list[Path]:
     """Return tracked and not-ignored untracked files."""
     result = subprocess.run(
@@ -600,9 +745,91 @@ def public_files(root: Path = ROOT) -> list[Path]:
     return [path for path in paths if path.exists() or path.is_symlink()]
 
 
+PR_TEMPLATE_EXPERIENCE_REVIEW = re.compile(
+    r"(?im)^\s*-\s*\[experience review\]\((?P<target>[^)]+)\)"
+)
+EXPERIENCE_REVIEW_SECTION = "上线前体验复核"
+EXPERIENCE_REVIEW_DOC = "docs/principles.md"
+OFFICIAL_EXPERIENCE_REVIEW_URL_PATH = re.compile(
+    r"^/TeFuirnever/azhou-ai-hub/(?:blob|tree)/.+?/docs/principles\.md$"
+)
+
+
+def _remove_dot_segments(path: str) -> str:
+    output: list[str] = []
+    remaining = path
+    while remaining:
+        if remaining.startswith("../"):
+            remaining = remaining[3:]
+        elif remaining.startswith("./"):
+            remaining = remaining[2:]
+        elif remaining.startswith("/./"):
+            remaining = remaining[2:]
+        elif remaining == "/.":
+            remaining = "/"
+        elif remaining.startswith("/../"):
+            remaining = remaining[3:]
+            if output:
+                output.pop()
+        elif remaining == "/..":
+            remaining = "/"
+            if output:
+                output.pop()
+        elif remaining in (".", ".."):
+            remaining = ""
+        else:
+            cut = remaining.find("/", 1) if remaining.startswith("/") else remaining.find("/")
+            if cut == -1:
+                output.append(remaining)
+                remaining = ""
+            else:
+                output.append(remaining[:cut])
+                remaining = remaining[cut:]
+    return "".join(output)
+
+
+def _normalize_url_path(path: str) -> str:
+    normalized = _remove_dot_segments(path)
+    if path.startswith("/"):
+        return normalized if normalized.startswith("/") else "/" + normalized
+    if normalized.startswith("/"):
+        normalized = normalized[1:]
+    return normalized or "."
+
+
+def _targets_experience_review_section(target: str) -> bool:
+    parsed = urlsplit(target.strip().strip("<>"))
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme != "https" or parsed.netloc != "github.com":
+            return False
+        if not OFFICIAL_EXPERIENCE_REVIEW_URL_PATH.match(_normalize_url_path(unquote(parsed.path))):
+            return False
+        path = EXPERIENCE_REVIEW_DOC
+    else:
+        path = _normalize_url_path(unquote(parsed.path))
+    return path == EXPERIENCE_REVIEW_DOC and unquote(parsed.fragment) == EXPERIENCE_REVIEW_SECTION
+
+
 def check_required(root: Path) -> list[str]:
     required = (*REQUIRED_PATHS, *sorted(BOOK_SKILL_PATHS))
-    return [f"required public file missing: {name}" for name in required if not (root / name).is_file()]
+    errors = [f"required public file missing: {name}" for name in required if not (root / name).is_file()]
+    template = root / ".github/PULL_REQUEST_TEMPLATE.md"
+    if template.is_file():
+        try:
+            content = template.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            errors.append(f"cannot read pull request template: {exc}")
+        else:
+            targets = [
+                match.group("target")
+                for match in PR_TEMPLATE_EXPERIENCE_REVIEW.finditer(_markdown_effective(content))
+            ]
+            if not any(_targets_experience_review_section(target) for target in targets):
+                errors.append(
+                    "pull request template Experience review entry must link "
+                    f"docs/principles.md#{EXPERIENCE_REVIEW_SECTION}: .github/PULL_REQUEST_TEMPLATE.md"
+                )
+    return errors
 
 
 def check_treehouse_config(root: Path) -> list[str]:
@@ -1004,6 +1231,216 @@ SETUP_VERIFY_PATTERN = re.compile(
     r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
 )
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
+INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-frontend-design", "super-grill-me", "super-i-have-adhd"})
+EXTERNAL_SETUP_PACKAGES = frozenset({
+    "super-arch-doc", "super-archify", "super-azhou-doctor", "super-azhou-info",
+    "super-azhou-setup", "super-azhou-verify", "super-brainstorming", "super-diagram-design",
+    "super-excalidraw-diagram", "super-gh-axi", "super-imagegen", "super-lavish",
+    "super-rederive", "super-repo-pedant",
+})
+SETUP_EXTERNAL_FLOOR = re.compile(
+    r"(?i)\b(?:python|node(?:\.js)?|git|chromium|chrome|treehouse|gh-axi|lavish-axi|bun|npm)"
+    r"[^\n]{0,80}\d+(?:\.\d+)*"
+)
+SETUP_VERIFY_EXECUTABLES = frozenset({"python", "python3", "node", "git", "npx", "npm", "treehouse"})
+SETUP_VERIFY_OPTIONS = frozenset({"-v", "-V", "-h", "--version", "--check", "--help"})
+SETUP_VERIFY_SUBCOMMANDS = frozenset({"doctor", "verify", "check", "info", "version", "setup"})
+SETUP_COMMAND_SPAN = re.compile(r"`([^`\n]+)`")
+
+
+SCRIPT_OPERAND = re.compile(r"""[./"'$(<>*~]""")
+
+
+SHELL_OPERATOR_TABLE = {
+    3: (";;&", "<<-", "<<<"),
+    2: (";;", ";&", "||", "&&", "|&", ">>", "<<", "<>", ">|", "<&", ">&"),
+    1: (";", "|", "&", "(", ")", "<", ">"),
+}
+SHELL_REDIRECTION_OPERATORS = frozenset({"<", ">", "<<", "<<-", "<<<", ">>", "<>", ">|", "<&", ">&"})
+SHELL_ASSIGNMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _shell_lex(command: str) -> list[tuple[str, str, int | None]]:
+    tokens: list[tuple[str, str, int | None]] = []
+    index = 0
+    size = len(command)
+    while index < size:
+        char = command[index]
+        if char in " \t\n":
+            index += 1
+            continue
+        if char == "#":
+            break
+        operator = next(
+            (chunk for length in (3, 2, 1) if (chunk := command[index:index + length]) in SHELL_OPERATOR_TABLE[length]),
+            None,
+        )
+        if operator is not None:
+            tokens.append(("operator", operator, None))
+            index += len(operator)
+            continue
+        if char in "0123456789":
+            probe = index
+            while probe < size and command[probe] in "0123456789":
+                probe += 1
+            if probe < size and command[probe] in "<>":
+                tokens.append(("io_number", command[index:probe], None))
+                index = probe
+                continue
+        word: list[str] = []
+        saw_quoting = False
+        assign_at: int | None = None
+        while index < size:
+            char = command[index]
+            if char in " \t\n" or char in ";|&()<>":
+                break
+            if char == "\\":
+                saw_quoting = True
+                if index + 1 < size:
+                    word.append(command[index + 1])
+                    index += 2
+                else:
+                    index += 1
+                continue
+            if char == "'":
+                saw_quoting = True
+                close = command.find("'", index + 1)
+                if close == -1:
+                    segment = command[index + 1:]
+                    word.extend(segment)
+                    index = size
+                    continue
+                word.extend(command[index + 1:close])
+                index = close + 1
+                continue
+            if char == '"':
+                saw_quoting = True
+                index += 1
+                while index < size:
+                    inner = command[index]
+                    if inner == "\\" and index + 1 < size and command[index + 1] in "\"\\$`":
+                        word.append(command[index + 1])
+                        index += 2
+                    elif inner == '"':
+                        index += 1
+                        break
+                    else:
+                        word.append(inner)
+                        index += 1
+                    continue
+                continue
+            if char == "=" and not saw_quoting and assign_at is None:
+                if SHELL_ASSIGNMENT_NAME.fullmatch("".join(word)):
+                    assign_at = len(word)
+            word.append(char)
+            index += 1
+        tokens.append(("word", "".join(word), assign_at))
+    return tokens
+
+
+def _shell_tokens(command: str) -> list[list[str]]:
+    argvs: list[list[str]] = []
+    argv: list[str] = []
+    prefix_open = True
+    skip_redirect_target = False
+    for kind, text, assign_at in _shell_lex(command):
+        if skip_redirect_target:
+            skip_redirect_target = False
+            continue
+        if kind == "operator":
+            if text in SHELL_REDIRECTION_OPERATORS:
+                skip_redirect_target = True
+                continue
+            if argv:
+                argvs.append(argv)
+                argv = []
+            prefix_open = True
+            continue
+        if kind == "io_number":
+            continue
+        if prefix_open and assign_at is not None:
+            continue
+        argv.append(text)
+        prefix_open = False
+    if argv:
+        argvs.append(argv)
+    return argvs
+
+
+def _requests_verification(arguments: list[str]) -> bool:
+    subcommand_slot_open = True
+    options_terminated = False
+    for token in arguments:
+        if options_terminated:
+            continue
+        if token == "--":
+            options_terminated = True
+            continue
+        if token.startswith("-"):
+            if token in SETUP_VERIFY_OPTIONS:
+                return True
+            continue
+        if subcommand_slot_open:
+            if token in SETUP_VERIFY_SUBCOMMANDS:
+                return True
+            if not SCRIPT_OPERAND.search(token):
+                subcommand_slot_open = False
+    return False
+
+
+def _declares_verification_command(text: str) -> bool:
+    candidates = [line.strip() for line in text.splitlines()]
+    candidates.extend(match.group(1) for match in SETUP_COMMAND_SPAN.finditer(text))
+    for candidate in candidates:
+        for argv in _shell_tokens(candidate):
+            if argv[0] == "command" and argv[1:2] == ["-v"] and len(argv) > 2:
+                return True
+            if argv[0] in SETUP_VERIFY_EXECUTABLES and _requests_verification(argv[1:]):
+                return True
+    return False
+
+
+HISTORY_CONTRACTS = {
+    "super-arch-doc": (
+        r"提取观察", r"原始对话[^\n]+不入 Git", r"\| 案例 \| 机制 \| 状态 \|", r"不直接改 live 文件",
+    ),
+    "super-excalidraw-diagram": (
+        r"可比较运行至少记录", r"原始对话[^\n]+留在 Git 外", r"观察分类为一个机制",
+    ),
+    "super-repo-pedant": (
+        r"collect comparable runs", r"keep raw conversations[^\n]+out of Git",
+        r"convert only reviewed evidence into typed", r"ordinary mechanisms need two independent failing sessions",
+    ),
+    "super-session-insights": (
+        r"explicitly supply a previous structured reflection", r"never opens a path named by the result",
+        r"if the old report is missing, record the user's correction", r"requires its own authorization[^\n]+promotion contract",
+    ),
+}
+PROMOTION_CONTRACT_PACKAGES = frozenset({"super-excalidraw-diagram"})
+PROMOTION_PLACEHOLDER_PATTERN = re.compile(
+    r"(?i)待补|待定|稍后|tbd|todo|to be (?:determined|done|written|filled)|placeholder"
+)
+PROMOTION_LEAD_IN_PATTERN = re.compile(r"(?m)^形成候选前必须[^\n]*$")
+MARKDOWN_EMPHASIS_PATTERN = re.compile(r"[`*_~]+")
+EXCALIDRAW_CONTRACT_LINK_PATTERN = re.compile(r"\[[^\]]*\]\(evolution-contract\.md\)")
+EXCALIDRAW_CONTRACT_TARGET = "evolution-contract.md"
+
+
+def _excalidraw_promotion_satisfied(body: str, references_dir: Path) -> bool:
+    rendered = MARKDOWN_EMPHASIS_PATTERN.sub("", body)
+    for lead in PROMOTION_LEAD_IN_PATTERN.finditer(rendered):
+        item_match = re.match(r"(?:[ \t]*\n)*[ \t]*1\.\s+([^\n]*)", rendered[lead.end():])
+        if item_match is None:
+            continue
+        item = MARKDOWN_EMPHASIS_PATTERN.sub("", item_match.group(1)).strip()
+        if len(item) >= 8 and PROMOTION_PLACEHOLDER_PATTERN.search(item) is None:
+            return True
+    if (
+        EXCALIDRAW_CONTRACT_LINK_PATTERN.search(body)
+        and (references_dir / EXCALIDRAW_CONTRACT_TARGET).is_file()
+    ):
+        return True
+    return False
 CLAUSE_SPLIT_PATTERN = re.compile(r"(?:[;；。]|\.(?=\s|$))")
 NON_INVOKING_PROHIBITION_PATTERN = re.compile(
     r"(?i)(?:\b(?:do\s+not|don't|never|must\s+not|should\s+not|shouldn't|cannot|can't|avoid|"
@@ -1173,6 +1610,11 @@ def check_skill_setup_contract(root: Path) -> list[str]:
             for candidate in scripts_dir.rglob("*")
         )
         setup_path = pkg_dir / "references" / "setup.md"
+        package = pkg_dir.name
+        if package in EXTERNAL_SETUP_PACKAGES | INSTRUCTION_ONLY_SETUP_PACKAGES and not setup_path.is_file():
+            errors.append(f"skill requires references/setup.md: {relative}")
+        if setup_path.is_file() and package not in EXTERNAL_SETUP_PACKAGES | INSTRUCTION_ONLY_SETUP_PACKAGES:
+            errors.append(f"skill setup classification missing: {relative}")
         if has_non_python_script and not setup_path.is_file():
             errors.append(
                 f"skill with non-Python runtime scripts requires references/setup.md: {relative}"
@@ -1195,7 +1637,23 @@ def check_skill_setup_contract(root: Path) -> list[str]:
                         errors.append(
                             f"skill setup reference missing verification or smoke check guidance: {setup_rel}"
                         )
+                    if package in EXTERNAL_SETUP_PACKAGES:
+                        if not SETUP_EXTERNAL_FLOOR.search(setup_text):
+                            errors.append(f"skill setup reference missing an external runtime version: {setup_rel}")
+                        if not _declares_verification_command(setup_text):
+                            errors.append(f"skill setup reference missing a verification command: {setup_rel}")
+                    if package in INSTRUCTION_ONLY_SETUP_PACKAGES:
+                        if not re.search(r"(?i)verification equals loading", setup_text):
+                            errors.append(f"instruction-only setup missing loading verification: {setup_rel}")
+                        if not re.search(r"(?i)instruction-only", setup_text) or not re.search(
+                            r"(?i)(?:no|zero)[^\n.]{0,40}runtime dependency", setup_text
+                        ):
+                            errors.append(f"instruction-only setup missing dependency boundary: {setup_rel}")
         history_path = pkg_dir / "references" / "history-evolution.md"
+        if package in HISTORY_CONTRACTS and not history_path.is_file():
+            errors.append(f"skill requires references/history-evolution.md: {relative}")
+        if history_path.is_file() and package not in HISTORY_CONTRACTS:
+            errors.append(f"skill history-evolution contract is not registered: {relative}")
         if history_path.is_file():
             try:
                 history_text = history_path.read_text(encoding="utf-8")
@@ -1206,6 +1664,14 @@ def check_skill_setup_contract(root: Path) -> list[str]:
                     errors.append(
                         f"skill history-evolution reference is empty: {history_path.relative_to(root).as_posix()}"
                     )
+                history_body = _markdown_effective(history_text)
+                for label, pattern in zip(("evidence", "privacy", "failure", "promotion"), HISTORY_CONTRACTS.get(package, ())):
+                    if not re.search(pattern, history_body, re.IGNORECASE | re.DOTALL):
+                        errors.append(f"skill history-evolution missing {label} boundary: {history_path.relative_to(root).as_posix()}")
+                if package in PROMOTION_CONTRACT_PACKAGES and not _excalidraw_promotion_satisfied(
+                    history_body, history_path.parent
+                ):
+                    errors.append(f"skill history-evolution missing promotion boundary: {history_path.relative_to(root).as_posix()}")
     return errors
 
 
@@ -1407,7 +1873,12 @@ def check_skill_brand_contract(root: Path) -> list[str]:
 
         combined = skill
         brand_relative = contract.get("brand_path")
+        unexpected_brand = skill_path.parent / "references" / "brand-layer.md"
+        if not brand_relative and (unexpected_brand.exists() or "references/brand-layer.md" in skill):
+            errors.append(f"skill brand layer is not registered: {relative}")
         if brand_relative:
+            if not re.search(r"\[[^\]]*\]\(references/brand-layer\.md\)", _markdown_effective(skill)):
+                errors.append(f"skill brand layer is not linked from: {relative}")
             brand_path = root / brand_relative
             if not brand_path.is_file():
                 errors.append(f"skill brand layer missing: {brand_relative}")
@@ -1597,10 +2068,8 @@ def check_json(files: list[Path], root: Path) -> list[str]:
 
 
 def relative_markdown_targets(text: str) -> list[str]:
-    text = re.sub(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$", "", text)
-    text = re.sub(r"`[^`\n]*`", "", text)
     targets: list[str] = []
-    for match in MARKDOWN_LINK.finditer(text):
+    for match in MARKDOWN_LINK.finditer(_markdown_effective(text)):
         raw = match.group("target").strip("<>")
         parsed = urlsplit(raw)
         if parsed.scheme or raw.startswith("#"):
@@ -1690,7 +2159,6 @@ REFERENCE_SCRIPT_EXCLUDED_SEGMENTS = (
     "/node_modules/",
     "/references/upstream/",
 )
-INLINE_CODE_SPAN = re.compile(r"`([^`\n]+)`")
 REFERENCE_SCRIPT_SPAN = re.compile(
     r"scripts/[\w][\w./-]*\.(?:py|sh|bash|zsh|js|mjs|cjs|ts)"
 )
