@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -21,6 +22,7 @@ from scripts import check_post_merge_threads as threads
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'a' * 40
 HEAD = 'b' * 40
+NEXT = 'c' * 40
 REPO = 'owner/hub'
 
 
@@ -52,6 +54,15 @@ def draft_fixture(tmp: Path, sha: str) -> dict:
            'GITHUB_SHA': sha, 'GITHUB_SERVER_URL': 'https://github.com', 'GITHUB_REPOSITORY': REPO}
     env.pop('EXPERIENCE_REVIEW_NOTES', None)
     return env
+
+
+def step_script(workflow: str, step_name: str) -> str:
+    text = (ROOT / '.github/workflows' / f'{workflow}.yml').read_text(encoding='utf-8')
+    step = text.split(f'- name: {step_name}\n', 1)[1]
+    script = re.search(r'^        run: \|\n((?:^          .*\n)+)', step, re.MULTILINE)
+    if script is None:
+        raise AssertionError(f'cannot extract the {step_name} step from {workflow}.yml')
+    return textwrap.dedent(script[1])
 
 
 class ExperienceReviewTest(unittest.TestCase):
@@ -108,6 +119,9 @@ class ExperienceReviewTest(unittest.TestCase):
                         seen.add(candidate)
                         queue.append(candidate)
         self.assertLessEqual(seen, scoped)
+        for name in sorted(seen):
+            with self.subTest(module=name), self.assertRaises(review.EvidenceError):
+                review.validate_pr('## Evidence\n- Experience review: N/A because only dispatched code changed', [f'scripts/{name}.py'])
 
     def test_unfinished_and_unverified_entries_are_rejected(self):
         with self.assertRaises(review.EvidenceError):
@@ -164,6 +178,28 @@ class ExperienceReviewTest(unittest.TestCase):
                 with mock.patch.object(review, 'api', side_effect=api), mock.patch.object(review, 'command', side_effect=command):
                     with self.assertRaises(review.EvidenceError):
                         review.release_references(REPO)
+        def api(path):
+            if path.endswith('/releases/latest'): return [{'tag_name': 'v1.2.3'}]
+            if '/commits/' in path:
+                sha = path.split('/')[-2]
+                number = 12 if sha == HEAD else 13
+                return [[{'number': number, 'merged_at': 'now', 'merge_commit_sha': sha}]]
+            if path.endswith('/pulls/12'):
+                return [{'merged_at': 'now', 'merge_commit_sha': HEAD, 'changed_files': 1, 'body': bodies[0]}]
+            if '/pulls/12/files' in path: return [[{'filename': 'site/index.html'}]]
+            if path.endswith('/pulls/13'):
+                return [{'merged_at': 'now', 'merge_commit_sha': NEXT, 'changed_files': 1,
+                         'body': '## Evidence\n- Experience review: Opened the install flow and confirmed the result.'}]
+            if '/pulls/13/files' in path: return [[{'filename': 'site/index.html'}]]
+            raise AssertionError(path)
+        def command(*args):
+            if args[1] == 'merge-base': return ''
+            if args[1] == 'rev-list': return HEAD + '\n' + NEXT + '\n'
+            raise AssertionError(args)
+        with mock.patch.object(review, 'api', side_effect=api), mock.patch.object(review, 'command', side_effect=command):
+            with redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(['https://github.com/owner/hub/pull/13'], review.release_references(REPO))
+            self.assertIn('PR #12', error.getvalue())
 
     def test_review_accepts_real_result_or_explained_non_visible_exception(self):
         review.validate_pr('## Evidence\n- Experience review: Opened install CLI; error message and exit 1 verified.', ['scripts/azhou_hub.py'])
@@ -172,13 +208,22 @@ class ExperienceReviewTest(unittest.TestCase):
         review.validate_pr('## Evidence\n- Experience review:\n  - Opened the CLI and checked the error.\n  - Confirmed exit 1.\n- Other: value', ['scripts/azhou_hub.py'])
         with self.assertRaises(review.EvidenceError):
             review.validate_pr('## Intent\n- Experience review: Opened CLI and checked the result.\n## Evidence\nNone', ['scripts/azhou_hub.py'])
+        with self.assertRaises(review.EvidenceError):
+            review.validate_pr('## Evidence\n- Experience review:\nUnindented follow-up text never joins an empty record entry.', ['site/index.html'])
+        review.validate_pr('## Evidence\n- Experience review:\n  Indented continuation lines complete the record with observed results.', ['site/index.html'])
 
     def test_manual_override_accepts_only_existing_public_references(self):
-        with mock.patch.object(review, 'api', return_value=[{'merged_at': '2026-12-01T00:00:00Z'}]):
+        merged = {'merged_at': '2026-12-01T00:00:00Z',
+                  'body': '## Evidence\n- Experience review: Opened the install flow and confirmed the observed result.'}
+        with mock.patch.object(review, 'api', return_value=[merged]):
             self.assertEqual('https://github.com/owner/hub/pull/698', review.public_reference('#698', REPO))
-            self.assertEqual('https://github.com/owner/hub/pull/698', review.public_reference('https://github.com/owner/hub/pull/698', REPO))
         with mock.patch.object(review, 'api', return_value=[{'merged_at': None}]):
             with self.assertRaises(review.EvidenceError):
+                review.public_reference('#698', REPO)
+        for body in ('## Evidence\n- Experience review: N/A: nothing user-visible changed.',
+                     'review notes without an evidence section',
+                     '## Evidence\n- Experience review: Opened desktop UI; mobile layout has not been verified.'):
+            with self.subTest(body=body), mock.patch.object(review, 'api', return_value=[{'merged_at': '2026-12-01T00:00:00Z', 'body': body}]), self.assertRaises(review.EvidenceError):
                 review.public_reference('#698', REPO)
         record = 'Review record\n\n- Experience review: Opened the install flow and confirmed the observed result.\n'
         with mock.patch.object(review, 'command', side_effect=['blob\n', record, HEAD + '\n']):
@@ -186,7 +231,8 @@ class ExperienceReviewTest(unittest.TestCase):
         with mock.patch.object(review, 'command', side_effect=['blob\n', '0.4.1\n']):
             with self.assertRaises(review.EvidenceError):
                 review.public_reference('VERSION', REPO)
-        for value in ('../secret', '/Users/private/file', 'TBD', 'https://evil.test/pull/3', '#1\n#2', 'docs/token?secret=abc'):
+        for value in ('../secret', '/Users/private/file', 'TBD', 'https://evil.test/pull/3',
+                      'https://github.com/owner/hub/pull/698', '#1\n#2', 'docs/token?secret=abc'):
             with self.subTest(value=value), self.assertRaises(review.EvidenceError):
                 review.public_reference(value, REPO)
         with mock.patch.object(review, 'api', return_value=[{'merged_at': '2026-12-01T00:00:00Z'}]), self.assertRaises(review.EvidenceError):
@@ -225,13 +271,6 @@ class ExperienceReviewTest(unittest.TestCase):
             with self.assertRaises(review.EvidenceError):
                 review.release_references(REPO)
 
-    def step_script(self, workflow: str, step_name: str) -> str:
-        text = (ROOT / '.github/workflows' / f'{workflow}.yml').read_text(encoding='utf-8')
-        step = text.split(f'- name: {step_name}\n', 1)[1]
-        script = re.search(r'^        run: \|\n((?:^          .*\n)+)', step, re.MULTILINE)
-        self.assertIsNotNone(script, f'cannot extract the {step_name} step from {workflow}.yml')
-        return textwrap.dedent(script[1])
-
     @unittest.skipIf(os.name == "nt", "draft workflows run on Ubuntu")
     def test_signed_rehearsal_step_passes_full_arguments_to_gh(self):
         notes = ('Keyless sigstore signing rehearsal (#225). Draft: not announced, not published. '
@@ -241,7 +280,7 @@ class ExperienceReviewTest(unittest.TestCase):
             log = tmp / 'calls.json'
             env = draft_fixture(tmp, HEAD)
             env['TAG'] = 'v1.2.3'
-            result = subprocess.run(['bash', '-c', self.step_script('signed-release-rehearsal', 'Attach the signed manifest to a draft release')],
+            result = subprocess.run(['bash', '-c', step_script('signed-release-rehearsal', 'Attach the signed manifest to a draft release')],
                                     cwd=str(ROOT), env=env, text=True, encoding='utf-8', capture_output=True)
             self.assertEqual(0, result.returncode, result.stderr)
             call = json.loads(log.read_text())
@@ -327,6 +366,58 @@ def permission_scopes(workflow: str):
     return workflow_scope, job_scopes, step_scopes
 
 
+def job_block(workflow: str, name: str) -> str:
+    text = (ROOT / '.github/workflows' / f'{workflow}.yml').read_text(encoding='utf-8')
+    body = text.split('\njobs:', 1)[1]
+    start = re.search(rf'(?m)^  {name}:\n', body)
+    if start is None:
+        raise AssertionError(f'missing the {name} job in {workflow}.yml')
+    rest = body[start.end():]
+    end = re.search(r'(?m)^  \S+:', rest)
+    return rest[:end.start()] if end else rest
+
+
+def job_if(block: str):
+    match = re.search(r'(?m)^    if: (.+)$', block)
+    return match.group(1).strip() if match else None
+
+
+def job_mapping(block: str, key: str) -> dict:
+    lines = block.splitlines()
+    start = next((index for index, line in enumerate(lines) if line == f'    {key}:'), None)
+    if start is None:
+        return {}
+    values = {}
+    for line in lines[start + 1:]:
+        if not line.strip():
+            continue
+        if not line.startswith('      '):
+            break
+        item = re.fullmatch(r' +([A-Za-z_][A-Za-z0-9_-]*): (.+)', line)
+        assert item, f'unexpected entry under {key}: {line}'
+        values[item.group(1)] = item.group(2).strip()
+    return values
+
+
+def step_envs(block: str) -> list:
+    steps = []
+    for chunk in re.split(r'(?m)^      - name: ', block)[1:]:
+        lines = chunk.splitlines()
+        env = {}
+        start = next((index for index, line in enumerate(lines) if line == '        env:'), None)
+        if start is not None:
+            for line in lines[start + 1:]:
+                if not line.strip():
+                    continue
+                if not line.startswith('          '):
+                    break
+                item = re.fullmatch(r' +([A-Za-z_][A-Za-z0-9_-]*): (.+)', line)
+                assert item, f'unexpected entry under a step env: {line}'
+                env[item.group(1)] = item.group(2).strip()
+        steps.append((lines[0].strip(), env))
+    return steps
+
+
 class WorkflowContractTest(unittest.TestCase):
     def test_edited_pull_request_rereads_latest_body(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -335,19 +426,101 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIsNotNone(pull_request, 'missing the pull_request trigger')
         self.assertRegex(pull_request[0], r'(?m)^[ \t]*-[ \t]+edited[ \t]*$')
         job = ci.split('\n  experience-review:', 1)[1].split('\n  verify-windows:', 1)[0]
-        self.assertNotIn('github.event.pull_request.body', job)
         self.assertIn('pull-requests: read', job)
-        self.assertIn('gh pr view', job)
-        self.assertIn('check_experience_review.py pr --base "$BASE_SHA"', job)
+        script = step_script('ci', 'Check experience-review record')
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bin_dir = tmp / 'bin'
+            bin_dir.mkdir()
+            output = tmp / 'github-output.txt'
+            calls = tmp / 'gh-calls.txt'
+            (bin_dir / 'gh').write_text(
+                '#!/usr/bin/env python3\n'
+                'import os, sys\n'
+                'args = sys.argv[1:]\n'
+                'if args[:2] != ["pr", "view"]:\n'
+                '    raise SystemExit(1)\n'
+                'open(os.environ["GH_CALL_LOG"], "w").write("\\n".join(args))\n'
+                'print(os.environ["GH_FAKE_BODY"])\n'
+            )
+            (bin_dir / 'git').write_text(
+                '#!/usr/bin/env python3\n'
+                'import sys\n'
+                'args = sys.argv[1:]\n'
+                'if args == ["rev-list", "--parents", "-n", "1", "HEAD"]:\n'
+                f'    print("{HEAD} {BASE}")\n'
+                'elif args[:2] == ["merge-base", "--is-ancestor"]:\n'
+                '    raise SystemExit(0)\n'
+                'elif args[:3] == ["diff", "--name-only", "-z"]:\n'
+                '    sys.stdout.write("site/index.html\\0")\n'
+                'else:\n'
+                '    raise SystemExit(1)\n'
+            )
+            (bin_dir / 'python3').write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+            for path in bin_dir.iterdir():
+                path.chmod(0o755)
+            env = {**os.environ, 'PATH': str(bin_dir) + os.pathsep + os.environ['PATH'],
+                   'GH_TOKEN': 'token', 'PR_NUMBER': '12', 'BASE_SHA': BASE, 'GITHUB_REPOSITORY': REPO,
+                   'GITHUB_OUTPUT': str(output), 'GH_CALL_LOG': str(calls),
+                   'GH_FAKE_BODY': '## Evidence\n- Experience review: Opened install CLI; error message and exit 1 verified.'}
+            result = subprocess.run(['bash', '-c', script], cwd=str(ROOT), env=env, text=True, encoding='utf-8', capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual(['pr', 'view', '12', '--repo', REPO, '--json', 'body', '--jq', '.body'],
+                             calls.read_text(encoding='utf-8').split('\n'))
+            self.assertFalse(output.exists() and output.read_text(encoding='utf-8'))
+            env['GH_FAKE_BODY'] = '## Evidence\n- Benchmark: value'
+            result = subprocess.run(['bash', '-c', script], cwd=str(ROOT), env=env, text=True, encoding='utf-8', capture_output=True)
+            self.assertNotEqual(0, result.returncode, result.stdout)
+            self.assertFalse(output.exists() and output.read_text(encoding='utf-8'))
+
+    def test_required_gate_blocks_skipped_or_failed_jobs(self):
+        script = step_script('ci', 'Require every CI gate')
+        results = {
+            'CHANGES_RESULT': 'success', 'DOCS_ONLY': 'false', 'TESTS_RESULT': 'success',
+            'SITE_BUILD_RESULT': 'success', 'SOURCE_LIBRARY_RESULT': 'success', 'BENCHMARKS_RESULT': 'success',
+            'POLICY_RESULT': 'success', 'WINDOWS_RESULT': 'success', 'AGENT_INSPECTOR_RESULT': 'success',
+            'PSTACK_RESULT': 'success', 'EXPERIENCE_RESULT': 'success', 'EVENT_NAME': 'pull_request',
+        }
+        cases = (
+            ({}, 0),
+            ({'EVENT_NAME': 'push', 'EXPERIENCE_RESULT': 'skipped'}, 0),
+            ({'EVENT_NAME': 'workflow_dispatch', 'EXPERIENCE_RESULT': 'skipped',
+              'WINDOWS_RESULT': 'skipped', 'DOCS_ONLY': 'true'}, 0),
+            ({'WINDOWS_RESULT': 'skipped', 'DOCS_ONLY': 'true'}, 0),
+            ({'EVENT_NAME': 'push', 'EXPERIENCE_RESULT': 'success'}, 1),
+            ({'EXPERIENCE_RESULT': 'skipped'}, 1),
+            ({'EXPERIENCE_RESULT': 'failure'}, 1),
+            ({'WINDOWS_RESULT': 'skipped'}, 1),
+            ({'WINDOWS_RESULT': 'failure'}, 1),
+            ({'TESTS_RESULT': 'failure'}, 1),
+            ({'TESTS_RESULT': 'skipped'}, 1),
+            ({'PSTACK_RESULT': 'skipped'}, 1),
+            ({'POLICY_RESULT': 'failure'}, 1),
+        )
+        for overrides, expected in cases:
+            with self.subTest(**overrides):
+                env = {**os.environ, **results, **overrides}
+                outcome = subprocess.run(['bash', '-e', '-c', script], cwd=str(ROOT), env=env,
+                                         text=True, encoding='utf-8', capture_output=True)
+                self.assertEqual(expected, outcome.returncode, outcome.stdout + outcome.stderr)
 
     def test_release_collects_evidence_in_read_only_job(self):
         release = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
-        evidence = release.split('\n  evidence:', 1)[1].split('\n  draft:', 1)[0]
-        self.assertNotIn('contents: write', evidence)
+        evidence = job_block('release', 'evidence')
+        draft = job_block('release', 'draft')
         self.assertIn('check_experience_review.py release', evidence)
-        draft = release.split('\n  draft:', 1)[1]
+        self.assertEqual("github.ref == 'refs/heads/main'", job_if(evidence))
+        self.assertEqual({'GH_TOKEN': '${{ github.token }}',
+                          'EXPERIENCE_REVIEW_EVIDENCE': '${{ inputs.experience_review_evidence }}'},
+                         job_mapping(evidence, 'env'))
+        self.assertEqual({'notes': '${{ steps.collect.outputs.notes }}'}, job_mapping(evidence, 'outputs'))
         self.assertEqual(2, len(re.findall(r"(?m)^    if: github\.ref == 'refs/heads/main'$", release)))
-        self.assertNotIn('GH_TOKEN', draft.split('- name: Validate tag and create draft', 1)[0])
+        self.assertEqual("github.ref == 'refs/heads/main'", job_if(draft))
+        self.assertEqual({'RELEASE_TAG': '${{ inputs.tag }}',
+                          'EXPERIENCE_REVIEW_NOTES': '${{ needs.evidence.outputs.notes }}'},
+                         job_mapping(draft, 'env'))
+        self.assertEqual([('Validate tag and create draft', {'GH_TOKEN': '${{ github.token }}'})],
+                         [(name, env) for name, env in step_envs(draft) if env])
 
     def test_release_permissions_follow_the_actions_schema(self):
         workflow_scope, job_scopes, step_scopes = permission_scopes(
@@ -382,6 +555,19 @@ class ThreadAuditTest(unittest.TestCase):
             self.assertIn('https://example/thread', error.getvalue())
         with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO}), mock.patch.object(threads, 'recent_pulls', side_effect=RuntimeError('access denied')), mock.patch('sys.argv', ['audit']), redirect_stderr(io.StringIO()):
             self.assertEqual(1, threads.main())
+
+    def test_clean_audit_reports_the_default_fourteen_day_window(self):
+        captured = {}
+        def recent_pulls(repo, cutoff):
+            captured['cutoff'] = cutoff
+            return iter(())
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO}), \
+             mock.patch.object(threads, 'recent_pulls', recent_pulls), \
+             redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, threads.main())
+        window = datetime.now(timezone.utc) - captured['cutoff']
+        self.assertAlmostEqual(14 * 24 * 3600, window.total_seconds(), delta=3600)
+        self.assertIn('14 days', out.getvalue())
 
     def test_query_failure_keeps_detected_threads(self):
         with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO}), \

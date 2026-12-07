@@ -3,7 +3,6 @@ name: Post-merge review audit
 on:
   schedule:
     - cron: '17 2 * * *'
-  workflow_dispatch:
 
 permissions:
   contents: read

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import argparse
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -105,14 +104,12 @@ def unresolved(repo: str, number: int):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--days', type=int, default=14)
-    args = parser.parse_args()
+    days = 14
     repo = os.environ.get('GITHUB_REPOSITORY', '')
-    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or args.days < 1:
-        print('set GITHUB_REPOSITORY and a positive --days value', file=sys.stderr)
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
+        print('set GITHUB_REPOSITORY', file=sys.stderr)
         return 2
-    cutoff = datetime.now(timezone.utc) - timedelta(days=args.days)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     findings = []
     failure = None
     try:
@@ -128,7 +125,7 @@ def main() -> int:
         return 1
     if findings:
         return 1
-    print(f'no unresolved review threads on PRs merged in the last {args.days} days')
+    print(f'no unresolved review threads on PRs merged in the last {days} days')
     return 0
 
 

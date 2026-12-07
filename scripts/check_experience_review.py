@@ -83,12 +83,16 @@ def entry_text(fragment: str) -> str:
     match = FIELD.match(lines[0]) if lines else None
     if not match:
         raise EvidenceError('add an Experience review record under Evidence')
-    collected = [match.group(1).strip()] if match.group(1).strip() else []
+    value = match.group(1).strip()
+    collected = [value] if value else []
     for item in lines[1:]:
         if re.match(r'^(?:##|[-*]\s+[^\s])', item):
             break
-        if item.strip():
-            collected.append(item.strip())
+        if not item.strip():
+            continue
+        if not value and not item[0].isspace():
+            break
+        collected.append(item.strip())
     line = re.sub(r'\s+', ' ', ' '.join(collected)).strip()
     entries = [re.sub(r'^(?:[-*]\s*)+', '', entry) for entry in re.split(r'\s+[-*]\s+', line)]
     if len(line) < 12:
@@ -150,6 +154,17 @@ def validate_pr(body: str, paths: list[str]) -> str:
     return text
 
 
+def checkout_base(base: str) -> str:
+    rows = command('git', 'rev-list', '--parents', '-n', '1', 'HEAD').split()
+    if len(rows) >= 2 and SHA.fullmatch(rows[1]):
+        try:
+            command('git', 'merge-base', '--is-ancestor', base, rows[1])
+        except EvidenceError:
+            return base
+        return rows[1]
+    return base
+
+
 def public_reference(value: str, repo: str) -> str:
     if '\n' in value or '\r' in value:
         raise EvidenceError('provide one public PR reference or tracked repository path')
@@ -157,14 +172,12 @@ def public_reference(value: str, repo: str) -> str:
     if not value or len(value) > 240 or SECRET.search(value):
         raise EvidenceError('provide one public PR reference or tracked repository path')
     ref = PR_REF.fullmatch(value)
-    prefix = f'https://github.com/{repo}/pull/'
-    if value.startswith(prefix):
-        ref = PR_REF.fullmatch('#' + value[len(prefix):])
     if ref:
         number = ref.group(1)
         data = api(f'repos/{repo}/pulls/{number}')
         if len(data) != 1 or not isinstance(data[0], dict) or not data[0].get('merged_at'):
             raise EvidenceError(f'PR #{number} is not an accessible merged PR')
+        validate_pr(data[0].get('body') or '', ['README.md'])
         return f'https://github.com/{repo}/pull/{number}'
     path = PurePosixPath(value)
     if path.is_absolute() or any(part in {'', '.', '..'} for part in value.split('/')) or not re.fullmatch(r'[A-Za-z0-9_./-]+', value):
@@ -212,7 +225,8 @@ def release_references(repo: str) -> list[str]:
                 continue
             try:
                 validate_pr(detail.get('body') or '', paths)
-            except EvidenceError:
+            except EvidenceError as exc:
+                print(f'skipping PR #{number}: {exc}', file=sys.stderr)
                 continue
             refs.append(f'https://github.com/{repo}/pull/{number}')
     if not refs:
@@ -229,7 +243,7 @@ def main() -> int:
         if args.mode == 'pr':
             if not args.base or not SHA.fullmatch(args.base):
                 raise EvidenceError('a full PR base commit SHA is required')
-            paths = command('git', 'diff', '--name-only', '-z', '--no-renames', f'{args.base}...HEAD').split('\0')
+            paths = command('git', 'diff', '--name-only', '-z', '--no-renames', f'{checkout_base(args.base)}...HEAD').split('\0')
             validate_pr(os.environ.get('PR_BODY', ''), paths)
             print('experience-review record present')
         else:
