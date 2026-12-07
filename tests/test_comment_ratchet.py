@@ -64,8 +64,8 @@ class CommentRatchetTests(TestCase):
                 self.assertEqual(([], 0), check_comments.scan_source(path, '# fixture\n'))
 
 
-    def test_delete_comment_batch_preserves_ast_and_ratchets_exact_tokens(self):
-        path = "tests/delete_comment_fixture.py"
+    def test_comment_audit_batch_preserves_ast_and_ratchets_exact_tokens(self):
+        path = "tests/comment_audit_fixture.py"
         before = (
             "#!/usr/bin/env python3\n"
             "# Return the normalized status.\n"

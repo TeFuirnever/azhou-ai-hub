@@ -18,7 +18,7 @@ Use the [support matrix](support-matrix.md) for host-specific discovery, invocat
 | [Archify](../skills/super-archify/SKILL.md) | Upstream v3.3.0 sync (git tag + SHA-256; Apache-2.0 with retained MIT grants; proactive explainer default); SVG style validation and finalize/validate gates. |
 | [Lavish](../skills/super-lavish/SKILL.md) | Locked upstream release (SHA-256 + npm pins); integrity tests. |
 | [Imagegen](../skills/super-imagegen/SKILL.md) | Contract-only package; baseline hashes pinned; fails closed. |
-| [Super Delete Comment](../skills/super-delete-comment/SKILL.md) | [Bounded task contract](../benchmarks/super-delete-comment/README.md); ratchet unit checks; isolated Codex discovery; exploratory Kimi Code read-only audit and independent patch check. Model count and baseline wording remain unverified for use without the scanner. |
+| [Super Comment Audit](../skills/super-comment-audit/SKILL.md) | [Bounded task contract](../benchmarks/super-comment-audit/README.md); ratchet unit checks; isolated Codex discovery; exploratory Kimi Code read-only audit and independent patch check. Model count and baseline wording remain unverified for use without the scanner. |
 | [Rederive](../skills/super-rederive/SKILL.md) | Pinned upstream (SHA-256); exploratory observation only. |
 | [i-have-adhd](../skills/super-i-have-adhd/SKILL.md) | Frozen upstream (SHA-256); verbatim body; integrity tests. |
 | [Gh Axi](../skills/super-gh-axi/SKILL.md) | Locked upstream release (SHA-256 + npm pins); integrity tests. |

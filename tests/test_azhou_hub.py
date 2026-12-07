@@ -203,7 +203,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 "super-ask-azhou",
                 *AZHOU_SKILL_NAMES,
                 "super-brainstorming",
-                "super-delete-comment",
+                "super-comment-audit",
                 "super-diagram-design",
                 "super-eli5",
                 "super-excalidraw-diagram",

@@ -73,7 +73,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Archify](skills/super-archify/SKILL.md) | 把系统、方案或代码库变成可交互的 HTML 架构图。 |
 | [Lavish](skills/super-lavish/SKILL.md) | 把 Agent 的输出做成可审阅的 HTML，再把批注发回 Agent。 |
 | [Imagegen](skills/super-imagegen/SKILL.md) | 用本机已安装的私有 azhou-imagegen 技能生成无参考图的普通图片并交付不含提示词和本机路径的导出副本，或执行已准备好的候选请求。 |
-| [Super Delete Comment](skills/super-delete-comment/SKILL.md) | 清理代码注释，把重要决策移入 ADR，并用 ratchet 守住减量成果。 |
+| [Super Comment Audit](skills/super-comment-audit/SKILL.md) | 审计代码注释，把重要决策写入 ADR，并用 ratchet 防止注释债反弹。 |
 | [Rederive](skills/super-rederive/SKILL.md) | 通过重新推导设计，理解一个代码库。 |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | 把下一步放在最前面，每次给 ADHD 读者一小组行动。 |
 | [Gh Axi](skills/super-gh-axi/SKILL.md) | 通过面向 Agent 的 CLI 操作 GitHub。 |
