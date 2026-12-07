@@ -34,6 +34,7 @@ SKILL_DIRS = (
     ROOT / "skills" / "super-asd-ste100",
     ROOT / "skills" / "super-rederive",
     ROOT / "skills" / "super-comment-audit",
+    ROOT / "skills" / "super-prompt-depth",
     ROOT / "skills" / "super-diagram-design",
     ROOT / "skills" / "super-frontend-design",
     ROOT / "skills" / "super-brainstorming",

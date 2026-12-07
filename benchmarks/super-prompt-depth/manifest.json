@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "skill": "super-prompt-depth",
+  "category": "doc-contract",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "contract_wiring",
+    "case_wiring"
+  ]
+}

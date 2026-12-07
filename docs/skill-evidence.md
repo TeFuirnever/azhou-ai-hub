@@ -19,6 +19,7 @@ Use the [support matrix](support-matrix.md) for host-specific discovery, invocat
 | [Lavish](../skills/super-lavish/SKILL.md) | Locked upstream release (SHA-256 + npm pins); integrity tests. |
 | [Imagegen](../skills/super-imagegen/SKILL.md) | Contract-only package; baseline hashes pinned; fails closed. |
 | [Super Comment Audit](../skills/super-comment-audit/SKILL.md) | [Bounded task contract](../benchmarks/super-comment-audit/README.md); ratchet unit checks; isolated Codex discovery; exploratory Kimi Code read-only audit and independent patch check. Model count and baseline wording remain unverified for use without the scanner. |
+| [Super Prompt Depth](../skills/super-prompt-depth/SKILL.md) | [Bounded task contract](../benchmarks/super-prompt-depth/README.md); deterministic wiring only. No host or paired behavior claim. |
 | [Rederive](../skills/super-rederive/SKILL.md) | Pinned upstream (SHA-256); exploratory observation only. |
 | [i-have-adhd](../skills/super-i-have-adhd/SKILL.md) | Frozen upstream (SHA-256); verbatim body; integrity tests. |
 | [Gh Axi](../skills/super-gh-axi/SKILL.md) | Locked upstream release (SHA-256 + npm pins); integrity tests. |

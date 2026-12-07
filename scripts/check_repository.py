@@ -92,6 +92,7 @@ INSTALLABLE_SKILL_PATHS = {
     "skills/super-i-have-adhd/SKILL.md",
     "skills/super-imagegen/SKILL.md",
     "skills/super-lavish/SKILL.md",
+    "skills/super-prompt-depth/SKILL.md",
     "skills/super-repo-pedant/SKILL.md",
     "skills/super-rederive/SKILL.md",
     "skills/super-session-insights/SKILL.md",
@@ -565,6 +566,12 @@ SKILL_BRAND_CONTRACTS = {
         "motto": "删除噪音，保留决策。",
         "startup": "🦊 阿舟 · Super Comment Audit 启动（mode=<audit|apply>, scope=<repo-or-path>）",
         "brand_path": "skills/super-comment-audit/references/brand-layer.md",
+    },
+    "skills/super-prompt-depth/SKILL.md": {
+        "display_name": "Super Prompt Depth",
+        "motto": "做深一件事，不做大一圈。",
+        "startup": "🦊 阿舟 · Super Prompt Depth 启动（mode=<rewrite>, scope=<task>）",
+        "brand_path": "skills/super-prompt-depth/references/brand-layer.md",
     },
     "skills/super-rederive/SKILL.md": {
         "display_name": "Rederive",
@@ -1243,7 +1250,7 @@ SETUP_VERIFY_PATTERN = re.compile(
     r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
 )
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
-INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-comment-audit", "super-frontend-design", "super-grill-me", "super-i-have-adhd"})
+INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-comment-audit", "super-frontend-design", "super-grill-me", "super-i-have-adhd", "super-prompt-depth"})
 EXTERNAL_SETUP_PACKAGES = frozenset({
     "super-arch-doc", "super-archify", "super-azhou-doctor", "super-azhou-info",
     "super-azhou-setup", "super-azhou-verify", "super-brainstorming", "super-diagram-design",

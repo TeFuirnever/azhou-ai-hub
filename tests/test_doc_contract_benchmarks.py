@@ -1,4 +1,4 @@
-"""Tests for the three doc-contract skill benchmark wiring suites."""
+"""Tests for the doc-contract skill benchmark wiring suites."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ SKILLS = (
     "super-frontend-design",
     "super-grill-me",
     "super-comment-audit",
+    "super-prompt-depth",
 )
 
 
