@@ -1,6 +1,7 @@
 """Failure controls for canonical package inputs, snapshots, and receipts."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from package_fixture import configure_package, package_root
 from scripts import integration_common as common
@@ -159,6 +161,16 @@ class IntegrationSourceTest(unittest.TestCase):
         path.write_text(json.dumps(value), encoding="utf-8")
         with self.assertRaisesRegex(common.IntegrationError, "integrity mismatch"):
             common.read_receipt(path)
+
+    @unittest.skipUnless(common.azhou_runtime_state.DIR_FD_SUPPORTED, "private directory publication needs directory descriptors")
+    def test_private_directory_publication_failure_is_reported_without_a_traceback(self):
+        with mock.patch.object(
+            common.azhou_runtime_state, "_publish_exclusive_rename",
+            side_effect=OSError(errno.EIO, "injected publication failure"),
+        ):
+            with self.assertRaisesRegex(common.IntegrationError, "cannot secure private directory.*injected publication failure"):
+                self.snapshot()
+        self.assertEqual([], list(self.workspace.iterdir()))
 
 
 if __name__ == "__main__":
