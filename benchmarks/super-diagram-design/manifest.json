@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "skill": "super-diagram-design",
+  "category": "scripted-core",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "self_check_wiring",
+    "verify_geometry_wiring",
+    "mermaid_extract_wiring",
+    "export_svg_wiring"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "skill": "super-asd-ste100",
+  "category": "scripted-core",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "ste_lint_selftest",
+    "ste_lint_wiring"
+  ]
+}

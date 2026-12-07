@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "skill": "super-rederive",
+  "category": "scripted-core",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "structure_analysis_wiring",
+    "runtime_state_parity",
+    "history_reference_script"
+  ]
+}

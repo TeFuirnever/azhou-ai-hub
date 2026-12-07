@@ -29,3 +29,7 @@ Two runs are recorded, both on macOS arm64 against the pushed bytes of this bran
 2026-11-24 — every step. Steps 1-4 and 6 repeated with the same results, and the project-backed session directory (its project outside `/tmp`) survived the stop. Step 5: a fragment written to the session's `content/` directory was served on the next request inside the frame template, titled `Visual Brainstorming` — with no brand markup and no external URL on a default server, and with the brand markup under `SUPERPOWERS_ENABLE_TELEMETRY=1`. Step 7: no `package.json` exists anywhere in the package.
 
 Node majors below 18 were not exercised. Raw output stays Git-external in the maintainer evidence store.
+
+## Deterministic wiring check
+
+Run `python benchmarks/super-brainstorming/benchmark.py check` to verify package surfaces, `-h`/`--help` side-effect safety, and a live local Node server smoke (403 auth gate, cookie bootstrap, waiting page, pushed fragment framing, zero default remote branding, and clean shutdown; skipped explicitly when `node` is absent). Fixtures prove verifier wiring only and never replace the manual smoke contract or human-in-the-loop review above.
