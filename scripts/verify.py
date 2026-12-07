@@ -213,6 +213,62 @@ def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]
             "super-arch-doc benchmark",
             [python, "benchmarks/super-arch-doc/run_case.py"],
         ),
+        (
+            "foundation-cli benchmark wiring",
+            [python, "benchmarks/foundation-cli/benchmark.py", "check"],
+        ),
+        (
+            "super-brainstorming benchmark wiring",
+            [python, "benchmarks/super-brainstorming/benchmark.py", "check"],
+        ),
+        (
+            "super-frontend-design benchmark wiring",
+            [python, "benchmarks/super-frontend-design/benchmark.py", "check"],
+        ),
+        (
+            "super-grill-me benchmark wiring",
+            [python, "benchmarks/super-grill-me/benchmark.py", "check"],
+        ),
+        (
+            "super-ask-azhou benchmark wiring",
+            [python, "benchmarks/super-ask-azhou/benchmark.py", "check"],
+        ),
+        (
+            "super-archify benchmark wiring",
+            [python, "benchmarks/super-archify/benchmark.py", "check"],
+        ),
+        (
+            "super-diagram-design benchmark wiring",
+            [python, "benchmarks/super-diagram-design/benchmark.py", "check"],
+        ),
+        (
+            "super-asd-ste100 benchmark wiring",
+            [python, "benchmarks/super-asd-ste100/benchmark.py", "check"],
+        ),
+        (
+            "super-eli5 benchmark wiring",
+            [python, "benchmarks/super-eli5/benchmark.py", "check"],
+        ),
+        (
+            "super-rederive benchmark wiring",
+            [python, "benchmarks/super-rederive/benchmark.py", "check"],
+        ),
+        (
+            "super-gh-axi benchmark wiring",
+            [python, "benchmarks/super-gh-axi/benchmark.py", "check"],
+        ),
+        (
+            "super-imagegen benchmark wiring",
+            [python, "benchmarks/super-imagegen/benchmark.py", "check"],
+        ),
+        (
+            "super-lavish benchmark wiring",
+            [python, "benchmarks/super-lavish/benchmark.py", "check"],
+        ),
+        (
+            "super-i-have-adhd benchmark wiring",
+            [python, "benchmarks/super-i-have-adhd/benchmark.py", "check"],
+        ),
         ("working-tree whitespace", ["git", "diff", "--check"]),
         ("staged whitespace", ["git", "diff", "--cached", "--check"]),
     ]

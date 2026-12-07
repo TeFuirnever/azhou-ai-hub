@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "skill": "super-gh-axi",
+  "category": "advisory-wrapper",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "locked_baseline_and_boundaries",
+    "receipt_status_vocabulary"
+  ]
+}

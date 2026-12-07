@@ -126,6 +126,11 @@ FOUNDATION_SKILL_NAMES = frozenset({
     "super-azhou-verify",
 })
 FOUNDATION_SHARED_EFFECT_ARTWORK = "assets/github/foundation-cli-effect.png"
+FOUNDATION_SHARED_BENCHMARK = "benchmarks/foundation-cli"
+SPECIAL_BENCHMARK_ENTRYPOINTS = {
+    "super-excalidraw-diagram": "benchmarks/super-excalidraw-diagram/ordinary-model-floor/benchmark.py",
+    "super-arch-doc": "benchmarks/super-arch-doc/run_case.py",
+}
 DEFERRED_EFFECT_ARTWORK_SKILLS = frozenset({
     "super-diagram-design",
 })
@@ -2350,6 +2355,78 @@ def check_skill_effect_artwork(root: Path) -> list[str]:
     return errors
 
 
+def check_skill_benchmark_coverage(root: Path) -> list[str]:
+    """Require an executable wiring benchmark suite and CI/verify registration for every canonical skill."""
+    errors: list[str] = []
+    canonical_names = {
+        PurePosixPath(rel).parent.name
+        for rel in INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS
+    }
+    entrypoints: set[str] = set()
+
+    shared_dir = root / FOUNDATION_SHARED_BENCHMARK
+    shared_entry = f"{FOUNDATION_SHARED_BENCHMARK}/benchmark.py"
+    entrypoints.add(shared_entry)
+    for rel in (
+        f"{FOUNDATION_SHARED_BENCHMARK}/benchmark.py",
+        f"{FOUNDATION_SHARED_BENCHMARK}/manifest.json",
+        f"{FOUNDATION_SHARED_BENCHMARK}/README.md",
+    ):
+        if not (root / rel).is_file():
+            errors.append(f"foundation shared benchmark file missing: {rel}")
+    manifest_path = shared_dir / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"unreadable foundation shared benchmark manifest: {exc}")
+        else:
+            declared = set(manifest.get("skills", []))
+            missing_foundation = sorted(FOUNDATION_SKILL_NAMES - declared)
+            if missing_foundation:
+                errors.append(
+                    "foundation shared benchmark manifest omits Foundation skills: "
+                    + ", ".join(missing_foundation)
+                )
+
+    for name in sorted(canonical_names):
+        if name in FOUNDATION_SKILL_NAMES:
+            continue
+        entry = SPECIAL_BENCHMARK_ENTRYPOINTS.get(name, f"benchmarks/{name}/benchmark.py")
+        entrypoints.add(entry)
+        if not (root / entry).is_file():
+            errors.append(f"skill benchmark entrypoint missing: {entry}")
+        if entry == f"benchmarks/{name}/benchmark.py":
+            for companion in (f"benchmarks/{name}/manifest.json", f"benchmarks/{name}/README.md"):
+                if not (root / companion).is_file():
+                    errors.append(f"skill benchmark metadata missing: {companion}")
+
+    verify_path = root / "scripts" / "verify.py"
+    if not verify_path.is_file():
+        errors.append("scripts/verify.py missing for benchmark registration check")
+    else:
+        verify_text = verify_path.read_text(encoding="utf-8")
+        for entry in sorted(entrypoints):
+            if entry not in verify_text:
+                errors.append(f"benchmark entrypoint not registered in scripts/verify.py: {entry}")
+
+    ci_path = root / ".github" / "workflows" / "ci.yml"
+    if not ci_path.is_file():
+        errors.append(".github/workflows/ci.yml missing for benchmark registration check")
+    else:
+        ci_text = ci_path.read_text(encoding="utf-8")
+        if "  benchmarks:\n" not in ci_text or "\n  policy:\n" not in ci_text:
+            errors.append(".github/workflows/ci.yml missing benchmarks job block")
+        else:
+            _, tail = ci_text.split("  benchmarks:\n", 1)
+            benchmark_job, _ = tail.split("\n  policy:\n", 1)
+            for entry in sorted(entrypoints):
+                if entry not in benchmark_job:
+                    errors.append(f"benchmark entrypoint not registered in ci.yml benchmarks job: {entry}")
+
+    return errors
+
+
 def check_runtime_state_contract(files: list[Path], root: Path) -> list[str]:
     errors: list[str] = []
     ignore = root / ".gitignore"
@@ -2449,6 +2526,7 @@ def run_checks(root: Path = ROOT) -> list[str]:
     errors.extend(check_public_boundaries(files, root))
     errors.extend(check_private_startup_artwork(root))
     errors.extend(check_skill_effect_artwork(root))
+    errors.extend(check_skill_benchmark_coverage(root))
     errors.extend(check_runtime_state_contract(files, root))
     errors.extend(check_secret_patterns(files, root))
     errors.extend(check_provenance(root))
