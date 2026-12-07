@@ -30,11 +30,7 @@ if [ ! -d "$RUN_DIR" ] || [ ! -w "$RUN_DIR" ]; then
     echo "[start-macos] 错误:当前用户的悬浮窗协调目录不可用" >&2
     exit 1
 fi
-if [ -n "${AZHOU_OVERLAY_RUN_DIR:-}" ]; then
-    RUN_DIR="$AZHOU_OVERLAY_RUN_DIR"
-else
-    RUN_DIR="${RUN_DIR%/}/zcode-tps-overlay-${PORT}-$(id -u)"
-fi
+RUN_DIR="${RUN_DIR%/}/zcode-tps-overlay-${PORT}-$(id -u)"
 OWNER_FILE="${RUN_DIR}/server.pid"
 USERS_DIR="${RUN_DIR}/launchers"
 LIFECYCLE_LOCK="${RUN_DIR}/lifecycle.lock"
