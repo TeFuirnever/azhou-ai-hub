@@ -3286,7 +3286,7 @@ class AzhouHubCliTest(unittest.TestCase):
                         self.assertIn("source digest or path no longer matches receipt", output)
                         self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", output)
                         self.assertIn("Nothing on disk was changed", output)
-                        plain = output.replace("'", "")
+                        plain = output.replace("'", "").replace("\\\\", "\\")
                         self.assertIn(f"check out {installed_from}, run ", plain)
                         self.assertIn(
                             f"uninstall --receipt {receipt} --target {target} to review the removal and repeat it with "
@@ -4637,9 +4637,9 @@ class AzhouHubCliTest(unittest.TestCase):
 
                         self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
                         output = stdout.getvalue() + stderr.getvalue()
-                        self.assertIn(f"{receipt} records a completed uninstall of this skill", output.replace("'", ""))
+                        self.assertIn(f"{receipt} records a completed uninstall of this skill", output.replace("'", "").replace("\\\\", "\\"))
                         self.assertIn("Nothing on disk was changed", output)
-                        self.assertIn(f"Move {receipt} out of {receipt.parent}", output.replace("'", ""))
+                        self.assertIn(f"Move {receipt} out of {receipt.parent}", output.replace("'", "").replace("\\\\", "\\"))
                         self.assertIn("then run this command again", output)
                         self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
                         self.assertEqual(receipt_bytes, receipt.read_bytes())
@@ -4801,7 +4801,7 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertNotIn("to review the repair", output)
                     self.assertIn("source digest or path no longer matches receipt", output)
                     self.assertIn(f"written at commit {installed_from} and this checkout is at {current}", output)
-                    self.assertIn(f"check out {installed_from}, run ", output.replace("'", ""))
+                    self.assertIn(f"check out {installed_from}, run ", output.replace("'", "").replace("\\\\", "\\"))
                     self.assertIn(f"To install again, check out {current} again and run this command again", output)
                     self.assertIn("Nothing on disk was changed", output)
                     self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
