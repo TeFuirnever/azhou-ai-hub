@@ -75,6 +75,16 @@ The Hub checkout carries no project-level Skills. Agent Rules Books ship separat
 - Commit only synthetic/redacted fixtures, aggregate receipts and mechanism-level conclusions.
 - Keep raw conversations, private paths, identities, tokens and unpublished assets outside Git.
 
+### Add host discovery and invocation receipts
+
+Use `scripts/host_receipt.py` on a clean commit exported via `git archive` outside the repository working tree:
+
+1. **Install**: Run dry-run and `--apply` setup (`--mode link`, `.agents/skills` for Codex and ZCode or `.claude/skills` for Claude Code), recording the `planId`, package `SKILL.md` SHA-256, and installer `source_digest`.
+2. **Discovery**: Record host-native skill discovery separately from any user-scope duplicate copies under the operator's personal skill roots; report `names_only` when a host does not expose resolved paths.
+3. **Explicit invocation**: Run one bounded headless call per case (`--ephemeral` for Codex, `--no-session-persistence` for Claude Code, explicit `--mode` instead of implicit `yolo` for ZCode), counting attempts from `1` and keeping raw transcripts/summaries out of Git under `--evidence-root`.
+4. **Boundary and independent verification**: Exercise hold or fail-closed boundaries and re-run package validators (for `super-eli5` v2, independently run `check_audience.py` in addition to inspecting the model receipt). Record `skipped`, timeouts, or failed assertions honestly as hold/not-replayed rather than passing.
+5. **Redaction and invariance**: Confirm before-and-after SHA-256 parity of host global config files, clean git status invariance, and zero leaked home paths, temp paths, tokens, or raw conversations via `python scripts/host_receipt.py check-redaction`.
+
 ### Change the project standard
 
 - Explain the cross-skill failure the rule prevents.
