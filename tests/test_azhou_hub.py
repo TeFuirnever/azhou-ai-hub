@@ -5634,7 +5634,7 @@ class AzhouHubCliTest(unittest.TestCase):
                     ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
                 )
                 self.assertEqual(0, result, removed)
-                before = sorted((path.name, path.read_bytes()) for path in receipt.parent.iterdir())
+                before = sorted((entry.name, (receipt.parent / entry.name).read_bytes()) for entry in os.scandir(receipt.parent))
 
                 with break_state(receipt):
                     for argv in (
@@ -5663,7 +5663,7 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertEqual(1, result, stdout.getvalue() + stderr.getvalue())
                     self.assertIn("cannot be determined", stdout.getvalue() + stderr.getvalue())
                     self.assertFalse((target / "sample").exists() or (target / "sample").is_symlink())
-                    self.assertEqual(before, sorted((path.name, path.read_bytes()) for path in receipt.parent.iterdir()))
+                    self.assertEqual(before, sorted((entry.name, (receipt.parent / entry.name).read_bytes()) for entry in os.scandir(receipt.parent)))
 
     def test_doctor_and_setup_treat_publisher_leftovers_as_residue_not_receipts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

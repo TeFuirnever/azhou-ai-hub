@@ -51,6 +51,7 @@ IGNORED_PACKAGE_PARTS = {".git", ".omc", ".omx", ".venv", "__pycache__", "node_m
 HOST_CONFIG_SUFFIXES = {".json", ".toml"}
 HOST_SKILL_PATH_PATTERN = re.compile(r"skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/")
 RESIDUE_NAME = re.compile(r"^\.(.+)\.(?:stage-[0-9a-f]{32}|previous-[0-9a-f]{32}|[a-z0-9_]{8})$")
+CHECKOUT_RECEIPT_NAME = re.compile(r"[^.].*\.json\Z")
 KNOWN_RENAMES = {
     "ci-test-reliability": "super-ci-test-reliability",
     "prose-standard": "super-prose-standard",
@@ -822,10 +823,8 @@ def _receipt_may_remain(recovery: dict[str, Any] | None) -> bool:
 def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     try:
         payload = json.loads(path.expanduser().read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         return None, f"cannot read receipt: {exc}"
-    except ValueError as exc:
-        return None, f"receipt_invalid: not a receipt: {exc}"
     if not isinstance(payload, dict) or payload.get("schema") not in (LEGACY_RECEIPT_SCHEMA, RECEIPT_SCHEMA):
         return None, "receipt_invalid: unsupported receipt schema"
     if payload.get("integrity_digest") != _receipt_digest(payload):
@@ -1207,6 +1206,14 @@ def _interrupted_receipt_details(receipts: Path, name: str, private: list[Path])
     )
 
 
+def _unreadable_receipts_details(shown: str, exc: OSError) -> str:
+    return (
+        f"the receipts below {shown} cannot be read ({exc}), so whether one of them records an uninstall cannot be "
+        "determined. Nothing on disk was changed. Stop concurrent changes and restore read and search access to "
+        f"{shown} and every directory above it up to the target, then run this command again"
+    )
+
+
 def _receipt_entries(target: Path) -> tuple[list[tuple[Path, str | None]], list[Path], str | None, bool]:
     """List the receipt files below target/.azhou/hub/receipts.
 
@@ -1221,6 +1228,8 @@ def _receipt_entries(target: Path) -> tuple[list[tuple[Path, str | None]], list[
             f"whether a receipt below {shown} records an uninstall cannot be determined: {exc}. Nothing on disk was changed. "
             f"{_receipt_chain_step(target.expanduser().resolve() / '.azhou' / 'hub' / 'receipts')}"
         ), False
+    except OSError as exc:
+        return [], [], _unreadable_receipts_details(shown, exc), False
     try:
         names = sorted(os.listdir(receipts))
     except FileNotFoundError:
@@ -1233,11 +1242,7 @@ def _receipt_entries(target: Path) -> tuple[list[tuple[Path, str | None]], list[
             f"was changed. {_clear_entry_step(receipts, symlink=False)}"
         ), False
     except OSError as exc:
-        return [], [], (
-            f"the receipts below {shown} cannot be read ({exc}), so whether one of them records an uninstall cannot be "
-            "determined. Nothing on disk was changed. Stop concurrent changes and restore read and search access to "
-            f"{shown} and every directory above it up to the target, then run this command again"
-        ), False
+        return [], [], _unreadable_receipts_details(shown, exc), False
     readable: list[tuple[Path, str | None]] = []
     unsupported: list[Path] = []
     residue: list[Path] = []
@@ -1291,7 +1296,7 @@ def _inspect_hub_receipts(root: Path, target: Path) -> tuple[str, str, dict[str,
         receipt, error = _load_receipt(path)
         if path.name == azhou_runtime_state.MIGRATION_RECEIPT and (error or "").startswith("receipt_invalid"):
             continue
-        if (error or "").startswith("receipt_invalid: not a receipt"):
+        if error and not error.startswith("receipt_invalid") and not CHECKOUT_RECEIPT_NAME.fullmatch(path.name):
             ignored.append(path)
             continue
         scanned += 1
@@ -2384,10 +2389,12 @@ def _receipts_describing(target: Path, root: Path, name: str) -> list[tuple[Path
     found: list[tuple[Path, dict[str, Any] | None, str | None]] = []
     for path, unreadable in entries:
         receipt, error = (None, unreadable) if unreadable else _load_receipt(path)
+        unconfirmed = _unconfirmed_uninstall_details(path, receipt, error)
+        if unconfirmed is not None and not CHECKOUT_RECEIPT_NAME.fullmatch(path.name):
+            continue
         for_target = bool(
             receipt is not None and Path(receipt["target"]).resolve() == target and receipt["skills"][0]["name"] == name
         )
-        unconfirmed = _unconfirmed_uninstall_details(path, receipt, error)
         if (unconfirmed is not None and (receipt is None or for_target)) or (
             for_target and receipt.get("lifecycle_state") == "uninstalled" and (not error or receipt.get("_uninstall_record_ambiguous"))
         ) or _receipt_describes(error, receipt, target, root, None, name):
