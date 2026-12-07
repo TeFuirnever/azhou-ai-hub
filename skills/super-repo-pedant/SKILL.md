@@ -26,13 +26,22 @@ invocation: both
 
 ## 品牌层与过程播报
 
-交互式运行先读 [brand-layer.md](references/brand-layer.md) 和 [execution-protocol.md](references/execution-protocol.md)，再输出一条启动锚点：
+交互式运行在任何工具调用之前先输出启动锚点；尚未确定仓库时填 `scope=unresolved`，随后读取 [brand-layer.md](references/brand-layer.md) 和 [execution-protocol.md](references/execution-protocol.md)：
 
 ```text
 🦊 阿舟 · Super Repo Pedant 启动（mode=<mode>, scope=<repo>）
 ```
 
 In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<protocol-tail>` (S1 chat presentation). Peeling the leading `>` and paired `**` must restore the protocol line. Emit the startup broadcast **before any tool call**. Headless, CI logs, receipts, and machine fields stay protocol-only.
+阶段完成后按以下模板播报：
+
+```text
+🧭 范围锁定（authority=<source>, projects=<n>）
+🗂️ 清单完成（files=<n>, holds=<n>, out_of_scope=<n>）
+🕸️ 影响确认（surfaces=<n>, consumers=<n>）
+🧹 同步完成（changed=<n|none>）
+```
+
 五个基础阶段严格按 `start -> scope -> inventory -> impact -> sync` 各播报一次；验证失败可按失败尝试记录，成功最多一次且必须是最后事件。固定前缀、字段名和 `（k=v, k=v）` 字段结构不能改写，也不能插入“阶段”“核心”等词。checkpoint 使用 `🔒 阿舟暂停这一项`，但继续其他独立工作。
 
 品牌层不能进入 schema key、状态 enum、digest、命令、路径或原始证据。host 不支持 Unicode 时可去掉 emoji，但稳定字段和值不变。
@@ -73,6 +82,9 @@ python -B <skill-dir>/scripts/inventory_knowledge.py snapshot \
   --global-instruction /absolute/global-instructions.md \
   --output /absolute/affected-project/.azhou/super-repo-pedant/inventory.json
 ```
+
+一次性快照可用 `--ephemeral` 把清单写入项目外的系统临时目录，不在目标仓库创建状态目录；正式只读 `audit` 仍按上文使用 `--audit-parent` 的私有证据目录。
+需要增量刷新时，使用 `snapshot --project /absolute/affected-project --merge-existing /absolute/prior-inventory.json --output /absolute/new-inventory.json`；原文件分类、检查项和编辑前行数保留，新发现文件以 `pre_lines=0` 加入并重新分类。
 
 每个项目必须留下 memory inventory 证明：发现候选时用 `--memory`；确认没有项目 memory 时用 `--memory-decision 'none_discovered::<查过的具体 surface>'`；无法确认时用 `hold`。多项目运行使用 `PROJECT_ROOT::PATH` 和 `PROJECT_ROOT::STATUS::EVIDENCE`。`unresolved` 会阻止 closeout，不能手工把 `semantic_memory_links` 设真绕过。
 

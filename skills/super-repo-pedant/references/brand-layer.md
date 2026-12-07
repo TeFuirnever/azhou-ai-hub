@@ -88,7 +88,7 @@ Emoji 是显示映射；右侧英文值才是稳定机器状态。
 - `complete_with_holds`：`Holds` 必须列出真实挂起项；
 - `audit_only`：`Mode` 必须为 `audit`，`Changed` 必须为 `none`；
 - `failed`：`Next action` 必须给出一个可执行动作。
-- `complete` 要求 scope 已解析：启动行与收据 `Scope` 携带具体值，`unresolved` 只允许出现在 `🧭 范围锁定` 之前的阶段事件里。
+- `complete` 要求 scope 已解析：收据 `Scope` 携带具体值；启动行在范围锁定前可以使用 `unresolved`。
 
 ## 记忆署名
 

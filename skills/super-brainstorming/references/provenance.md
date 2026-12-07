@@ -43,6 +43,7 @@ The upstream instruction body is retained verbatim except for the recorded delta
 | D6 | Builder-check provenance note | the subagent fallback sentence ("Without a subagent tool, read the document as that builder yourself.") | one appended clause requiring the mechanism that performed the check to be named |
 
 | D7 | Companion choice feedback | Choice styles and frame body in `scripts/frame-template.html` | Add a mobile viewport, keep selected cards the same size, follow reduced motion, and expose choices to keyboard and assistive technology. Hover and press use the Hub feedback curve. Selection calls the original helper. |
+| D8 | Safe server help | `scripts/server.cjs` | `-h` and `--help` print usage and exit before the server initializes session state |
 
 ### Accepted upstream-behavior notes
 

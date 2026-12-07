@@ -54,6 +54,7 @@ INSTRUCTION_NAMES = {
     "AGENTS.md",
     "AGENTS.override.md",
     "CLAUDE.md",
+    "CLAUDE.local.md",
     "TEAM_GUIDE.md",
     ".agents.md",
 }
@@ -152,7 +153,7 @@ def line_count(path: Path) -> int:
 def surface_for(path: Path, explicit_surface: str | None = None) -> str:
     if explicit_surface:
         return explicit_surface
-    if path.name in INSTRUCTION_NAMES:
+    if path.name in INSTRUCTION_NAMES or (path.name == "copilot-instructions.md" and path.parent.name == ".github"):
         return "agent_rule"
     if path.name == "README.md":
         return "readme"
@@ -463,6 +464,32 @@ def validate_inventory(data: Any) -> list[str]:
     return errors
 
 
+def merge_existing_inventory(previous: Any, current: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(previous, dict) or previous.get("schema_version") != SCHEMA_VERSION:
+        raise InventoryError("existing inventory must use the current schema")
+    old_projects = previous.get("projects")
+    old_files = previous.get("files")
+    if not isinstance(old_projects, list) or not isinstance(old_files, list):
+        raise InventoryError("existing inventory must contain project and file arrays")
+    try:
+        old_rows = {row["root"]: row for row in old_projects}
+        records = {record["path"]: record for record in old_files}
+        new_roots = {row["root"] for row in current["projects"]}
+    except (KeyError, TypeError) as exc:
+        raise InventoryError("existing inventory has invalid project or file records") from exc
+    if len(old_rows) != len(old_projects) or len(records) != len(old_files):
+        raise InventoryError("existing inventory contains duplicate projects or files")
+    if set(old_rows) != new_roots:
+        raise InventoryError("existing inventory project roots differ from this snapshot")
+    for row in current["projects"]:
+        old_rows[row["root"]] = {**old_rows[row["root"]], "root_entries": row["root_entries"]}
+    for record in current["files"]:
+        if record["path"] not in records:
+            records[record["path"]] = {**record, "pre_lines": 0, "pre_bytes": 0}
+    return {**previous, "generated_at": current["generated_at"],
+            "projects": [old_rows[row["root"]] for row in current["projects"]],
+            "files": [records[key] for key in sorted(records)]}
+
 def write_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -535,8 +562,21 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
             [Path(value) for value in args.global_instruction],
             memory_decisions,
         )
+        if args.merge_existing:
+            if args.memory or args.memory_decision or args.global_instruction:
+                raise InventoryError("refresh retains existing memory and global bindings; do not pass new bindings")
+            if args.output is None and not args.ephemeral and args.audit_parent is None:
+                raise InventoryError("refresh requires --output, --audit-parent, or --ephemeral")
+            data = merge_existing_inventory(read_json(args.merge_existing), data)
+        if args.ephemeral and (args.output is not None or args.audit_parent is not None):
+            raise InventoryError("--ephemeral cannot be combined with --output or --audit-parent")
         if args.audit_parent is not None:
             output = audit_output(args.audit_parent, projects)
+        elif args.ephemeral:
+            temporary_root = Path(tempfile.gettempdir()).resolve()
+            if any(temporary_root.is_relative_to(path) for project in projects for path in audit_repository_paths(project)):
+                raise InventoryError("temporary directory must be outside affected projects")
+            output = Path(tempfile.mkdtemp(prefix="repo-pedant-inventory-", dir=temporary_root)) / "inventory.json"
         elif args.output is None:
             if len(projects) != 1:
                 raise InventoryError("multi-project snapshots require an explicit --output")
@@ -578,6 +618,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     destination = snapshot.add_mutually_exclusive_group()
     destination.add_argument("--output", type=Path)
     destination.add_argument("--audit-parent", type=Path, help="create a private per-audit evidence directory under this existing external directory")
+    snapshot.add_argument("--merge-existing", type=Path, help="append newly discovered files while preserving the original baseline")
+    snapshot.add_argument("--ephemeral", action="store_true", help="write inventory to a temporary directory outside affected projects")
     snapshot.set_defaults(func=cmd_snapshot)
     validate = subparsers.add_parser("validate", help="validate classifications, bloat gates, and semantic closeout checks")
     validate.add_argument("inventory", type=Path)

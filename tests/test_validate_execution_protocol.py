@@ -51,6 +51,20 @@ class ValidateExecutionProtocolTest(unittest.TestCase):
         result = self.run_validator(self.write_variant(protocol))
         self.assertEqual(0, result.returncode, result.stdout)
 
+    def test_start_can_precede_scope_resolution(self) -> None:
+        value = self.valid_fixture()
+        value["events"][0]["message"] = f"🦊 阿舟 · Super Repo Pedant 启动（mode={value['mode']}, scope=unresolved）"
+        result = self.run_validator(self.write_variant(value))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_passed_result_requires_resolved_scope(self) -> None:
+        value = self.valid_fixture()
+        value["scope"] = "unresolved"
+        value["events"][0]["message"] = f"🦊 阿舟 · Super Repo Pedant 启动（mode={value['mode']}, scope=unresolved）"
+        result = self.run_validator(self.write_variant(value))
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertTrue(any("scope" in error for error in json.loads(result.stdout)["errors"]))
+
     def test_default_protocol_uses_super_repo_pedant_namespace(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
