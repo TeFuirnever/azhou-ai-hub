@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import importlib.util
 import json
@@ -621,6 +622,128 @@ class ReflectionTest(unittest.TestCase):
         (self.root / 'link').symlink_to(self.root, target_is_directory=True)
         self.assertEqual(1, self.render('link/run').returncode)
         self.assertEqual(1, self.render('../outside').returncode)
+
+    @requires_secure_publication
+    def test_default_reflection_parent_is_created_with_0700_without_symlinks(self):
+        p = self.render('.azhou/super-session-insights/reflection/run-1')
+        self.assertEqual(0, p.returncode, p.stderr)
+        for rel in (
+            '.azhou',
+            '.azhou/super-session-insights',
+            '.azhou/super-session-insights/reflection',
+            '.azhou/super-session-insights/reflection/run-1',
+        ):
+            target = self.root / rel
+            self.assertTrue(target.is_dir(), rel)
+            self.assertFalse(target.is_symlink(), rel)
+            self.assertEqual(0o700, target.stat().st_mode & 0o777, rel)
+        report_path = self.root / '.azhou/super-session-insights/reflection/run-1/report.md'
+        receipt_path = self.root / '.azhou/super-session-insights/reflection/run-1/receipt.json'
+        self.assertEqual(0o600, report_path.stat().st_mode & 0o777)
+        self.assertIn('样例可能有助于交接', report_path.read_text(encoding='utf-8'))
+        self.assertEqual('pass', json.loads(receipt_path.read_text(encoding='utf-8'))['verification']['structural_validation'])
+
+    @requires_secure_publication
+    def test_default_reflection_parent_rejects_symlink_file_and_shared_ancestor(self):
+        outside = self.root / 'outside'
+        outside.mkdir(mode=0o700)
+        azhou = self.root / '.azhou'
+
+        azhou.symlink_to(outside, target_is_directory=True)
+        sym = self.render('.azhou/super-session-insights/reflection/run-1')
+        self.assertEqual(1, sym.returncode)
+        sym_receipt = json.loads(sym.stdout)
+        self.assertIn('ELOOP', sym_receipt['holds'][0])
+        self.assertIn('ELOOP', sym.stderr)
+        self.assertIn('symbolic link', sym_receipt['next_action'])
+        self.assertNotIn(str(self.root), sym.stdout + sym.stderr)
+        self.assertNotIn('交付前确认', sym.stdout + sym.stderr)
+        self.assertEqual([], list(outside.iterdir()))
+        azhou.unlink()
+
+        azhou.write_text('not a directory', encoding='utf-8')
+        notdir = self.render('.azhou/super-session-insights/reflection/run-1')
+        self.assertEqual(1, notdir.returncode)
+        notdir_receipt = json.loads(notdir.stdout)
+        self.assertIn('ENOTDIR', notdir_receipt['holds'][0])
+        self.assertIn('ENOTDIR', notdir.stderr)
+        self.assertNotIn(str(self.root), notdir.stdout + notdir.stderr)
+        azhou.unlink()
+
+        azhou.mkdir(mode=0o777)
+        azhou.chmod(0o777)
+        shared = self.render('.azhou/super-session-insights/reflection/run-1')
+        self.assertEqual(1, shared.returncode)
+        shared_receipt = json.loads(shared.stdout)
+        self.assertEqual(['output parent is not private to owner'], shared_receipt['holds'])
+        self.assertIn('0700', shared_receipt['next_action'])
+        self.assertEqual([], list(azhou.iterdir()))
+
+    @requires_secure_publication
+    def test_render_os_errors_emit_sanitized_errno_reason_and_next_action(self):
+        first = self.render('run')
+        self.assertEqual(0, first.returncode, first.stderr)
+        original_report = (self.root / 'run/report.md').read_bytes()
+
+        dup = self.render('run')
+        self.assertEqual(1, dup.returncode)
+        dup_receipt = json.loads(dup.stdout)
+        self.assertIn('EEXIST', dup_receipt['holds'][0])
+        self.assertIn('EEXIST', dup.stderr)
+        self.assertIn('fresh run directory', dup_receipt['next_action'])
+        self.assertIn('next_action:', dup.stderr)
+        self.assertNotIn(str(self.root), dup.stdout + dup.stderr)
+        self.assertNotIn('交付前确认', dup.stdout + dup.stderr)
+        self.assertEqual(original_report, (self.root / 'run/report.md').read_bytes())
+        self.assertFalse(any(p.name.startswith('.reflection-') for p in self.root.iterdir()))
+
+        missing = self.render('custom-missing/run')
+        self.assertEqual(1, missing.returncode)
+        missing_receipt = json.loads(missing.stdout)
+        self.assertIn('ENOENT', missing_receipt['holds'][0])
+        self.assertIn('ENOENT', missing.stderr)
+        self.assertIn('0700', missing_receipt['next_action'])
+        self.assertIn('.azhou/super-session-insights/reflection/<run-id>', missing_receipt['next_action'])
+        self.assertFalse((self.root / 'custom-missing').exists())
+        self.assertNotIn('custom-missing', missing.stdout + missing.stderr)
+
+        (self.root / 'link').symlink_to(self.root, target_is_directory=True)
+        symlinked = self.render('link/run')
+        self.assertEqual(1, symlinked.returncode)
+        symlink_receipt = json.loads(symlinked.stdout)
+        self.assertIn('ELOOP', symlink_receipt['holds'][0])
+        self.assertIn('ELOOP', symlinked.stderr)
+        self.assertIn('/private/tmp', symlink_receipt['next_action'])
+        self.assertNotIn(str(self.root), symlinked.stdout + symlinked.stderr)
+
+    def test_describe_os_error_maps_errnos_without_echoing_paths(self):
+        spec = importlib.util.spec_from_file_location('reflection_errno', CLI)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        cases = [
+            (errno.EEXIST, 'EEXIST'),
+            (errno.ELOOP, 'ELOOP'),
+            (errno.ENOENT, 'ENOENT'),
+            (errno.ENOTDIR, 'ENOTDIR'),
+            (errno.EACCES, 'EACCES'),
+            (errno.EPERM, 'EPERM'),
+            (errno.EROFS, 'EROFS'),
+            (errno.ENOSPC, 'ENOSPC'),
+            (errno.ENAMETOOLONG, 'ENAMETOOLONG'),
+            (errno.EXDEV, 'EXDEV'),
+            (99999, None),
+        ]
+        for code, expected_name in cases:
+            with self.subTest(code=code):
+                exc = OSError(code, 'secret-msg', '/Users/alice/private')
+                reason, action = module.describe_os_error(exc)
+                self.assertTrue(reason)
+                self.assertTrue(action)
+                if expected_name is not None:
+                    self.assertIn(expected_name, reason)
+                self.assertNotIn('alice', reason + action)
+                self.assertNotIn('/Users/', reason + action)
+                self.assertNotIn('secret-msg', reason + action)
 
 if __name__ == '__main__':
     unittest.main()
