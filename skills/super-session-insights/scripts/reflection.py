@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import sys
 
 EVIDENCE = 'super-session-insights.evidence.v1'
@@ -21,6 +23,13 @@ SENSITIVE = re.compile(
     r'-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})|https?://[^\s"<>]+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}|/(?:Users|home)/[^/\s]+/?|[A-Za-z]:\\+Users\\+[^\\\s]+\\*',
     re.IGNORECASE,
 )
+DEFAULT_REFLECTION_PARTS = ('.azhou', 'super-session-insights', 'reflection')
+DEFAULT_NEXT_ACTION = 'Review the failed input or output boundary.'
+INVALID_NEXT_ACTIONS = {
+    'output parent is not private to owner': 'Ensure the output parent directory is owned by the current user with group and other write bits cleared (for example, chmod 0700) or use .azhou/super-session-insights/reflection/<run-id> and retry.',
+    'unsafe output path': 'Pass a clean destination path without .. traversal (for example, .azhou/super-session-insights/reflection/<run-id>) and retry.',
+    'output parent changed': 'Stop concurrent directory modifications and retry publishing to a fresh run directory.',
+}
 
 
 class Invalid(Exception):
@@ -324,6 +333,78 @@ def report_text(e, r):
     return '\n'.join(lines).encode('utf-8')
 
 
+def describe_os_error(exc):
+    code = exc.errno
+    name = errno.errorcode.get(code)
+    if code == errno.EEXIST:
+        return (
+            'output destination already exists (EEXIST): existing reflection runs are never overwritten',
+            'Choose a fresh run directory name under --out-dir (for example, .azhou/super-session-insights/reflection/<new-run-id>) and retry.',
+        )
+    if code == errno.ELOOP:
+        return (
+            'output path contains a symbolic link (ELOOP): secure publication requires a real directory chain',
+            'Use a real path without symbolic link ancestors (for example, .azhou/super-session-insights/reflection/<run-id> or /private/tmp/... on macOS) and retry.',
+        )
+    if code == errno.ENOENT:
+        return (
+            'output parent directory does not exist (ENOENT): custom parents are not created automatically',
+            'Create the parent directory with mode 0700 (no symbolic links) or use the default .azhou/super-session-insights/reflection/<run-id> destination and retry.',
+        )
+    if code == errno.ENOTDIR:
+        return (
+            'output path ancestor is not a directory (ENOTDIR): a non-directory entry blocks the parent path',
+            'Remove or move the conflicting non-directory ancestor, or choose another private directory under --out-dir and retry.',
+        )
+    if code in (errno.EACCES, errno.EPERM):
+        return (
+            f'output directory permission denied ({name}): current user cannot create or publish under the target parent',
+            'Verify owner permissions (mode 0700) on the target parent directory or choose an owner-controlled directory and retry.',
+        )
+    if code == errno.EROFS:
+        return (
+            'output filesystem is read-only (EROFS): cannot stage or publish reflection artifacts',
+            'Choose a writable local private directory under --out-dir and retry.',
+        )
+    edquot = getattr(errno, 'EDQUOT', None)
+    if code in (errno.ENOSPC, edquot):
+        return (
+            f'insufficient disk space or quota ({name}): cannot stage reflection artifacts',
+            'Free disk space on the target volume or choose another local private directory and retry.',
+        )
+    if code == errno.ENAMETOOLONG:
+        return (
+            'output path component is too long (ENAMETOOLONG): filesystem rejected the directory name',
+            'Shorten the --out-dir run directory name and retry.',
+        )
+    if code == errno.EXDEV:
+        return (
+            'output publication cannot cross filesystems (EXDEV): staging and destination must share one volume',
+            'Choose a local destination on a single filesystem and retry.',
+        )
+    reason = f'output filesystem error ({name}): secure publication could not complete' if name else 'output filesystem error: secure publication could not complete'
+    return reason, 'Verify the target parent is a writable, owner-only local directory without symbolic links and retry.'
+
+
+def open_dir_component(parent_fd, part, flags):
+    try:
+        return os.open(part, flags, dir_fd=parent_fd)
+    except OSError as exc:
+        if exc.errno == errno.ENOTDIR:
+            try:
+                entry = os.stat(part, dir_fd=parent_fd, follow_symlinks=False)
+            except OSError:
+                entry = None
+            if entry is not None and stat.S_ISLNK(entry.st_mode):
+                raise OSError(errno.ELOOP, os.strerror(errno.ELOOP)) from None
+        raise
+
+
+def require_owner_private_fd(fd):
+    info = os.fstat(fd)
+    require(info.st_uid == os.geteuid() and not (info.st_mode & 0o022), 'output parent is not private to owner')
+
+
 def open_directory(path):
     require(os.name == 'posix' and os.open in os.supports_dir_fd and hasattr(os, 'O_NOFOLLOW'),
             'secure directory publication unavailable')
@@ -331,7 +412,41 @@ def open_directory(path):
     fd = os.open(path.anchor, flags)
     try:
         for part in path.parts[1:]:
-            child = os.open(part, flags, dir_fd=fd)
+            child = open_dir_component(fd, part, flags)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def ensure_default_parent(base, parts):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = open_directory(base)
+    try:
+        for part in parts:
+            created = False
+            try:
+                child = open_dir_component(fd, part, flags)
+            except FileNotFoundError:
+                require_owner_private_fd(fd)
+                try:
+                    os.mkdir(part, 0o700, dir_fd=fd)
+                    created = True
+                except FileExistsError:
+                    pass
+                child = open_dir_component(fd, part, flags)
+            try:
+                info = os.fstat(child)
+                require(info.st_uid == os.geteuid(), 'output parent is not private to owner')
+                if created:
+                    os.fchmod(child, 0o700)
+                    info = os.fstat(child)
+                require(not (info.st_mode & 0o022), 'output parent is not private to owner')
+            except BaseException:
+                os.close(child)
+                raise
             os.close(fd)
             fd = child
         return fd
@@ -344,6 +459,9 @@ def open_parent(raw):
     path = Path(raw)
     require('..' not in path.parts and path.name not in ('', '.', '..'), 'unsafe output path')
     path = Path(os.path.abspath(path))
+    cwd = Path(os.path.abspath('.'))
+    if path.parent == cwd.joinpath(*DEFAULT_REFLECTION_PARTS):
+        return ensure_default_parent(cwd, DEFAULT_REFLECTION_PARTS), path.name, path.parent
     return open_directory(path.parent), path.name, path.parent
 
 
@@ -402,8 +520,7 @@ def render(e, r, target):
     complete = False
     temp_stat = None
     try:
-        parent_stat = os.fstat(parent_fd)
-        require(parent_stat.st_uid == os.geteuid() and not (parent_stat.st_mode & 0o022), 'output parent is not private to owner')
+        require_owner_private_fd(parent_fd)
         parent_matches(parent_fd, parent)
         for _ in range(10):
             candidate = '.reflection-' + secrets.token_hex(12)
@@ -480,8 +597,17 @@ def main():
         print('structural_validation=pass')
         return 0
     except (Invalid, OSError, ValueError, TypeError, RecursionError) as exc:
-        reason = str(exc) if isinstance(exc, Invalid) else 'invalid input or output'
+        if isinstance(exc, Invalid):
+            reason = str(exc)
+            next_action = INVALID_NEXT_ACTIONS.get(reason, DEFAULT_NEXT_ACTION)
+        elif isinstance(exc, OSError):
+            reason, next_action = describe_os_error(exc)
+        else:
+            reason = 'invalid input or output'
+            next_action = DEFAULT_NEXT_ACTION
         print('structural_validation=fail: ' + reason, file=sys.stderr)
+        if isinstance(exc, OSError) or reason in INVALID_NEXT_ACTIONS:
+            print('next_action: ' + next_action, file=sys.stderr)
         if args.command == 'render':
             try:
                 evidence_hash = sha(canonical(e)) if e is not None else UNKNOWN
@@ -491,7 +617,7 @@ def main():
             receipt = {'schema': RECEIPT, 'status': 'fail', 'input_evidence_sha256': evidence_hash,
                        'input_reflection_sha256': result_hash, 'artifacts': {},
                        'verification': {'structural_validation': 'fail', 'semantic_review': 'not_reviewed', 'outcome_evidence': 'not_observed', 'tool_boundary_verification': 'not_verified'},
-                       'holds': [reason], 'next_action': 'Review the failed input or output boundary.', 'learning_signal': 'none'}
+                       'holds': [reason], 'next_action': next_action, 'learning_signal': 'none'}
             print(json.dumps(receipt, sort_keys=True))
         return 1
 
