@@ -1,3 +1,4 @@
+import ast
 from collections import Counter
 from unittest import TestCase
 
@@ -61,3 +62,43 @@ class CommentRatchetTests(TestCase):
                      'skills/super-archify/renderers/shared/svg-bake.mjs'):
             with self.subTest(path=path):
                 self.assertEqual(([], 0), check_comments.scan_source(path, '# fixture\n'))
+
+
+    def test_delete_comment_batch_preserves_ast_and_ratchets_exact_tokens(self):
+        path = "tests/delete_comment_fixture.py"
+        before = (
+            "#!/usr/bin/env python3\n"
+            "# Return the normalized status.\n"
+            "def status(raw):\n"
+            "    marker = '# data, not a comment'\n"
+            "    # Preserve the legacy caller's empty-status contract.\n"
+            "    if not raw:\n"
+            "        return marker  # Remove after the V1 rollout.\n"
+            "    # Fast path until the downstream adapter is fixed.\n"
+            "    return raw.strip()\n"
+        )
+        after = (
+            "#!/usr/bin/env python3\n"
+            "def status(raw):\n"
+            "    marker = '# data, not a comment'\n"
+            "    if not raw:\n"
+            "        return marker\n"
+            "    # Fast path until the downstream adapter is fixed.\n"
+            "    return raw.strip()\n"
+        )
+        old_comments, old_standalone = check_comments.scan_source(path, before)
+        new_comments, new_standalone = check_comments.scan_source(path, after)
+        self.assertEqual(ast.dump(ast.parse(before)), ast.dump(ast.parse(after)))
+        self.assertEqual((4, 3), (len(old_comments), old_standalone))
+        self.assertEqual((1, 1), (len(new_comments), new_standalone))
+        self.assertEqual(2, len(before.splitlines()) - len(after.splitlines()))
+        previous = check_comments.counts(old_comments)
+        candidate = check_comments.counts(new_comments)
+        self.assertEqual([], check_comments.violations(new_comments, candidate))
+        self.assertEqual([], check_comments.disallow_expansion(candidate, previous))
+        substituted, _ = check_comments.scan_source(
+            path, after.replace("Fast path until the downstream adapter is fixed.", "New debt.")
+        )
+        self.assertEqual(len(new_comments), len(substituted))
+        self.assertTrue(check_comments.violations(substituted, candidate))
+        self.assertTrue(check_comments.disallow_expansion(check_comments.counts(substituted), previous))
