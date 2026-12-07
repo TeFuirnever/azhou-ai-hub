@@ -3,7 +3,6 @@
     notices.unbound = "在当前对话输入 /azhou-workbench 或请求「打开阿舟 Agent 工作台」后即可刷新。";
     notices.unavailable = "暂无可用的会话耗时。";
 
-    const bindSession = document.querySelector("#bind-session");
     let ready = false;
     let canMessage = false;
     let bindingPending = false;
@@ -12,19 +11,25 @@
     const requestSnapshot = async () => {
       const current = binding;
       const result = await rpc("tools/call", { name: "refresh_session", arguments: { token: current.token } });
-      if (current === binding && result?.structuredContent?.state === "unbound") {
+      const state = result?.structuredContent?.state;
+      if (current === binding && (state === "unbound" || state === "expired")) {
         binding = null;
         syncRefreshAvailability();
       }
       return result;
     };
     function syncRefreshAvailability() {
-      refresh.hidden = !ready;
+      const rebind = ready && canMessage && binding === null && !snapshot.hidden;
+      const focused = document.hasFocus() ? document.activeElement : null;
+      refresh.hidden = !ready || rebind;
       refresh.disabled = !canRefresh();
       bindSession.hidden = !(ready && canMessage && binding === null);
       bindSession.disabled = bindingPending;
       if (bindingPending) bindSession.setAttribute("aria-disabled", "true");
       else bindSession.removeAttribute("aria-disabled");
+      renderBindAction();
+      if (focused === refresh && refresh.hidden && !bindSession.hidden) bindSession.focus();
+      else if (focused === bindSession && bindSession.hidden && !refresh.hidden && !refresh.disabled) refresh.focus();
     }
 
     bindSession.addEventListener("click", async () => {

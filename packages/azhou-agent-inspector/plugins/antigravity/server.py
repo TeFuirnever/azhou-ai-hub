@@ -58,11 +58,11 @@ def refresh_status(token: object) -> dict[str, object]:
         return {"state": "unbound"}
     entry = refresh_tokens.get(token)
     if entry is None:
-        return {"state": "unbound"}
+        return {"state": "expired"}
     session, expires = entry
     if expires <= time.monotonic():
         del refresh_tokens[token]
-        return {"state": "unbound"}
+        return {"state": "expired"}
     return metrics.snapshot(session)
 
 
@@ -72,7 +72,7 @@ def tool_result(read, argument):
     except OSError:
         status = {"state": "read-error"}
     result = {"structuredContent": status, "content": [{"type": "text", "text": json.dumps(status)}]}
-    if status.get("state") == "read-error":
+    if status.get("state") in {"read-error", "expired"}:
         result["isError"] = True
     return result
 

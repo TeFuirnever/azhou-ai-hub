@@ -42,6 +42,7 @@
     main { max-inline-size: 40rem; margin-inline: auto; padding: clamp(0.75rem, 4vw, 1.5rem); }
     header, .brand { display: flex; align-items: center; gap: 0.625rem; }
     header { flex-wrap: wrap; justify-content: space-between; }
+    #refresh, #bind-session { min-inline-size: calc(4em + 1.3em + 2px); }
     .brand { flex: 1 1 10rem; min-inline-size: 0; }
     .brand img { flex: none; inline-size: 40px; block-size: 40px; border-radius: 0.5rem; }
     h1 { margin: 0; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
@@ -151,7 +152,7 @@
         <h1 data-copy="title">阿舟 Agent 工作台</h1>
       </div>
       <button type="button" id="open-dashboard" data-copy="dashboard" hidden>会话仪表盘</button>
-      <button type="button" id="bind-session" data-copy="bindSession" data-copy-aria="bindSessionLabel" aria-label="绑定当前会话" hidden>绑定当前会话</button>
+      <button type="button" id="bind-session" aria-label="绑定当前会话" hidden>绑定当前会话</button>
       <button type="button" id="refresh" data-copy="refresh" data-copy-aria="refreshLabel" aria-label="刷新会话数据" hidden>刷新</button>
     </header>
     <p id="state" class="status" role="status">正在读取当前会话…</p>
@@ -195,6 +196,7 @@
     const snapshot = document.querySelector("#snapshot");
     const round = document.querySelector("#round");
     const refresh = document.querySelector("#refresh");
+    const bindSession = document.querySelector("#bind-session");
     const feedback = document.querySelector("#feedback");
     const zhNotices = { ...notices };
     const enNotices = {
@@ -208,7 +210,6 @@
     };
     const english = {
       title: "Azhou Agent Workbench", dashboard: "Session dashboard",
-      bindSession: "Bind current session", bindSessionLabel: "Bind current conversation",
       refresh: "Refresh",
       refreshLabel: "Refresh session data", metricsLabel: "Performance metrics",
       previousRound: "Data from the previous completed turn", duration: "Turn duration (including tools)",
@@ -221,16 +222,24 @@
     const translatable = Array.from(document.querySelectorAll("[data-copy], [data-copy-aria]"), node => ({
       node, text: node.textContent, label: node.getAttribute("aria-label"),
     }));
+    const bindCopy = {
+      "zh-CN": { bind: "绑定当前会话", label: "绑定当前会话", rebind: "重新绑定", rebindLabel: "重新绑定当前会话" },
+      "en-US": { bind: "Bind current session", label: "Bind current session", rebind: "Rebind", rebindLabel: "Rebind current session" },
+    };
     const feedbackCopy = {
       "zh-CN": {
         loading: "正在刷新…", success: "已刷新。", failure: "刷新失败，请重试。",
         stale: "刷新失败，仍显示上次数据。", dashboardFailure: "无法打开会话仪表盘，请重试。",
+        expired: "刷新凭据已过期，当前指标已保留；请重新执行一次会话查询以恢复刷新。",
+        expiredEmpty: "刷新凭据已过期；请重新执行一次会话查询以恢复刷新。",
         binding: "正在请求绑定当前会话…", bindSent: "已发送绑定请求，请稍候。",
         bindFailure: "发送绑定请求失败，请在对话中输入 /azhou-workbench。",
       },
       "en-US": {
         loading: "Refreshing…", success: "Refreshed.", failure: "Refresh failed. Try again.",
         stale: "Refresh failed. Showing the last reading.",
+        expired: "Refresh credential expired. Metrics kept; run /azhou-workbench again to restore.",
+        expiredEmpty: "Refresh credential expired; run /azhou-workbench again to restore.",
         dashboardFailure: "Could not open the session dashboard. Try again.",
         binding: "Requesting session binding…", bindSent: "Binding request sent.",
         bindFailure: "Could not send binding request. Type /azhou-workbench in chat.",
@@ -292,11 +301,19 @@
       if (displayedSnapshot !== undefined) acceptSnapshot(displayedSnapshot, false);
       else state.textContent = language === "en-US" ? "Reading the current session…" : "正在读取当前会话…";
       renderFeedback();
+      renderBindAction();
     }
     function renderFeedback() {
       const text = feedbackCopy[language][feedbackKey] ?? "";
       if (feedback.textContent !== text) feedback.textContent = text;
     }
+    function renderBindAction() {
+      const copy = bindCopy[language];
+      const rebind = !bindSession.hidden && !snapshot.hidden;
+      bindSession.textContent = rebind ? copy.rebind : copy.bind;
+      bindSession.setAttribute("aria-label", rebind ? copy.rebindLabel : copy.label);
+    }
+    renderBindAction();
     function setFeedback(key) {
       clearTimeout(feedbackReset);
       clearTimeout(feedbackRetire);
@@ -365,10 +382,11 @@
 
         if (activeRefresh === current) {
           const data = result?.structuredContent;
-          if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
+          if (data?.state === "expired") {
+            setFeedback(snapshot.hidden ? "expiredEmpty" : "expired");
+          } else if (result?.isError || data?.state === "read-error" || !acceptSnapshot(data, false)) {
             throw Error("snapshot unavailable");
-          }
-          if (manual) {
+          } else if (manual) {
             if (data?.state === "unbound") {
               setFeedback("");
             } else {

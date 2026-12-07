@@ -474,15 +474,49 @@ class AntigravityTimingTest(unittest.TestCase):
             unbound = server.dispatch("tools/call", {"name": "session_performance", "arguments": {}, "_meta": {}})
             self.assertNotIn("_meta", unbound)
         with mock.patch.object(server.time, "monotonic", return_value=100 + server.TOKEN_TTL):
-            self.assertEqual({"state": "unbound"}, server.refresh_status(token))
+            self.assertEqual({"state": "expired"}, server.refresh_status(token))
         with mock.patch.object(server, "MAX_TOKENS", 2), mock.patch.object(server.time, "monotonic", return_value=200):
             oldest = server.issue_refresh_token(SESSION)
             server.issue_refresh_token(SESSION)
             server.issue_refresh_token(OTHER)
-            self.assertEqual({"state": "unbound"}, server.refresh_status(oldest))
+            self.assertEqual({"state": "expired"}, server.refresh_status(oldest))
         tools = server.dispatch("tools/list", {})["tools"]
         refresh = next(item for item in tools if item["name"] == "refresh_session")
         self.assertEqual(["app"], refresh["_meta"]["ui"]["visibility"])
+
+    def test_expired_refresh_credential_is_distinguished_from_an_unbound_panel(self):
+        server.refresh_tokens.clear()
+        self.addCleanup(server.refresh_tokens.clear)
+        launch = {"name": server.TOOL, "arguments": {}, "_meta": {
+            "antigravity.google/conversation_id": SESSION,
+            "antigravity.google/root_conversation_id": SESSION,
+        }}
+        def refresh(token):
+            return {"name": "refresh_session", "arguments": {"token": token}}
+        with mock.patch.object(metrics, "_state_home", return_value=self.home):
+            self.start()
+            self.stop()
+            token = server.dispatch("tools/call", launch)["_meta"]["azhou/refresh_token"]
+            self.assertEqual("complete", server.dispatch("tools/call", refresh(token))["structuredContent"]["state"])
+            with mock.patch.object(server.time, "monotonic",
+                                   return_value=server.time.monotonic() + server.TOKEN_TTL + 1):
+                expired = server.dispatch("tools/call", refresh(token))
+            self.assertEqual({"state": "expired"}, expired["structuredContent"])
+            self.assertEqual([{"type": "text", "text": '{"state": "expired"}'}], expired["content"])
+            self.assertIs(expired["isError"], True)
+            self.assertNotIn(token, server.refresh_tokens)
+            self.assertEqual({"state": "expired"}, server.dispatch("tools/call", refresh(token))["structuredContent"])
+            rebound = server.dispatch("tools/call", launch)["_meta"]["azhou/refresh_token"]
+            self.assertEqual("complete", server.dispatch("tools/call", refresh(rebound))["structuredContent"]["state"])
+            server.refresh_tokens.clear()
+            self.assertEqual({"state": "expired"}, server.dispatch("tools/call", refresh(rebound))["structuredContent"])
+            for call in (refresh("malformed"), {"name": server.TOOL, "arguments": {}, "_meta": {}}):
+                unbound = server.dispatch("tools/call", call)
+                self.assertEqual({"state": "unbound"}, unbound["structuredContent"])
+                self.assertNotIn("isError", unbound)
+            again = server.dispatch("tools/call", launch)
+            self.assertEqual("complete", again["structuredContent"]["state"])
+            self.assertNotIn(rebound, (token, again["_meta"]["azhou/refresh_token"]))
 
     def test_locked_state_reports_a_retryable_tool_failure(self):
         self.start()
