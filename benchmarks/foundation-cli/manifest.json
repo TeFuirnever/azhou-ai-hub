@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "suite": "foundation-cli",
+  "skills": [
+    "super-azhou-info",
+    "super-azhou-doctor",
+    "super-azhou-setup",
+    "super-azhou-verify"
+  ],
+  "category": "foundation-shared",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "foundation_packages_contract",
+    "azhou_hub_cli_help_and_version",
+    "azhou_verify_gate_report_wiring",
+    "foundation_test_suite_wiring"
+  ]
+}

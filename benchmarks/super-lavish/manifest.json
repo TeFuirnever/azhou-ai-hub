@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "skill": "super-lavish",
+  "category": "advisory-wrapper",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "locked_cli_and_write_guards",
+    "receipt_and_poll_contract"
+  ]
+}

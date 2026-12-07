@@ -38,6 +38,7 @@ from scripts.check_repository import (
     check_secret_patterns,
     check_skill_brand_contract,
     check_skill_discovery,
+    check_skill_benchmark_coverage,
     check_router_coverage,
     check_skill_platform_view,
     check_treehouse_config,
@@ -1257,6 +1258,69 @@ class SkillEffectArtworkTest(unittest.TestCase):
             errors = check_skill_effect_artwork(root)
             self.assertIn(
                 "deferred skill effect artwork now exists; remove from allowlist: super-diagram-design",
+                errors,
+            )
+
+
+class SkillBenchmarkCoverageTest(unittest.TestCase):
+    def _seed_benchmarks(self, root: Path) -> None:
+        from scripts.check_repository import (
+            FOUNDATION_SHARED_BENCHMARK,
+            FOUNDATION_SKILL_NAMES,
+            INSTALLABLE_SKILL_PATHS,
+            REPOSITORY_EXTENSION_SKILL_PATHS,
+            SPECIAL_BENCHMARK_ENTRYPOINTS,
+        )
+
+        entrypoints: list[str] = []
+        shared = root / FOUNDATION_SHARED_BENCHMARK
+        shared.mkdir(parents=True, exist_ok=True)
+        (shared / "benchmark.py").write_text("", encoding="utf-8")
+        (shared / "README.md").write_text("", encoding="utf-8")
+        (shared / "manifest.json").write_text(
+            f'{{"skills": {sorted(FOUNDATION_SKILL_NAMES)!r}}}'.replace("'", '"'),
+            encoding="utf-8",
+        )
+        entrypoints.append(f"{FOUNDATION_SHARED_BENCHMARK}/benchmark.py")
+
+        for rel in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
+            name = Path(rel).parent.name
+            if name in FOUNDATION_SKILL_NAMES:
+                continue
+            entry = SPECIAL_BENCHMARK_ENTRYPOINTS.get(name, f"benchmarks/{name}/benchmark.py")
+            entrypoints.append(entry)
+            entry_path = root / entry
+            entry_path.parent.mkdir(parents=True, exist_ok=True)
+            entry_path.write_text("", encoding="utf-8")
+            if entry == f"benchmarks/{name}/benchmark.py":
+                (entry_path.parent / "manifest.json").write_text("{}", encoding="utf-8")
+                (entry_path.parent / "README.md").write_text("", encoding="utf-8")
+
+        (root / "scripts").mkdir(parents=True, exist_ok=True)
+        (root / "scripts" / "verify.py").write_text("\n".join(entrypoints), encoding="utf-8")
+        workflow = root / ".github" / "workflows"
+        workflow.mkdir(parents=True, exist_ok=True)
+        (workflow / "ci.yml").write_text(
+            "jobs:\n  benchmarks:\n    steps:\n      - run: |\n        "
+            + "\n        ".join(entrypoints)
+            + "\n  policy:\n    steps: []\n",
+            encoding="utf-8",
+        )
+
+    def test_live_repository_passes_benchmark_coverage_gate(self) -> None:
+        self.assertEqual([], check_skill_benchmark_coverage(ROOT))
+
+    def test_missing_suite_and_missing_registration_fail_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._seed_benchmarks(root)
+            self.assertEqual([], check_skill_benchmark_coverage(root))
+            (root / "benchmarks" / "super-lavish" / "benchmark.py").unlink()
+            (root / "scripts" / "verify.py").write_text("", encoding="utf-8")
+            errors = check_skill_benchmark_coverage(root)
+            self.assertIn("skill benchmark entrypoint missing: benchmarks/super-lavish/benchmark.py", errors)
+            self.assertIn(
+                "benchmark entrypoint not registered in scripts/verify.py: benchmarks/super-lavish/benchmark.py",
                 errors,
             )
 

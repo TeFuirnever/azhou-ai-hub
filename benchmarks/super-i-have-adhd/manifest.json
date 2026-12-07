@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "skill": "super-i-have-adhd",
+  "category": "advisory-wrapper",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": [
+    "frozen_upstream_and_control_actions",
+    "output_shaping_verifier_wiring"
+  ]
+}

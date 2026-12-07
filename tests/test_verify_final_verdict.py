@@ -245,6 +245,30 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             commands(sys.executable),
         )
 
+    def test_all_eighteen_skill_benchmark_suites_are_registered_as_gates(self) -> None:
+        registered = {tuple(command[1:]) for _, command in commands(sys.executable)}
+        expected = {
+            ("benchmarks/super-repo-pedant/benchmark.py", "check"),
+            ("benchmarks/super-excalidraw-diagram/ordinary-model-floor/benchmark.py", "check"),
+            ("benchmarks/super-session-insights/benchmark.py", "check"),
+            ("benchmarks/super-arch-doc/run_case.py",),
+            ("benchmarks/foundation-cli/benchmark.py", "check"),
+            ("benchmarks/super-brainstorming/benchmark.py", "check"),
+            ("benchmarks/super-frontend-design/benchmark.py", "check"),
+            ("benchmarks/super-grill-me/benchmark.py", "check"),
+            ("benchmarks/super-ask-azhou/benchmark.py", "check"),
+            ("benchmarks/super-archify/benchmark.py", "check"),
+            ("benchmarks/super-diagram-design/benchmark.py", "check"),
+            ("benchmarks/super-asd-ste100/benchmark.py", "check"),
+            ("benchmarks/super-eli5/benchmark.py", "check"),
+            ("benchmarks/super-rederive/benchmark.py", "check"),
+            ("benchmarks/super-gh-axi/benchmark.py", "check"),
+            ("benchmarks/super-imagegen/benchmark.py", "check"),
+            ("benchmarks/super-lavish/benchmark.py", "check"),
+            ("benchmarks/super-i-have-adhd/benchmark.py", "check"),
+        }
+        self.assertTrue(expected.issubset(registered))
+
     def test_green_run_ends_with_single_pass_verdict(self) -> None:
         runner = FakeRunner()
         code, out, err = run_main([], runner)
