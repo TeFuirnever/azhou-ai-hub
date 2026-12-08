@@ -9,7 +9,7 @@ const { DatabaseSync } = await import("node:sqlite");
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
-import { readGlobalState, globalSessionIdMatchingCwd, resolveSessionIdByCwd, readTurnState, timingWindows, turnCutoff, verifiedSubmitAt } from "./lib/session.mjs";
+import { STATE_TTL_MS, readGlobalState, globalSessionIdMatchingCwd, resolveSessionIdByCwd, readTurnState, timingWindows, turnCutoff, verifiedSubmitAt } from "./lib/session.mjs";
 import { performance } from "../workbench-performance.mjs";
 
 function readStatsConfig() {
@@ -483,7 +483,16 @@ function queryTurn(sessionId, opts = {}) {
     const state = readTurnState(sid, {
       verifyStopTiming: (id, stop) => hasVerifiedStopTiming(db, id, stop),
     });
-    const cutoff = opts.current && !(opts.composer && opts.turnId) ? opts.cutoff ?? turnCutoff(state) : null;
+    const requiresSubmit = opts.current && !opts.composer;
+    const sentAt = state?.sessionId === sid ? verifiedSubmitAt(state) : null;
+    if (requiresSubmit) {
+      const now = Date.now();
+      if (sentAt == null || sentAt <= 0 || sentAt > state.ts || sentAt > now || now - sentAt > STATE_TTL_MS) {
+        return { sessionId: sid, turnId: null, turn: null, session, noCurrentTurnData: true };
+      }
+    }
+    const cutoff = requiresSubmit ? sentAt
+      : opts.current && !opts.turnId ? opts.cutoff ?? turnCutoff(state) : null;
     const submitted = cutoff != null && cutoff === verifiedSubmitAt(state);
     let staleRows = turnRows.length > 0 && cutoff != null && turnRows.at(-1).completed_at < cutoff;
     let turnColumns;
@@ -1004,7 +1013,7 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
       }
     }
     else if (table && r.turn) console.log(formatTurnTable(r));
-    else if (r.turn) console.log(formatTurnLine(r));
+    else if (r.turn || r.noCurrentTurnData) console.log(formatTurnLine(r));
   } else {
     const r = query(sid);
     if (json) {

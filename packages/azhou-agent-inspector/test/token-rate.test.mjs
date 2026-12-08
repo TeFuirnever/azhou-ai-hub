@@ -150,10 +150,53 @@ test("本轮卡片:静态片段、竖条数=spark 段数、主题变量、无 tu
   assert.equal(bars.length, r.turn.spark.length, "竖条数等于 spark 段数");
 });
 
+test("ZCode CLI --current does not expose a historical turn without a verified submission", (t) => {
+  const stateFile = process.env.TPS_MONITOR_STATE_FILE;
+  t.after(() => fs.rmSync(stateFile, { force: true }));
+  const now = Date.now();
+  const expired = now - 8 * 24 * 3600_000;
+  const valid = { sessionId: "s1", cwd: process.cwd(), source: "prompt-submit", ts: now, promptTs: now - 55000 };
+  const cliText = (...flags) => execFileSync(process.execPath, [
+    path.join(PLUGIN, "scripts", "token-rate.mjs"), "--turn", ...flags,
+  ], { env: { ...process.env, ZCODE_SESSION_ID: "s1" }, encoding: "utf8" });
+  const cli = (...flags) => JSON.parse(cliText("--json", ...flags));
+  fs.rmSync(stateFile, { force: true });
+  assert.equal(cliText("--current").trim(), "暂无本轮请求记录");
+  const cases = [
+    ["missing state", null],
+    ["invalid JSON", "{"],
+    ["missing prompt timestamp", { ...valid, promptTs: undefined }],
+    ["malformed prompt timestamp", { ...valid, promptTs: "123" }],
+    ["expired state", { ...valid, ts: expired, promptTs: expired }],
+    ["expired prompt with fresh stop", { ...valid, source: "stop", submittedAt: expired }],
+    ["prompt after state update", { ...valid, ts: now - 60000 }],
+    ["wrong session", { ...valid, sessionId: "another-session" }],
+    ["session startup only", { ...valid, source: "session-start", ts: now - 60000 }],
+    ["stop without verified submit", { ...valid, source: "stop" }],
+  ];
+  for (const [label, state] of cases) {
+    if (state == null) fs.rmSync(stateFile, { force: true });
+    else fs.writeFileSync(stateFile, typeof state === "string" ? state : JSON.stringify(state));
+    const current = cli("--current");
+    assert.equal(current.turn, null, label);
+    assert.equal(current.turnId, null, label);
+    assert.equal(current.noCurrentTurnData, true, label);
+    const latest = cli();
+    assert.equal(latest.turnId, "t_new", label);
+    assert.equal(latest.turn.totalOutput, 320, label);
+    assert.deepEqual(current.session, latest.session, label);
+  }
+  fs.writeFileSync(stateFile, JSON.stringify(valid));
+  const current = cli("--current");
+  assert.equal(current.turnId, "t_new");
+  assert.equal(current.turn.totalOutput, 320);
+  assert.equal(current.noCurrentTurnData, undefined);
+});
+
 test("--current 守卫:提问时刻晚于本轮全部数据 → 不返回本问(绝不拿上一轮冒充)", () => {
   fs.writeFileSync(
     process.env.TPS_MONITOR_STATE_FILE,
-    JSON.stringify({ sessionId: "s1", ts: Date.now() + 60000, source: "test" })
+    JSON.stringify({ sessionId: "s1", cwd: process.cwd(), ts: Date.now(), promptTs: Date.now() - 1, source: "prompt-submit" })
   );
   const r = queryTurn("s1", { current: true });
   assert.equal(r.noCurrentTurnData, true);
@@ -164,19 +207,20 @@ test("--current 守卫:提问时刻晚于本轮全部数据 → 不返回本问(
 test("--current 守卫:本问已有入库数据 → 正常返回", () => {
   fs.writeFileSync(
     process.env.TPS_MONITOR_STATE_FILE,
-    JSON.stringify({ sessionId: "s1", ts: Date.now() - 55000, source: "test" })
+    JSON.stringify({ sessionId: "s1", cwd: process.cwd(), ts: Date.now(), promptTs: Date.now() - 55000, source: "prompt-submit" })
   );
   const r = queryTurn("s1", { current: true });
   assert.equal(r.noCurrentTurnData, undefined);
   assert.equal(r.turn.tokPerSec, 187.5);
 });
 
-test("--current 守卫:Stop 钩子更新过状态文件后,仍以 promptTs(提问时刻)为准", () => {
+test("--current 守卫:Stop 钩子更新过状态文件后,仍以已确认的提问时刻为准", () => {
   fs.writeFileSync(
     process.env.TPS_MONITOR_STATE_FILE,
     JSON.stringify({
       sessionId: "s1",
-      ts: Date.now() + 60000,
+      ts: Date.now(),
+      submittedAt: Date.now() - 55000,
       promptTs: Date.now() - 55000,
       source: "stop",
     })
