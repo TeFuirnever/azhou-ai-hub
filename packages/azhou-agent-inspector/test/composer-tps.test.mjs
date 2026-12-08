@@ -391,7 +391,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     }
     runHookAt(stopHook, now, sessionId);
   }
-  const noSubmitEstimate = queryTurn("sess-missing-submit", { current: true }).turn;
+  const missingSubmitCurrent = queryTurn("sess-missing-submit", { current: true });
+  assert.equal(missingSubmitCurrent.turn, null);
+  assert.equal(missingSubmitCurrent.noCurrentTurnData, true);
+  const noSubmitEstimate = queryTurn("sess-missing-submit").turn;
   assert.equal(noSubmitEstimate.totalMs, 3200);
   assert.equal(noSubmitEstimate.totalMsEstimated, true);
   const noSubmit = await panelRead("sess-missing-submit");
