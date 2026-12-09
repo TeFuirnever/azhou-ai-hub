@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stderr, redirect_stdout
 import errno
 import importlib.util
 import io
 import json
 import os
+from queue import Empty, Queue
 import subprocess
 import sys
 import tempfile
-import time
+from threading import Thread
 import unittest
 from pathlib import Path
+from typing import Iterator
 from unittest import mock
 
 
@@ -22,6 +24,41 @@ SPEC = importlib.util.spec_from_file_location("manage_evolution", SCRIPT)
 assert SPEC and SPEC.loader
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+
+
+CONTENTION = "transaction lock contended"
+
+
+def run_racer(args: list[str], *, bypass_lock: bool) -> int:
+    if bypass_lock:
+        with mock.patch.object(MODULE, "transaction_lock", return_value=nullcontext()):
+            return MODULE.main(args)
+
+    if os.name == "nt":
+        import msvcrt as backend
+
+        method = "locking"
+        contention_errors = {errno.EACCES, errno.EAGAIN}
+    else:
+        import fcntl as backend
+
+        method = "flock"
+        contention_errors = {errno.EAGAIN, errno.EWOULDBLOCK}
+    acquire = getattr(backend, method)
+    reported = False
+
+    def report_contention(*lock_args: int) -> None:
+        nonlocal reported
+        try:
+            acquire(*lock_args)
+        except OSError as exc:
+            if exc.errno in contention_errors and not reported:
+                print(CONTENTION, flush=True)
+                reported = True
+            raise
+
+    with mock.patch.object(backend, method, report_contention):
+        return MODULE.main(args)
 
 
 class ManageEvolutionTest(unittest.TestCase):
@@ -575,35 +612,73 @@ class ManageEvolutionTest(unittest.TestCase):
             candidate_file = next((namespace / "super-repo-pedant" / "evolution" / "candidates").glob("*.json"))
             self.assertEqual(0o600, candidate_file.stat().st_mode & 0o777)
 
+    @contextmanager
+    def racing_writer(self, project: Path, *, bypass_lock: bool = False) -> Iterator[subprocess.Popen[str]]:
+        mode = "--unlocked-racer" if bypass_lock else "--lock-racer"
+        with subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), mode, *self.add_signal_args(project, session="racer")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        ) as racer:
+            try:
+                yield racer
+            finally:
+                if racer.poll() is None:
+                    racer.kill()
+                    racer.wait(timeout=10)
+
+    def require_contention(self, racer: subprocess.Popen[str]) -> None:
+        pipe = racer.stdout
+        assert pipe is not None
+        first_line: Queue[str] = Queue()
+        Thread(target=lambda: first_line.put(pipe.readline().strip()), daemon=True).start()
+        try:
+            observed = first_line.get(timeout=20)
+        except Empty:
+            self.fail("writer did not report a lock attempt before the deadline")
+        self.assertEqual(CONTENTION, observed, "writer did not observe a busy transaction lock")
+
     def test_append_blocks_while_archive_transaction_lock_is_held(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as writers:
             project = Path(directory)
             state_root = MODULE.safe_state_root(project, None)
+            signals = state_root / "signals.jsonl"
             with MODULE.transaction_lock(state_root, project):
-                racer = subprocess.Popen(
-                    [sys.executable, str(SCRIPT), *self.add_signal_args(project, session="racer")],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    encoding="utf-8",
-                )
-                time.sleep(0.5)
-                self.assertIsNone(
-                    racer.poll(),
-                    "add-signal must wait for the held transaction lock, not write through it",
-                )
+                racer = writers.enter_context(self.racing_writer(project))
+                self.require_contention(racer)
+                self.assertIsNone(racer.poll())
+                self.assertFalse(signals.exists(), "writer committed before lock release")
             stdout, stderr = racer.communicate(timeout=30)
             self.assertEqual(0, racer.returncode, stderr)
             signal_id = json.loads(stdout)["signal_id"]
-            self.assertIn(signal_id, (state_root / "signals.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual(signal_id, json.loads(signals.read_text(encoding="utf-8"))["signal_id"])
 
-    def test_signal_attempted_during_archive_is_preserved(self) -> None:
+    def test_contention_probe_rejects_writer_that_bypasses_the_lock(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
-            self.add_signal(project, session="one")
-            self.add_signal(project, session="two")
-            proposal = json.loads(self.propose(project).stdout)
+            state_root = MODULE.safe_state_root(project, None)
+            with MODULE.transaction_lock(state_root, project), self.racing_writer(project, bypass_lock=True) as racer:
+                with self.assertRaisesRegex(AssertionError, "writer did not observe a busy transaction lock"):
+                    self.require_contention(racer)
+                _, stderr = racer.communicate(timeout=30)
+                self.assertEqual(0, racer.returncode, stderr)
+                self.assertTrue((state_root / "signals.jsonl").is_file(), "negative control never committed")
 
+    def test_signal_attempted_during_archive_is_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as writers:
+            project = Path(directory)
+            initial_ids = []
+            for session in ("one", "two"):
+                added = self.add_signal(project, session=session)
+                self.assertEqual(0, added.returncode, added.stderr)
+                initial_ids.append(json.loads(added.stdout)["signal_id"])
+            proposed = self.propose(project)
+            self.assertEqual(0, proposed.returncode, proposed.stderr)
+            proposal = json.loads(proposed.stdout)
+            evolution = MODULE.safe_state_root(project, None)
+            signals = evolution / "signals.jsonl"
             original = MODULE.write_private_text
             racer: subprocess.Popen[str] | None = None
 
@@ -611,43 +686,31 @@ class ManageEvolutionTest(unittest.TestCase):
                 nonlocal racer
                 original(path, text, root=root)
                 if path.name.startswith("processed-") and racer is None:
-                    racer = subprocess.Popen(
-                        [sys.executable, str(SCRIPT), *self.add_signal_args(project, session="racer")],
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        encoding="utf-8",
-                    )
-                    time.sleep(0.3)
-                    live_during_window = (
-                        project / ".azhou" / "super-repo-pedant" / "evolution" / "signals.jsonl"
-                    ).read_text(encoding="utf-8")
+                    racer = writers.enter_context(self.racing_writer(project))
+                    self.require_contention(racer)
+                    self.assertIsNone(racer.poll())
                     self.assertEqual(
-                        len(live_during_window.splitlines()),
-                        2,
+                        initial_ids,
+                        [json.loads(line)["signal_id"] for line in signals.read_text(encoding="utf-8").splitlines()],
                         "a racer append landed while the archive transaction lock was held",
                     )
 
-            MODULE.write_private_text = publish_spawning_racer
-            try:
+            with mock.patch.object(MODULE, "write_private_text", publish_spawning_racer):
                 args = argparse.Namespace(project=project, state_root=None, candidate=Path(proposal["candidate"]))
                 self.assertEqual(0, MODULE.cmd_archive(args))
-            finally:
-                MODULE.write_private_text = original
 
-            self.assertIsNotNone(racer)
+            assert racer is not None
             stdout, stderr = racer.communicate(timeout=30)
             self.assertEqual(0, racer.returncode, stderr)
             signal_id = json.loads(stdout)["signal_id"]
-            evolution = project / ".azhou" / "super-repo-pedant" / "evolution"
-            live = (evolution / "signals.jsonl").read_text(encoding="utf-8")
-            archived = "".join(
-                path.read_text(encoding="utf-8") for path in (evolution / "archive").glob("*.jsonl")
-            )
-            self.assertTrue(
-                signal_id in live or signal_id in archived,
-                f"confirmed signal lost everywhere: {signal_id}",
-            )
+            live_ids = [json.loads(line)["signal_id"] for line in signals.read_text(encoding="utf-8").splitlines()]
+            archived_ids = [
+                json.loads(line)["signal_id"]
+                for path in (evolution / "archive").glob("*.jsonl")
+                for line in path.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual([signal_id], live_ids)
+            self.assertCountEqual(initial_ids, archived_ids)
 
     @unittest.skipIf(os.name == "nt", "Windows uses msvcrt rather than fcntl")
     def test_missing_posix_lock_backend_refuses_transaction(self) -> None:
@@ -1186,4 +1249,6 @@ class ManageEvolutionTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in {"--lock-racer", "--unlocked-racer"}:
+        raise SystemExit(run_racer(sys.argv[2:], bypass_lock=sys.argv[1] == "--unlocked-racer"))
     unittest.main()
