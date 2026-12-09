@@ -780,6 +780,37 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         for path in (self.home / ".cache").rglob("*.json"):
             self.assertNotIn("private synthetic prompt", path.read_text())
 
+    def test_corrupted_state_recovers_on_new_pre_invocation_zero(self):
+        self.start()
+        self.stop()
+        state = next((self.home / ".cache").rglob("*.json"))
+        state.write_bytes(b'{"state":"com')
+        with self.assertRaises(OSError):
+            metrics.snapshot(SESSION, home=self.home)
+        self.stop()
+        self.assertEqual(b'{"state":"com', state.read_bytes())
+        self.start()
+        self.assertEqual("running", metrics.snapshot(SESSION, home=self.home)["state"])
+        self.stop()
+        self.assertEqual("complete", metrics.snapshot(SESSION, home=self.home)["state"])
+
+    def test_atomic_write_preserves_prior_state_when_write_fails(self):
+        self.start()
+        self.stop()
+        state = next((self.home / ".cache").rglob("*.json"))
+        intact = state.read_bytes()
+        real_write = metrics.os.write
+
+        def fail_mid_write(fd, data):
+            real_write(fd, data[:4])
+            raise OSError("disk full")
+
+        with mock.patch.object(metrics.os, "write", side_effect=fail_mid_write):
+            self.start()
+        self.assertEqual(intact, state.read_bytes())
+        leftovers = [p for p in state.parent.iterdir() if p.name.endswith(".tmp")]
+        self.assertEqual([], leftovers)
+
 
 if __name__ == "__main__":
     unittest.main()
