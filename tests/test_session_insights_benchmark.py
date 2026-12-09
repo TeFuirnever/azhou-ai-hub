@@ -562,6 +562,18 @@ class SessionInsightsPrivateStateTest(unittest.TestCase):
         self.assertEqual(0, overwrote.returncode, overwrote.stderr)
         self.assertEqual(0o600, report_path.stat().st_mode & 0o777)
 
+    def test_redact_text_covers_hyphenated_sk_tokens(self) -> None:
+        spec = importlib.util.spec_from_file_location("session_insights_cli", CLI)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for token in (
+            "sk-proj-abc1234567890xyz",
+            "sk-ant-api03-abc1234567890xyz",
+            "sk-12345678",
+        ):
+            with self.subTest(token=token):
+                self.assertEqual("key=[redacted-secret]", module.redact_text(f"key={token}"))
+
 
 if __name__ == "__main__":
     unittest.main()

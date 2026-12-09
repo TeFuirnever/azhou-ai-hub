@@ -211,6 +211,37 @@ class AzhouVerifyGateReportTest(unittest.TestCase):
         self.assertIn("verdict: green", out)
         self.assertIn("skipped: skipped: benchmark not run", out)
 
+    def test_key_reordered_setup_receipts_are_validated(self) -> None:
+        failed_sorted = json.dumps({
+            "applied": False,
+            "mode": "copy",
+            "schema_version": "azhou-ai-hub.setup.v1",
+            "skills": [],
+            "status": "fail",
+        }, sort_keys=True)
+        for name, captured in (
+            ("top-level sorted fail", failed_sorted + "\nverification passed\n"),
+            ("wrapped sorted fail", json.dumps({"captured_stdout": failed_sorted}) + "\nverification passed\n"),
+            ("sorted truncated", '{"applied": false, "schema_version": "azhou-ai-hub.setup.v1", "status":\nverification passed\n'),
+            ("sorted duplicate status", '{"applied": false, "schema_version": "azhou-ai-hub.setup.v1", "status": "fail", "status": "pass"}\nverification passed\n'),
+        ):
+            with self.subTest(name=name):
+                code, out = run_validator(0, captured)
+                self.assertEqual(1, code, out)
+                self.assertIn("verdict: red", out)
+                self.assertIn("setup receipt", out)
+
+        passing_sorted = json.dumps({
+            "applied": True,
+            "mode": "copy",
+            "schema_version": "azhou-ai-hub.setup.v1",
+            "skills": [{"name": "super-ask-azhou"}],
+            "status": "pass",
+        }, sort_keys=True, indent=2)
+        code, out = run_validator(0, "{not json}\n" + passing_sorted + "\nverification passed\n")
+        self.assertEqual(0, code, out)
+        self.assertIn("verdict: green", out)
+
 
 if __name__ == "__main__":
     unittest.main()

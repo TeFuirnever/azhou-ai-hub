@@ -41,34 +41,70 @@ VENDORED = Path(__file__).resolve().parent.parent / "references" / "libraries"
 SOURCE_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.excalidrawlib$")
 
 
+def _contained_source_path(base, relative):
+    parts = relative.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        sys.exit(f"Invalid library source '{relative}' — path traversal is not allowed")
+    root = Path(base).resolve()
+    candidate = (root / relative).resolve()
+    if not candidate.is_relative_to(root):
+        sys.exit(f"Invalid library source '{relative}' — path escapes root")
+    return candidate
+
+
 def fetch(url, dest):
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    if not os.path.exists(dest):
-        with urllib.request.urlopen(url, timeout=30) as r, open(dest, "wb") as w:
-            w.write(r.read())
-    return dest
+    dest_path = Path(dest)
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    if not dest_path.exists():
+        tmp_fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{dest_path.name}.", suffix=".tmp", dir=dest_path.parent
+        )
+        try:
+            with urllib.request.urlopen(url, timeout=30) as r, os.fdopen(tmp_fd, "wb") as w:
+                tmp_fd = -1
+                w.write(r.read())
+                w.flush()
+                os.fsync(w.fileno())
+            os.replace(tmp_name, dest_path)
+        except BaseException:
+            if tmp_fd >= 0:
+                try:
+                    os.close(tmp_fd)
+                except OSError:
+                    pass
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+    return str(dest_path)
 
 
 def load_index():
-    return json.load(open(fetch(f"{BASE}/libraries.json", f"{CACHE}/libraries.json"), encoding="utf-8"))
+    with open(fetch(f"{BASE}/libraries.json", f"{CACHE}/libraries.json"), encoding="utf-8") as handle:
+        return json.load(handle)
 
 
 def vendored_path(source):
     """Path to the vendored .gz for 'author/name.excalidrawlib', or None."""
-    gz = VENDORED / f"{source}.gz"
+    gz = _contained_source_path(VENDORED, f"{source}.gz")
     return gz if gz.exists() else None
 
 
 def load_lib(source):
     if os.path.exists(source):
-        return json.load(open(source, encoding="utf-8"))
+        with open(source, encoding="utf-8") as handle:
+            return json.load(handle)
     if not SOURCE_RE.match(source):
         sys.exit(f"Invalid library source '{source}' — expected author/name.excalidrawlib or a local path")
     gz = vendored_path(source)
     if gz:
-        return json.load(gzip.open(gz, "rt", encoding="utf-8"))
-    path = fetch(f"{BASE}/libraries/{source}", f"{CACHE}/{source}")
-    return json.load(open(path, encoding="utf-8"))
+        with gzip.open(gz, "rt", encoding="utf-8") as handle:
+            return json.load(handle)
+    cache_dest = _contained_source_path(CACHE, source)
+    path = fetch(f"{BASE}/libraries/{source}", cache_dest)
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
 
 
 def items_of(lib):
