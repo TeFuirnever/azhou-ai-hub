@@ -132,9 +132,7 @@ SPECIAL_BENCHMARK_ENTRYPOINTS = {
     "super-excalidraw-diagram": "benchmarks/super-excalidraw-diagram/ordinary-model-floor/benchmark.py",
     "super-arch-doc": "benchmarks/super-arch-doc/run_case.py",
 }
-DEFERRED_EFFECT_ARTWORK_SKILLS = frozenset({
-    "super-diagram-design",
-})
+DEFERRED_EFFECT_ARTWORK_SKILLS: frozenset[str] = frozenset()
 SKILL_FRONTMATTER_PATTERN = re.compile(r"^---\n(?P<frontmatter>.*?)\n---\n", re.DOTALL)
 _YAML_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 

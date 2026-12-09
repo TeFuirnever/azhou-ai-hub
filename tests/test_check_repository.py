@@ -1253,15 +1253,16 @@ class SkillEffectArtworkTest(unittest.TestCase):
             self.assertIn("skill effect artwork missing: assets/skills/super-eli5-effect.png", errors)
 
     def test_deferred_skill_with_present_artwork_fails_self_cleaning_allowlist(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self._seed_artwork(root)
-            (root / "assets" / "skills" / "super-diagram-design-effect.png").write_bytes(b"png")
-            errors = check_skill_effect_artwork(root)
-            self.assertIn(
-                "deferred skill effect artwork now exists; remove from allowlist: super-diagram-design",
-                errors,
-            )
+        with mock.patch("scripts.check_repository.DEFERRED_EFFECT_ARTWORK_SKILLS", frozenset({"super-diagram-design"})):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self._seed_artwork(root)
+                (root / "assets" / "skills" / "super-diagram-design-effect.png").write_bytes(b"png")
+                errors = check_skill_effect_artwork(root)
+                self.assertIn(
+                    "deferred skill effect artwork now exists; remove from allowlist: super-diagram-design",
+                    errors,
+                )
 
 
 class SkillBenchmarkCoverageTest(unittest.TestCase):

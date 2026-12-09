@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import struct
 import subprocess
 import sys
 import unittest
@@ -25,6 +26,10 @@ SKILL_DIR = ROOT / "skills" / "super-diagram-design"
 SKILL = SKILL_DIR / "SKILL.md"
 
 UPSTREAM_LICENSE_SHA256 = "bb7e12e91fecef43024111123ff784cec6c485585561d8b552557c0173b3ed29"
+SHOWCASE_SHIPPED_SHA256 = "563fad6919bae2e5403c63dc0476fa9844792f735e494b67a4fd6016ebf2c803"
+SHOWCASE_APPROVED_CANDIDATE_SHA256 = "a0f5d990e9251399e97e26d4988baaa2eb6ebfb9a1a04faf8bea8dc9dc4b2836"
+SHOWCASE_RUN_ID = "azhou-20261209T053004Z-super-diagram-design-showcase-s41"
+SHOWCASE_LOCAL_RUN_ID = "37116bb33550435783a6168cba93687f"
 
 PINNED_SHA256 = {
     "LICENSE": "bb7e12e91fecef43024111123ff784cec6c485585561d8b552557c0173b3ed29",
@@ -289,7 +294,7 @@ PINNED_SHA256 = {
     "references/primitive-terminal.md": "7b52c2fb229c822a60b0061caa64ae6a68aacd4f1c22a1a98d1d0eaaa2333b55",
     "references/primitives-core.md": "601305baed49217870dda15a0ebc879a6a560608cb63fe2108aaebee1abefbc9",
     "references/profiles.md": "8afea09015a456b218287f08a2e9ac44bb50f6a9ebd2a7c1487bd774e89f9016",
-    "references/provenance.md": "f6bb4993aff143d308a9930bbfe7ec19662500017bc8efb5fe45d521beed81cd",
+    "references/provenance.md": "83836aecd0f82b9dec383bccb23e39d2700726fab87509874c0f1a8032dc0fbc",
     "references/semantic-patterns.md": "be3e828fbbf0479f2cd651dc08413481ba695eb9f249a5cf9af72b7860e364db",
     "references/setup.md": "a9fa04c9d739f2e1a6599f5028a18be2df2c2e0775003dc1d7618fba8fbf9d52",
     "references/style-guide.md": "320881ec802004384c09ce4f4f087b9242d926b08071d6b908160e14c707d155",
@@ -411,6 +416,33 @@ class SuperDiagramDesignPackageTest(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn(b"self-check", result.stdout.lower())
+
+    def test_showcase_keeps_sanitized_approved_bytes_and_contains_no_metadata(self) -> None:
+        data = (ROOT / "assets" / "skills" / "super-diagram-design-effect.png").read_bytes()
+        self.assertEqual(SHOWCASE_SHIPPED_SHA256, hashlib.sha256(data).hexdigest())
+        self.assertEqual(b"\x89PNG\r\n\x1a\n", data[:8])
+        offset = 8
+        types = []
+        while offset < len(data):
+            length = struct.unpack_from(">I", data, offset)[0]
+            kind = data[offset + 4 : offset + 8]
+            types.append(kind)
+            offset += 12 + length
+        self.assertEqual(len(data), offset)
+        self.assertEqual(b"IHDR", types[0])
+        self.assertEqual(b"IEND", types[-1])
+        self.assertTrue(all(kind in {b"IHDR", b"IDAT", b"IEND"} for kind in types))
+
+    def test_provenance_documents_the_sanitized_shipment_and_approved_candidate(self) -> None:
+        provenance = (SKILL_DIR / "references" / "provenance.md").read_text(encoding="utf-8")
+        self.assertIn(SHOWCASE_SHIPPED_SHA256, provenance)
+        self.assertIn(SHOWCASE_APPROVED_CANDIDATE_SHA256, provenance)
+        self.assertIn(SHOWCASE_RUN_ID, provenance)
+        self.assertIn(SHOWCASE_LOCAL_RUN_ID, provenance)
+        self.assertIn("metadata-sanitized", provenance)
+        self.assertIn("byte-identical", provenance)
+        self.assertIn("04-code-review-rework", provenance)
+        self.assertIn("p0-approval-s41.json", provenance)
 
 
 if __name__ == "__main__":
