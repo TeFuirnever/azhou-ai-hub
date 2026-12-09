@@ -14,7 +14,7 @@ These routes install individual Hub Skills. Claude Code and ZCode use a local cl
 |---|---|
 | Codex | Follow [the first-install walkthrough](#first-install-in-codex). |
 | Claude Code | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.claude/skills/` root. |
-| ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md) for the tested version and packages. |
+| ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-12-08.md) (and historical [2026-09-02 receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md)) for the tested versions, package coverage, and limits. |
 | Antigravity Desktop | [Try the candidate project route](#try-antigravity-desktop). This host is still under evaluation and is not a supported production route. |
 
 See the [support matrix](support-matrix.md) for the evidence and limits of each route. Harnesses outside the maintained set are not currently supported. The unified component installer has a [Codex route](#install-hub-components-in-codex) and an experimental Antigravity Desktop route below.
