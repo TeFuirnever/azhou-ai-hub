@@ -867,24 +867,41 @@ class AzhouHubCliTest(unittest.TestCase):
                 verify_script.main(["--promotion-evidence"])
         self.assertNotEqual(0, raised.exception.code)
 
-    def test_documented_direct_script_verify_invocation_does_not_require_package_imports(self) -> None:
+    def test_verify_checkout_entrypoints_forward_args_and_exit_code(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "repo"
+            root = Path(directory).resolve()
             scripts = root / "scripts"
-            scripts.mkdir(parents=True)
-            shutil.copy2(azhou_hub.ROOT / "scripts/azhou_hub.py", scripts / "azhou_hub.py")
-            (scripts / "verify.py").write_text("raise SystemExit(6)\n", encoding="utf-8")
-
-            result = subprocess.run(
-                [sys.executable, str(scripts / "azhou_hub.py"), "verify"],
-                cwd=root,
-                check=False,
-                capture_output=True,
-                text=True, encoding="utf-8",
+            scripts.mkdir()
+            for filename in ("azhou_hub.py", "azhou_runtime_state.py"):
+                shutil.copy2(azhou_hub.ROOT / "scripts" / filename, scripts / filename)
+            (scripts / "verify.py").write_text(
+                "import json, os, sys\n"
+                "print(json.dumps({'cwd': os.getcwd(), 'args': sys.argv[1:]}))\n"
+                "raise SystemExit(6)\n",
+                encoding="utf-8",
             )
 
-            self.assertEqual(6, result.returncode, result.stdout + result.stderr)
-            self.assertNotIn("ModuleNotFoundError", result.stderr)
+            for entry in (("scripts/azhou_hub.py",), ("-m", "scripts.azhou_hub")):
+                with self.subTest(entry=entry):
+                    result = subprocess.run(
+                        [sys.executable, "-E", "-S", "-B", *entry, "verify", "--print-summary"],
+                        cwd=root, check=False, capture_output=True, text=True, encoding="utf-8",
+                    )
+                    self.assertEqual(6, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual(
+                        {"cwd": str(root), "args": ["--python", sys.executable, "--print-summary"]},
+                        json.loads(result.stdout),
+                    )
+                    self.assertEqual("", result.stderr)
+
+            (scripts / "azhou_runtime_state.py").unlink()
+            result = subprocess.run(
+                [sys.executable, "-E", "-S", "-B", "scripts/azhou_hub.py", "verify"],
+                cwd=root, check=False, capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual("", result.stdout, "verifier ran from an incomplete checkout")
+            self.assertIn("No module named 'azhou_runtime_state'", result.stderr)
+            self.assertNotEqual(0, result.returncode)
 
     def _treehouse_fixture(self, directory: str) -> tuple[Path, Path, Path]:
         pool = Path(directory) / "pool"
