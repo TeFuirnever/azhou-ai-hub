@@ -15,7 +15,7 @@ This Skill is harness-neutral and does not bundle or replace the repository veri
 ## Full gate
 
 ~~~bash
-python scripts/azhou_hub.py verify
+python scripts/azhou_hub.py verify --print-summary
 ~~~
 
 Foundation runs `scripts/verify.py` and its Python checks with the selected interpreter, then returns the verifier's exit code. The default command uses public checkout inputs. Its result covers the registered deterministic checks at that revision. Promotion evidence requires its own checks.

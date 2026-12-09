@@ -11,15 +11,29 @@ ROOT = Path(__file__).parents[1]
 VALIDATOR = ROOT / "skills" / "super-azhou-verify" / "scripts" / "check-gate-report.py"
 
 
-def run_validator(exit_code: int, captured: str) -> tuple[int, str]:
+def run_validator(exit_code: int, captured: str, *options: str) -> tuple[int, str]:
     result = subprocess.run(
-        [sys.executable, str(VALIDATOR), "--exit-code", str(exit_code)],
+        [sys.executable, str(VALIDATOR), "--exit-code", str(exit_code), *options],
         input=captured,
         capture_output=True,
         text=True, encoding="utf-8",
         check=False,
     )
     return result.returncode, result.stdout
+
+
+def passing_payload() -> dict:
+    return {
+        "schema": "azhou-hub.verify-summary.v1",
+        "verdict": "passed",
+        "exit_code": 0,
+        "skipped_tests": 0,
+        "gates": [
+            {"label": "unit tests", "command": "python -m unittest", "exit_code": 0,
+             "status": "passed", "skipped": 0},
+        ],
+        "failed_gates": [],
+    }
 
 
 class AzhouVerifyGateReportTest(unittest.TestCase):
@@ -37,6 +51,38 @@ class AzhouVerifyGateReportTest(unittest.TestCase):
         code, out = run_validator(0, "==> unit tests\nOK (26 tests)\nverification passed\n")
         self.assertEqual(0, code)
         self.assertIn("verdict: green", out)
+
+    def test_structured_pass_ignores_expected_failure_in_gate_output(self) -> None:
+        captured = (
+            "==> unit tests\n"
+            "FAILED: synthetic fixture (exit 1)\n"
+            "OK (26 tests)\n"
+            + json.dumps(passing_payload(), indent=2) + "\nverification passed\n"
+        )
+        code, out = run_validator(0, captured, "--require-summary")
+        self.assertEqual(0, code, out)
+        self.assertIn("verdict: green", out)
+
+    def test_structured_verdict_does_not_upgrade_uncertain_captures(self) -> None:
+        summary = json.dumps(passing_payload(), indent=2)
+        passed = "verification passed\n"
+        for name, exit_code, captured in (
+            ("process exit", 1, summary + "\n" + passed),
+            ("aggregate failure", 0, summary + "\nverification FAILED\n"),
+            ("missing summary", 0, passed),
+            ("truncated JSON", 0, summary[:-1] + "\n" + passed),
+            ("wrong schema", 0, summary.replace("verify-summary.v1", "verify-summary.v2") + "\n" + passed),
+            ("duplicate status", 0, summary.replace('"verdict": "passed"', '"verdict": "failed", "verdict": "passed"') + "\n" + passed),
+            ("failed gate", 0, summary.replace('"status": "passed"', '"status": "failed"') + "\n" + passed),
+            ("boolean exit", 0, summary.replace('"exit_code": 0', '"exit_code": false') + "\n" + passed),
+            ("trailing noise", 0, summary + "\nother output\n" + passed),
+            ("setup failed", 0, '{"schema_version":"azhou-ai-hub.setup.v1","status":"fail"}\n' + summary + "\n" + passed),
+            ("outer argparse", 0, "usage: verify [options]\nverify: error: invalid option\n" + summary + "\n" + passed),
+        ):
+            with self.subTest(name=name):
+                code, out = run_validator(exit_code, "==> unit tests\n" + captured if name != "outer argparse" else captured, "--require-summary")
+                self.assertEqual(1, code, out)
+                self.assertIn("verdict: red", out)
 
     def test_red_on_nonzero_exit(self) -> None:
         code, out = run_validator(1, "FAILED (failures=2)\nFAILED: unit tests (exit 1)\n")
