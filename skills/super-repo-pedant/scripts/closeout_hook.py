@@ -195,6 +195,23 @@ def cmd_event(args: argparse.Namespace) -> int:
     if os.environ.get("REPO_PEDANT_DISABLED") == "1":
         return 0
     hook_input, truncated = load_input(args.max_input_bytes)
+    if truncated:
+        if args.diagnostic:
+            print(
+                json.dumps(
+                    {
+                        "event": args.event,
+                        "mode": args.mode,
+                        "format": args.format,
+                        "action": "truncated_input",
+                        "truncated_input": True,
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
+                file=sys.stderr,
+            )
+        return 0
     if args.workspace_from_input:
         input_workspace = hook_input.get("cwd") or hook_input.get("workspace") or hook_input.get("workspace_root")
         if not isinstance(input_workspace, str) or not input_workspace:

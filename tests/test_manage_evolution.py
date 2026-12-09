@@ -8,6 +8,7 @@ import io
 import json
 import os
 from queue import Empty, Queue
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1246,6 +1247,70 @@ class ManageEvolutionTest(unittest.TestCase):
             self.assertIn("injected publication failure", stderr.getvalue())
             self.assertNotIn("Traceback", stderr.getvalue())
             self.assertEqual([], list(project.iterdir()))
+
+    @unittest.skipIf(os.name == "nt", "directory symlink fixture requires POSIX")
+    def test_archive_rejects_symlinked_candidates_directory_without_mutating_signals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            self.add_signal(project, session="one")
+            self.add_signal(project, session="two")
+            proposal = json.loads(self.propose(project).stdout)
+            candidate_src = Path(proposal["candidate"])
+            evolution = project / ".azhou" / "super-repo-pedant" / "evolution"
+            outside = project / "outside-candidates"
+            outside.mkdir()
+            moved_candidate = outside / candidate_src.name
+            moved_candidate.write_text(candidate_src.read_text(encoding="utf-8"), encoding="utf-8")
+            shutil.rmtree(evolution / "candidates")
+            (evolution / "candidates").symlink_to(outside)
+            signals_before = (evolution / "signals.jsonl").read_bytes()
+
+            result = self.run_cli("archive", "--project", str(project), "--candidate", str(evolution / "candidates" / moved_candidate.name))
+            self.assertEqual(2, result.returncode)
+            self.assertIn("non-symlink", result.stderr)
+            self.assertEqual(signals_before, (evolution / "signals.jsonl").read_bytes())
+            self.assertFalse((evolution / ".archive-pending.json").exists())
+            self.assertFalse((evolution / "archive").exists())
+
+    def test_validate_promotion_rejects_duplicate_checks_failed_extra_checks_and_invalid_vote_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            self.add_signal(project, session="one")
+            self.add_signal(project, session="two")
+            proposal = json.loads(self.propose(project).stdout)
+            candidate = json.loads(Path(proposal["candidate"]).read_text(encoding="utf-8"))
+            base_checks = [
+                {"name": name, "status": "passed"}
+                for name in sorted(MODULE.REQUIRED_CHECKS)
+            ]
+            base_votes = [
+                {"judge_id": "j1", "order": "baseline_first", "preference": "candidate"},
+                {"judge_id": "j2", "order": "candidate_first", "preference": "candidate"},
+                {"judge_id": "j3", "order": "baseline_first", "preference": "candidate"},
+            ]
+
+            def eval_payload(checks, votes):
+                return {
+                    "schema_version": MODULE.EVALUATION_SCHEMA,
+                    "candidate_id": candidate["candidate_id"],
+                    "diff_sha256": "a" * 64,
+                    "deterministic_checks": checks,
+                    "paired_votes": votes,
+                    "safety_review": {"status": "passed", "regression_found": False},
+                    "holds": [],
+                    "human_approval": {"status": "approved", "reviewer": "maintainer", "diff_sha256": "a" * 64},
+                }
+
+            self.assertEqual([], MODULE.validate_promotion(candidate, eval_payload(base_checks, base_votes)))
+
+            dup_checks = [{"name": "regression", "status": "failed"}, *base_checks]
+            self.assertTrue(MODULE.validate_promotion(candidate, eval_payload(dup_checks, base_votes)))
+
+            extra_failed = [*base_checks, {"name": "extra-security-gate", "status": "failed"}]
+            self.assertTrue(MODULE.validate_promotion(candidate, eval_payload(extra_failed, base_votes)))
+
+            bad_order_votes = [*base_votes[:2], {"judge_id": "j3", "order": "INVALID_ORDER", "preference": "candidate"}]
+            self.assertTrue(MODULE.validate_promotion(candidate, eval_payload(base_checks, bad_order_votes)))
 
 
 if __name__ == "__main__":
