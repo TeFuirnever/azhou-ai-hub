@@ -117,9 +117,6 @@
   "packages/azhou-cursor-pendant/Package.swift": [
     "bbe06139ac3a3b0eaf7b3b237d76ce7e9d275aa0708cda94eda2d9157bbfec8c"
   ],
-  "scripts/azhou_hub.py": [
-    "79dcb65e02a4e52f4e2763e6ab6807e2d0f4d11f97663c186a29e4ab89d10a9b"
-  ],
   "skills/super-archify/assets/template.html": [
     "008fabb2f852ceac8fa960845f1a9d29287e5965e970650fd5df7e17c61e5ac7",
     "01eaa534a6629d87f7244f09e30a9599c58a775000ccf520909539dd0b19d2a9",
