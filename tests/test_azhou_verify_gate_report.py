@@ -57,11 +57,12 @@ class AzhouVerifyGateReportTest(unittest.TestCase):
             "==> unit tests\n"
             "FAILED: synthetic fixture (exit 1)\n"
             "OK (26 tests)\n"
+            "optional check unavailable\n"
             + json.dumps(passing_payload(), indent=2) + "\nverification passed\n"
         )
         code, out = run_validator(0, captured, "--require-summary")
         self.assertEqual(0, code, out)
-        self.assertIn("verdict: green", out)
+        self.assertEqual(["verdict: green", "skipped: optional check unavailable"], out.splitlines())
 
     def test_structured_verdict_does_not_upgrade_uncertain_captures(self) -> None:
         summary = json.dumps(passing_payload(), indent=2)

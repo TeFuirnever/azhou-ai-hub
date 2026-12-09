@@ -108,42 +108,44 @@ def argparse_conflicts(lines: list[str]) -> list[str]:
     return conflicts
 
 
-def passing_summary(lines: list[str]) -> bool:
+def passing_summary_start(lines: list[str]) -> int | None:
     starts = (index for index in range(len(lines) - 2, -1, -1) if lines[index].startswith("{"))
     start = next(starts, None)
     if start is None:
-        return False
+        return None
     try:
         summary = json.loads(
             "\n".join(lines[start:-1]), object_pairs_hook=unique_object, parse_constant=reject_constant,
         )
     except (ValueError, RecursionError):
-        return False
+        return None
     if not isinstance(summary, dict) or summary.get("schema") != "azhou-hub.verify-summary.v1":
-        return False
+        return None
     if (summary.get("verdict") != "passed" or type(summary.get("exit_code")) is not int
             or summary["exit_code"] != 0 or summary.get("failed_gates") != []):
-        return False
+        return None
     gates = summary.get("gates")
     if not isinstance(gates, list) or not gates:
-        return False
+        return None
     labels = set()
     skipped = 0
     for gate in gates:
         if not isinstance(gate, dict) or gate.get("status") != "passed":
-            return False
+            return None
         label, count = gate.get("label"), gate.get("skipped")
         if not isinstance(label, str) or not label.strip() or label in labels:
-            return False
+            return None
         if not isinstance(gate.get("command"), str) or not gate["command"].strip():
-            return False
+            return None
         if type(gate.get("exit_code")) is not int or gate["exit_code"] != 0:
-            return False
+            return None
         if type(count) is not int or count < 0:
-            return False
+            return None
         labels.add(label)
         skipped += count
-    return type(summary.get("skipped_tests")) is int and summary["skipped_tests"] == skipped
+    if type(summary.get("skipped_tests")) is not int or summary["skipped_tests"] != skipped:
+        return None
+    return start
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -164,16 +166,20 @@ def main(argv: list[str] | None = None) -> int:
         conflicts.append(f"exit code is {args.exit_code}, not 0")
     if not non_empty or non_empty[-1].strip() != args.success_marker:
         conflicts.append("last captured line is not the gate's passing summary")
+    diagnostic_lines = lines
     if args.require_summary:
-        if not passing_summary(non_empty):
+        summary_start = passing_summary_start(non_empty)
+        if summary_start is None:
             conflicts.append("missing, invalid, or non-passing verifier JSON summary")
+        else:
+            diagnostic_lines = non_empty[:summary_start]
     else:
         for line in lines:
             if FAILURE_PATTERN.search(line):
                 conflicts.append(f"failure verdict line: {line.strip()}")
     conflicts.extend(argparse_conflicts(lines))
     conflicts.extend(setup_conflicts(text))
-    skips = [line.strip() for line in lines if SKIP_PATTERN.search(line)]
+    skips = [line.strip() for line in diagnostic_lines if SKIP_PATTERN.search(line)]
     if conflicts:
         print("verdict: red")
         for item in conflicts:
