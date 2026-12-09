@@ -249,3 +249,21 @@ test("a slow search keeps results while pending and an empty result clears busy 
   assert.deepEqual(page.ids(), [a, b, c]);
   assert.equal(page.status.textContent, "");
 });
+
+test("entries missing noteEn do not throw in zh search or match 'undefined' in en search", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sparseEntries = entries.map((entry, idx) => (idx === 0 ? { ...entry, noteEn: undefined } : entry));
+  const zhPage = await libraryPage({ lang: "zh", entries: sparseEntries });
+  zhPage.submit("nonexistent-query");
+  await flush();
+  assert.deepEqual(zhPage.ids(), []);
+  assert.equal(zhPage.results.hasAttribute("aria-busy"), false);
+  assert.equal(zhPage.status.dataset.state, "empty");
+
+  const enPage = await libraryPage({ lang: "en", entries: sparseEntries });
+  enPage.submit("undefined");
+  await flush();
+  assert.deepEqual(enPage.ids(), []);
+  assert.equal(enPage.results.hasAttribute("aria-busy"), false);
+  assert.equal(enPage.status.dataset.state, "empty");
+});

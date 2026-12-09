@@ -24,9 +24,13 @@ export function hit(id, excerpt = "Indexed text") {
 
 export const flush = () => new Promise(resolve => setImmediate(resolve));
 
-export async function libraryPage({ lang = "en", url, state = null, storage = new Map(), index = {} } = {}) {
+export async function libraryPage({ lang = "en", url, state = null, storage = new Map(), index = {}, entries: customEntries } = {}) {
   configure(index);
-  const { document, window } = parsePage(renderPage("library", lang, undefined, { sourceLibrary }));
+  const customLibrary = customEntries ? {
+    entries: customEntries, searchRows: customEntries, preview: false,
+    channels: sourceLibrary.channels,
+  } : sourceLibrary;
+  const { document, window } = parsePage(renderPage("library", lang, undefined, { sourceLibrary: customLibrary }));
   const location = new URL(url ?? site.siteUrl + site.routes[lang].library);
   const history = {
     state,
