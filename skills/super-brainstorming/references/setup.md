@@ -30,10 +30,10 @@ Node 18 is the exercised floor: the recorded smoke run used the official Node.js
 
 ## Known upstream behavior at the pin
 
-The packaged scripts keep their upstream bytes, so these upstream behaviors ship as they are. The full record of six items, including two that concern mockup content, is in [upstream-compatibility](upstream-compatibility.md#accepted-upstream-behavior-notes-at-the-pin).
+The packaged scripts keep their upstream bytes outside the recorded deltas, so these upstream behaviors ship as they are. The full record of five remaining items, including two that concern mockup content, is in [upstream-compatibility](upstream-compatibility.md#accepted-upstream-behavior-notes-at-the-pin).
 
 - **Pass a value with every value-taking launcher option.** `--project-dir`, `--host`, `--url-host` and `--idle-timeout-minutes` given without a value make `scripts/start-server.sh` loop until it is killed instead of reporting a usage error. A launch command that never returns is this loop: terminate it and correct the invocation.
-- **Keep `--project-dir` outside `/tmp` when mockups must persist.** When it stops a running server, `scripts/stop-server.sh` deletes a session directory under `/tmp`, including a project-backed one; its `stale_pid` and `not_running` exits delete nothing, so do not rely on it to scrub a `/tmp` session.
+- **Keep `--project-dir` outside `/tmp` when mockups must persist.** Under delta D9, `scripts/stop-server.sh` only deletes direct non-symlink `/tmp/brainstorm-*` directories when stopping a running server; its `stale_pid` and `not_running` exits delete nothing, so do not rely on it to scrub a dead `/tmp/brainstorm-*` session.
 - **Rely on the generated session key.** A key set through `BRAINSTORM_TOKEN` is not validated, and one containing `+` or `%` makes the printed entry URL fail to authenticate.
 - **Stop the server before removing a session directory.** Deleting a running session's `content/` directory makes the next request crash the server process.
 

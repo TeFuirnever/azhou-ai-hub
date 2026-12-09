@@ -27,7 +27,7 @@ The upstream release carries no per-skill license file; the repository-root `LIC
 | `skills/brainstorming/scripts/frame-template.html` | `6a8a4e58bd6a44b904e2e3c57de774481d909204597e1498de53f1b2fecc4c4e` |
 | `skills/brainstorming/scripts/helper.js` | `43c6d69954a46ec34a2a262bcc62a9a7e83e839c739f199cb72646d397c686e3` |
 
-`builder-check-prompt.md`, `scripts/start-server.sh`, `scripts/stop-server.sh`, and `scripts/helper.js` are vendored byte-for-byte; their local SHA-256 equals the pin value above and `tests/test_super_brainstorming.py` asserts it. The four delta files (`SKILL.md`, `visual-companion.md`, `scripts/server.cjs`, `scripts/frame-template.html`) record the pin hash above as their upstream drift anchor, and the tests pin local anchor-span digests and the four delta files' full local bytes locally.
+`builder-check-prompt.md`, `scripts/start-server.sh`, and `scripts/helper.js` are vendored byte-for-byte; their local SHA-256 equals the pin value above and `tests/test_super_brainstorming.py` asserts it. The five delta files (`SKILL.md`, `visual-companion.md`, `scripts/server.cjs`, `scripts/stop-server.sh`, `scripts/frame-template.html`) record the pin hash above as their upstream drift anchor, and the tests pin local anchor-span digests and the five delta files' full local bytes locally.
 
 ## Azhou-maintained adaptation
 
@@ -44,10 +44,11 @@ The upstream instruction body is retained verbatim except for the recorded delta
 
 | D7 | Companion choice feedback | Choice styles and frame body in `scripts/frame-template.html` | Add a mobile viewport, keep selected cards the same size, follow reduced motion, and expose choices to keyboard and assistive technology. Hover and press use the Hub feedback curve. Selection calls the original helper. |
 | D8 | Safe server help | `scripts/server.cjs` | `-h` and `--help` print usage and exit before the server initializes session state |
+| D9 | Canonical ephemeral `/tmp` cleanup guard | `scripts/stop-server.sh` final `/tmp/*` deletion check | Canonicalize `/tmp` and `$SESSION_DIR`, reject symlinks, and delete only a direct child `/tmp/brainstorm-*` directory so traversal paths, symlinks, and `/tmp` project-backed `.superpowers/` sessions are never removed |
 
 ### Accepted upstream-behavior notes
 
-Six review findings reported against the packaged scripts (2026-11-24) sit in bytes identical to the pin — three in files vendored byte-for-byte, the other three in `scripts/server.cjs` regions outside the D4 hunks — and were accepted as upstream-behavior notes rather than patched, so the upstream bytes and their pins stay intact and upstream keeps ownership of the fixes: a launcher loop when a value-taking option has no value, deletion of project-backed sessions under `/tmp` when a running server is stopped, explicit-choice events left out of the feedback file, percent-encoded asset names returning 404, an entry URL that cannot authenticate when `BRAINSTORM_TOKEN` contains `+` or `%`, and a server crash when a running session's `content/` directory is removed. The itemized record and the hub-layer guidance are in [upstream-compatibility](upstream-compatibility.md#accepted-upstream-behavior-notes-at-the-pin) and [setup](setup.md#known-upstream-behavior-at-the-pin).
+Five remaining review findings reported against the packaged scripts (2026-11-24) sit in bytes identical to the pin — two in files vendored byte-for-byte, the other three in `scripts/server.cjs` regions outside the D4 hunks — and were accepted as upstream-behavior notes rather than patched, so the upstream bytes and their pins stay intact and upstream keeps ownership of the fixes: a launcher loop when a value-taking option has no value, explicit-choice events left out of the feedback file, percent-encoded asset names returning 404, an entry URL that cannot authenticate when `BRAINSTORM_TOKEN` contains `+` or `%`, and a server crash when a running session's `content/` directory is removed. (The sixth 2026-11-24 note — deletion of `/tmp` project-backed sessions in `scripts/stop-server.sh` — was closed locally by delta D9.) The itemized record and the hub-layer guidance are in [upstream-compatibility](upstream-compatibility.md#accepted-upstream-behavior-notes-at-the-pin) and [setup](setup.md#known-upstream-behavior-at-the-pin).
 
 ## Adoption evidence
 

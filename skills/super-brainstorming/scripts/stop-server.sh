@@ -110,8 +110,15 @@ if [[ -f "$PID_FILE" ]]; then
   mark_stopped "stop-server.sh"
 
   # Only delete ephemeral /tmp directories
-  if [[ "$SESSION_DIR" == /tmp/* ]]; then
-    rm -rf "$SESSION_DIR"
+  if [[ "$SESSION_DIR" == /tmp/* && ! -L "$SESSION_DIR" && -d "$SESSION_DIR" ]]; then
+    tmp_real="$(CDPATH='' cd -P /tmp 2>/dev/null && pwd -P)"
+    session_real="$(CDPATH='' cd -P -- "$SESSION_DIR" 2>/dev/null && pwd -P)"
+    if [[ -n "$tmp_real" && -n "$session_real" && "$session_real" == "${tmp_real}/"* ]]; then
+      session_base="${session_real#"${tmp_real}/"}"
+      if [[ "$session_base" == brainstorm-* && "$session_base" != */* ]]; then
+        rm -rf "$session_real"
+      fi
+    fi
   fi
 
   echo '{"status": "stopped"}'

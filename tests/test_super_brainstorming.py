@@ -3,13 +3,20 @@
 The package adapts obra/superpowers tag v7.0.2 (commit 22f0b463...):
 verbatim files are pinned against the upstream pin, local anchor-span
 digests are pinned, and full local digests cover every byte of
-the four delta files, whose upstream SHA-256 anchors are recorded in
+the five delta files, whose upstream SHA-256 anchors are recorded in
 provenance.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -40,7 +47,6 @@ UPSTREAM_LICENSE_SHA256 = "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbca
 VERBATIM_FILES = (
     "builder-check-prompt.md",
     "scripts/start-server.sh",
-    "scripts/stop-server.sh",
     "scripts/helper.js",
 )
 
@@ -48,6 +54,7 @@ DELTA_FILE_SHA256 = {
     "SKILL.md": "0b04e7aa0d6783ba81b655571d2059f014db5e4ea87065217ac6944f078bced0",
     "visual-companion.md": "0d00eeb35af93d8d822f2cde5088992ca442f1df87fcb6080f31142c66ff461c",
     "scripts/server.cjs": "06906cfa7b3ccb68fb1be76ee237a12bd8854b3d8c43ffe2c646198cb9f0d21a",
+    "scripts/stop-server.sh": "a9eece9a2abfd790aab39ff7dd4de9b09bb9ca99acafe734b077e3bef81f3fab",
     "scripts/frame-template.html": "e75dcce1c6e0c68f3554573d34e236ba787eb1f5f0f109f6dca034d0dfa66601",
 }
 
@@ -195,6 +202,95 @@ class SuperBrainstormingPackageTest(unittest.TestCase):
         self.assertEqual(set(chunks), {"IHDR", "IDAT", "IEND"})
         self.assertEqual(chunks[0], "IHDR")
         self.assertEqual(chunks[-1], "IEND")
+
+
+@unittest.skipIf(os.name == "nt", "POSIX shell scripts")
+@unittest.skipUnless(shutil.which("bash"), "bash is not available")
+class StopServerCleanupGuardTest(unittest.TestCase):
+    STOP_SCRIPT = PACKAGE / "scripts" / "stop-server.sh"
+
+    def _spawn_session_server(self, session_dir: Path, server_id: str) -> int:
+        state_dir = session_dir / "state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "server-instance-id").write_text(server_id + "\n", encoding="utf-8")
+        launcher = (
+            "import subprocess, sys; "
+            "proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)', sys.argv[1]], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); "
+            "print(proc.pid)"
+        )
+        pid = int(
+            subprocess.check_output(
+                [sys.executable, "-c", launcher, f"--brainstorm-server-id={server_id}"],
+                text=True,
+                encoding="utf-8",
+            ).strip()
+        )
+        self.addCleanup(self._terminate_pid, pid)
+        (state_dir / "server.pid").write_text(f"{pid}\n", encoding="utf-8")
+        return pid
+
+    @staticmethod
+    def _terminate_pid(pid: int) -> None:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def _run_stop(self, session_arg: str) -> dict[str, object]:
+        result = subprocess.run(
+            ["bash", str(self.STOP_SCRIPT), session_arg],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        return json.loads(result.stdout.strip())
+
+    def test_traversal_path_is_not_deleted(self) -> None:
+        outside = Path(tempfile.mkdtemp(prefix="bs-outside-", dir="/var/tmp"))
+        self.addCleanup(lambda: shutil.rmtree(outside, ignore_errors=True))
+        sentinel = outside / "keep.txt"
+        sentinel.write_text("keep\n", encoding="utf-8")
+        self._spawn_session_server(outside, "a" * 32)
+        traversal = f"/tmp/../var/tmp/{outside.name}"
+        payload = self._run_stop(traversal)
+        self.assertEqual("stopped", payload.get("status"))
+        self.assertTrue(sentinel.is_file())
+
+    def test_symlink_under_tmp_is_not_deleted(self) -> None:
+        outside = Path(tempfile.mkdtemp(prefix="bs-outside-", dir="/var/tmp"))
+        self.addCleanup(lambda: shutil.rmtree(outside, ignore_errors=True))
+        sentinel = outside / "keep.txt"
+        sentinel.write_text("keep\n", encoding="utf-8")
+        link_path = Path(f"/tmp/brainstorm-symlink-{os.getpid()}-{id(self)}")
+        if link_path.exists() or link_path.is_symlink():
+            link_path.unlink()
+        link_path.symlink_to(outside)
+        self.addCleanup(lambda: link_path.unlink() if link_path.is_symlink() else None)
+        self._spawn_session_server(outside, "b" * 32)
+        payload = self._run_stop(str(link_path))
+        self.assertEqual("stopped", payload.get("status"))
+        self.assertTrue(sentinel.is_file())
+
+    def test_project_backed_session_under_tmp_is_not_deleted(self) -> None:
+        proj_root = Path(tempfile.mkdtemp(prefix="bs-proj-", dir="/tmp"))
+        self.addCleanup(lambda: shutil.rmtree(proj_root, ignore_errors=True))
+        session_dir = proj_root / ".superpowers" / "brainstorm" / "123"
+        self._spawn_session_server(session_dir, "c" * 32)
+        mockup = session_dir / "mockup.html"
+        mockup.write_text("<h1>keep</h1>", encoding="utf-8")
+        payload = self._run_stop(str(session_dir))
+        self.assertEqual("stopped", payload.get("status"))
+        self.assertTrue(mockup.is_file())
+
+    def test_ephemeral_brainstorm_dir_under_tmp_is_deleted(self) -> None:
+        session_dir = Path(tempfile.mkdtemp(prefix="brainstorm-test-", dir="/tmp"))
+        self.addCleanup(lambda: shutil.rmtree(session_dir, ignore_errors=True))
+        self._spawn_session_server(session_dir, "d" * 32)
+        payload = self._run_stop(str(session_dir))
+        self.assertEqual("stopped", payload.get("status"))
+        self.assertFalse(session_dir.exists())
 
 
 if __name__ == "__main__":
