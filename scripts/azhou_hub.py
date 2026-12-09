@@ -3456,8 +3456,10 @@ def _print_lifecycle(command: str, payload: dict[str, Any], target: Path) -> Non
         )
 
 
-def run_verifier(root: Path, python: str) -> int:
+def run_verifier(root: Path, python: str, *, print_summary: bool = False) -> int:
     command = [python, str(root / "scripts/verify.py"), "--python", python]
+    if print_summary:
+        command.append("--print-summary")
     try:
         result = subprocess.run(
             command,
@@ -3802,6 +3804,7 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
 
     verify = subcommands.add_parser("verify", help="Run the authoritative repository verification gate")
     verify.add_argument("--python", default=sys.executable, help="Python interpreter for all Python gates")
+    verify.add_argument("--print-summary", action="store_true", help="Print the verifier JSON summary before its verdict")
     return parser
 
 
@@ -3989,7 +3992,7 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
         return 0 if payload["status"] in {"planned", "migrated", "already-current", "nothing-to-migrate"} else 1
 
     if args.command == "verify":
-        return run_verifier(root, args.python)
+        return run_verifier(root, args.python, print_summary=args.print_summary)
 
     raise AssertionError(f"unhandled command: {args.command}")
 

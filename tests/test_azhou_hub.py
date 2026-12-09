@@ -848,6 +848,18 @@ class AzhouHubCliTest(unittest.TestCase):
             check=False,
         )
 
+    def test_verify_can_request_the_authoritative_verifier_summary(self) -> None:
+        with mock.patch("scripts.azhou_hub.subprocess.run", return_value=mock.Mock(returncode=0)) as run:
+            result = azhou_hub.main(["verify", "--python", "/custom/python", "--print-summary"])
+
+        self.assertEqual(0, result)
+        run.assert_called_once_with(
+            ["/custom/python", str(azhou_hub.ROOT / "scripts/verify.py"),
+             "--python", "/custom/python", "--print-summary"],
+            cwd=azhou_hub.ROOT,
+            check=False,
+        )
+
     def test_authoritative_verify_rejects_the_retired_promotion_evidence_flag(self) -> None:
         stdout, stderr = io.StringIO(), io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):

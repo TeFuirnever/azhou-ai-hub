@@ -2,7 +2,8 @@
 """Derive the super-azhou-verify gate verdict from captured output plus exit code.
 
 green (exit 0): exit code 0, last non-empty captured line is the gate's own
-passing summary, no failure verdict line, and every identifiable Foundation
+passing summary, the selected text or structured verdict check agrees,
+and every identifiable Foundation
 setup JSON result is intact and reports pass or dry_run.
 red (exit 1): anything else; conflicting lines are printed.
 Skip/unavailable lines are always listed so the receipt quotes them instead
@@ -107,10 +108,51 @@ def argparse_conflicts(lines: list[str]) -> list[str]:
     return conflicts
 
 
+def passing_summary_start(lines: list[str]) -> int | None:
+    starts = (index for index in range(len(lines) - 2, -1, -1) if lines[index].startswith("{"))
+    start = next(starts, None)
+    if start is None:
+        return None
+    try:
+        summary = json.loads(
+            "\n".join(lines[start:-1]), object_pairs_hook=unique_object, parse_constant=reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(summary, dict) or summary.get("schema") != "azhou-hub.verify-summary.v1":
+        return None
+    if (summary.get("verdict") != "passed" or type(summary.get("exit_code")) is not int
+            or summary["exit_code"] != 0 or summary.get("failed_gates") != []):
+        return None
+    gates = summary.get("gates")
+    if not isinstance(gates, list) or not gates:
+        return None
+    labels = set()
+    skipped = 0
+    for gate in gates:
+        if not isinstance(gate, dict) or gate.get("status") != "passed":
+            return None
+        label, count = gate.get("label"), gate.get("skipped")
+        if not isinstance(label, str) or not label.strip() or label in labels:
+            return None
+        if not isinstance(gate.get("command"), str) or not gate["command"].strip():
+            return None
+        if type(gate.get("exit_code")) is not int or gate["exit_code"] != 0:
+            return None
+        if type(count) is not int or count < 0:
+            return None
+        labels.add(label)
+        skipped += count
+    if type(summary.get("skipped_tests")) is not int or summary["skipped_tests"] != skipped:
+        return None
+    return start
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exit-code", type=int, required=True)
     parser.add_argument("--output-file")
+    parser.add_argument("--require-summary", action="store_true", help="Check the verifier JSON footer, not gate log text")
     parser.add_argument("--success-marker", default="verification passed")
     args = parser.parse_args(argv)
     if args.output_file:
@@ -124,12 +166,20 @@ def main(argv: list[str] | None = None) -> int:
         conflicts.append(f"exit code is {args.exit_code}, not 0")
     if not non_empty or non_empty[-1].strip() != args.success_marker:
         conflicts.append("last captured line is not the gate's passing summary")
-    for line in lines:
-        if FAILURE_PATTERN.search(line):
-            conflicts.append(f"failure verdict line: {line.strip()}")
+    diagnostic_lines = lines
+    if args.require_summary:
+        summary_start = passing_summary_start(non_empty)
+        if summary_start is None:
+            conflicts.append("missing, invalid, or non-passing verifier JSON summary")
+        else:
+            diagnostic_lines = non_empty[:summary_start]
+    else:
+        for line in lines:
+            if FAILURE_PATTERN.search(line):
+                conflicts.append(f"failure verdict line: {line.strip()}")
     conflicts.extend(argparse_conflicts(lines))
     conflicts.extend(setup_conflicts(text))
-    skips = [line.strip() for line in lines if SKIP_PATTERN.search(line)]
+    skips = [line.strip() for line in diagnostic_lines if SKIP_PATTERN.search(line)]
     if conflicts:
         print("verdict: red")
         for item in conflicts:
