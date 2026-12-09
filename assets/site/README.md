@@ -1,5 +1,9 @@
 # Site artwork
 
+## Repository README hero
+
+`og-hero-turbo-4k.png` (3872×2160) is the repository README hero, generated locally with the [Qwen-Image-2.1-Turbo](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo) checkpoint through the mflux 4-pass pipeline (Turbo 8-step first pass → Lanczos 1.5× → 0.33-strength img2img second pass → SeedVR2 upscale to 4K). It depicts the fox engineer orchestrating the hub's glowing skill cards.
+
 ## Hero and social preview
 
 Active landing-page derivatives of [the workspace illustration](../azhou/wallpaper-scene-q-v3.png): `workspace-1672.webp` and `workspace-836.webp` serve responsive `<picture>` sources, `workspace-1672.jpg` (1672×941) serves the JPEG fallback, and `og-workspace.jpg` (1200×630) serves `og:image` and `twitter:image`. Their terms follow the [Azhou artwork notice](../azhou/NOTICE.md).

@@ -1,5 +1,7 @@
 # 🦊 Azhou AI Hub
 
+![Azhou AI Hub — fox engineer orchestrating glowing skill cards](assets/site/og-hero-turbo-4k.png)
+
 Give your agent a skill to draw diagrams, explain complex ideas, or review code. Install the skills you need one at a time. The Azhou Source Library collects official AI articles. Each entry links to the publisher and shows approved translations, Azhou’s essays, and official video links when available.
 
 [简体中文](README.zh-CN.md) · [Find skills](https://tefuirnever.github.io/azhou-ai-hub/skills/) · [Install Ask Azhou](#install-ask-azhou) · [Browse the Source Library](https://tefuirnever.github.io/azhou-ai-hub/library/)
