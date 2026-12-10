@@ -14,6 +14,7 @@ import os
 import queue
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,26 @@ def check_server_help(node_bin: str | None) -> dict[str, str]:
     return {"name": "server_help_safe", "status": "passed", "detail": "--help exited 0 with usage output and no session state"}
 
 
+def _reserve_free_loopback_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _stop_process(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+    if proc.stdout is not None:
+        proc.stdout.close()
+    if proc.stderr is not None:
+        proc.stderr.close()
+
+
 def _read_started_event(proc: subprocess.Popen[str], timeout_seconds: float = 15.0) -> dict[str, object]:
     events: queue.Queue[str | None] = queue.Queue()
 
@@ -100,7 +121,20 @@ def _read_started_event(proc: subprocess.Popen[str], timeout_seconds: float = 15
         except queue.Empty as exc:
             raise RuntimeError("timed out waiting for server-started JSON event") from exc
         if line is None:
-            raise RuntimeError("server exited before emitting server-started event")
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+            stderr_text = ""
+            if proc.stderr is not None:
+                try:
+                    stderr_text = proc.stderr.read().strip()
+                except ValueError:
+                    stderr_text = ""
+            detail = f"server exited before emitting server-started event (rc={proc.returncode})"
+            if stderr_text:
+                detail = f"{detail}: {stderr_text}"
+            raise RuntimeError(detail)
         stripped = line.strip()
         if not stripped.startswith("{"):
             continue
@@ -114,10 +148,10 @@ def check_node_server_smoke(node_bin: str | None) -> dict[str, str]:
         return {"name": "node_server_smoke", "status": "skipped", "detail": "node runtime not available"}
     with tempfile.TemporaryDirectory() as directory:
         session_dir = Path(directory) / "session"
-        env = dict(os.environ)
+        base_env = dict(os.environ)
         for key in ("BRAINSTORM_OPEN", "BRAINSTORM_OPEN_CMD", "BRAINSTORM_PORT", "BRAINSTORM_PORT_FILE", "BRAINSTORM_TOKEN", "BRAINSTORM_TOKEN_FILE", "SUPERPOWERS_ENABLE_TELEMETRY", "ENABLE_TELEMETRY"):
-            env.pop(key, None)
-        env.update(
+            base_env.pop(key, None)
+        base_env.update(
             {
                 "BRAINSTORM_DIR": str(session_dir),
                 "BRAINSTORM_HOST": "127.0.0.1",
@@ -125,17 +159,31 @@ def check_node_server_smoke(node_bin: str | None) -> dict[str, str]:
                 "BRAINSTORM_LIFECYCLE_CHECK_MS": "500",
             }
         )
-        proc = subprocess.Popen(
-            [node_bin, str(SERVER_SCRIPT)],
-            cwd=directory,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-        )
+        proc: subprocess.Popen[str] | None = None
+        started: dict[str, object] | None = None
         try:
-            started = _read_started_event(proc)
+            for attempt in range(3):
+                env = {**base_env, "BRAINSTORM_PORT": str(_reserve_free_loopback_port())}
+                proc = subprocess.Popen(
+                    [node_bin, str(SERVER_SCRIPT)],
+                    cwd=directory,
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                )
+                try:
+                    started = _read_started_event(proc)
+                    break
+                except RuntimeError as exc:
+                    _stop_process(proc)
+                    proc = None
+                    message = str(exc)
+                    if attempt < 2 and ("EADDRINUSE" in message or "EACCES" in message):
+                        continue
+                    raise
+            assert started is not None and proc is not None
             port = int(started["port"])
             url = str(started["url"])
             screen_dir = Path(str(started["screen_dir"]))
@@ -176,17 +224,8 @@ def check_node_server_smoke(node_bin: str | None) -> dict[str, str]:
         except Exception as exc:
             return {"name": "node_server_smoke", "status": "failed", "detail": str(exc)}
         finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=5)
-            if proc.stdout is not None:
-                proc.stdout.close()
-            if proc.stderr is not None:
-                proc.stderr.close()
+            if proc is not None:
+                _stop_process(proc)
         if proc.poll() is None:
             return {"name": "node_server_smoke", "status": "failed", "detail": "server process did not exit during shutdown"}
     return {"name": "node_server_smoke", "status": "passed", "detail": "started server.cjs, verified 403 gate, cookie bootstrap, waiting page, pushed fragment, zero default telemetry markup, and clean shutdown"}

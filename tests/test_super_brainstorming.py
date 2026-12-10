@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -22,6 +24,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts.check_repository import (
     INSTALLABLE_SKILL_PATHS,
@@ -456,6 +459,78 @@ assert.throws(() => mod.decodeFrame(oversized), /maximum allowed size/);
                     proc.stdout.close()
                 if proc.stderr is not None:
                     proc.stderr.close()
+
+
+def _load_brainstorming_benchmark():
+    path = ROOT / "benchmarks" / "super-brainstorming" / "benchmark.py"
+    spec = importlib.util.spec_from_file_location("super_brainstorming_benchmark", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class BrainstormingBenchmarkSmokeTest(unittest.TestCase):
+    def test_reserve_free_loopback_port_returns_valid_ephemeral_port(self) -> None:
+        bench = _load_brainstorming_benchmark()
+        port = bench._reserve_free_loopback_port()
+        self.assertIsInstance(port, int)
+        self.assertTrue(1 <= port <= 65535)
+
+    def test_read_started_event_reports_return_code_and_stderr_on_early_exit(self) -> None:
+        bench = _load_brainstorming_benchmark()
+        proc = mock.Mock()
+        proc.stdout = io.StringIO("")
+        proc.stderr = io.StringIO("Server failed to bind: listen EACCES: permission denied 127.0.0.1:52000\n")
+        proc.returncode = 1
+        proc.wait.return_value = 1
+
+        with self.assertRaises(RuntimeError) as ctx:
+            bench._read_started_event(proc, timeout_seconds=1.0)
+
+        message = str(ctx.exception)
+        self.assertIn("rc=1", message)
+        self.assertIn("EACCES", message)
+
+    def test_check_node_server_smoke_sets_probed_port_and_retries_bind_error(self) -> None:
+        bench = _load_brainstorming_benchmark()
+        seen_ports: list[str] = []
+        original_popen = subprocess.Popen
+
+        class FailingProc:
+            def __init__(self) -> None:
+                self.stdout = io.StringIO("")
+                self.stderr = io.StringIO("Server failed to bind: listen EACCES: permission denied 127.0.0.1:50000\n")
+                self.returncode = 1
+
+            def poll(self) -> int:
+                return self.returncode
+
+            def wait(self, timeout: float | None = None) -> int:
+                return self.returncode
+
+            def terminate(self) -> None:
+                return None
+
+            def kill(self) -> None:
+                return None
+
+        def fake_popen(cmd, *args, **kwargs):
+            seen_ports.append(kwargs["env"]["BRAINSTORM_PORT"])
+            if len(seen_ports) == 1:
+                return FailingProc()
+            return original_popen(cmd, *args, **kwargs)
+
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("Node.js is required for server.cjs behavior tests")
+
+        with mock.patch.object(bench.subprocess, "Popen", side_effect=fake_popen):
+            result = bench.check_node_server_smoke(node_bin)
+
+        self.assertEqual("passed", result["status"], result)
+        self.assertEqual(2, len(seen_ports))
+        self.assertTrue(all(port.isdigit() and 1 <= int(port) <= 65535 for port in seen_ports))
 
 
 if __name__ == "__main__":
