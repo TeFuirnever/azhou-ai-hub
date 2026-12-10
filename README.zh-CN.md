@@ -55,7 +55,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 在站内打开技能说明后，即使切换了语言，也能回到原来的搜索结果。
 
 <details>
-<summary>全部 23 个可安装包</summary>
+<summary>全部 24 个可安装包</summary>
 
 | 技能 | 能帮你做什么 |
 |---|---|
@@ -74,6 +74,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Lavish](skills/super-lavish/SKILL.md) | 把 Agent 的输出做成可审阅的 HTML，再把批注发回 Agent。 |
 | [Imagegen](skills/super-imagegen/SKILL.md) | 用本机已安装的私有 azhou-imagegen 技能生成无参考图的普通图片并交付不含提示词和本机路径的导出副本，或执行已准备好的候选请求。 |
 | [Super Margin Sieve](skills/super-margin-sieve/SKILL.md) | 审计代码注释，把重要决策写入 ADR，并用 ratchet 防止注释债反弹。 |
+| [称墨 · Super Ink Scale](skills/super-ink-scale/SKILL.md) | 把 Agent 指令中的可执行规则交给代码，再用盲测判断哪些文字值得留下。 |
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | 用专家动作、原始材料、具体方法和独立验证把任务做深，不扩大范围。 |
 | [Rederive](skills/super-rederive/SKILL.md) | 通过重新推导设计，理解一个代码库。 |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | 把下一步放在最前面，每次给 ADHD 读者一小组行动。 |

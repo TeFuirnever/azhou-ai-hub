@@ -35,6 +35,7 @@ SKILL_DIRS = (
     ROOT / "skills" / "super-rederive",
     ROOT / "skills" / "super-margin-sieve",
     ROOT / "skills" / "super-sounding-line",
+    ROOT / "skills" / "super-ink-scale",
     ROOT / "skills" / "super-diagram-design",
     ROOT / "skills" / "super-frontend-design",
     ROOT / "skills" / "super-brainstorming",

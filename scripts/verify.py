@@ -277,6 +277,10 @@ def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]
             "super-sounding-line benchmark wiring",
             [python, "benchmarks/super-sounding-line/benchmark.py", "check"],
         ),
+        (
+            "super-ink-scale benchmark wiring",
+            [python, "benchmarks/super-ink-scale/benchmark.py", "check"],
+        ),
         ("working-tree whitespace", ["git", "diff", "--check"]),
         ("staged whitespace", ["git", "diff", "--cached", "--check"]),
     ]
