@@ -3,13 +3,19 @@
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 
-from inventory import inventory
+from inventory import tree_blobs
 
 MAX_BLOB_BYTES = 64 * 1024
+DOCUMENT_SUFFIXES = frozenset({".md", ".mdx", ".mdc", ".rst"})
+
+
+def document_name(name):
+    path = PurePosixPath(name)
+    return path.suffix.lower() in DOCUMENT_SUFFIXES or path.name.casefold() == ".cursorrules"
 
 
 def git(repo, *args):
@@ -42,9 +48,12 @@ class Wayfinding:
     def __init__(self, repo, ref, allow, require):
         self.repo = repo
         self.revision = git(repo, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
-        rows = inventory(git(repo, "ls-tree", "--full-tree", "-rlz", self.revision))
-        candidates = {row["path"]: row for row in rows if row["git_mode"] in ("100644", "100755")
-                      and row["bytes"] <= MAX_BLOB_BYTES}
+        rows = tree_blobs(git(repo, "ls-tree", "--full-tree", "-rlz", self.revision))
+        candidates = {
+            row["path"]: row for row in rows
+            if row["git_mode"] in ("100644", "100755") and row["bytes"] <= MAX_BLOB_BYTES
+            and document_name(row["path"])
+        }
         ordered = paths(allow)
         self.required = set(paths(require))
         if not self.required or not self.required <= set(ordered):
