@@ -31,7 +31,8 @@ def main():
     ap.add_argument("scene")
     ap.add_argument("--margin", type=float, default=3.0)
     a = ap.parse_args()
-    els = json.load(open(a.scene))["elements"]
+    with open(a.scene, encoding="utf-8") as handle:
+        els = [e for e in json.load(handle)["elements"] if not e.get("isDeleted")]
     rects = [e for e in els if e["type"] == "rectangle"]
     texts = [e for e in els if e["type"] == "text"]
     m = a.margin
@@ -45,21 +46,18 @@ def main():
                     return t[0]["text"].split("\n")[0][:30]
         return r["id"][:12]
 
-    def icon_prefix(i):
-        return i.split("_")[0] + "_" + i.split("_")[1] if i.count("_") >= 1 else i
-
     for r in rects:
         x0, y0, x1, y1 = bb(r)
         for e in els:
             if e is r or e["type"] in ("rectangle", "arrow", "line", "freedraw"):
                 continue
-            if set(e.get("groupIds") or []) & set(r.get("groupIds") or []) \
-                    or icon_prefix(e["id"]) == icon_prefix(r["id"]):
+            if set(e.get("groupIds") or []) & set(r.get("groupIds") or []):
                 continue
             ex0, ey0, ex1, ey1 = bb(e)
-            corners = [(ex0, ey0), (ex1, ey0), (ex1, ey1), (ex0, ey1)]
-            ins = [x0 + m < p[0] < x1 - m and y0 + m < p[1] < y1 - m for p in corners]
-            if any(ins) and not all(ins):
+            ix = min(ex1, x1 - m) - max(ex0, x0 + m)
+            iy = min(ey1, y1 - m) - max(ey0, y0 + m)
+            fully_inside = ex0 >= x0 + m and ex1 <= x1 - m and ey0 >= y0 + m and ey1 <= y1 - m
+            if ix > 0 and iy > 0 and not fully_inside:
                 issues += 1
                 what = e.get("text", e["id"][:14]).replace("\n", "/")[:30]
                 print(f"STRADDLE: [{label(r)}] <- {e['type']} '{what}'"
@@ -84,7 +82,9 @@ def main():
             if ix > 2 and iy > 2:
                 inside_x = c[0] >= p[0] - 1 and c[2] <= p[2] + 1
                 inside_y = c[1] >= p[1] - 1 and c[3] <= p[3] + 1
-                if not (inside_x and inside_y) and rects[i]["width"] * rects[i]["height"] < rects[j]["width"] * rects[j]["height"]:
+                area_i = rects[i]["width"] * rects[i]["height"]
+                area_j = rects[j]["width"] * rects[j]["height"]
+                if not (inside_x and inside_y) and (area_i < area_j or (area_i == area_j and i < j)):
                     issues += 1
                     print(f"NESTING: [{label(rects[i])}] pokes out of [{label(rects[j])}]"
                           " — fixes: resize child to fit | move child fully outside | grow parent with 50-60px padding")

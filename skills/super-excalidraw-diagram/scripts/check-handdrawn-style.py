@@ -20,6 +20,17 @@ from pathlib import Path
 GEOM = {"rectangle", "ellipse", "diamond", "arrow", "line"}
 
 
+def _is_cjk(ch: str) -> bool:
+    cp = ord(ch)
+    return (
+        0x2E80 <= cp <= 0x9FFF
+        or 0xF900 <= cp <= 0xFAFF
+        or 0xFE30 <= cp <= 0xFE4F
+        or 0xFF00 <= cp <= 0xFFEF
+        or 0x20000 <= cp <= 0x2FA1F
+    )
+
+
 def check_scene(p: Path) -> tuple[list[str], bool, bool]:
     """Style-check one scene. Returns (issues, has_cjk, has_text)."""
     data = json.loads(p.read_text(encoding="utf-8"))
@@ -33,7 +44,7 @@ def check_scene(p: Path) -> tuple[list[str], bool, bool]:
             bad_rough.append(f"{el.get('id')}(roughness={el.get('roughness')})")
         if t == "text":
             has_text = True
-            if any(ord(ch) > 0x2E00 for ch in el.get("text", "")):
+            if any(_is_cjk(ch) for ch in el.get("text", "")):
                 has_cjk = True
             if el.get("fontFamily") != 1:
                 bad_font.append(f"{el.get('id')}(fontFamily={el.get('fontFamily')})")
