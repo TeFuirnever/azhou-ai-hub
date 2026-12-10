@@ -1707,6 +1707,46 @@ class AzhouRuntimeStateTest(unittest.TestCase):
             self.assertEqual(0o755, stat.S_IMODE(unrelated.stat().st_mode))
             self.assertEqual(["keep.txt"], sorted(path.name for path in unrelated.iterdir()))
 
+    @unittest.skipIf(os.name == "nt" or sys.platform not in ("darwin", "linux"), "POSIX renameat exclusive semantics")
+    def test_publish_exclusive_rename_supports_relative_paths_without_dir_fd(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "src").mkdir()
+            (root / "src" / "item.txt").write_text("ok\n", encoding="utf-8")
+            previous = Path.cwd()
+            os.chdir(root)
+            try:
+                azhou_runtime_state._publish_exclusive_rename("src", "dst")
+                self.assertEqual("ok\n", (root / "dst" / "item.txt").read_text(encoding="utf-8"))
+                (root / "other").mkdir()
+                with self.assertRaises(FileExistsError):
+                    azhou_runtime_state._publish_exclusive_rename("other", "dst")
+            finally:
+                os.chdir(previous)
+
+    def test_apply_migration_fallback_preserves_nested_migration_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / ".legacy-state"
+            nested = source / "subdir"
+            nested.mkdir(parents=True)
+            (source / azhou_runtime_state.MIGRATION_RECEIPT).write_text('{"root": true}\n', encoding="utf-8")
+            (nested / azhou_runtime_state.MIGRATION_RECEIPT).write_text('{"nested": true}\n', encoding="utf-8")
+            plan = azhou_runtime_state.plan_directory_migration(
+                root,
+                namespace="super-repo-pedant",
+                source=".legacy-state",
+                allowed_sources=(".legacy-state",),
+            )
+            with mock.patch.object(azhou_runtime_state, "DIR_FD_SUPPORTED", False):
+                receipt = azhou_runtime_state.apply_directory_migration(plan)
+            self.assertEqual("migrated", receipt["status"])
+            target = Path(receipt["target"])
+            self.assertEqual(
+                '{"nested": true}\n',
+                (target / "subdir" / azhou_runtime_state.MIGRATION_RECEIPT).read_text(encoding="utf-8"),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

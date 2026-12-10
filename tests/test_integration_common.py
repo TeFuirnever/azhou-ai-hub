@@ -172,6 +172,41 @@ class IntegrationSourceTest(unittest.TestCase):
                 self.snapshot()
         self.assertEqual([], list(self.workspace.iterdir()))
 
+    def test_concurrent_enotempty_publication_verifies_existing_snapshot_or_rejects_mismatch(self):
+        expected_dest = None
+        real_publish = common.azhou_runtime_state._publish_exclusive_rename
+
+        def race_valid(staged_path, destination_path, **kwargs):
+            if kwargs.get("directory_fd") is not None:
+                return real_publish(staged_path, destination_path, **kwargs)
+            nonlocal expected_dest
+            expected_dest = Path(destination_path)
+            shutil.copytree(staged_path, destination_path)
+            raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY), destination_path)
+
+        with mock.patch.object(
+            common.azhou_runtime_state, "_publish_exclusive_rename", side_effect=race_valid
+        ):
+            snapshot = self.snapshot()
+        self.assertEqual(expected_dest, snapshot)
+        self.assertEqual(self.file.read_bytes(), (snapshot / "runtime.txt").read_bytes())
+
+        shutil.rmtree(snapshot)
+        snapshot.mkdir()
+        (snapshot / "stale.txt").write_text("tampered", encoding="utf-8")
+
+        def race_tampered(staged_path, destination_path, **kwargs):
+            if kwargs.get("directory_fd") is not None:
+                return real_publish(staged_path, destination_path, **kwargs)
+            raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY), destination_path)
+
+        with mock.patch.object(
+            common.azhou_runtime_state, "_publish_exclusive_rename", side_effect=race_tampered
+        ):
+            with self.assertRaises(common.IntegrationError):
+                self.snapshot()
+        self.assertEqual("tampered", (snapshot / "stale.txt").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
