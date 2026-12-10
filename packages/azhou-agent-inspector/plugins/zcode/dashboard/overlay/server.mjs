@@ -20,7 +20,8 @@ const PART_RUNNING_WINDOW_MS = 10 * 60 * 1000;
 
 const args = process.argv.slice(2);
 const portIdx = args.indexOf("--port");
-const PORT = portIdx !== -1 ? Number(args[portIdx + 1]) || 17873 : 17873;
+const rawPort = portIdx !== -1 ? Number(args[portIdx + 1]) : NaN;
+const PORT = Number.isInteger(rawPort) && rawPort >= 0 && rawPort <= 65535 ? rawPort : 17873;
 const cwdIdx = args.indexOf("--cwd");
 const CWD = path.resolve(cwdIdx !== -1 ? args[cwdIdx + 1] : process.cwd());
 const HOST = "127.0.0.1";
@@ -159,11 +160,13 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[azhou-agent-inspector] 悬浮窗服务已启动: http://${HOST}:${PORT}   跟随目录: ${CWD}`);
+  const addr = server.address();
+  const boundPort = typeof addr === "object" && addr ? addr.port : PORT;
+  writePid();
+  console.log(`[azhou-agent-inspector] 悬浮窗服务已启动: http://${HOST}:${boundPort}   跟随目录: ${CWD}`);
   if (IDLE_EXIT_MIN > 0) {
     console.log(`[azhou-agent-inspector] ${IDLE_EXIT_MIN} 分钟无访问将自动退出(--idle-exit 0 关闭该行为)`);
   }
-  writePid();
 });
 
 if (IDLE_EXIT_MIN > 0) {

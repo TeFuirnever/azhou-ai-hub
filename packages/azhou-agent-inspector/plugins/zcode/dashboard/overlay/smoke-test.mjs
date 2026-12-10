@@ -3,7 +3,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
-import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
@@ -18,6 +17,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "tps-overlay-smoke-"));
 const DB = path.join(TMP, "usage.sqlite");
 
 const children = [];
+let serverSeq = 0;
 let failures = 0;
 
 function buildFixture() {
@@ -81,20 +81,42 @@ function sleep(ms) {
   return new Promise(function (res) { setTimeout(res, ms); });
 }
 
-function freePort() {
-  return new Promise(function (res, rej) {
-    const s = net.createServer();
-    s.listen(0, "127.0.0.1", function () {
-      const p = s.address().port;
-      s.close(function () { res(p); });
-    });
-    s.on("error", rej);
+function waitForReadyUrl(child, outRef, errRef) {
+  return new Promise(function (resolve, reject) {
+    let settled = false;
+    function finish(err, url) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdout.off("data", onStdout);
+      child.off("exit", onExit);
+      child.off("error", onError);
+      if (err) reject(err);
+      else resolve(url);
+    }
+    function onStdout(chunk) {
+      outRef.value += chunk;
+      const match = outRef.value.match(/http:\/\/127\.0\.0\.1:(\d+)/);
+      if (match) finish(null, match[0]);
+    }
+    function onExit(code, signal) {
+      finish(new Error("server 提前退出 (code=" + code + ", signal=" + signal + ")\nstdout: " + outRef.value + "\nstderr: " + errRef.value));
+    }
+    function onError(err) {
+      finish(err);
+    }
+    const timer = setTimeout(function () {
+      finish(new Error("server 未就绪 (等待就绪输出超时)\nstdout: " + outRef.value + "\nstderr: " + errRef.value));
+    }, 10000);
+    child.stdout.on("data", onStdout);
+    child.once("exit", onExit);
+    child.once("error", onError);
   });
 }
 
 async function startServer(cwd, extraEnv, script = SERVER) {
-  const port = await freePort();
-  const child = spawn(process.execPath, [script, "--port", String(port), "--cwd", cwd], {
+  const pidFile = path.join(TMP, "overlay-" + (++serverSeq) + ".pid");
+  const child = spawn(process.execPath, [script, "--port", "0", "--cwd", cwd], {
     env: Object.assign({}, process.env, {
       HOME: TMP,
       USERPROFILE: TMP,
@@ -102,24 +124,23 @@ async function startServer(cwd, extraEnv, script = SERVER) {
       ZCODE_USAGE_DB: DB,
       TPS_MONITOR_STATE_FILE: path.join(TMP, "state.json"),
       TPS_MONITOR_SESSIONS_DIR: path.join(TMP, "sessions"),
-      TPS_MONITOR_OVERLAY_PID: path.join(TMP, "overlay-" + port + ".pid"),
+      TPS_MONITOR_OVERLAY_PID: pidFile,
     }, extraEnv || {}),
     stdio: ["ignore", "pipe", "pipe"],
   });
   children.push(child);
-  let out = "";
-  let err = "";
-  child.stdout.on("data", function (d) { out += d; });
-  child.stderr.on("data", function (d) { err += d; });
-  const base = "http://127.0.0.1:" + port;
-  for (let i = 0; i < 100; i++) {
+  const outRef = { value: "" };
+  const errRef = { value: "" };
+  child.stderr.on("data", function (d) { errRef.value += d; });
+  const base = await waitForReadyUrl(child, outRef, errRef);
+  for (let i = 0; i < 40; i++) {
     try {
       const r = await fetch(base + "/", { cache: "no-store" });
       if (r.ok) return base;
     } catch {}
-    await sleep(100);
+    await sleep(50);
   }
-  throw new Error("server 未就绪 " + base + "\nstdout: " + out + "\nstderr: " + err);
+  throw new Error("server HTTP 探活失败 " + base + "\nstdout: " + outRef.value + "\nstderr: " + errRef.value);
 }
 
 async function live(base) {
