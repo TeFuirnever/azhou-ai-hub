@@ -1,4 +1,4 @@
-"""Tests for the six core scripted skill benchmark wiring suites."""
+"""Tests for core scripted skill benchmark wiring suites."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ SKILLS = (
     "super-asd-ste100",
     "super-eli5",
     "super-rederive",
+    "super-ink-scale",
 )
 
 

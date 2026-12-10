@@ -273,6 +273,8 @@ jobs:
         run: python benchmarks/super-margin-sieve/benchmark.py check
       - name: Super Sounding Line
         run: python benchmarks/super-sounding-line/benchmark.py check
+      - name: Super Ink Scale benchmark wiring
+        run: python benchmarks/super-ink-scale/benchmark.py check
 
   policy:
     name: Repository policy

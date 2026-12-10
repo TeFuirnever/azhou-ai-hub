@@ -211,6 +211,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 "super-grill-me",
                 "super-i-have-adhd",
                 "super-imagegen",
+                "super-ink-scale",
                 "super-lavish",
                 "super-margin-sieve",
                 "super-rederive",

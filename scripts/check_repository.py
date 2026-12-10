@@ -83,6 +83,7 @@ INSTALLABLE_SKILL_PATHS = {
     "skills/super-azhou-verify/SKILL.md",
     "skills/super-brainstorming/SKILL.md",
     "skills/super-margin-sieve/SKILL.md",
+    "skills/super-ink-scale/SKILL.md",
     "skills/super-diagram-design/SKILL.md",
     "skills/super-eli5/SKILL.md",
     "skills/super-excalidraw-diagram/SKILL.md",
@@ -558,6 +559,12 @@ SKILL_BRAND_CONTRACTS = {
         "motto": "每一次生成，都带执行回执。",
         "startup": "🦊 阿舟 · Imagegen 启动（mode=<plain|candidate|export>, scope=<short scope>）",
         "brand_path": "skills/super-imagegen/references/brand-layer.md",
+    },
+    "skills/super-ink-scale/SKILL.md": {
+        "display_name": "Super Ink Scale",
+        "motto": "给每条指令称重，让证据决定去留。",
+        "startup": "🦊 阿舟 · Super Ink Scale 启动（mode=<audit|apply>, scope=<repo-or-path>）",
+        "brand_path": "skills/super-ink-scale/references/brand-layer.md",
     },
     "skills/super-margin-sieve/SKILL.md": {
         "display_name": "Super Margin Sieve",
@@ -1252,7 +1259,7 @@ INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-margin-sieve", "super-fronte
 EXTERNAL_SETUP_PACKAGES = frozenset({
     "super-arch-doc", "super-archify", "super-azhou-doctor", "super-azhou-info",
     "super-azhou-setup", "super-azhou-verify", "super-brainstorming", "super-diagram-design",
-    "super-excalidraw-diagram", "super-gh-axi", "super-imagegen", "super-lavish",
+    "super-excalidraw-diagram", "super-gh-axi", "super-imagegen", "super-ink-scale", "super-lavish",
     "super-rederive", "super-repo-pedant",
 })
 SETUP_EXTERNAL_FLOOR = re.compile(

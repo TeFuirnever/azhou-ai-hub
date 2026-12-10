@@ -268,6 +268,7 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             ("benchmarks/super-i-have-adhd/benchmark.py", "check"),
             ("benchmarks/super-margin-sieve/benchmark.py", "check"),
             ("benchmarks/super-sounding-line/benchmark.py", "check"),
+            ("benchmarks/super-ink-scale/benchmark.py", "check"),
         }
         self.assertTrue(expected.issubset(registered))
 
