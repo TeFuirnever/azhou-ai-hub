@@ -42,7 +42,7 @@ class Wayfinding:
     def __init__(self, repo, ref, allow, require):
         self.repo = repo
         self.revision = git(repo, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
-        rows = inventory(git(repo, "ls-tree", "-rlz", self.revision))
+        rows = inventory(git(repo, "ls-tree", "--full-tree", "-rlz", self.revision))
         candidates = {row["path"]: row for row in rows if row["git_mode"] in ("100644", "100755")
                       and row["bytes"] <= MAX_BLOB_BYTES}
         ordered = paths(allow)

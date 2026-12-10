@@ -35,8 +35,8 @@ class WayfindingTest(unittest.TestCase):
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture")
 
-    def run_gateway(self, requests, allow=(DOMAIN, TRIAGE), require=(DOMAIN,)):
-        cmd = [sys.executable, str(SCRIPT), "--repo", str(self.repo), "--revision", self.revision]
+    def run_gateway(self, requests, allow=(DOMAIN, TRIAGE), require=(DOMAIN,), repo=None):
+        cmd = [sys.executable, str(SCRIPT), "--repo", str(repo or self.repo), "--revision", self.revision]
         for flag, paths in (("--allow", allow), ("--require", require)):
             for path in paths:
                 cmd.extend([flag, path])
@@ -91,6 +91,24 @@ class WayfindingTest(unittest.TestCase):
             {"action": "finish", "sources": [DOMAIN]},
         ])
         self.assertEqual("Read CONTEXT.md.", rows[1]["files"][DOMAIN]["text"])
+        self.assertEqual(0, result.returncode)
+
+    def test_nested_checkout_uses_repository_root_even_with_shadow_blob(self):
+        shadow = self.repo / "docs" / DOMAIN
+        shadow.parent.mkdir(parents=True)
+        shadow.write_text("SHADOW", encoding="utf-8")
+        self.git("add", ".")
+        self.commit()
+        self.revision = self.git("rev-parse", "HEAD").strip()
+        result, rows = self.run_gateway([
+            {"action": "list", "prefix": "docs/"},
+            {"action": "read", "paths": [DOMAIN]},
+            {"action": "finish", "sources": [DOMAIN]},
+        ], allow=(DOMAIN,), repo=self.repo / "docs")
+        self.assertEqual(["docs/agents/"], rows[0]["entries"])
+        self.assertEqual("Read CONTEXT.md.", rows[1]["files"][DOMAIN]["text"])
+        self.assertNotIn("SHADOW", result.stdout)
+        self.assertEqual("ready", rows[2]["status"])
         self.assertEqual(0, result.returncode)
 
     def test_rejects_non_document_allowlist_symlink_and_large_file(self):
