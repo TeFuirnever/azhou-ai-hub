@@ -6,6 +6,7 @@
   "note": "fixtures prove verifier wiring only",
   "checks": [
     "test_inventory",
-    "test_decision"
+    "test_decision",
+    "test_wayfinding"
   ]
 }
