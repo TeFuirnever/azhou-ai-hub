@@ -18,7 +18,8 @@ def exercise(executable, home):
         subprocess.run([executable, *args], cwd=REPO, env=env, check=True, timeout=30)
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen([executable, "app-server", "--listen", "stdio://"], env=env, cwd=REPO,
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True,
+                                encoding="utf-8")
         messages = Queue()
         def drain():
             for line in proc.stdout:
@@ -59,7 +60,7 @@ def exercise(executable, home):
                     ("token_usage_record", {"turn_id":"example","response_id":"fixture","turn_token_usage":{"output_tokens":tokens}}),
                     ("event_msg", {"type":"task_complete","turn_id":"example","duration_ms":2000}),
                 ]
-                with (fixture_dir / f"rollout-example-{sid}.jsonl").open("x") as output:
+                with (fixture_dir / f"rollout-example-{sid}.jsonl").open("x", encoding="utf-8") as output:
                     for kind, payload in records:
                         print(json.dumps({"type":kind,"payload":payload}),file=output)
             for index in (0, 1, 0):
