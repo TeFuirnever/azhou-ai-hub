@@ -360,21 +360,6 @@ jobs:
           node-version: "24.15.0"
       - name: Install comment lexer
         run: "python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt"
-      - name: Managed lifecycle state-change regression
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-          PYTHONUTF8: "1"
-        run: python -m unittest discover -s tests -p test_azhou_hub_lifecycle_cli.py -v
-      - name: Native Windows uninstall recovery and path guards
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-          PYTHONUTF8: "1"
-        run: python -m unittest discover -s tests -p test_azhou_hub_windows_uninstall.py -v
-      - name: Session Insights native Windows publication
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-          PYTHONUTF8: "1"
-        run: python -m unittest discover -s tests -p test_session_insights_windows_publication.py -v
       - name: Full deterministic gate
         env:
           PYTHONDONTWRITEBYTECODE: "1"
