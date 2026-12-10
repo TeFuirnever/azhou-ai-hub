@@ -312,3 +312,17 @@ test("doctor:空或非法 PID 文件不触发 kill 0 并显示未运行", () => 
     assert.equal(dash.hint, null);
   }
 });
+
+test("formatTurnLine: 分钟与小时进位不出现 1m60s", async () => {
+  const { formatTurnLine } = await import(pathToFileURL(path.join(PLUGIN, "scripts", "token-rate.mjs")).href);
+  const mk = (genMs, totalMs) => formatTurnLine({
+    turn: {
+      lastAt: Date.now(), tokPerSec: 100, ttftMs: 500, requests: 1,
+      totalOutput: 200, totalReasoning: 0, peak: null, genMs, totalMs, totalMsEstimated: false,
+    },
+    session: { totalOutput: 200, totalReasoning: 0 },
+  }, { wrap: "bold", sep: "dot", clock: false });
+
+  assert.match(mk(119600, 59960), /净 2m00s \/ 总 1m00s/);
+  assert.match(mk(3599600, 120400), /净 1h00m \/ 总 2m00s/);
+});
