@@ -18,32 +18,53 @@ CLI = ROOT / 'skills/super-repo-pedant/scripts/manage_evolution.py'
 
 
 class PromotionBindingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.seed = Path(temporary.name).resolve()
+        project = cls.seed / 'project'
+        project.mkdir()
+        cls.seed_env = {k: v for k, v in os.environ.items() if not k.upper().startswith('GIT_')}
+        cls.seed_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+
+        def git(*args: str) -> bytes:
+            return subprocess.check_output(['git', *args], cwd=project, env=cls.seed_env, timeout=15)
+
+        git('init', '--quiet')
+        git('config', 'user.name', 'Synthetic Test')
+        git('config', 'user.email', 'fixture@example.invalid')
+        git('config', 'core.autocrlf', 'false')
+        git('config', 'commit.gpgsign', 'false')
+        (project / '.gitignore').write_text('.azhou/\n', encoding='utf-8')
+        (project / 'policy.txt').write_text('before\n', encoding='utf-8')
+        git('add', '.')
+        git('commit', '--quiet', '-m', 'base')
+        cls.seed_base = git('rev-parse', 'HEAD').decode('ascii').strip()
+        (project / 'policy.txt').write_text('after\n', encoding='utf-8')
+        git('add', '.')
+        git('commit', '--quiet', '-m', 'candidate')
+        cls.seed_target = git('rev-parse', 'HEAD').decode('ascii').strip()
+        cls.seed_target_tree = git('rev-parse', 'HEAD^{tree}').decode('ascii').strip()
+        (cls.seed / 'candidate.diff').write_bytes(git('diff', '--binary', '--full-index', cls.seed_base, cls.seed_target))
+        git('checkout', '--quiet', '--detach', cls.seed_base)
+
+    @classmethod
+    def copy_seed(cls, root: Path) -> None:
+        project = root / 'project'
+        shutil.copytree(cls.seed / 'project', project)
+        subprocess.check_call(['git', 'update-index', '--refresh'], cwd=project, env=cls.seed_env, timeout=15)
+        shutil.copyfile(cls.seed / 'candidate.diff', root / 'candidate.diff')
+
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
+        self.copy_seed(self.root)
         self.project = self.root / 'project'
-        self.project.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith('GIT_')}
-        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
-        self.git('init', '--quiet')
-        self.git('config', 'user.name', 'Synthetic Test')
-        self.git('config', 'user.email', 'fixture@example.invalid')
-        self.git('config', 'core.autocrlf', 'false')
-        self.git('config', 'commit.gpgsign', 'false')
-        (self.project / '.gitignore').write_text('.azhou/\n', encoding='utf-8')
-        (self.project / 'policy.txt').write_text('before\n', encoding='utf-8')
-        self.git('add', '.')
-        self.git('commit', '--quiet', '-m', 'base')
-        self.base = self.git('rev-parse', 'HEAD').strip()
-        (self.project / 'policy.txt').write_text('after\n', encoding='utf-8')
-        self.git('add', '.')
-        self.git('commit', '--quiet', '-m', 'candidate')
-        self.target = self.git('rev-parse', 'HEAD').strip()
-        self.target_tree = self.git('rev-parse', 'HEAD^{tree}').strip()
         self.patch = self.root / 'candidate.diff'
-        self.patch.write_bytes(self.git_bytes('diff', '--binary', '--full-index', self.base, self.target))
-        self.git('checkout', '--quiet', '--detach', self.base)
+        self.env = self.seed_env.copy()
+        self.base, self.target, self.target_tree = self.seed_base, self.seed_target, self.seed_target_tree
         self.candidate = self.root / 'candidate.json'
         self.candidate.write_text(json.dumps(evolution_tests.ManageEvolutionTest().candidate_fixture()), encoding='utf-8')
         self.evaluation = self.root / 'evaluation.json'
@@ -90,6 +111,24 @@ class PromotionBindingTests(unittest.TestCase):
             data = json.loads(r.stdout)
             self.assertFalse(data.get('promotable', False))
             self.assertFalse(data.get('applied_verified', False))
+
+    def test_seed_copies_do_not_share_repository_or_patch_mutations(self) -> None:
+        other = self.root / 'sibling-fixture'
+        other.mkdir()
+        self.copy_seed(other)
+        self.git('config', 'core.splitIndex', 'true')
+        (self.project / 'policy.txt').write_text('unapproved\n', encoding='utf-8')
+        self.git('add', 'policy.txt')
+        self.patch.write_bytes(b'changed')
+        project = other / 'project'
+        staged = subprocess.check_output(
+            ['git', 'show', ':policy.txt'], cwd=project, env=self.env, timeout=15,
+        )
+        self.assertEqual(b'before\n', staged)
+        self.assertEqual('before\n', (project / 'policy.txt').read_text(encoding='utf-8'))
+        self.assertNotIn('splitindex', (project / '.git' / 'config').read_text(encoding='utf-8').lower())
+        self.assertEqual((self.seed / 'candidate.diff').read_bytes(), (other / 'candidate.diff').read_bytes())
+        self.assertNotEqual(self.patch.read_bytes(), (other / 'candidate.diff').read_bytes())
 
     def test_legacy_metadata_only_gate_no_longer_promotes(self) -> None:
         self.save_evaluation()
