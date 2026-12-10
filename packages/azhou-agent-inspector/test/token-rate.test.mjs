@@ -294,3 +294,21 @@ test("explicit session selection keeps the raw session ID out of CLI metrics", (
     }
   }
 });
+
+test("doctor:空或非法 PID 文件不触发 kill 0 并显示未运行", () => {
+  for (const content of ["", "0", "-1", "abc", "123abc"]) {
+    const pidHome = fs.mkdtempSync(path.join(tmp, "doctor-pid-"));
+    fs.mkdirSync(path.join(pidHome, ".zcode"), { recursive: true });
+    fs.writeFileSync(path.join(pidHome, ".zcode", "tps-monitor.dashboard.pid"), content);
+    const output = JSON.parse(execFileSync(process.execPath, [
+      path.join(PLUGIN, "scripts", "doctor.mjs"), "--json",
+    ], {
+      env: { ...process.env, HOME: pidHome, USERPROFILE: pidHome, ZCODE_USAGE_DB: dbFile },
+      encoding: "utf8",
+    }));
+    const dash = output.checks.find((c) => c.name === "大屏进程");
+    assert.ok(dash, `missing 大屏进程 check for ${JSON.stringify(content)}`);
+    assert.equal(dash.detail, "未运行");
+    assert.equal(dash.hint, null);
+  }
+});

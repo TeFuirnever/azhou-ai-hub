@@ -43,6 +43,17 @@ import http.server
 import json
 import os
 import sys
+
+
+def _is_cjk(ch: str) -> bool:
+    cp = ord(ch)
+    return (
+        0x2E80 <= cp <= 0x9FFF
+        or 0xF900 <= cp <= 0xFAFF
+        or 0xFE30 <= cp <= 0xFE4F
+        or 0xFF00 <= cp <= 0xFFEF
+        or 0x20000 <= cp <= 0x2FA1F
+    )
 import subprocess
 import tempfile
 import threading
@@ -212,7 +223,7 @@ def main() -> None:
     data = json.loads(args.src.read_text(encoding="utf-8"))
     has_cjk = any(
         el.get("type") == "text" and not el.get("isDeleted")
-        and any(ord(ch) > 0x2E00 for ch in el.get("text", ""))
+        and any(_is_cjk(ch) for ch in el.get("text", ""))
         for el in data.get("elements", [])
     )
     with tempfile.TemporaryDirectory(prefix="excalidraw-font-") as directory:

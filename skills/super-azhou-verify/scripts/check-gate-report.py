@@ -30,6 +30,10 @@ SETUP_RECEIPT_START = re.compile(
 SCHEMA_FIRST_PREFIX = re.compile(
     r'(?m)^[ \t]*(\{)[ \t\r\n]*"schema(?:_|\\u005[fF])?(?:version)?(?:"|\\|$)'
 )
+OBJECT_LINE_START = re.compile(r"(?m)^([ \t]*)(\{)")
+SETUP_SCHEMA_HINT = re.compile(
+    r'"schema(?:_|\\u005[fF])version"[ \t\r\n]*:[ \t\r\n]*"azhou-ai-hub\.setup\.v1(?=["\r\n]|$)'
+)
 
 
 def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -48,14 +52,30 @@ def reject_constant(value: str) -> None:
 def setup_conflicts(text: str, *, depth: int = 0) -> list[str]:
     conflicts = []
     decoder = json.JSONDecoder(object_pairs_hook=unique_object, parse_constant=reject_constant)
-    starts = {match.start(1) for match in SETUP_RECEIPT_START.finditer(text)}
-    starts.update(match.start(1) for match in SCHEMA_FIRST_PREFIX.finditer(text))
-    for start in sorted(starts):
+    strict_starts = {match.start(1) for match in SETUP_RECEIPT_START.finditer(text)}
+    strict_starts.update(match.start(1) for match in SCHEMA_FIRST_PREFIX.finditer(text))
+    indent_by_start: dict[int, int] = {match.start(2): len(match.group(1)) for match in OBJECT_LINE_START.finditer(text)}
+    all_starts = sorted(strict_starts | set(indent_by_start))
+    covered_until = 0
+    for index, start in enumerate(all_starts):
         try:
             receipt, end = decoder.raw_decode(text, start)
         except (ValueError, RecursionError):
-            conflicts.append("malformed or truncated Foundation setup receipt")
+            if start in strict_starts:
+                conflicts.append("malformed or truncated Foundation setup receipt")
+                continue
+            if start < covered_until:
+                continue
+            start_indent = indent_by_start.get(start, 0)
+            next_top = len(text)
+            for candidate in all_starts[index + 1:]:
+                if indent_by_start.get(candidate, 0) <= start_indent:
+                    next_top = candidate
+                    break
+            if SETUP_SCHEMA_HINT.search(text[start:next_top]):
+                conflicts.append("malformed or truncated Foundation setup receipt")
             continue
+        covered_until = max(covered_until, end)
         if not isinstance(receipt, dict) or receipt.get("schema_version") != "azhou-ai-hub.setup.v1":
             continue
         line_end = text.find("\n", end)
@@ -156,7 +176,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--success-marker", default="verification passed")
     args = parser.parse_args(argv)
     if args.output_file:
-        text = open(args.output_file, encoding="utf-8", errors="replace").read()
+        with open(args.output_file, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
     else:
         text = sys.stdin.read()
     lines = text.splitlines()

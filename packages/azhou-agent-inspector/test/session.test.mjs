@@ -50,7 +50,7 @@ const { DatabaseSync } = await import("node:sqlite");
 const sessionsDir = path.join(tmp, "tps-monitor.sessions");
 const globalStateFile = process.env.TPS_MONITOR_STATE_FILE;
 
-const { resolveSessionIdByCwd, readTurnState, turnCutoff } = await import(
+const { resolveSessionIdByCwd, readTurnState, turnCutoff, sessionStateFile, readSessionState, recordPrompt, recordStop, readGlobalState } = await import(
   pathToFileURL(path.join(PLUGIN, "scripts", "lib", "session.mjs")).href
 );
 const { queryTurn } = await import(pathToFileURL(path.join(PLUGIN, "scripts", "token-rate.mjs")).href);
@@ -297,6 +297,20 @@ test("同目录多会话:全局记录目录不匹配 → 退回 cwd 解析(跨�
   assert.equal(sharedMod.queryTurn(null).sessionId, "sActor");
 });
 
+test("sessionStateFile 与读写函数拒绝路径穿越和分隔符", async () => {
+  const escapedTarget = path.join(path.dirname(sessionsDir), "escaped-target.json");
+  fs.rmSync(escapedTarget, { force: true });
+  const beforeGlobal = readGlobalState();
+  for (const badSid of ["../escaped-target", "..", ".", "a/b", "a\\b", "foo\0bar"]) {
+    assert.throws(() => sessionStateFile(badSid), /invalid session id/);
+    assert.equal(readSessionState(badSid), null);
+    await recordPrompt(badSid, DIR_A, "prompt-submit");
+    await recordStop(badSid, DIR_A);
+  }
+  assert.equal(fs.existsSync(escapedTarget), false);
+  assert.deepEqual(readGlobalState(), beforeGlobal);
+});
+
 test("同目录多会话:全局记录过期(TTL)→ 退回 cwd 解析", async () => {
   writeGlobalState({
     sessionId: "sMain", cwd: process.cwd(),
@@ -305,4 +319,18 @@ test("同目录多会话:全局记录过期(TTL)→ 退回 cwd 解析", async ()
   });
   const sharedMod = await import(pathToFileURL(path.join(PLUGIN, "scripts", "token-rate.mjs")).href + "?shared");
   assert.equal(sharedMod.queryTurn(null).sessionId, "sActor");
+});
+
+test("sessionStateFile 与读写函数拒绝路径穿越和分隔符", async () => {
+  const escapedTarget = path.join(path.dirname(sessionsDir), "escaped-target.json");
+  fs.rmSync(escapedTarget, { force: true });
+  const beforeGlobal = readGlobalState();
+  for (const badSid of ["../escaped-target", "..", ".", "a/b", "a\\b", "foo\0bar"]) {
+    assert.throws(() => sessionStateFile(badSid), /invalid session id/);
+    assert.equal(readSessionState(badSid), null);
+    await recordPrompt(badSid, DIR_A, "prompt-submit");
+    await recordStop(badSid, DIR_A);
+  }
+  assert.equal(fs.existsSync(escapedTarget), false);
+  assert.deepEqual(readGlobalState(), beforeGlobal);
 });

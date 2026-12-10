@@ -21,7 +21,16 @@ export function sessionsDir() {
   );
 }
 
+function isValidSessionId(sid) {
+  if (typeof sid !== "string" || !sid || sid.length > 200) return false;
+  if (sid === "." || sid === ".." || sid.includes("..") || /[\\/\0]/.test(sid)) return false;
+  const dir = path.resolve(sessionsDir());
+  const resolved = path.resolve(dir, `${sid}.json`);
+  return path.dirname(resolved) === dir;
+}
+
 export function sessionStateFile(sid) {
+  if (!isValidSessionId(sid)) throw new Error("invalid session id");
   return path.join(sessionsDir(), `${sid}.json`);
 }
 
@@ -41,7 +50,7 @@ export function readGlobalState(ttlMs = STATE_TTL_MS) {
 }
 
 export function readSessionState(sid, { ttlMs = STATE_TTL_MS, strict = false } = {}) {
-  if (!sid) return null;
+  if (!isValidSessionId(sid)) return null;
   return readJsonTtl(sessionStateFile(sid), ttlMs, strict);
 }
 
@@ -217,7 +226,7 @@ async function reconcilePublishedTiming(file, retained, previous, before) {
 }
 
 export async function recordPrompt(sid, cwd, source) {
-  if (!sid) return;
+  if (!isValidSessionId(sid)) return;
   const now = Date.now();
   const fields = { sessionId: sid, cwd: cwd || null, ts: now, source };
   if (source === "prompt-submit") fields.promptTs = now;
@@ -245,7 +254,7 @@ export async function recordPrompt(sid, cwd, source) {
 }
 
 export async function recordStop(sid, cwd) {
-  if (!sid) return;
+  if (!isValidSessionId(sid)) return;
   const now = Date.now();
   const file = sessionStateFile(sid);
   let publication;

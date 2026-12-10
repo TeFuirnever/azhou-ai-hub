@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import sys
 import time
@@ -135,16 +136,57 @@ def _file(home: Path, session: str, *, write: bool, create: bool = False) -> tup
         flags = (os.O_RDWR if write else os.O_RDONLY) | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
         if create:
             flags |= os.O_CREAT
-        descriptor = os.open(name, flags, 0o600, dir_fd=directory)
-        info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & 0o077:
-            raise ValueError("unsafe state file")
-        _lock(descriptor, write=write)
-        return directory, descriptor
+        while True:
+            descriptor = os.open(name, flags, 0o600, dir_fd=directory)
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & 0o077:
+                raise ValueError("unsafe state file")
+            _lock(descriptor, write=write)
+            try:
+                current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                os.close(descriptor)
+                descriptor = None
+                if not create:
+                    raise
+                continue
+            if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+                os.close(descriptor)
+                descriptor = None
+                continue
+            return directory, descriptor
     except BaseException:
         if descriptor is not None:
             os.close(descriptor)
         os.close(directory)
+        raise
+
+
+def _write_atomic(directory: int, name: str, encoded: bytes) -> None:
+    tmp_name = f".{name}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    tmp_fd = os.open(tmp_name, flags, 0o600, dir_fd=directory)
+    try:
+        remaining = encoded
+        while remaining:
+            written = os.write(tmp_fd, remaining)
+            if not written:
+                raise OSError("state write failed")
+            remaining = remaining[written:]
+        os.fsync(tmp_fd)
+        os.close(tmp_fd)
+        tmp_fd = -1
+        os.replace(tmp_name, name, src_dir_fd=directory, dst_dir_fd=directory)
+    except BaseException:
+        if tmp_fd >= 0:
+            try:
+                os.close(tmp_fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(tmp_name, dir_fd=directory)
+        except OSError:
+            pass
         raise
 
 
@@ -194,13 +236,17 @@ def _usage_window(previous, invocation, now):
     return data
 
 
-def _observe_usage(descriptor, payload, session, previous, invocation, now):
+def _observe_usage(descriptor, directory, name, payload, session, previous, invocation, now):
     if _usage_window(previous, invocation, now) is None:
         previous.pop("invocation", None)
         return previous
     fcntl.flock(descriptor, fcntl.LOCK_UN)
     observed = usage.invocation_usage(payload, session)
     _lock(descriptor, write=True)
+    held = os.fstat(descriptor)
+    live = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if (live.st_dev, live.st_ino) != (held.st_dev, held.st_ino):
+        return None
     current = _read(descriptor)
     identity = ("state", "workspace", "boot", "started_mono_ns", "invocation", "invocation_started_ns")
     if any(current.get(key) != previous.get(key) for key in identity):
@@ -231,10 +277,16 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
     now = time.monotonic_ns()
     boot = _boot_marker()
     opening = event == "PreInvocation" and invocation == 0
+    name = hashlib.sha256(session.encode("ascii")).hexdigest() + ".json"
     directory = descriptor = None
     try:
         directory, descriptor = _file(home or _state_home(), session, write=True, create=opening)
-        previous = _read(descriptor, allow_empty=opening)
+        try:
+            previous = _read(descriptor, allow_empty=opening)
+        except OSError:
+            if not opening:
+                raise
+            previous = {}
         active = previous.get("state") in {"running", "ambiguous"}
         previous_boot = previous.get("boot")
         known_previous_boot = isinstance(previous_boot, str) and BOOT_MARKER.fullmatch(previous_boot)
@@ -279,7 +331,7 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
                 else:
                     result.pop("invocation", None)
             else:
-                result = _observe_usage(descriptor, payload, session, previous, invocation, now)
+                result = _observe_usage(descriptor, directory, name, payload, session, previous, invocation, now)
                 if result is None:
                     return
                 previous = result
@@ -317,13 +369,7 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
             if prior is not None:
                 result["lastCompleted"] = prior
         encoded = json.dumps(result, separators=(",", ":")).encode("utf-8")
-        os.lseek(descriptor, 0, os.SEEK_SET)
-        os.ftruncate(descriptor, 0)
-        while encoded:
-            written = os.write(descriptor, encoded)
-            if not written:
-                raise OSError("state write failed")
-            encoded = encoded[written:]
+        _write_atomic(directory, name, encoded)
     except (OSError, ValueError, TypeError, NotImplementedError, RecursionError):
         return
     finally:

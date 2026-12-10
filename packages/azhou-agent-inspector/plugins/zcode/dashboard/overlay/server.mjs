@@ -16,6 +16,7 @@ const DB_PATH =
   process.env.ZCODE_USAGE_DB ||
   path.join(os.homedir(), ".zcode", "cli", "db", "db.sqlite");
 const GENERATING_WINDOW_MS = 8000;
+const PART_RUNNING_WINDOW_MS = 10 * 60 * 1000;
 
 const args = process.argv.slice(2);
 const portIdx = args.indexOf("--port");
@@ -67,7 +68,7 @@ function resolveFollowedSession(db, cwd) {
 function isGenerating(db, sid, now) {
   try {
     const row = db
-      .prepare("SELECT completed_at FROM model_usage WHERE session_id = ? ORDER BY completed_at DESC LIMIT 1")
+      .prepare("SELECT completed_at FROM model_usage WHERE session_id = ? AND status = 'completed' ORDER BY completed_at DESC LIMIT 1")
       .get(sid);
     if (row && Number.isFinite(row.completed_at) && now - row.completed_at <= GENERATING_WINDOW_MS) {
       return true;
@@ -77,10 +78,11 @@ function isGenerating(db, sid, now) {
     const row = db
       .prepare(
         "SELECT 1 FROM part WHERE session_id = ?" +
+          " AND time_updated > ?" +
           " AND json_extract(data, '$.type') = 'tool'" +
           " AND json_extract(data, '$.state.status') = 'running' LIMIT 1"
       )
-      .get(sid);
+      .get(sid, now - PART_RUNNING_WINDOW_MS);
     if (row) return true;
   } catch {}
   return false;

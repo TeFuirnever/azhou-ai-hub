@@ -133,7 +133,9 @@ const entries = stamp ? release.articles.map((entry) => {
     readingBody = readEditionBody(entry.body_file, entry.body_sha256, entry.id);
   }
   return {
-    ...entry, readingBody, first_published: stamp, noteEn: entry.note_en,
+    ...entry, readingBody, first_published: stamp,
+    note: entry.note || "",
+    noteEn: entry.note_en || entry.note || "",
     sourceName: entry.sources.map((id) => release.sources[id].name).join(" / "),
   };
 }) : [];

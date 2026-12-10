@@ -27,6 +27,17 @@ SKILL = Path(__file__).resolve().parent.parent
 FONTDIR = SKILL / "references" / "fonts" / "Xiaolai"
 
 
+def _is_cjk(ch: str) -> bool:
+    cp = ord(ch)
+    return (
+        0x2E80 <= cp <= 0x9FFF
+        or 0xF900 <= cp <= 0xFAFF
+        or 0xFE30 <= cp <= 0xFE4F
+        or 0xFF00 <= cp <= 0xFFEF
+        or 0x20000 <= cp <= 0x2FA1F
+    )
+
+
 def collect_chars(inputs: list[Path], extra: str) -> set[str]:
     chars = set(string.printable) | set(extra)
     for p in inputs:
@@ -52,7 +63,7 @@ def main() -> int:
         args.output = first / "xiaolai-subset.woff2"
 
     chars = collect_chars(args.inputs, args.extra)
-    cjk = {c for c in chars if ord(c) > 0x2E00}
+    cjk = {c for c in chars if _is_cjk(c)}
     print(f"unique chars: {len(chars)} (CJK-ish: {len(cjk)})")
     if not cjk:
         print("no CJK characters found — scenes render with Virgil alone; subset not needed")
@@ -98,7 +109,7 @@ def main() -> int:
         shutil.rmtree(tmp.parent, ignore_errors=True)
 
     final_cmap = TTFont(args.output).getBestCmap() or {}
-    missing = sorted(c for c in chars if ord(c) > 0x2E00 and ord(c) not in final_cmap)
+    missing = sorted(c for c in chars if _is_cjk(c) and ord(c) not in final_cmap)
     print(f"subset: {args.output} ({args.output.stat().st_size / 1024:.1f} KB)")
     if missing:
         print(f"MISSING {len(missing)} CJK chars: {''.join(missing[:40])}")

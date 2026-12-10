@@ -418,7 +418,7 @@ def strip_marker(text: str, names: set[str]) -> str:
     value = text
     for name in names:
         value = marker_pattern(name).sub("", value)
-    return value.strip(" \t\n&#x20;")
+    return value.replace("&#x20;", " ").strip()
 
 
 def preceding_request(items: list[Item], marker: int, names: set[str]) -> str:
@@ -526,7 +526,8 @@ def analyze_window(
         ),
     }
     if include_excerpts:
-        run["request_excerpt"] = redact_excerpt(request) if request else None
+        if request:
+            run["request_excerpt"] = redact_excerpt(request)
         run["correction_excerpts"] = [redact_excerpt(value) for value in corrections]
     return run
 

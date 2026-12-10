@@ -25,7 +25,7 @@ let sequence = 0;
 let indexReady;
 let pending;
 
-const normalize = (text) => text.normalize("NFKC").trim().toLocaleLowerCase();
+const normalize = (text) => String(text ?? "").normalize("NFKC").trim().toLocaleLowerCase();
 
 function renderResults(matches) {
   const focused = results.contains(document.activeElement) ? document.activeElement : null;
@@ -168,51 +168,54 @@ async function search(updateUrl = true) {
 
   const matches = new Map();
   let indexUnavailable = false;
-  if (term) {
-    results.setAttribute("aria-busy", "true");
-    pending = setTimeout(() => {
-      if (current === sequence) setStatus(zh ? "正在搜索…" : "Searching…", "pending");
-    }, 200);
-    try {
-      const index = await loadIndex();
-      if (current !== sequence) return;
-      const response = await index.search(term);
-      if (current !== sequence) return;
-      const hits = await Promise.all(response.results.map((hit) => hit.data()));
-      if (current !== sequence) return;
-      for (const result of hits) {
-        const path = new URL(result.url, location.origin).pathname;
-        const article = path.match(/((\/zh)?\/library\/articles\/([a-f0-9]{24})\/(?:(original|translation)\/)?)$/);
-        if (!article) continue;
-        const [, articlePath, chinesePath, id, variant] = article;
-        const locale = chinesePath ? "zh" : "en";
-        const preference = (locale === form.dataset.locale ? 2 : 0) + (variant ? 0 : 1);
-        if (eligible(byId.get(id)) && preference > (matches.get(id)?.preference ?? -1)) {
-          const excerpt = new DOMParser().parseFromString(result.excerpt, "text/html");
-          matches.set(id, { excerpt: excerpt.body.textContent, locale, path: articlePath, preference });
+  try {
+    if (term) {
+      results.setAttribute("aria-busy", "true");
+      pending = setTimeout(() => {
+        if (current === sequence) setStatus(zh ? "正在搜索…" : "Searching…", "pending");
+      }, 200);
+      try {
+        const index = await loadIndex();
+        if (current !== sequence) return;
+        const response = await index.search(term);
+        if (current !== sequence) return;
+        const hits = await Promise.all(response.results.map((hit) => hit.data()));
+        if (current !== sequence) return;
+        for (const result of hits) {
+          const path = new URL(result.url, location.origin).pathname;
+          const article = path.match(/((\/zh)?\/library\/articles\/([a-f0-9]{24})\/(?:(original|translation)\/)?)$/);
+          if (!article) continue;
+          const [, articlePath, chinesePath, id, variant] = article;
+          const locale = chinesePath ? "zh" : "en";
+          const preference = (locale === form.dataset.locale ? 2 : 0) + (variant ? 0 : 1);
+          if (eligible(byId.get(id)) && preference > (matches.get(id)?.preference ?? -1)) {
+            const excerpt = new DOMParser().parseFromString(result.excerpt, "text/html");
+            matches.set(id, { excerpt: excerpt.body.textContent, locale, path: articlePath, preference });
+          }
         }
+      } catch {
+        indexUnavailable = true;
       }
-    } catch {
-      indexUnavailable = true;
     }
-  }
-  if (current !== sequence) return;
-  clearTimeout(pending);
-  for (const entry of entries) {
-    if (!eligible(entry) || matches.has(entry.id)) continue;
-    const localNote = zh ? entry.note : entry.noteEn;
-    const otherNote = zh ? entry.noteEn : entry.note;
-    if (!term || normalize(`${entry.title} ${localNote}`).includes(term)) {
-      matches.set(entry.id, { excerpt: term ? localNote : "" });
-    } else if (normalize(otherNote).includes(term)) {
-      matches.set(entry.id, { excerpt: otherNote, locale: zh ? "en" : "zh",
-        path: `${zh ? "" : "/zh"}/library/articles/${entry.id}/` });
+    if (current !== sequence) return;
+    clearTimeout(pending);
+    for (const entry of entries) {
+      if (!eligible(entry) || matches.has(entry.id)) continue;
+      const localNote = (zh ? entry.note : entry.noteEn) ?? "";
+      const otherNote = (zh ? entry.noteEn : entry.note) ?? "";
+      if (!term || normalize(`${entry.title ?? ""} ${localNote}`).includes(term)) {
+        matches.set(entry.id, { excerpt: term ? localNote : "" });
+      } else if (otherNote && normalize(otherNote).includes(term)) {
+        matches.set(entry.id, { excerpt: otherNote, locale: zh ? "en" : "zh",
+          path: `${zh ? "" : "/zh"}/library/articles/${entry.id}/` });
+      }
     }
+    const heading = filtered ? (zh ? "搜索结果" : "Search results") : (zh ? "选文" : "Selections");
+    if (title.textContent !== heading) title.textContent = heading;
+    renderResults(matches);
+  } finally {
+    if (current === sequence) results.removeAttribute("aria-busy");
   }
-  const heading = filtered ? (zh ? "搜索结果" : "Search results") : (zh ? "选文" : "Selections");
-  if (title.textContent !== heading) title.textContent = heading;
-  renderResults(matches);
-  results.removeAttribute("aria-busy");
   const count = zh ? `${matches.size} 条结果` : `${matches.size} ${matches.size === 1 ? "result" : "results"}`;
   if (indexUnavailable) {
     const fallback = zh

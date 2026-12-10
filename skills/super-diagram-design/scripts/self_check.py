@@ -204,7 +204,14 @@ class DiagramParser(HTMLParser):
             if key == "srcdoc":
                 self.unsafe.append(f"srcdoc attribute on <{tag}>")
             if key in REFERENCE_ATTRS:
-                self.references.append((tag, data.get("rel", ""), value))
+                if key == "srcset":
+                    candidates = parse_srcset_urls(value)
+                    if not candidates and value.strip():
+                        candidates = [value]
+                    for candidate in candidates:
+                        self.references.append((tag, data.get("rel", ""), candidate))
+                else:
+                    self.references.append((tag, data.get("rel", ""), value))
             if key in CSS_REFERENCE_ATTRS:
                 self.css_attributes.append(value)
         if "data-motion-root" in data:
@@ -480,12 +487,51 @@ def is_approved_google_fonts_stylesheet(value: str) -> bool:
     )
 
 
+def parse_srcset_urls(value: str) -> list[str]:
+    urls: list[str] = []
+    length = len(value)
+    index = 0
+    while index < length:
+        while index < length and value[index] in " \t\n\r\f,":
+            index += 1
+        if index >= length:
+            break
+        start = index
+        while index < length and value[index] not in " \t\n\r\f":
+            index += 1
+        candidate = value[start:index]
+        trailing_commas = candidate.endswith(",")
+        if trailing_commas:
+            candidate = candidate.rstrip(",")
+        if candidate:
+            if not candidate.casefold().startswith("data:") and "," in candidate:
+                urls.extend(part for part in candidate.split(",") if part)
+            else:
+                urls.append(candidate)
+        if trailing_commas:
+            continue
+        while index < length and value[index] in " \t\n\r\f":
+            index += 1
+        paren_depth = 0
+        while index < length:
+            ch = value[index]
+            if ch == "(":
+                paren_depth += 1
+            elif ch == ")" and paren_depth > 0:
+                paren_depth -= 1
+            elif ch == "," and paren_depth == 0:
+                index += 1
+                break
+            index += 1
+    return urls
+
+
 def reference_error(tag: str, rel: str, value: str) -> str | None:
     stripped = value.strip()
     lowered = stripped.casefold()
     if not stripped or stripped.startswith("#"):
         return None
-    if lowered.startswith("javascript:") or lowered.startswith("data:text/html"):
+    if lowered.startswith(("javascript:", "data:text/html", "data:image/svg+xml")):
         return f"executable URL on <{tag}>: {stripped[:80]}"
     remote = lowered.startswith(("http://", "https://", "//")) or (
         ":" in stripped.split("/", 1)[0] and not lowered.startswith("data:")
@@ -1078,8 +1124,26 @@ def check_motion(parser: DiagramParser, source: str, errors: list[str]) -> None:
                 errors.append(f"semantic motion item {index} needs a non-color aria-label")
         elif item.get("aria-hidden") != "true" or item.get("focusable") != "false":
             errors.append(f"decorative motion item {index} needs aria-hidden=true and focusable=false")
-        inline = item.get("style", "").replace(" ", "").lower()
-        if any(token in inline for token in ("display:none", "visibility:hidden", "opacity:0")):
+        inline_raw = CSS_COMMENT_RE.sub("", item.get("style", ""))
+        hidden_inline = False
+        for declaration in inline_raw.split(";"):
+            if ":" not in declaration:
+                continue
+            prop, val = declaration.split(":", 1)
+            prop = prop.strip().lower()
+            val = re.sub(r"\s*!important\s*$", "", val.strip().lower()).strip()
+            if (prop == "display" and val == "none") or (prop == "visibility" and val == "hidden"):
+                hidden_inline = True
+                break
+            if prop == "opacity":
+                try:
+                    num = float(val[:-1]) / 100.0 if val.endswith("%") else float(val)
+                    if num == 0.0:
+                        hidden_inline = True
+                        break
+                except ValueError:
+                    pass
+        if hidden_inline:
             errors.append(f"motion item {index} is hidden in source; the fallback must be visible")
 
     expected = set(range(1, count + 1)) if count > 0 else set()

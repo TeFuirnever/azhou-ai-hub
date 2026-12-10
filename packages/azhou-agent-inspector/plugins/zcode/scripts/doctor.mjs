@@ -120,7 +120,14 @@ function configCheck() {
 
 function dashboardCheck() {
   try {
-    const pid = Number(fs.readFileSync(PID_FILE, "utf8").trim());
+    const raw = fs.readFileSync(PID_FILE, "utf8").trim();
+    if (!/^[1-9]\d*$/.test(raw)) {
+      return { name: "大屏进程", ok: true, detail: "未运行", hint: null };
+    }
+    const pid = Number(raw);
+    if (!Number.isSafeInteger(pid) || pid <= 0) {
+      return { name: "大屏进程", ok: true, detail: "未运行", hint: null };
+    }
     process.kill(pid, 0);
     const stopCmd = process.platform === "win32" ? `taskkill /PID ${pid} /F` : `kill ${pid}`;
     return {

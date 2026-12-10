@@ -125,11 +125,62 @@ HTML_TOKEN_RE = re.compile(
     r"(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", re.IGNORECASE | re.DOTALL
 )
 CDATA_SECTION_RE = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
-# Each alternative starts on a different character, and a comment cannot run
-# past its first "*/", so a failed match backtracks linearly, not
-# exponentially (an unfinished final rule followed by many comments).
-CSS_RULE_ATOM = r'''(?:/\*(?:[^*]|\*(?!/))*\*/|\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|/(?!\*)|[^{}"'\\/])'''
-RULE_RE = re.compile(rf"({CSS_RULE_ATOM}+)\{{({CSS_RULE_ATOM}*)\}}", re.DOTALL)
+
+def _iter_flat_css_rules(css: str) -> Iterator[tuple[int, int, str, str]]:
+    n = len(css)
+    rule_start = 0
+    in_body = False
+    brace_pos = -1
+    i = 0
+    while i < n:
+        ch = css[i]
+        if ch == "\\":
+            i += 2 if i + 1 < n else 1
+            continue
+        if ch == "/" and i + 1 < n and css[i + 1] == "*":
+            end = css.find("*/", i + 2)
+            if end == -1:
+                break
+            i = end + 2
+            continue
+        if ch in "\"'":
+            quote = ch
+            i += 1
+            while i < n:
+                qch = css[i]
+                if qch == "\\":
+                    i += 2 if i + 1 < n else 1
+                    continue
+                if qch == quote:
+                    i += 1
+                    break
+                i += 1
+            else:
+                break
+            continue
+        if ch == "{":
+            if in_body:
+                if i > brace_pos + 1:
+                    rule_start = brace_pos + 1
+                    brace_pos = i
+                else:
+                    in_body = False
+                    rule_start = i + 1
+            elif i > rule_start:
+                brace_pos = i
+                in_body = True
+            else:
+                rule_start = i + 1
+            i += 1
+            continue
+        if ch == "}":
+            if in_body:
+                yield rule_start, i + 1, css[rule_start:brace_pos], css[brace_pos + 1:i]
+                in_body = False
+            rule_start = i + 1
+            i += 1
+            continue
+        i += 1
 
 RGBA_ATTR_RE = re.compile(
     r'(fill|stroke)="rgba\(\s*([+-]?\d+)\s*,\s*([+-]?\d+)\s*,\s*([+-]?\d+)\s*,\s*([+-]?\d*\.?\d+)\s*\)"'
@@ -1315,18 +1366,30 @@ def namespace_defs_ids(svg: str, prefix: str) -> str:
             return url_ref.sub(rewrite_url, region)
 
         def retarget(css: str) -> str:
-            for old in sorted(live_reference_ids, key=len, reverse=True):
-                escaped_new = "".join(
-                    char if char.isalnum() or char in "_-" or ord(char) >= 128
-                    else f"\\{ord(char):x} " if ord(char) < 32 or ord(char) == 127
-                    else "\\" + char
-                    for char in f"{prefix}-{old}"
+            replacements = [
+                (
+                    old,
+                    "".join(
+                        char if char.isalnum() or char in "_-" or ord(char) >= 128
+                        else f"\\{ord(char):x} " if ord(char) < 32 or ord(char) == 127
+                        else "\\" + char
+                        for char in f"{prefix}-{old}"
+                    ),
                 )
-                css = RULE_RE.sub(
-                    lambda rule, old=old, new=escaped_new: retarget_root_selector(rule.group(1), old, new)
-                    + "{" + rule.group(2) + "}",
-                    css,
-                )
+                for old in sorted(live_reference_ids, key=len, reverse=True)
+            ]
+            if replacements:
+                out: list[str] = []
+                last = 0
+                for start, end, selector, body in _iter_flat_css_rules(css):
+                    out.append(css[last:start])
+                    updated_selector = selector
+                    for old, escaped_new in replacements:
+                        updated_selector = retarget_root_selector(updated_selector, old, escaped_new)
+                    out.append(updated_selector + "{" + body + "}")
+                    last = end
+                out.append(css[last:])
+                css = "".join(out)
             return rewrite_css_urls(css)
 
         # CDATA content is raw text: rewrite it inside its markers without XML
@@ -1415,6 +1478,11 @@ def normalize_rgba_presentation_attrs(svg: str) -> str:
         return svg  # The existing final XML validator supplies the public error.
     opacity_counts = {"fill-opacity": 0, "stroke-opacity": 0}
     styles = list(STYLE_BLOCK_RE.findall(svg))
+    stylesheet_rules = [
+        (selector, _decoded_css_property_text(body))
+        for style in styles
+        for _, _, selector, body in _iter_flat_css_rules(strip_css_comments(style))
+    ]
 
     def collect_opacity_context(match: re.Match[str]) -> str:
         for attr in TAG_ATTR_RE.finditer(match.group(2)):
@@ -1474,10 +1542,9 @@ def normalize_rgba_presentation_attrs(svg: str) -> str:
                 for child in children
             )
             stylesheet_paint = any(
-                re.search(rf"(?:^|[;{{])\s*{prop}\s*:", _decoded_css_property_text(rule.group(2)), re.I)
-                and _css_paint_may_target_descendants(rule.group(1), [element] + children)
-                for style in STYLE_BLOCK_RE.findall(svg)
-                for rule in RULE_RE.finditer(strip_css_comments(style))
+                re.search(rf"(?:^|[;{{])\s*{prop}\s*:", decoded_body, re.I)
+                and _css_paint_may_target_descendants(selector, [element] + children)
+                for selector, decoded_body in stylesheet_rules
             )
             if inline_paint or descendant_paint or stylesheet_paint or opacity_name in css_opacity or opacity_counts[opacity_name] > int(opacity_name in values):
                 continue
@@ -1508,9 +1575,14 @@ def normalize_rgba_presentation_attrs(svg: str) -> str:
 def has_diagram_stylesheet(svg: str) -> bool:
     """True when a <style> block contains CSS rules beyond the fonts @import."""
     for block in STYLE_BLOCK_RE.findall(svg):
-        stripped = re.sub(r"@import\b[^;]*;", "", block, flags=re.IGNORECASE)
+        stripped = re.sub(
+            r"""@import\b(?:[^;"']|"[^"]*"|'[^']*')*;""",
+            "",
+            block,
+            flags=re.IGNORECASE,
+        )
         stripped = strip_css_comments(stripped)
-        if RULE_RE.search(stripped):
+        if any(True for _ in _iter_flat_css_rules(stripped)):
             return True
     return False
 

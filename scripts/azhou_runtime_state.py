@@ -151,7 +151,8 @@ def _publish_exclusive_rename(source: str, destination: str, *, directory_fd: in
         os.rename(source, destination)
         return
     library = ctypes.CDLL(None, use_errno=True)
-    base = -100 if directory_fd is None else directory_fd
+    at_fdcwd = -2 if sys.platform == "darwin" else -100
+    base = at_fdcwd if directory_fd is None else directory_fd
     if sys.platform == "darwin":
         function = getattr(library, "renameatx_np", None)
         exclusive = 0x00000004
@@ -798,7 +799,12 @@ def apply_directory_migration(plan: dict[str, Any]) -> dict[str, Any]:
                 finally:
                     os.close(source_fd)
             else:
-                shutil.copytree(source, stage, dirs_exist_ok=True, symlinks=False, ignore=shutil.ignore_patterns(MIGRATION_RECEIPT))
+                def ignore_root_receipt(directory: str, names: list[str]) -> set[str]:
+                    if Path(directory) == source and MIGRATION_RECEIPT in names:
+                        return {MIGRATION_RECEIPT}
+                    return set()
+
+                shutil.copytree(source, stage, dirs_exist_ok=True, symlinks=False, ignore=ignore_root_receipt)
                 if _inventory(stage) != current["contents"] or _inventory(source, omit_receipt=True) != current["contents"]:
                     raise StateError("runtime-state migration source changed while copying; run dry-run again")
                 for path in stage.rglob("*"):

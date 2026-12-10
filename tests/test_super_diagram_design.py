@@ -11,10 +11,14 @@ license copy the receipt depends on.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
+import json
 import re
 import struct
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -294,7 +298,7 @@ PINNED_SHA256 = {
     "references/primitive-terminal.md": "7b52c2fb229c822a60b0061caa64ae6a68aacd4f1c22a1a98d1d0eaaa2333b55",
     "references/primitives-core.md": "601305baed49217870dda15a0ebc879a6a560608cb63fe2108aaebee1abefbc9",
     "references/profiles.md": "8afea09015a456b218287f08a2e9ac44bb50f6a9ebd2a7c1487bd774e89f9016",
-    "references/provenance.md": "83836aecd0f82b9dec383bccb23e39d2700726fab87509874c0f1a8032dc0fbc",
+    "references/provenance.md": "78f5348dcd765d69aa8807c5076b8f6f4f59be3fa511202dcab3fe8dded79ced",
     "references/semantic-patterns.md": "be3e828fbbf0479f2cd651dc08413481ba695eb9f249a5cf9af72b7860e364db",
     "references/setup.md": "a9fa04c9d739f2e1a6599f5028a18be2df2c2e0775003dc1d7618fba8fbf9d52",
     "references/style-guide.md": "320881ec802004384c09ce4f4f087b9242d926b08071d6b908160e14c707d155",
@@ -349,14 +353,14 @@ PINNED_SHA256 = {
     "references/type-venn.md": "7ead49ed70f1b2506beb83e9c84862d7dbc63f1225f0e50ecc6e2b1b4a632b38",
     "references/type-wardley.md": "4060402f648fa2ec858850f532675f52ac5d5df0b209c9c9450cc3df332114fb",
     "references/type-waterfall.md": "07db1d30ce52356884b9c7005ad473434c6104257eee0252e3487209e59d0da9",
-    "references/upstream-compatibility.md": "fafeac758c2f5ccce50c622ab0bba6c4119d0d1b6225c7233ce15a4ad6d1eb39",
+    "references/upstream-compatibility.md": "941386b475f3a74f05449840d5f05c930c68a18b29bbf0f8ed42b385897dd0cb",
     "scripts/drawio_extract.py": "328e683a2d536a15a45ea8dfc1887bd62f9f1195910f21384dfed6206ae1f7c7",
     "scripts/excalidraw_extract.py": "58f7284b6ee4c1d98d3ec5d7b59221ed273ef2efe76b34ac386de2d194fc087b",
     "scripts/export_png.py": "430ddcc2d39441808bd4217fbdeb944dbb6de0be281782705a81747986d7d348",
-    "scripts/export_svg.py": "b5f45b8a36138874e095e07d22c3eaa2322a53927616c8eec5861ddbe9e89d2e",
+    "scripts/export_svg.py": "d6891a70deb16bc0b6abf375c9eb152e79913cb9256d880a450ce45df7b8c849",
     "scripts/mermaid_extract.py": "5788098ca6fcbe329b42ff279d2e22e90303ee4850e3489619d746d84b6444ac",
     "scripts/plantuml_extract.py": "d4c2fe72ed59b1f046aeea88adad7f2d94da7471e25ce2b616323f00cf61863c",
-    "scripts/self_check.py": "94055febf79eff9bfef42b4fc2635ad83f35fffeb798985fa8477c0bc8e133c5",
+    "scripts/self_check.py": "ef8480095b81171b7e0e94fb6c92f91f6e3c4e1e59d0f6f2829f4f896f7eea30",
     "scripts/verify_geometry.py": "e87c22d2720bfe354b595940d2cf93b555fb5176c823ed3ea46c31a68a10ffd3",
 }
 
@@ -443,6 +447,186 @@ class SuperDiagramDesignPackageTest(unittest.TestCase):
         self.assertIn("byte-identical", provenance)
         self.assertIn("04-code-review-rework", provenance)
         self.assertIn("p0-approval-s41.json", provenance)
+
+    def test_export_svg_handles_large_trailing_css_comments_in_linear_time(self) -> None:
+        spec = importlib.util.spec_from_file_location("diagram_design_export_svg", SKILL_DIR / "scripts" / "export_svg.py")
+        assert spec and spec.loader
+        export_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(export_mod)
+
+        adverse_css = "#arrow { fill: #222; }\n.broken-tail " + ("/* c */ " * 5000)
+        started = time.monotonic()
+        parsed_rules = list(export_mod._iter_flat_css_rules(adverse_css))
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual(1, len(parsed_rules))
+        self.assertEqual("#arrow ", parsed_rules[0][2])
+
+        html_doc = (
+            "<!DOCTYPE html><html><head><style>\n"
+            "#arrow { fill: #222; }\n"
+            ".box { fill: #eee; }\n"
+            + ("/* trailing comment block */\n" * 1000)
+            + "</style></head><body>\n"
+            '<svg role="img" aria-labelledby="t-title t-desc" viewBox="0 0 200 100">'
+            '<title id="t-title">Flow</title><desc id="t-desc">Desc</desc>'
+            '<defs><marker id="arrow"><path d="M0 0 L4 2 L0 4 z"/></marker></defs>'
+            '<rect class="box" x="10" y="10" width="80" height="40"/>'
+            '<circle cx="150" cy="50" r="20" fill="rgba(16, 32, 48, 0.5)"/>'
+            "</svg></body></html>"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src = root / "scene.html"
+            dst = root / "scene.svg"
+            src.write_text(html_doc, encoding="utf-8")
+            started = time.monotonic()
+            result = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "scripts" / "export_svg.py"), str(src), str(dst)],
+                capture_output=True, text=True, encoding="utf-8", timeout=5, check=False,
+            )
+            elapsed = time.monotonic() - started
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertLess(elapsed, 2.0)
+            svg_text = dst.read_text(encoding="utf-8")
+            self.assertIn('id="scene-arrow"', svg_text)
+            self.assertIn("#scene-arrow", svg_text)
+            self.assertIn('fill="#102030"', svg_text)
+            self.assertIn('fill-opacity="0.5"', svg_text)
+
+    def test_self_check_blocks_srcset_remote_svg_data_uri_and_preserves_fractional_opacity(self) -> None:
+        script = SKILL_DIR / "scripts" / "self_check.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def check_html(name: str, body: str, *flags: str) -> subprocess.CompletedProcess[str]:
+                target = root / name
+                target.write_text(body, encoding="utf-8")
+                return subprocess.run(
+                    [sys.executable, str(script), *flags, str(target)],
+                    capture_output=True, text=True, encoding="utf-8", check=False,
+                )
+
+            srcset_bad = check_html(
+                "srcset.html",
+                '<!DOCTYPE html><html><body>'
+                '<svg role="img" aria-labelledby="s-title s-desc" viewBox="0 0 100 100"><title id="s-title">t</title><desc id="s-desc">d</desc></svg>'
+                '<img srcset="assets/a.png 1x, https://evil.example/p.png 2x" alt="img">'
+                "</body></html>",
+                "--offline",
+            )
+            self.assertEqual(1, srcset_bad.returncode, srcset_bad.stdout + srcset_bad.stderr)
+            self.assertIn("https://evil.example/p.png", srcset_bad.stdout)
+
+            svg_data_bad = check_html(
+                "svgdata.html",
+                '<!DOCTYPE html><html><body>'
+                '<svg role="img" aria-labelledby="s-title s-desc" viewBox="0 0 100 100"><title id="s-title">t</title><desc id="s-desc">d</desc></svg>'
+                '<img src="data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'/>" alt="x">'
+                "</body></html>",
+            )
+            self.assertEqual(1, svg_data_bad.returncode, svg_data_bad.stdout + svg_data_bad.stderr)
+            self.assertIn("data:image/svg+xml", svg_data_bad.stdout)
+
+            opacity_ok = check_html(
+                "opacity-half.html",
+                '<!DOCTYPE html><html><body>'
+                '<div data-motion-root data-motion-mode="loop" data-step-count="1">'
+                '<svg role="img" aria-labelledby="s-title s-desc" viewBox="0 0 100 100"><title id="s-title">t</title><desc id="s-desc">d</desc>'
+                '<rect data-motion-item data-step="1" aria-label="box" style="opacity: 0.5; fill: #222" x="10" y="10" width="20" height="20"/>'
+                "</svg></div></body></html>",
+            )
+            self.assertEqual(0, opacity_ok.returncode, opacity_ok.stdout + opacity_ok.stderr)
+
+            opacity_zero = check_html(
+                "opacity-zero.html",
+                '<!DOCTYPE html><html><body>'
+                '<div data-motion-root data-motion-mode="loop" data-step-count="1">'
+                '<svg role="img" aria-labelledby="s-title s-desc" viewBox="0 0 100 100"><title id="s-title">t</title><desc id="s-desc">d</desc>'
+                '<rect data-motion-item data-step="1" aria-label="box" style="opacity: 0.0 !important; fill: #222" x="10" y="10" width="20" height="20"/>'
+                "</svg></div></body></html>",
+            )
+            self.assertEqual(1, opacity_zero.returncode, opacity_zero.stdout + opacity_zero.stderr)
+            self.assertIn("hidden in source", opacity_zero.stdout)
+
+    def test_import_extractors_parse_valid_inputs_and_fail_closed_on_unsafe_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            drawio_good = root / "arch.drawio"
+            drawio_good.write_text(
+                '<mxfile><diagram name="Page-1"><mxGraphModel><root>'
+                '<mxCell id="0"/><mxCell id="1" parent="0"/>'
+                '<mxCell id="2" value="Client" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>'
+                '<mxCell id="3" value="API" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="120" y="0" width="80" height="40" as="geometry"/></mxCell>'
+                '<mxCell id="4" value="calls" edge="1" source="2" target="3" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>'
+                "</root></mxGraphModel></diagram></mxfile>",
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "scripts" / "drawio_extract.py"), str(drawio_good), "--json"],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(0, res.returncode, res.stderr + res.stdout)
+            drawio_ir = json.loads(res.stdout)
+            self.assertEqual(2, len(drawio_ir["pages"][0]["nodes"]))
+            self.assertEqual(1, len(drawio_ir["pages"][0]["edges"]))
+
+            drawio_dtd = root / "unsafe.drawio"
+            drawio_dtd.write_text('<!DOCTYPE foo><mxfile></mxfile>', encoding="utf-8")
+            bad = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "scripts" / "drawio_extract.py"), str(drawio_dtd)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(2, bad.returncode)
+
+            excalidraw_good = root / "scene.excalidraw"
+            excalidraw_good.write_text(
+                json.dumps({
+                    "type": "excalidraw",
+                    "elements": [
+                        {"id": "n1", "type": "rectangle", "x": 0, "y": 0, "width": 100, "height": 50, "boundElements": [{"id": "t1", "type": "text"}]},
+                        {"id": "t1", "type": "text", "containerId": "n1", "text": "Gateway", "x": 10, "y": 10, "width": 80, "height": 20},
+                        {"id": "n2", "type": "rectangle", "x": 200, "y": 0, "width": 100, "height": 50, "boundElements": [{"id": "t2", "type": "text"}]},
+                        {"id": "t2", "type": "text", "containerId": "n2", "text": "Worker", "x": 210, "y": 10, "width": 80, "height": 20},
+                        {"id": "e1", "type": "arrow", "x": 100, "y": 25, "points": [[0, 0], [100, 0]], "startBinding": {"elementId": "n1"}, "endBinding": {"elementId": "n2"}},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "scripts" / "excalidraw_extract.py"), str(excalidraw_good), "--json"],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(0, res.returncode, res.stderr + res.stdout)
+            exc_ir = json.loads(res.stdout)
+            self.assertEqual(2, exc_ir["scene"]["analysis"]["nodes_total"])
+            self.assertEqual(1, exc_ir["scene"]["analysis"]["edges_total"])
+
+            png_export = root / "not-scene.png"
+            png_export.write_bytes(b"\x89PNG\r\n\x1a\n")
+            bad = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "scripts" / "excalidraw_extract.py"), str(png_export)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(2, bad.returncode)
+
+            puml_good = root / "seq.puml"
+            puml_good.write_text("@startuml\nAlice -> Bob: request\nBob --> Alice: response\n@enduml\n", encoding="utf-8")
+            res = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "scripts" / "plantuml_extract.py"), str(puml_good), "--json"],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(0, res.returncode, res.stderr + res.stdout)
+            puml_ir = json.loads(res.stdout)
+            self.assertEqual(1, puml_ir["diagrams_total"])
+
+            puml_bad = root / "unsafe.puml"
+            puml_bad.write_text("@startuml\n!include https://evil.example/a.puml\n@enduml\n", encoding="utf-8")
+            bad = subprocess.run(
+                [sys.executable, str(SKILL_DIR / "scripts" / "plantuml_extract.py"), str(puml_bad)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(2, bad.returncode)
 
 
 if __name__ == "__main__":

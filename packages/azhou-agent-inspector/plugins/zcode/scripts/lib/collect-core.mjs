@@ -126,7 +126,7 @@ export async function snapshot(env = process.env) {
   return { time: new Date().toISOString(), mode, ...m, system: await systemMetrics() };
 }
 
-export async function watch(seconds, env = process.env) {
+export async function watch(seconds, env = process.env, { intervalMs = 1000 } = {}) {
   const n = clamp(Math.round(seconds || 5), 2, 60);
   const url = resolveUrl(env);
   const samples = [];
@@ -145,20 +145,23 @@ export async function watch(seconds, env = process.env) {
     } else {
       samples.push(demoStep());
     }
-    if (i < n - 1) await new Promise((r) => setTimeout(r, 1000));
+    if (i < n - 1 && intervalMs > 0) await new Promise((r) => setTimeout(r, intervalMs));
   }
   const tpsArr = samples.map((s) => s.tps).sort((a, b) => a - b);
-  const stat = (arr, q) => arr[Math.min(arr.length - 1, Math.floor(arr.length * q))];
-  const avg = (f) => r1(samples.reduce((s, x) => s + (x[f] ?? 0), 0) / samples.filter((x) => x[f] != null).length);
+  const avg = (f) => {
+    const vals = samples.map((x) => x[f]).filter((v) => v != null);
+    return vals.length ? r1(vals.reduce((s, v) => s + v, 0) / vals.length) : null;
+  };
+  const errAvg = avg("errorRate");
   return {
     time: new Date().toISOString(),
     mode: fallbackNote ? `demo(${fallbackNote})` : mode,
     seconds: n,
     count: samples.length,
-    tps: { avg: Math.round(avg("tps")), min: tpsArr[0], max: tpsArr[tpsArr.length - 1] },
+    tps: { avg: Math.round(avg("tps") ?? 0), min: tpsArr[0], max: tpsArr[tpsArr.length - 1] },
     p95avg: avg("p95"),
     p99avg: avg("p99"),
-    errorRateAvg: r2(avg("errorRate")),
+    errorRateAvg: errAvg == null ? null : r2(errAvg),
     samples,
   };
 }
@@ -188,9 +191,9 @@ export function formatWatch(w) {
   const stat = [
     `  —— 统计 ——`,
     `  TPS 平均/最小/最大  : ${w.tps.avg} / ${w.tps.min} / ${w.tps.max}`,
-    `  p95 均值           : ${w.p95avg} ms`,
-    `  p99 均值           : ${w.p99avg} ms`,
-    `  错误率均值         : ${w.errorRateAvg} %`,
+    `  p95 均值           : ${w.p95avg ?? "-"} ms`,
+    `  p99 均值           : ${w.p99avg ?? "-"} ms`,
+    `  错误率均值         : ${w.errorRateAvg ?? "-"} %`,
   ];
   return [head, ...rows, ...stat].join("\n");
 }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -308,6 +309,36 @@ class CollectAgentHistoryTest(unittest.TestCase):
 
             self.assertEqual(1, report["runs_found"])
             self.assertEqual("explicit_user", report["runs"][0]["invocation_kind"])
+
+    def test_strip_marker_preserves_hex_and_trailing_word_characters(self) -> None:
+        self.assertEqual("fix bug in index", MODULE.strip_marker("/super-repo-pedant fix bug in index", {"super-repo-pedant"}))
+        self.assertEqual("200", MODULE.strip_marker("/super-repo-pedant 200", {"super-repo-pedant"}))
+        self.assertEqual("check x20", MODULE.strip_marker("/super-repo-pedant&#x20;check x20", {"super-repo-pedant"}))
+
+    def test_empty_request_with_excerpts_omits_request_excerpt_and_validates(self) -> None:
+        validator = Path(__file__).parents[1] / "skills" / "super-repo-pedant" / "scripts" / "validate_evidence_bundle.py"
+        with tempfile.TemporaryDirectory() as directory:
+            roots = self.empty_roots(Path(directory))
+            self.write_codex(
+                roots["codex"],
+                [
+                    codex_message("user", "/super-repo-pedant"),
+                    codex_message("assistant", "## Repo Pedant receipt\n- Mode: audit"),
+                ],
+            )
+            report = MODULE.collect(roots, ("codex",), {"super-repo-pedant"}, 20, True)
+            self.assertEqual(1, report["runs_found"])
+            self.assertNotIn("request_excerpt", report["runs"][0])
+            report_path = Path(directory) / "report.json"
+            report_path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(validator), str(report_path), "--allow-excerpts"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

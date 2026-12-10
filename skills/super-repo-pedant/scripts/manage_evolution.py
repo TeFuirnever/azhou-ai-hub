@@ -527,11 +527,15 @@ def cmd_archive(args: argparse.Namespace) -> int:
         project = args.project.expanduser().resolve()
         state_root = safe_state_root(project, args.state_root)
         raw_candidate_path = args.candidate.expanduser().absolute()
-        if raw_candidate_path.is_symlink():
-            raise EvolutionError("candidate must be a contained non-symlink proposal")
-        candidate_path = raw_candidate_path.resolve()
-        candidates_root = (state_root / "candidates").resolve()
-        if not inside(candidate_path, candidates_root):
+        try:
+            relative_candidate = raw_candidate_path.relative_to(project)
+            candidate_path = azhou_runtime_state.relative_path(project, relative_candidate)
+            candidates_root = azhou_runtime_state.relative_path(
+                project, (state_root / "candidates").relative_to(project)
+            )
+        except (ValueError, azhou_runtime_state.StateError) as exc:
+            raise EvolutionError("candidate must be a contained non-symlink proposal") from exc
+        if candidate_path == candidates_root or not inside(candidate_path, candidates_root):
             raise EvolutionError("candidate must be a contained non-symlink proposal")
         signals_path = state_root / "signals.jsonl"
         with transaction_lock(state_root, project):
@@ -679,11 +683,20 @@ def validate_promotion(candidate: Any, evaluation: Any) -> list[str]:
     if not isinstance(checks, list):
         errors.append("deterministic_checks missing")
     else:
-        by_name = {item.get("name"): item for item in checks if isinstance(item, dict)}
+        by_name: dict[str, dict[str, Any]] = {}
+        duplicate_or_invalid = False
+        for item in checks:
+            name = item.get("name") if isinstance(item, dict) else None
+            if not isinstance(name, str) or not name or name in by_name:
+                duplicate_or_invalid = True
+            else:
+                by_name[name] = item
+        if duplicate_or_invalid:
+            errors.append("deterministic_checks contain duplicate or invalid entries")
         missing = REQUIRED_CHECKS - set(by_name)
         if missing:
             errors.append(f"deterministic_checks missing: {', '.join(sorted(missing))}")
-        if any(by_name.get(name, {}).get("status") != "passed" for name in REQUIRED_CHECKS):
+        if any(not isinstance(item, dict) or item.get("status") != "passed" for item in checks):
             errors.append("deterministic_checks not all passed")
     votes = evaluation.get("paired_votes")
     if not isinstance(votes, list) or len(votes) < 3 or len(votes) % 2 == 0:
@@ -694,6 +707,8 @@ def validate_promotion(candidate: Any, evaluation: Any) -> list[str]:
         if len(judge_ids) != len(votes) or len(set(judge_ids)) != len(votes) or any(not value for value in judge_ids):
             errors.append("paired_votes require unique judge_id values")
         orders = {vote.get("order") for vote in votes if isinstance(vote, dict)}
+        if any(vote.get("order") not in {"baseline_first", "candidate_first"} for vote in votes if isinstance(vote, dict)):
+            errors.append("paired_votes contain invalid order")
         if not {"baseline_first", "candidate_first"}.issubset(orders):
             errors.append("paired_votes must reverse A/B order")
         if any(vote.get("preference") not in {"candidate", "baseline", "tie"} for vote in votes if isinstance(vote, dict)):

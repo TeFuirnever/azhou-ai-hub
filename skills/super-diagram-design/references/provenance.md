@@ -24,6 +24,7 @@ The capability baseline at the locked commit is the complete diagram pipeline: 5
 - vendors the reference pages, assets, scripts and licenses from the pinned commit; `SKILL.md` includes local guidance for file paths and skipped visual reviews (the upstream `SKILL.md` SHA-256 above identifies the unmodified source);
 - narrows frontmatter to the neutral `name`, `description`, and `invocation` contract; the upstream `license: MIT` key and the `metadata.version "2.6"` field move into this record;
 - adds the Azhou identity anchor, the brand protocol, and the stable receipt (`super-diagram-design.receipt.v1`);
+- hardens `scripts/export_svg.py` (linear flat CSS rule scanner replacing `RULE_RE` to eliminate quadratic backtracking on unclosed comments/rules) and `scripts/self_check.py` (per-candidate `srcset` URL parsing, `data:image/svg+xml` rejection, and declaration-level `opacity: 0` fallback checks);
 - adds [setup.md](setup.md) recording the Python 3 runtime baseline and the optional Playwright export/preview boundary that the upstream assumes preinstalled;
 - adds this provenance record and the [upstream compatibility map](upstream-compatibility.md);
 - compresses the frontmatter description's visual-type enumeration to representative types, and names the functional boundaries with `super-archify` and `super-excalidraw-diagram` in the entry description; the upstream name `diagram-design` keeps working as a trigger.

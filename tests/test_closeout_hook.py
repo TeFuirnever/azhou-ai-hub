@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -176,6 +177,48 @@ class CloseoutHookTest(unittest.TestCase):
         fragment = self.render_hooks(format="claude", python="/opt/py/bin/python3.11")
         stop = fragment["hooks"]["Stop"][0]["hooks"][0]["command"]
         self.assertTrue(stop.startswith(shlex.quote("/opt/py/bin/python3.11")))
+
+    def test_truncated_stdin_fails_open_without_blocking(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            self.write_state(workspace)
+            cache = workspace / "cache"
+            oversized = json.dumps({
+                "session_id": "different-session",
+                "stop_hook_active": True,
+                "padding": "x" * 512,
+            })
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "event",
+                    "--event",
+                    "stop",
+                    "--workspace",
+                    str(workspace),
+                    "--runtime-state-dir",
+                    str(cache),
+                    "--mode",
+                    "gate",
+                    "--format",
+                    "claude",
+                    "--max-input-bytes",
+                    "256",
+                    "--diagnostic",
+                ],
+                input=oversized,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(0, result.returncode)
+            self.assertEqual("", result.stdout)
+            diagnostic = json.loads(result.stderr.strip())
+            self.assertEqual("truncated_input", diagnostic["action"])
+            self.assertTrue(diagnostic["truncated_input"])
+            self.assertEqual([], list(cache.glob("*.json")) if cache.exists() else [])
 
 
 if __name__ == "__main__":

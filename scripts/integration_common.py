@@ -5,6 +5,7 @@ reviewed inputs and allow recovery even after that source has been updated.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -283,11 +284,15 @@ def snapshot_source(component: str, source: Path | None, workspace: Path, *, hub
         })
         verify_snapshot(component, staged, hub_root=hub_root)
         try:
-            staged.rename(destination)
-        except FileExistsError:
+            azhou_runtime_state._publish_exclusive_rename(str(staged), str(destination))
+        except OSError as exc:
+            if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                raise
             verified = verify_snapshot(component, destination, hub_root=hub_root)
             if verified["source_lock_sha256"] != plan_digest(lock):
                 raise IntegrationError("concurrent snapshot differs from the reviewed package inputs")
+            if read_receipt(destination / ".hub-source.json").get("source") != str(source):
+                raise IntegrationError("existing snapshot belongs to a different package checkout; use a new workspace")
         return destination
     finally:
         if staged.exists():
