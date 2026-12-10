@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -405,6 +406,33 @@ class InventoryKnowledgeTest(unittest.TestCase):
             self.assertTrue(any("deletion_authorized" in error for error in MODULE.validate_inventory(inventory)))
             record["deletion_authorized"] = True
             self.assertEqual([], MODULE.validate_inventory(inventory))
+
+    def test_walk_markdown_prunes_skipped_directories_in_place(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "docs").mkdir()
+            (root / "docs" / "keep.md").write_text("# Keep\n", encoding="utf-8")
+            for skipped in (".git", ".azhou", ".venv", "node_modules"):
+                nested = root / skipped / "deep" / "inner"
+                nested.mkdir(parents=True)
+                (nested / "ignored.md").write_text("# Ignored\n", encoding="utf-8")
+            visited: list[str] = []
+            real_walk = os.walk
+
+            def tracking_walk(top, **kwargs):
+                for current, dirs, files in real_walk(top, **kwargs):
+                    visited.append(current)
+                    yield current, dirs, files
+
+            with mock.patch.object(os, "walk", side_effect=tracking_walk):
+                found = list(MODULE.walk_markdown(root, root))
+
+            self.assertEqual([root / "docs" / "keep.md"], found)
+            for skipped in (".git", ".azhou", ".venv", "node_modules"):
+                self.assertFalse(
+                    any(part in Path(entry).parts for entry in visited for part in ("deep", "inner") if skipped in Path(entry).parts),
+                    visited,
+                )
 
 
 if __name__ == "__main__":

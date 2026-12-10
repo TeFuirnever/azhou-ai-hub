@@ -108,11 +108,19 @@ def path_is_skipped(path: Path, root: Path) -> bool:
 def walk_markdown(directory: Path, root: Path) -> Iterable[Path]:
     if not directory.is_dir():
         return ()
-    return (
-        path
-        for path in directory.rglob("*.md")
-        if path.is_file() and not path_is_skipped(path, root)
-    )
+    found: list[Path] = []
+    for current, dirs, files in os.walk(directory, topdown=True, followlinks=False):
+        current_path = Path(current)
+        if path_is_skipped(current_path, root):
+            dirs[:] = []
+            continue
+        dirs[:] = [name for name in dirs if name not in SKIP_DIRS]
+        for name in files:
+            if name.endswith(".md"):
+                candidate = current_path / name
+                if candidate.is_file():
+                    found.append(candidate)
+    return found
 
 
 def inherited_repository_rule(root: Path) -> Path | None:
