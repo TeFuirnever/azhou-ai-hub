@@ -8,9 +8,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-process.removeAllListeners("warning");
-process.on("warning", () => {});
-const { DatabaseSync } = await import("node:sqlite");
+import { loadSqlite } from "../../scripts/lib/sqlite.mjs";
+
+const { DatabaseSync } = await loadSqlite();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(here, "server.mjs");

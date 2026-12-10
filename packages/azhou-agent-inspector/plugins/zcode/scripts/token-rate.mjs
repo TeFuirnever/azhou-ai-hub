@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 
-if (!process.versions.electron) {
-  process.removeAllListeners("warning");
-  process.on("warning", () => {});
-}
+import { loadSqlite } from "./lib/sqlite.mjs";
 
-const { DatabaseSync } = await import("node:sqlite");
+const { DatabaseSync } = await loadSqlite();
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";

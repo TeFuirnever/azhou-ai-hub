@@ -5,9 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-
-process.removeAllListeners("warning");
-process.on("warning", () => {});
+import { loadSqlite } from "../plugins/zcode/scripts/lib/sqlite.mjs";
 
 const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "plugins", "zcode");
 
@@ -20,7 +18,7 @@ process.env.TOKEN_RATE_MIN_MS = "100";
 process.env.TOKEN_RATE_MAX_MS = "60000";
 process.env.TPS_MONITOR_STATE_FILE = path.join(tmp, "state.json");
 
-const { DatabaseSync } = await import("node:sqlite");
+const { DatabaseSync } = await loadSqlite();
 {
   const db = new DatabaseSync(dbFile);
   db.exec(`CREATE TABLE model_usage (
