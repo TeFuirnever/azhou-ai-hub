@@ -22,7 +22,8 @@ function followedSessionId() {
 
 const args = process.argv.slice(2);
 const portIdx = args.indexOf("--port");
-const PORT = portIdx !== -1 ? Number(args[portIdx + 1]) || 7423 : 7423;
+const rawPort = portIdx !== -1 ? Number(args[portIdx + 1]) : NaN;
+const PORT = Number.isInteger(rawPort) && rawPort >= 0 && rawPort <= 65535 ? rawPort : 7423;
 const HOST = "127.0.0.1";
 const idleIdx = args.indexOf("--idle-exit");
 const IDLE_EXIT_MIN = idleIdx !== -1 ? Number(args[idleIdx + 1]) : 180;
@@ -108,14 +109,16 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  const addr = server.address();
+  const boundPort = typeof addr === "object" && addr ? addr.port : PORT;
+  writePid();
   const src = process.env.TPS_URL && !process.env.TPS_URL.startsWith("${")
     ? `remote: ${process.env.TPS_URL}`
     : "demo(内置演示数据)";
-  console.log(`[azhou-agent-inspector] 大屏已启动: http://${HOST}:${PORT}   数据源: ${src}`);
+  console.log(`[azhou-agent-inspector] 大屏已启动: http://${HOST}:${boundPort}   数据源: ${src}`);
   if (IDLE_EXIT_MIN > 0) {
     console.log(`[azhou-agent-inspector] ${IDLE_EXIT_MIN} 分钟无访问将自动退出(--idle-exit 0 关闭该行为)`);
   }
-  writePid();
 });
 
 if (IDLE_EXIT_MIN > 0) {
