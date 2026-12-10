@@ -29,20 +29,25 @@ def role(name):
     return None
 
 
-def inventory(tree):
-    result = []
+def tree_blobs(tree):
     for record in tree.split(b"\0"):
         if not record:
             continue
         header, name = record.split(b"\t", 1)
         mode, kind, object_id, size = header.decode("ascii").split()
-        path = name.decode("utf-8", "surrogateescape")
-        purpose = role(path)
-        if purpose and kind == "blob":
-            result.append({
-                "path": path, "bytes": int(size), "role": "hold-symlink" if mode == "120000" else purpose,
+        if kind == "blob":
+            yield {
+                "path": name.decode("utf-8", "surrogateescape"), "bytes": int(size),
                 "git_mode": mode, "blob": object_id,
-            })
+            }
+
+
+def inventory(tree):
+    result = []
+    for row in tree_blobs(tree):
+        purpose = role(row["path"])
+        if purpose:
+            result.append({**row, "role": "hold-symlink" if row["git_mode"] == "120000" else purpose})
     return result
 
 

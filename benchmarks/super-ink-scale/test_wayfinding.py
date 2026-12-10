@@ -77,6 +77,23 @@ class WayfindingTest(unittest.TestCase):
         self.assertNotEqual(0, fresh.returncode)
         self.assertEqual([DOMAIN], rows[0]["unopened"])
 
+    def test_explicit_root_document_can_be_listed_read_and_cited(self):
+        entry = "CONTRIBUTING.md"
+        (self.repo / entry).write_bytes(b"Start with verification.\n")
+        self.git("add", entry)
+        self.commit()
+        self.revision = self.git("rev-parse", "HEAD").strip()
+        result, rows = self.run_gateway([
+            {"action": "list"},
+            {"action": "read", "paths": [entry]},
+            {"action": "finish", "sources": [entry]},
+        ], allow=(entry, DOMAIN), require=(entry,))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([entry, "docs/"], rows[0]["entries"])
+        self.assertEqual({"blob": self.git("rev-parse", f"HEAD:{entry}").strip(),
+                          "text": "Start with verification.\n"}, rows[1]["files"][entry])
+        self.assertEqual({"status": "ready", "revision": self.revision, "sources": [entry]}, rows[2])
+
     def test_reads_pinned_commit_and_rejects_invalid_batch(self):
         (self.repo / DOMAIN).write_text("Uncommitted edit", encoding="utf-8")
         result, rows = self.run_gateway([

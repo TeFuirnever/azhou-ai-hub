@@ -18,7 +18,7 @@ Run one instance per audit or evaluation replicate. Pin the commit, allow only o
 python /path/to/super-ink-scale/scripts/wayfinding.py --repo /path/to/checkout --revision HEAD --allow docs/agents/domain.md --require docs/agents/domain.md
 ```
 
-Send one JSON object per stdin line. Keep stdin open while reading each response. The tool only reads allowlisted, regular UTF-8 document blobs up to 64 KiB. It never follows symlinks, reads the dirty checkout, or writes the repository.
+Send one JSON object per stdin line. Keep stdin open while reading each response. The tool only reads allowlisted, regular UTF-8 document blobs up to 64 KiB. Document names can use `.md`, `.mdx`, `.mdc`, `.rst`, or the legacy `.cursorrules` name, including root documents such as `CONTRIBUTING.md`. Inventory classifications do not grant or restrict navigation access. It never follows symlinks, reads the dirty checkout, or writes the repository.
 
 - `{"action":"list","prefix":"docs/"}` returns repository-root-relative paths, e.g. `docs/agents/`. An empty prefix lists the root of the allowed tree, even when `--repo` points at a checkout subdirectory.
 - `{"action":"read","paths":["docs/agents/domain.md"]}` returns the exact committed text and blob ID for each opened file (at most eight per request). Paths outside scope are not opened.
