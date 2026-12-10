@@ -3,9 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-process.removeAllListeners("warning");
-process.on("warning", () => {});
+import { loadSqlite } from "./lib/sqlite.mjs";
 
 const HOME = os.homedir();
 const DB_PATH =
@@ -43,7 +41,7 @@ async function dbCheck() {
   }
   let db;
   try {
-    const { DatabaseSync } = await import("node:sqlite");
+    const { DatabaseSync } = await loadSqlite();
     db = new DatabaseSync(DB_PATH, { readOnly: true });
   } catch (e) {
     return {

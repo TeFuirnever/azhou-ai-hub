@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 
-process.removeAllListeners("warning");
-process.on("warning", () => {});
+import { loadSqlite } from "../../scripts/lib/sqlite.mjs";
 
-const { DatabaseSync } = await import("node:sqlite");
+const { DatabaseSync } = await loadSqlite();
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";

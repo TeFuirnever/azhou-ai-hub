@@ -5,9 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-
-process.removeAllListeners("warning");
-process.on("warning", () => {});
+import { loadSqlite } from "../plugins/zcode/scripts/lib/sqlite.mjs";
 
 const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "plugins", "zcode");
 
@@ -24,7 +22,7 @@ const DIR_A = path.join(tmp, "proj-a");
 const DIR_B = path.join(tmp, "proj-b");
 const T0 = Date.now() - 60000;
 
-const { DatabaseSync } = await import("node:sqlite");
+const { DatabaseSync } = await loadSqlite();
 {
   const db = new DatabaseSync(dbFile);
   db.exec(`CREATE TABLE model_usage (
