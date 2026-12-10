@@ -136,3 +136,10 @@ import Testing
     _ = reaction.update(pointer: start, pressed: true, time: 1)
     #expect(reaction.update(pointer: CGPoint(x: 55, y: 50), pressed: false, time: 1.1) == .hug)
 }
+
+@Test func bottomEdgeRemainsInsideScreen() {
+    let screen = CGRect(x: 0, y: 0, width: 1200, height: 800)
+    #expect(PendantMotion.screenContains(CGPoint(x: 200, y: screen.minY), on: screen))
+    #expect(PendantMotion.screenContains(CGPoint(x: screen.minX, y: screen.minY), on: screen))
+    #expect(!PendantMotion.screenContains(CGPoint(x: 200, y: screen.minY - 0.5), on: screen))
+}

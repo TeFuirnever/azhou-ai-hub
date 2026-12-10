@@ -23,11 +23,12 @@ fi
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR"
 
-echo "[build-macos] swiftc 编译 ${SWIFT_SOURCE}(-swift-version 6)……"
+ARCH="$(uname -m)"
+echo "[build-macos] swiftc 编译 ${SWIFT_SOURCE}(-swift-version 6, ${ARCH})……"
 swiftc \
     -swift-version 6 \
     -parse-as-library \
-    -target arm64-apple-macos12.0 \
+    -target "${ARCH}-apple-macos12.0" \
     -O \
     -o "${MACOS_DIR}/${APP_NAME}" \
     "$SWIFT_SOURCE"

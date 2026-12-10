@@ -84,7 +84,7 @@ public struct PendantMotion {
     }
 
     public static func screenContains(_ point: CGPoint, on screen: CGRect) -> Bool {
-        point.x >= screen.minX && point.x < screen.maxX && point.y > screen.minY && point.y <= screen.maxY
+        point.x >= screen.minX && point.x < screen.maxX && point.y >= screen.minY && point.y <= screen.maxY
     }
 
     private static func placement(

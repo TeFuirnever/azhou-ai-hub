@@ -60,6 +60,14 @@ function buildFixture() {
     now - 92000, now - 91000, now - 90000, 750, 800, 300, 0, 0);
   insTurn.run("smoke-c", "turn-c", now - 89000, now - 92000);
   insTurn.run("smoke-c", "late-older-turn", now - 87000, now - 97000);
+  insSession.run("smoke-stale", path.join(TMP, "dirStale"), now, now);
+  insUsage.run("s0", "smoke-stale", "turn-stale-ok", "main_turn", "p", "m", "completed",
+    now - 62000, now - 61000, now - 60000, 800, 900, 400, 0, 0);
+  insUsage.run("s1", "smoke-stale", "turn-stale", "main_turn", "p", "m", "failed",
+    now - 4000, now - 3500, now - 1000, 500, 600, 0, 0, 0);
+  db.prepare("INSERT INTO part (id, message_id, session_id, time_created, time_updated, data) VALUES (?,?,?,?,?,?)")
+    .run("ps1", "msg-s1", "smoke-stale", now - 16 * 60 * 1000, now - 15 * 60 * 1000,
+      JSON.stringify({ type: "tool", tool: "Bash", state: { status: "running" } }));
   db.close();
   const sessionsDir = path.join(TMP, "sessions");
   fs.mkdirSync(sessionsDir);
@@ -288,6 +296,14 @@ async function main() {
     assert.equal(d.follow.source, "global-state", "follow.source=global-state");
     assert.ok(d.turn, "turn 非空");
     assert.equal(d.turn.tokPerSec, 433.3, "主会话本轮速率,而非被 actor 顶掉");
+  });
+
+  const F = await startServer(path.join(TMP, "dirStale"));
+  await check("超时 running tool 与 failed 请求不锁定为 generating", async function () {
+    const d = await live(F);
+    assertStructure(d);
+    assert.equal(d.sessionId, "smoke-stale");
+    assert.equal(d.status, "idle");
   });
 }
 

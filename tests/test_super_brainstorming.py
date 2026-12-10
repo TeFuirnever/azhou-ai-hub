@@ -9,14 +9,17 @@ provenance.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -291,6 +294,168 @@ class StopServerCleanupGuardTest(unittest.TestCase):
         payload = self._run_stop(str(session_dir))
         self.assertEqual("stopped", payload.get("status"))
         self.assertFalse(session_dir.exists())
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js is required for server.cjs behavior tests")
+class ServerWebSocketBehaviorTest(unittest.TestCase):
+    SERVER_JS = PACKAGE / "scripts" / "server.cjs"
+
+    @staticmethod
+    def _masked_text_frame(payload: bytes) -> bytes:
+        mask = b"\x37\xfa\x21\x3d"
+        header = bytearray([0x81])
+        length = len(payload)
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.extend([0x80 | 126, (length >> 8) & 0xFF, length & 0xFF])
+        else:
+            raise AssertionError("test frame helper supports < 64 KiB")
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        return bytes(header) + mask + masked
+
+    def test_exported_websocket_framing_round_trip_and_mask_validation(self) -> None:
+        script = f"""
+const assert = require('node:assert/strict');
+const mod = require({json.dumps(str(self.SERVER_JS))});
+assert.equal(
+  mod.computeAcceptKey('dGhlIHNhbXBsZSBub25jZQ=='),
+  's3pPLMBiTxaQ9kYGzzhZRbK+xOo='
+);
+const unmasked = mod.encodeFrame(mod.OPCODES.TEXT, Buffer.from('hi'));
+assert.throws(() => mod.decodeFrame(unmasked), /masked/);
+const payload = Buffer.from('{{"choice":"opt-a"}}');
+const mask = Buffer.from([1, 2, 3, 4]);
+const maskedPayload = Buffer.from(payload.map((b, i) => b ^ mask[i % 4]));
+const frame = Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, maskedPayload]);
+const decoded = mod.decodeFrame(frame);
+assert.equal(decoded.opcode, mod.OPCODES.TEXT);
+assert.equal(decoded.payload.toString(), payload.toString());
+const oversized = Buffer.alloc(12);
+oversized[0] = 0x81;
+oversized[1] = 0x80 | 127;
+oversized.writeBigUInt64BE(BigInt(mod.MAX_FRAME_PAYLOAD_BYTES + 1), 2);
+assert.throws(() => mod.decodeFrame(oversized), /maximum allowed size/);
+"""
+        res = subprocess.run(
+            ["node", "-e", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(0, res.returncode, res.stderr + res.stdout)
+
+    def test_live_http_auth_websocket_upgrade_and_event_recording(self) -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+
+        token = "f" * 64
+        with tempfile.TemporaryDirectory() as directory:
+            session_dir = Path(directory)
+            env = {
+                **os.environ,
+                "BRAINSTORM_DIR": str(session_dir),
+                "BRAINSTORM_HOST": "127.0.0.1",
+                "BRAINSTORM_URL_HOST": "127.0.0.1",
+                "BRAINSTORM_PORT": str(port),
+                "BRAINSTORM_TOKEN": token,
+                "BRAINSTORM_OPEN_CMD": "true",
+                "BRAINSTORM_IDLE_TIMEOUT_MS": "30000",
+                "BRAINSTORM_LIFECYCLE_CHECK_MS": "5000",
+            }
+            proc = subprocess.Popen(
+                ["node", str(self.SERVER_JS)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+            )
+            try:
+                assert proc.stdout is not None
+                started = None
+                deadline = time.monotonic() + 10.0
+                while time.monotonic() < deadline:
+                    line = proc.stdout.readline()
+                    if not line:
+                        if proc.poll() is not None:
+                            break
+                        time.sleep(0.05)
+                        continue
+                    try:
+                        parsed = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if parsed.get("type") == "server-started":
+                        started = parsed
+                        break
+                self.assertIsNotNone(started, f"server did not start (rc={proc.poll()})")
+                actual_port = int(started["port"])
+
+                with socket.create_connection(("127.0.0.1", actual_port), timeout=5) as sock:
+                    sock.sendall(
+                        f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{actual_port}\r\nConnection: close\r\n\r\n".encode("ascii")
+                    )
+                    unauth = sock.recv(4096).decode("utf-8", errors="replace")
+                self.assertIn("403", unauth.splitlines()[0])
+
+                with socket.create_connection(("127.0.0.1", actual_port), timeout=5) as sock:
+                    sock.sendall(
+                        f"GET /?key={token} HTTP/1.1\r\nHost: 127.0.0.1:{actual_port}\r\nConnection: close\r\n\r\n".encode("ascii")
+                    )
+                    authed = sock.recv(4096).decode("utf-8", errors="replace")
+                self.assertIn("200", authed.splitlines()[0])
+                self.assertIn(f"brainstorm-key-{actual_port}={token}", authed)
+
+                client_key = base64.b64encode(b"0123456789abcdef").decode("ascii")
+                expected_accept = base64.b64encode(
+                    hashlib.sha1((client_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+                ).decode("ascii")
+                with socket.create_connection(("127.0.0.1", actual_port), timeout=5) as ws:
+                    ws.sendall(
+                        (
+                            f"GET /?key={token} HTTP/1.1\r\n"
+                            f"Host: 127.0.0.1:{actual_port}\r\n"
+                            "Upgrade: websocket\r\n"
+                            "Connection: Upgrade\r\n"
+                            f"Sec-WebSocket-Key: {client_key}\r\n"
+                            "Sec-WebSocket-Version: 13\r\n\r\n"
+                        ).encode("ascii")
+                    )
+                    handshake = b""
+                    while b"\r\n\r\n" not in handshake:
+                        chunk = ws.recv(4096)
+                        if not chunk:
+                            break
+                        handshake += chunk
+                    handshake_text = handshake.decode("utf-8", errors="replace")
+                    self.assertIn("101 Switching Protocols", handshake_text.splitlines()[0])
+                    self.assertIn(f"Sec-WebSocket-Accept: {expected_accept}", handshake_text)
+
+                    event_bytes = json.dumps({"type": "click", "choice": "choice-b"}).encode("utf-8")
+                    ws.sendall(self._masked_text_frame(event_bytes))
+                    time.sleep(0.1)
+
+                events_file = session_dir / "state" / "events"
+                wait_deadline = time.monotonic() + 3.0
+                while time.monotonic() < wait_deadline and not events_file.is_file():
+                    time.sleep(0.05)
+                self.assertTrue(events_file.is_file())
+                recorded = [json.loads(line) for line in events_file.read_text(encoding="utf-8").splitlines() if line]
+                self.assertEqual([{"type": "click", "choice": "choice-b"}], recorded)
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if proc.stderr is not None:
+                    proc.stderr.close()
 
 
 if __name__ == "__main__":
