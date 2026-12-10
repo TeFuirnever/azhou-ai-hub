@@ -85,3 +85,22 @@ test("an empty RSS feed keeps channel and self-discovery metadata and creates no
   assert.doesNotMatch(xml, /undefined|null/);
   assert.ok(xml.endsWith("</rss>\n"));
 });
+
+test("RSS sorts across timezone offsets by UTC instant and strips invalid XML 1.0 control characters", () => {
+  const xml = renderFeed({
+    ...options,
+    title: "Feed\u0000Title\tOK",
+    entries: [
+      { ...entry, id: "e".repeat(24), first_published: "2026-11-28T01:00:00+08:00", note: "Older\u0007\u000B\nLine2" },
+      { ...entry, id: "f".repeat(24), first_published: "2026-11-27T20:00:00Z", note: "Newer\u001FNote" },
+    ],
+  });
+  const document = parse(xml);
+  assert.equal(document.querySelector("channel > title").textContent, "FeedTitle\tOK");
+  assert.deepEqual(
+    Array.from(document.getElementsByTagName("guid"), guid => guid.textContent),
+    ["f", "e"].map(letter => `urn:azhou:source-library:${letter.repeat(24)}`),
+  );
+  const descriptions = Array.from(document.querySelectorAll("item > description"), node => node.textContent);
+  assert.deepEqual(descriptions, ["NewerNote", "Older\nLine2"]);
+});

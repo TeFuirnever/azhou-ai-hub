@@ -30,6 +30,8 @@ $INK = @{
 }
 
 function Get-ZCodeLuminance($r) {
+  $bmp = $null
+  $g = $null
   try {
     $x = $r.Right - 8
     $y = $r.Top + 40
@@ -37,17 +39,20 @@ function Get-ZCodeLuminance($r) {
     $bmp = New-Object System.Drawing.Bitmap(4, $sh)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size(4, $sh)))
-    $g.Dispose()
     $vals = New-Object System.Collections.ArrayList
     for ($i = 0; $i -lt $sh; $i += 8) {
       $c = $bmp.GetPixel(2, $i)
       [void]$vals.Add(($c.R * 0.299 + $c.G * 0.587 + $c.B * 0.114))
     }
-    $bmp.Dispose()
     if ($vals.Count -eq 0) { return $null }
     $vals.Sort()
     return $vals[[int]($vals.Count / 2)]
-  } catch { return $null }
+  } catch {
+    return $null
+  } finally {
+    if ($g) { $g.Dispose() }
+    if ($bmp) { $bmp.Dispose() }
+  }
 }
 
 function Convert-Hex([string]$hex) {

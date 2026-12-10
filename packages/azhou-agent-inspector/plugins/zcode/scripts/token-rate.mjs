@@ -882,9 +882,12 @@ function sparkBars(vals) {
 
 function fmtDur(ms) {
   const s = ms / 1000;
-  if (s < 60) return s.toFixed(1) + "s";
-  if (s < 3600) return Math.floor(s / 60) + "m" + String(Math.round(s % 60)).padStart(2, "0") + "s";
-  return Math.floor(s / 3600) + "h" + String(Math.floor(((s % 3600) / 60))).padStart(2, "0") + "m";
+  if (s < 59.95) return s.toFixed(1) + "s";
+  const totalSec = Math.round(s);
+  if (totalSec < 3600) {
+    return Math.floor(totalSec / 60) + "m" + String(totalSec % 60).padStart(2, "0") + "s";
+  }
+  return Math.floor(totalSec / 3600) + "h" + String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0") + "m";
 }
 
 function fmtTurnDuration(turn) {

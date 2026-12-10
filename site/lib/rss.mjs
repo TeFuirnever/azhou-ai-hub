@@ -1,9 +1,18 @@
-const xml = (value) => String(value ?? "").replace(/[<>&"']/g, (char) => ({
-  "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;",
-})[char]);
+const xml = (value) => String(value ?? "")
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
+  .replace(/[<>&"']/g, (char) => ({
+    "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;",
+  })[char]);
+
+const timestamp = (value) => {
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+};
 
 export function renderFeed({ title, link, self, description, entries, articleUrl, sourceTitle }) {
-  const rows = [...entries].sort((a, b) => b.first_published.localeCompare(a.first_published) ||
+  const rows = [...entries].sort((a, b) =>
+    timestamp(b.first_published) - timestamp(a.first_published) ||
+    String(b.first_published ?? "").localeCompare(String(a.first_published ?? "")) ||
     a.id.localeCompare(b.id));
   const items = rows.map((item) => [
     "    <item>",
