@@ -1,0 +1,112 @@
+name: Windows shard prototype
+on:
+  push:
+    branches: [codex/windows-two-shard-trial]
+permissions:
+  contents: read
+jobs:
+  windows_serial:
+    name: Windows serial control
+    timeout-minutes: 17
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      AZHOU_SHARD_TRIAL: serial
+      AZHOU_UNIT_TEST_REPORT: ${{ runner.temp }}/trial.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24.15.0"
+      - run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
+      - run: python scripts/verify.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: trial-serial
+          path: ${{ runner.temp }}/trial.json
+          if-no-files-found: error
+
+  windows_shards:
+    name: Windows shard (${{ matrix.slot }})
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [a, b]
+    timeout-minutes: 17
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      AZHOU_SHARD_TRIAL: ${{ matrix.slot }}
+      AZHOU_UNIT_TEST_REPORT: ${{ runner.temp }}/trial.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24.15.0"
+      - run: python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt
+      - run: python scripts/verify.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: trial-${{ matrix.slot }}
+          path: ${{ runner.temp }}/trial.json
+          if-no-files-found: error
+
+  shard_required:
+    name: Trial shard gate
+    needs: [windows_shards]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful runners
+        run: |
+          test "${{ needs.windows_shards.result }}" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: trial-*
+          path: receipts
+      - run: python scripts/windows_shard_trial.py aggregate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-unit-tests
+          path: windows-unit-tests.json
+          if-no-files-found: error
+
+  parity:
+    name: Trial serial parity
+    needs: [windows_serial, windows_shards]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful runners
+        run: |
+          test "${{ needs.windows_shards.result }}" = success
+          test "${{ needs.windows_serial.result }}" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: trial-*
+          path: receipts
+      - run: python scripts/windows_shard_trial.py compare
