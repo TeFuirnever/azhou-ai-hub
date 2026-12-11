@@ -8,23 +8,24 @@ Repository-wide notice and the retained license copy live in [THIRD_PARTY_NOTICE
 |---|---|
 | Audited source | configured user skill root, `gh-axi/SKILL.md` |
 | Upstream | `https://github.com/kunchenguid/gh-axi` |
-| Immutable commit | `5a526599c9fa5a76b650079f5e9dbb1c1874a6ce` |
-| Upstream tag | `gh-axi-v0.1.52` |
+| Immutable commit | `e25fb5723d7367a5e0173d2c357c173be5ff9068` |
+| Upstream tag | `gh-axi-v0.1.53` |
 | Upstream path | `skills/gh-axi/SKILL.md` |
 | Upstream source SHA-256 | `3d01b3112442275d52cc5847cb17543c710128f4591346e77eeecc30c45e76f3` |
-| CLI baseline | `gh-axi@0.1.52` |
-| npm integrity | `sha512-HWCP4xvRkvO2ESQSr2Vns8Z2BEiMBRqEkAs/BoQAFkGmyxhV0ZL7KnZSQ3M8oXhZnz+DgOGtose3QKaIqdYGSA==` |
-| npm tarball SHA-256 | `af7a7b6ab5f2c1e0cd2fd10ac53cab0c59142501df70bdc26c8f4ca6bdaee41c` |
+| CLI baseline | `gh-axi@0.1.53` |
+| npm integrity | `sha512-YkJQwtv4SOE/OhMM9+EKGntfyYMjS5ziwFnJzo1P9pOzB7/jlf8Yt4bXyCHmleSQm1yzoYkprBBWk+bQHSZU1Q==` |
+| npm tarball SHA-256 | `aa176f65d17ee06735ac15102e1a7376a1596ae7f72340523fcc7bdf2060e6cc` |
 | License | MIT, copyright 2026 Kun Chen |
 
-The recorded hash identifies the unmodified upstream skill baseline at the locked commit and official release. The upstream repository generates its installable skill from its own source; this package imports that generated behavior rather than the gh-axi CLI code. At adoption (2026-11-17, release `gh-axi-v0.1.51`, commit `911a0868600b125aafe5e7f77197a0eb5a5b493c`) the `skills/gh-axi/SKILL.md` bytes were verified identical between the tag commit and the npm release tarball, and the tarball SHA-256 and npm `dist.integrity` were computed from the downloaded tarball and cross-checked against the npm registry (the official registry and the mirror returned the same digests). On upgrade (2026-11-23, release `gh-axi-v0.1.52`, commit `5a526599c9fa5a76b650079f5e9dbb1c1874a6ce`) the same verification was repeated: the packaged `skills/gh-axi/SKILL.md` is byte-identical between the tag commit and the npm `0.1.52` tarball and unchanged since `0.1.51` (same SHA-256), the upstream `LICENSE` is unchanged (same SHA-256), and the recomputed tarball SHA-256 and npm `dist.integrity` matched between the official registry and the mirror. The `0.1.51`→`0.1.52` upstream delta is CLI-only (issue create/edit blocked-by/blocking forwarding #262, `issue view --fields` #263, large bodies forwarded via a temporary file #259, and a search scope hint #261); the imported skill source surface does not move. The audited maintainer shell copy differs from the upstream baseline by exactly one inserted project-rules-win clause; that clause is adopted here as a documented local enhancement, not as upstream bytes.
+
+Source verification: the generated Skill and MIT license match byte-for-byte between the pinned Git commit and npm tarball and are unchanged from `0.1.52`. The official npm registry integrity matches the downloaded tarball; see the reproduction commands below. The local project-rules-win clause and authorization checkpoints remain unchanged. The upstream CLI adds an opt-in range for workflow logs; disclosing any log contents still follows the task's existing authorization boundary.
 
 ## Azhou-maintained adaptation
 
 Azhou AI Hub keeps the upstream CLI-first design: the command, flag, and workflow surface is read from the locked CLI at run time and never baked into the package. The local layer:
 
 - narrows frontmatter to the neutral `name`, `description`, and `invocation` contract, translating the upstream host-specific `user-invocable: false` into `invocation: model-invoked discipline` (the upstream `author` and `metadata.hermes` keys are not copied);
-- pins npm execution to `0.1.52` for reproducibility where upstream instructs the unpinned `npx -y gh-axi`;
+- pins npm execution to `0.1.53` for reproducibility where upstream instructs the unpinned `npx -y gh-axi`;
 - adds the project-rules-win precedence clause (prefer this over `gh` and other methods for GitHub operations unless the current repository's rules name a different tool or recipe for the task), already present in the audited shell copy, as a documented local enhancement;
 - adds the Azhou identity, stage language, status dictionary, and stable receipt ([brand-layer](brand-layer.md));
 - adds setup, provenance, capability mapping, and explicit authorization checkpoints (global installs, hook installs, baseline updates, credential and secret handling, named-mutation-only boundaries);
@@ -40,7 +41,7 @@ No gh-axi application code, `dist/` bundle, or runtime assets are vendored. `npx
 ## Reproducible source check
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kunchenguid/gh-axi/5a526599c9fa5a76b650079f5e9dbb1c1874a6ce/skills/gh-axi/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/kunchenguid/gh-axi/e25fb5723d7367a5e0173d2c357c173be5ff9068/skills/gh-axi/SKILL.md \
   | shasum -a 256
 ```
 
@@ -49,19 +50,19 @@ Expected SHA-256: `3d01b3112442275d52cc5847cb17543c710128f4591346e77eeecc30c45e7
 On platforms without `shasum` (e.g. Windows), the standard-library equivalent:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kunchenguid/gh-axi/5a526599c9fa5a76b650079f5e9dbb1c1874a6ce/skills/gh-axi/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/kunchenguid/gh-axi/e25fb5723d7367a5e0173d2c357c173be5ff9068/skills/gh-axi/SKILL.md \
   | python -c "import sys,hashlib; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())"
 ```
 
 Release tarball check:
 
 ```bash
-curl -fsSL -o /tmp/gh-axi-0.1.52.tgz https://registry.npmjs.org/gh-axi/-/gh-axi-0.1.52.tgz
-shasum -a 256 /tmp/gh-axi-0.1.52.tgz
-npm view gh-axi@0.1.52 dist.integrity
+curl -fsSL -o /tmp/gh-axi-0.1.53.tgz https://registry.npmjs.org/gh-axi/-/gh-axi-0.1.53.tgz
+shasum -a 256 /tmp/gh-axi-0.1.53.tgz
+npm view gh-axi@0.1.53 dist.integrity
 ```
 
-Expected tarball SHA-256: `af7a7b6ab5f2c1e0cd2fd10ac53cab0c59142501df70bdc26c8f4ca6bdaee41c`. Expected npm `dist.integrity`: `sha512-HWCP4xvRkvO2ESQSr2Vns8Z2BEiMBRqEkAs/BoQAFkGmyxhV0ZL7KnZSQ3M8oXhZnz+DgOGtose3QKaIqdYGSA==`.
+Expected tarball SHA-256: `aa176f65d17ee06735ac15102e1a7376a1596ae7f72340523fcc7bdf2060e6cc`. Expected npm `dist.integrity`: `sha512-YkJQwtv4SOE/OhMM9+EKGntfyYMjS5ziwFnJzo1P9pOzB7/jlf8Yt4bXyCHmleSQm1yzoYkprBBWk+bQHSZU1Q==`.
 
 ## Fidelity classification
 
