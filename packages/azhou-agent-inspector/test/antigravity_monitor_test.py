@@ -41,6 +41,18 @@ class AntigravityPluginDefaultsTest(unittest.TestCase):
         manifest = json.loads((PLUGIN / "plugin.json").read_text("utf8"))
         self.assertEqual(manifest["version"], server.dispatch("initialize", {})["serverInfo"]["version"])
 
+    def test_distributed_skill_can_address_the_strict_compatible_mcp_server(self):
+        manifest = json.loads((PLUGIN / "plugin.json").read_text("utf8"))
+        servers = json.loads((PLUGIN / "mcp_config.json").read_text("utf8"))["mcpServers"]
+        self.assertEqual({"wb"}, set(servers))
+        actual = {tool["name"] for tool in server.dispatch("tools/list", {})["tools"]}
+        self.assertEqual({"session_performance", "refresh_session"}, actual)
+        for name in actual:
+            self.assertLessEqual(len(f"mcp_{manifest['name']}_wb_{name}"), 64)
+        skill = (PLUGIN / "skills" / "azhou-workbench" / "SKILL.md").read_text("utf8")
+        self.assertIn("`azhou-agent-workbench_wb`", skill)
+        self.assertNotIn("`azhou-agent-workbench_workbench`", skill)
+
     def test_timing_hook_is_enabled_for_new_installations(self):
         default_events = {event for hook in HOOKS.values() if hook["enabled"]
                           for event in hook if event != "enabled"}
