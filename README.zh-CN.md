@@ -81,7 +81,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Gh Axi](skills/super-gh-axi/SKILL.md) | 通过面向 Agent 的 CLI 操作 GitHub，支持按行读取 CI 日志。 |
 | [Diagram Design](skills/super-diagram-design/SKILL.md) | 设计 HTML 或 SVG 图表，也可导入 draw.io、Mermaid、Excalidraw 和 PlantUML。 |
 | [Frontend Design](skills/super-frontend-design/SKILL.md) | 为新界面或改版选设计方向，评审配色、排版和布局。 |
-| [Brainstorming](skills/super-brainstorming/SKILL.md) | 动手前澄清需求、比较方案并确认设计。 |
+| [Brainstorming](skills/super-brainstorming/SKILL.md) | 动手前澄清需求、比较方案并确认设计。浏览器会记录点击和显式选择。 |
 
 </details>
 

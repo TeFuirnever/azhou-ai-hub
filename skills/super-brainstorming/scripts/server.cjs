@@ -515,6 +515,9 @@ function handleMessage(text) {
     return;
   }
   touchActivity();
+  if (event?.type === 'choice' && typeof event.value === 'string' && event.value.length > 0) {
+    event.choice = event.value;
+  }
   console.log(JSON.stringify({ source: 'user-event', ...event }));
   if (event && event.choice) {
     const eventsFile = path.join(STATE_DIR, 'events');

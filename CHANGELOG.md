@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Keep explicit Brainstorming browser selections in the feedback stream, alongside ordinary clicks.
+
 - Retire Super Grill Me from the skill catalog, router, and downloads. Previously installed copies and historical evidence are unchanged.
 
 - Upgrade offline Mermaid conversion to 3.6.0. State, class, ER and other supported diagrams can now yield editable shapes rather than embedded images. The Excalidraw export engine and fonts are unchanged.
