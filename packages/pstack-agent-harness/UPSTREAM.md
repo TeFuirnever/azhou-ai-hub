@@ -8,7 +8,7 @@ a component can be re-imported by replacing that directory alone.
 
 | Directory | Source | At commit |
 | --- | --- | --- |
-| `pstack/` | [cursor/plugins `pstack`](https://github.com/cursor/plugins/tree/main/pstack) | `93b916d4a1e806507e22f4716b352fa91f2b227e` |
+| `pstack/` | [cursor/plugins `pstack`](https://github.com/cursor/plugins/tree/main/pstack) | `8b41f6814e682e6c9614ab8537724a0dc72bdc3a` |
 | `components/cursor-team-kit/skills/` | [cursor/plugins `cursor-team-kit`](https://github.com/cursor/plugins/tree/main/cursor-team-kit) | same |
 | `components/thermos/skills/` | [cursor/plugins `thermos`](https://github.com/cursor/plugins/tree/main/thermos) | same |
 | `hub-skills/` | this Hub | n/a |
@@ -60,8 +60,8 @@ patch, and commit the result.
 
 The generator now emits four committed trees from the source and adapter
 documents: `harness/pstack/claude-code/`, `codex/`, `zcode/` and
-`skills-root/`. Each carries 68 skills; the additional `zcode-plugin/`
-surface holds 41 commands and bundles the same 68 skills, and the Codex
+`skills-root/`. Each carries 70 skills; the additional `zcode-plugin/`
+surface holds 41 commands and bundles the same 70 skills, and the Codex
 native plugin holds 41 prompts.
 `scripts/integration_pstack.py` reads `harness/pstack/codex/`. The
 superseded fork-port directories (`plugins/`, `tests/`, `tla/` and
@@ -74,11 +74,11 @@ command/agent namespace guides, Claude model-sheet alignment, and conservative
 worktree-audit classification). The 17
 `Forwarded: no` upstream-defect patches still need upstream review/forwarding
 or replacement when upstream adopts a fix. The current pinned import is
-`93b916d4a1e806507e22f4716b352fa91f2b227e`
-(upstream plugin `0.15.43`; the 0.15.37 and 0.15.38 version-stamp patches
+`8b41f6814e682e6c9614ab8537724a0dc72bdc3a`
+(upstream plugin `0.15.51`; the 0.15.37 and 0.15.38 version-stamp patches
 left the queue with the 2026-11-18 re-pin because the pristine tree now
 carries a version the installed 0.15.38 cache key already differs from);
-upstream revisions must be compared and re-validated, not pulled silently.
+upstream revisions must be compared and re-validated, not pulled silently. The 2026-12-11 re-pin retains all 22 patches; 0018 and 0022 only refresh matching context. Cursor Team Kit, Thermos, the upstream generator, and the pstack license are byte-identical across the re-pin. Added upstream Skills: `no-prose` and `reframe`. The source pin is an official Cursor main commit, not a GitHub release or a live host installation.
 
 The Hub-owned worktree-cleanup playbook overrides the pinned upstream
 cleanup instructions to protect untracked, ignored and lease-owned files.

@@ -72,7 +72,7 @@ plugin manager for such a home; see the
 A successful plugin listing is not a live invocation or hook trust receipt.
 
 **ZCode** installs one plugin surface. The generated `zcode-plugin/`
-marketplace carries 41 commands **and the 68 bundled skills**, declared by
+marketplace carries 41 commands **and the 70 bundled skills**, declared by
 the `skills` manifest pointer using the same root-level convention as the
 host's official github, zcode-guide and visualize plugins, so no
 shared-root or project-local skill links are needed on ZCode. With the

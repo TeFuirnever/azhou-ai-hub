@@ -121,7 +121,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 | 项目 | 包 | 当前支持范围 |
 |---|---|---|
 | `azhou-agent-inspector` | [阿舟 Agent 工作台](packages/azhou-agent-inspector/README.md) | Codex 会话侧栏、ZCode 输入框入口、会话面板和历史仪表盘。3.0.0 与实验性 Antigravity 适配共用面板和指标代码。三端均已通过原生插件管理器在现有 macOS 用户环境安装 3.0.0，运行文件与此前桌面面板实测的一致。[各版本验收记录](docs/support-matrix.md#azhou-agent-workbench)。 |
-| `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.43 **候选版**：Codex 和 Claude Code 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
+| `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **候选版**：Codex 和 Claude Code 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
 
 </details>
 
