@@ -2,7 +2,8 @@
 <html>
 <body>
   <script type="module">
-    import { parseMermaidToExcalidraw, convertToExcalidrawElements } from "./excalidraw-all.esm.js";
+    import { convertToExcalidrawElements } from "./excalidraw-all.esm.js";
+    import { parseMermaidToExcalidraw } from "./mermaid.esm.js";
 
     window.convertMermaid = async function (text) {
       try {

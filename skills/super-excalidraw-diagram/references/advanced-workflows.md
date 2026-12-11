@@ -136,8 +136,10 @@ cd "$SKILL_DIR/references"
 uv run python ../scripts/mermaid-to-excalidraw.py input.mmd out.excalidraw
 ```
 
-Best when the user already has Mermaid / diagrams-as-code text. Output is a normal scene —
-restyle and extend it, then run the mandatory render-and-validate loop. (Internals: parse →
+Flowcharts, sequence, class, ER and state diagrams, swimlanes, Gantt charts, timelines and quadrant charts can yield native editable elements. Other supported types, such as pie, remain embedded images. Placement may differ from older Mermaid output; the converter can reject unsupported syntax.
+
+Best when the user already has Mermaid / diagrams-as-code text. Restyle the resulting scene as needed:
+extend it, then run the mandatory render-and-validate loop. (Internals: parse →
 `convertToExcalidrawElements`; see `references/export-api.md`.)
 
 ### 2. SVG → .excalidraw (existing vector art in)

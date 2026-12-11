@@ -19,6 +19,21 @@ from pathlib import Path
 REFS = Path(__file__).resolve().parent.parent / "references"
 
 
+def normalize_linear_origins(elements: list[dict]) -> list[dict]:
+    for element in elements:
+        if element["type"] not in {"line", "arrow"} or not element["points"]:
+            continue
+        dx, dy = element["points"][0]
+        if dx == dy == 0 or element["angle"] != 0:
+            continue
+        element["x"] += dx
+        element["y"] += dy
+        element["points"] = [[x - dx, y - dy] for x, y in element["points"]]
+        if point := element.get("lastCommittedPoint"):
+            element["lastCommittedPoint"] = [point[0] - dx, point[1] - dy]
+    return elements
+
+
 def main() -> None:
     if any(flag in sys.argv[1:] for flag in ("-h", "--help")):
         print((__doc__ or "").strip())
@@ -43,7 +58,10 @@ def main() -> None:
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
+        page = browser.new_page(service_workers="block")
+        vendor_url = url.rsplit("/", 1)[0] + "/"
+        allowed_urls = {url, vendor_url + "excalidraw-all.esm.js", vendor_url + "mermaid.esm.js"}
+        page.route("**/*", lambda route: route.continue_() if route.request.url in allowed_urls else route.abort())
         page.goto(url)
         page.wait_for_function("window.__ready === true", timeout=30000)
         result = page.evaluate("window.convertMermaid(%s)" % json.dumps(mermaid_text))
@@ -58,7 +76,7 @@ def main() -> None:
         "type": "excalidraw",
         "version": 2,
         "source": "https://excalidraw.com",
-        "elements": result["elements"],
+        "elements": normalize_linear_origins(result["elements"]),
         "appState": {"viewBackgroundColor": "#ffffff", "gridSize": None},
         "files": result.get("files", {}),
     }
