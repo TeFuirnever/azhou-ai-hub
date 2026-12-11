@@ -6,7 +6,8 @@
   "description": "JSON-IR diagram renderers (architecture / workflow / sequence / dataflow / lifecycle / erd / class / tree / timeline / waterfall).",
   "license": "Apache-2.0",
   "bin": {
-    "super-archify": "./bin/archify.mjs"
+    "super-archify": "./bin/archify.mjs",
+    "super-archify-pr": "./bin/archify-pr.mjs"
   },
   "engines": {
     "node": ">=18"

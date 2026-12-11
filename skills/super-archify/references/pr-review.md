@@ -6,6 +6,18 @@ whole path runs on the local checkout and the standard `gh` CLI: no extra API
 key, no hosted service. The code is the authority; the diagrams show what
 changed, where, and with what neighbours. They never grade the change.
 
+## Preview entry
+
+Use the same installed package for both the diagram engine and its PR workflow. No global or sibling Skill lookup is needed. The entry takes `preflight`, `validate`, `build` and `attach`; its `attach` is always a dry-run and does not accept stale revision overrides. It reads the requested target metadata, then previews the proposed Markdown without uploading assets or writing to the PR.
+
+```sh
+node bin/archify-pr.mjs preflight --repo-root <repo> --base <base> --head <head> --json
+node bin/archify-pr.mjs build <pr-pack.json> --out-dir <out> --repo-root <repo> --json
+node bin/archify-pr.mjs attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target comment --json
+```
+
+The existing core `pr attach` can publish. Use it only after the user explicitly authorizes the target and what will be posted, after previewing the current PR head. A repository preference chooses a target or offer mode; it does not authorize a write.
+
 ## 1. Read the real change
 
 Run preflight against a checkout with current remote refs. Supply the PR’s actual target when it differs from the remote default.
@@ -16,7 +28,7 @@ node bin/archify.mjs pr preflight --repo-root <repo> --base origin/<base> --head
 
 Preflight resolves the merge-base and head, counts changed files and lines, classifies paths, and returns `materiality` and `policy`. Omit `--init` for a read-only check. With `--init`, fill in the generated manifest’s title and views before building. An existing manifest is preserved. Inspect the changed hunks with `git diff --find-renames <baseSha> <headSha>`.
 
-On GitHub, use `policy.target` as the value of attach’s `--target`. A standalone rule such as `[archify pr: ask, target=comment]` in the repository root’s `AGENTS.md` or `CONTRIBUTING.md` sets the team preference. Preflight gives priority to explicit `--mode` and `--target`, then personal rules, then repository rules, then `ask` and `body`. Only a selected host’s personal rule, explicit personal path or explicit request can enable proactive attachment. Personal discovery supports Codex, Claude Code, Cursor and Devin using `HOME` or `USERPROFILE`; fallback discovery respects `on-demand` and never enables proactive attachment. Pass `--global-rules <path>` for a specific personal file. Small schema or migration changes remain candidates below the usual line threshold.
+On GitHub, use `policy.target` as the value of attach’s `--target`. A standalone rule such as `[archify pr: ask, target=comment]` in the repository root’s `AGENTS.md` or `CONTRIBUTING.md` sets the team preference. Preflight gives priority to explicit `--mode` and `--target`, then personal rules, then repository rules, then `ask` and `body`. Upstream personal rules may select a proactive policy. In the Hub that policy never authorizes publication. Personal discovery supports Codex, Claude Code, Cursor and Devin using `HOME` or `USERPROFILE`; fallback discovery respects `on-demand` and never enables proactive attachment. Pass `--global-rules <path>` for a specific personal file. Small schema or migration changes remain candidates below the usual line threshold.
 
 ## 2. Slice by dependency (change stacks)
 
