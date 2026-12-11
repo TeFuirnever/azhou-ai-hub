@@ -24,7 +24,8 @@ Rendering is offline after dependency installation. Interactive MCP preview is o
 | Playwright Python | `references/pyproject.toml`, `references/uv.lock` | `uv sync --frozen` |
 | Playwright Chromium | Playwright browser manifest | check first; install only when the runtime check exits `2` |
 | roughjs, jsdom | `scripts/package.json`, `scripts/package-lock.json` | `npm ci` |
-| Excalidraw engine and converters | `references/vendor/excalidraw-all.esm.js` | none; vendored |
+| Excalidraw engine and SVG converter | `references/vendor/excalidraw-all.esm.js` | none; vendored |
+| Mermaid converter | `references/vendor/mermaid.esm.js` | none; vendored |
 | Official fonts | `references/fonts/` | none; vendored |
 | Official component libraries | `references/libraries/` | none; vendored |
 | Core Python gates | Python standard library | none |
@@ -138,6 +139,8 @@ degrades deterministically instead of ending in a silent skip:
 
 ## Upgrade vendored assets
 
-Treat engine bundle, converters, and fonts as one versioned set. Rebuild the consolidated ESM bundle in an isolated temporary project, then mirror fonts from the same `@excalidraw/excalidraw` release. Keep license files and update version evidence in [provenance.md](provenance.md).
+Treat the export engine bundle, its embedded converters, and its fonts as one versioned set. Rebuild the consolidated ESM bundle in an isolated temporary project, then mirror fonts from the same `@excalidraw/excalidraw` release. Keep license files and update version evidence in [provenance.md](provenance.md).
+
+Rebuild the separately pinned Mermaid parser with the [development recipe](../../../benchmarks/super-excalidraw-diagram/mermaid-converter/README.md). The converter loads only the local HTML, parser and editable-scene engine; no npm install is needed to convert.
 
 After an upgrade, verify one real diagram through `render_excalidraw.py`, `export-official-svg.py --png`, the style gate, the hygiene gate, and the repository-level ordinary-model benchmark. Do not promote a dependency update from structural checks alone.

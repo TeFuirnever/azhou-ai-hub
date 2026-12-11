@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Upgrade offline Mermaid conversion to 3.6.0. State, class, ER and other supported diagrams can now yield editable shapes rather than embedded images. The Excalidraw export engine and fonts are unchanged.
+
 - Update Archify to [v3.3.5](https://github.com/tt-a1i/archify/releases/tag/v3.3.5). Retain the Hub's delivery safeguards and standalone HTML without upstream install prompts.
 
 - Update Gh Axi to the [0.1.53 release](https://github.com/kunchenguid/gh-axi/releases/tag/gh-axi-v0.1.53). Agents can request a line range when inspecting workflow logs.
