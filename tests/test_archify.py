@@ -29,7 +29,7 @@ UPSTREAM_TAG = "v3.3.5"
 UPSTREAM_COMMIT = "9045d28304f325409b5170198633bb653fc203b9"
 UPSTREAM_URL = "https://github.com/tt-a1i/archify"
 UPSTREAM_SKILL_SHA256 = "f3f2d1f3c8f08a8ec506d340279d1eeff58265fd248c5c7edf8a647b5431ef3f"
-VENDORED_FILE_COUNT = 518
+VENDORED_FILE_COUNT = 519
 VENDOR_MANIFEST = ROOT / "tests" / "archify-vendor-manifest.json"
 
 
@@ -141,6 +141,64 @@ class ArchifyPackageTest(unittest.TestCase):
 
 @unittest.skipIf(shutil.which("node") is None, "node is not available")
 class ArchifyCliSmokeTest(unittest.TestCase):
+    def test_pr_entry_builds_existing_fixture_and_refuses_other_commands(self) -> None:
+        entry = ["node", str(SKILL_DIR / "bin/archify-pr.mjs")]
+        help_result = subprocess.run([*entry, "--help"], capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, help_result.returncode, help_result.stderr)
+        self.assertIn("dry-run", help_result.stdout)
+        blocked = subprocess.run([*entry, "deliver", "--json"], capture_output=True, text=True, timeout=10)
+        self.assertEqual(2, blocked.returncode)
+        self.assertEqual("archify-pr/unsupported-command", json.loads(blocked.stdout)["diagnostics"][0]["code"])
+        with tempfile.TemporaryDirectory(prefix="hub-archify-pr-") as directory:
+            out = Path(directory) / "pack"
+            fixture = SKILL_DIR / "examples/checkout-ledger.pr-pack.json"
+            build = subprocess.run(
+                [*entry, "build", str(fixture), "--out-dir", str(out), "--platform", "generic", "--json"],
+                cwd=directory, capture_output=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(0, build.returncode, build.stdout + build.stderr)
+            receipt = json.loads(build.stdout)
+            self.assertTrue(receipt["ok"])
+            self.assertEqual({"schema", "topology", "flow"}, {view["id"] for view in receipt["views"]})
+            self.assertTrue(Path(receipt["markdown"]["path"]).is_file())
+            self.assertTrue(all(Path(asset["path"]).is_file() for asset in receipt["assets"]))
+
+    @unittest.skipIf(os.name == "nt", "read-only gh fixture uses a POSIX launcher")
+    def test_pr_entry_attach_cannot_upload_or_write(self) -> None:
+        entry = ["node", str(SKILL_DIR / "bin/archify-pr.mjs")]
+        with tempfile.TemporaryDirectory(prefix="hub-archify-dry-run-") as directory:
+            root = Path(directory)
+            out = root / "pack"
+            fake = root / "gh-read-only"
+            fake.write_text(
+                '#!/bin/sh\n'
+                'case "$1:$2" in\n'
+                '  --version:) echo "gh version 2.99.0";;\n'
+                '  auth:status) exit 0;;\n'
+                '  pr:view) echo \'{"number":7,"url":"https://github.com/acme/checkout/pull/7","body":"","comments":[]}\';;\n'
+                '  *) exit 19;;\n'
+                'esac\n',
+                encoding="utf-8",
+            )
+            fake.chmod(0o700)
+            env = {**os.environ, "ARCHIFY_GH": str(fake), "ARCHIFY_UPDATE_CHECK_DISABLED": "1"}
+            result = subprocess.run(
+                [*entry, "build", str(SKILL_DIR / "examples/checkout-ledger.pr-pack.json"),
+                 "--out-dir", str(out), "--platform", "github", "--json"],
+                cwd=root, capture_output=True, text=True, env=env, timeout=30,
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            result = subprocess.run(
+                [*entry, "attach", "https://github.com/acme/checkout/pull/7",
+                 "--manifest", str(out / "pr-pack.receipt.json"), "--target", "comment", "--json"],
+                cwd=root, capture_output=True, text=True, env=env, timeout=30,
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            receipt = json.loads(result.stdout)
+            self.assertTrue(receipt["dryRun"])
+            self.assertGreater(len(receipt["attachments"]), 0)
+            self.assertEqual(["dry-run", "dry-run"], [step["reason"] for step in receipt["steps"][-2:]])
+
     def test_doctor_passes_on_the_trimmed_package(self) -> None:
         result = run_cli("doctor")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
