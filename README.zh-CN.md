@@ -55,7 +55,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 在站内打开技能说明后，即使切换了语言，也能回到原来的搜索结果。
 
 <details>
-<summary>全部 24 个可安装包</summary>
+<summary>全部 23 个可安装包</summary>
 
 | 技能 | 能帮你做什么 |
 |---|---|

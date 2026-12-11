@@ -57,7 +57,7 @@ Open a new chat in the same project. Ask your agent to use `super-ask-azhou` for
 Read a skill guide on the site and return to the same search, even after switching languages.
 
 <details>
-<summary>All 24 installable packages</summary>
+<summary>All 23 installable packages</summary>
 
 | Skill | What it helps you do |
 |---|---|
