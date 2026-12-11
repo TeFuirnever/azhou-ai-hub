@@ -200,6 +200,32 @@ class PstackIntegrationTest(unittest.TestCase):
         self.assertEqual(self.apply("remove")["status"], "removed")
         self.assertFalse(installed.exists())
 
+    def test_remove_rechecks_marketplace_after_removing_owned_plugin(self):
+        installed = Path(self.apply()["installed_path"])
+        native = pstack._native
+        scoped_list = ["list", "--marketplace", pstack.MARKETPLACE]
+
+        def with_late_foreign_plugin(binary, home, arguments):
+            result = native(binary, home, arguments)
+            if arguments == scoped_list and not installed.exists():
+                self.assertEqual([], result["installed"])
+                return {"installed": [
+                    {"pluginId": f"other-a@{pstack.MARKETPLACE}"},
+                    {"pluginId": f"other-b@{pstack.MARKETPLACE}"},
+                ]}
+            return result
+
+        with mock.patch.object(pstack, "_native", side_effect=with_late_foreign_plugin):
+            with self.assertRaisesRegex(common.IntegrationError, "still contains installed plugins"):
+                self.apply("remove")
+        self.assertFalse(installed.exists())
+        self.assertIn(["remove", pstack.PLUGIN], self.calls())
+        self.assertNotIn(["marketplace", "remove", pstack.MARKETPLACE], self.calls())
+
+        self.assertEqual(self.apply("remove")["status"], "removed")
+        self.assertEqual(1, self.calls().count(["remove", pstack.PLUGIN]))
+        self.assertEqual(1, self.calls().count(["marketplace", "remove", pstack.MARKETPLACE]))
+
     def test_disabled_owned_legacy_plugin_is_unhealthy_but_can_be_removed(self):
         _snapshot, installed = self._install_owned_legacy_fixture()
         with mock.patch.dict(os.environ, {"PSTACK_TEST_DISABLED_PLUGIN": "1"}):
