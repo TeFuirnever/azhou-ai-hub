@@ -71,7 +71,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Session Insights](skills/super-session-insights/SKILL.md) | 从已授权的本地 Agent 会话整理使用情况和工作规律。 |
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | 用 ASD-STE100 规则改写给 Agent 看的英文指令。 |
 | [Archify](skills/super-archify/SKILL.md) | 把系统、方案或代码库变成可交互的 HTML 架构图。 |
-| [Lavish](skills/super-lavish/SKILL.md) | 把 Agent 的输出做成可审阅的 HTML，再把批注发回 Agent。 |
+| [Lavish](skills/super-lavish/SKILL.md) | 把 Agent 的输出做成可审阅的 HTML，再把批注发回 Agent。 本机评审仅使用 loopback。 |
 | [Imagegen](skills/super-imagegen/SKILL.md) | 用本机已安装的私有 azhou-imagegen 技能生成无参考图的普通图片并交付不含提示词和本机路径的导出副本，或执行已准备好的候选请求。 |
 | [Super Margin Sieve](skills/super-margin-sieve/SKILL.md) | 审计代码注释，把重要决策写入 ADR，并用 ratchet 防止注释债反弹。 |
 | [称墨 · Super Ink Scale](skills/super-ink-scale/SKILL.md) | 把 Agent 指令中的可执行规则交给代码，再用盲测判断哪些文字值得留下。 |
