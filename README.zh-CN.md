@@ -78,7 +78,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | 用专家动作、原始材料、具体方法和独立验证把任务做深，不扩大范围。 |
 | [Rederive](skills/super-rederive/SKILL.md) | 通过重新推导设计，理解一个代码库。 |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | 把下一步放在最前面，每次给 ADHD 读者一小组行动。 |
-| [Gh Axi](skills/super-gh-axi/SKILL.md) | 通过面向 Agent 的 CLI 操作 GitHub。 |
+| [Gh Axi](skills/super-gh-axi/SKILL.md) | 通过面向 Agent 的 CLI 操作 GitHub，支持按行读取 CI 日志。 |
 | [Diagram Design](skills/super-diagram-design/SKILL.md) | 设计 HTML 或 SVG 图表，也可导入 draw.io、Mermaid、Excalidraw 和 PlantUML。 |
 | [Frontend Design](skills/super-frontend-design/SKILL.md) | 为新界面或改版选设计方向，评审配色、排版和布局。 |
 | [Brainstorming](skills/super-brainstorming/SKILL.md) | 动手前澄清需求、比较方案并确认设计。 |

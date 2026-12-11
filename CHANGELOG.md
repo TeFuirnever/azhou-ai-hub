@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Update Gh Axi to the [0.1.53 release](https://github.com/kunchenguid/gh-axi/releases/tag/gh-axi-v0.1.53). Agents can request a line range when inspecting workflow logs.
+
 - Added `scripts/host_receipt.py` isolated export, discovery, bounded headless invocation, and redaction-check harness ([PR #724](https://github.com/TeFuirnever/azhou-ai-hub/pull/724)), published 20 redacted 2026-12-08 three-host receipts across Codex, Claude Code, and ZCode ([PR #724](https://github.com/TeFuirnever/azhou-ai-hub/pull/724), [PR #727](https://github.com/TeFuirnever/azhou-ai-hub/pull/727)), and synchronized the support matrix, per-skill platform view, installation receipt pointer, evidence index, and skill verification table with observed PASS, HOLD, and FAIL boundaries.
 
 - Restored the `neat-freak` and `洁癖` closeout aliases. Super Repo Pedant now keeps read-only audit records outside the reviewed repository and its Git metadata. [PR #700](https://github.com/TeFuirnever/azhou-ai-hub/pull/700)

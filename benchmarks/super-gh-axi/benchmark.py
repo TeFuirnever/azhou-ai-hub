@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIR = ROOT / "skills" / "super-gh-axi"
-LOCKED_CLI = "gh" + "-axi@0.1.52"
+LOCKED_CLI = "gh" + "-axi@0.1.53"
 VALID_STATUSES = ("complete", "complete_with_holds", "hold", "failed")
 
 
