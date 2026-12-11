@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "pstack-agent-harness"
 HARNESS = PACKAGE / "harness" / "pstack"
 EXPECTED_PLUGIN = "pstack-azhouzhou"
-EXPECTED_VERSION = "0.15.43"
-EXPECTED_SKILLS = 68
+EXPECTED_VERSION = "0.15.51"
+EXPECTED_SKILLS = 70
 EXPECTED_COMMANDS = 41
 
 
@@ -62,6 +62,7 @@ class PstackDistributionContractTest(unittest.TestCase):
         self.assertEqual(len(reference), EXPECTED_SKILLS)
         self.assertIn("poteto-mode", reference)
         self.assertIn("architect", reference)
+        self.assertTrue({"no-prose", "reframe"} <= reference)
         for host, skills in by_host.items():
             with self.subTest(host=host):
                 self.assertEqual(skills, reference)
@@ -215,7 +216,7 @@ class PstackDistributionContractTest(unittest.TestCase):
         pinned = json_file(PACKAGE / "pstack/plugin.json")
         hub = json_file(PACKAGE / "hub-package.json")
         native_marketplace = json_file(PACKAGE / ".claude-plugin/marketplace.json")
-        self.assertEqual(pinned["version"], "0.15.43")
+        self.assertEqual(pinned["version"], EXPECTED_VERSION)
         self.assertEqual(hub["version"], EXPECTED_VERSION)
         self.assertEqual(hub["version"], pinned["version"])
         self.assertEqual(native_marketplace["plugins"][0]["version"], EXPECTED_VERSION)
@@ -258,7 +259,7 @@ class PstackDistributionContractTest(unittest.TestCase):
                 rows = [line for line in content.splitlines()
                         if line.startswith("| `pstack` |")]
                 self.assertEqual(len(rows), 1)
-                for marker in ("pstack-azhouzhou", "0.15.43", "Codex", "Claude Code", "ZCode"):
+                for marker in ("pstack-azhouzhou", EXPECTED_VERSION, "Codex", "Claude Code", "ZCode"):
                     self.assertIn(marker, rows[0])
                 for unsupported in ("MiMo", "DeepSeek Harness"):
                     self.assertNotIn(unsupported, rows[0])

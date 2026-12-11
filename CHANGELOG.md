@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Re-pin pstack to Cursor source 0.15.51, retaining the Hub patch queue and host adapters. Generated distributions carry 70 Skills. Existing host installations are unchanged.
+
 - Keep explicit Brainstorming browser selections in the feedback stream, alongside ordinary clicks.
 
 - Retire Super Grill Me from the skill catalog, router, and downloads. Previously installed copies and historical evidence are unchanged.
