@@ -18,6 +18,10 @@ The package descriptors' commit fields record original import provenance. Their 
 
 Only each manifest's declared runtime paths are initially materialized under the workspace's ignored `.azhou/hub/sources/<integration>/<digest>` directory. The receipt stores the frozen manifest, input digest and recovery data. That private snapshot remains available for owned recovery or cleanup if package files later change. Private paths, pre-install bytes, raw evidence, generated outputs and private artwork stay outside Git. A runtime update requires a new plan against the current package; do not silently adopt changed target files.
 
+## Agent Compatibility source
+
+The [pilot package](../packages/agent-compatibility/README.md) preserves the MIT-licensed upstream plugin at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a`, tree `15e6ab7fb112967ab0933cb80147cb674e2a4444`. Its build verifies that Git tree before rendering host layouts. The npm lockfile pins the separate scanner and its dependencies. Hub renders Agent metadata and adapts scanner invocation in generated files.
+
 ## pstack: source and generation chain
 
 The current source is the assembled distribution under [packages/pstack-agent-harness](../packages/pstack-agent-harness/), recorded in its [UPSTREAM.md](../packages/pstack-agent-harness/UPSTREAM.md): pristine `cursor/plugins` components at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a` (`pstack`, six cursor-team-kit skills, three thermos skills plus both thermos agents), Hub-authored `hub-skills/`, `hub-adapters/` and `hub-runtime/`, and a quilt patch queue under `patches/` carrying one DEP-3 patch per upstream defect. `node tools/build-harness.mjs` assembles those sources, applies `patches/series`, runs upstream's own `generate-pstack-harness-trees.mjs` unmodified, and emits the runtime trees under `harness/pstack/`. The build refuses a patch that changes none of the files it declares, which is also the signal that upstream carries the fix and the patch should leave the queue.

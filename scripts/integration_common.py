@@ -21,10 +21,11 @@ except ImportError:
     import azhou_runtime_state
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENTS = ("pstack", "azhou-agent-inspector")
+COMPONENTS = ("pstack", "azhou-agent-inspector", "agent-compatibility")
 PACKAGES = {
     "pstack": "pstack-agent-harness",
     "azhou-agent-inspector": "azhou-agent-inspector",
+    "agent-compatibility": "agent-compatibility",
 }
 PACKAGE_SCHEMA = "azhou-hub.package.v1"
 LOCK_SCHEMA = "azhou-hub.package-inputs.v1"
