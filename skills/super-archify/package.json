@@ -1,6 +1,6 @@
 {
   "name": "super-archify",
-  "version": "3.3.0",
+  "version": "3.3.5",
   "private": true,
   "type": "module",
   "description": "JSON-IR diagram renderers (architecture / workflow / sequence / dataflow / lifecycle / erd / class / tree / timeline / waterfall).",

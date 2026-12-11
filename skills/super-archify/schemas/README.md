@@ -13,7 +13,7 @@ against one of the schemas in this folder before any layout work happens.
 | `lifecycle.schema.json` | `diagram_type: "lifecycle"` | `mainPath`, `states`, `transitions` |
 | `architecture.schema.json` | `diagram_type: "architecture"` | `components`, `boundaries`, `connections` |
 | `erd.schema.json` | `diagram_type: "erd"` | `entities`, `relationships` |
-| `tree.schema.json` | `diagram_type: "tree"` | `nodes` (each with one `parent`) |
+| `tree.schema.json` | `diagram_type: "tree"` | `nodes` (one root, each other node with one `parent`) |
 | `class.schema.json` | `diagram_type: "class"` | `types`, `relationships` |
 | `timeline.schema.json` | `diagram_type: "timeline"` | `events` (`lanes` optional) |
 | `waterfall.schema.json` | `diagram_type: "waterfall"` | `spans` (each with optional `parent`) |
@@ -33,13 +33,15 @@ workflow `phases`, `groups`, and `mainPath`, architecture `boundaries` and
 `additionalProperties: false` at every level, so unknown fields are rejected
 rather than silently ignored.
 
-Every `meta` object also accepts `animation: "trace"` for opt-in SVG/CSS motion
-in generated HTML. Omit it, or set `"none"`, for the default static output.
+Omit `meta.animation` in new diagrams. Generated HTML includes the Viewer's
+Live/Still control. The Viewer starts in Still when the reader has no saved
+preference, and respects reduced motion. The legacy values `"trace"` and
+`"none"` remain valid inputs and have no effect on playback.
 It also accepts `locale`, any well-formed language tag (schema pattern
 `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`). The field selects the fixed Viewer UI,
 renderer-owned default legend and accessibility copy, document-title suffix,
 and `<html lang>` value; it does not translate authored strings. The bundled
-catalogs enrolled in `locales/manifest.json` (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`) are
+catalogs enrolled in `locales/manifest.json` (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`) are
 selected by tag, case-insensitively; region and script variants are distinct
 tags. Any other tag needs a matching `translations` object (see below) or the
 renderer falls back to English and discloses it.

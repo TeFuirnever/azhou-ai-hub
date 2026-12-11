@@ -27,6 +27,7 @@ script variants such as `zh-Hant` select only their exact catalog.
 | `ko` | uygnoey (#457) | Complete; not independently native-reviewed |
 | `ar` | jahfaliabdulrahman-dev | Complete; placeholders checked mechanically; not independently native-reviewed |
 | `ru` | uygnoey (#457 example catalog) | Complete; placeholders checked mechanically; count-neutral `.other` wording; UI fit reviewed in the bundled Viewer; not independently native-reviewed |
+| `th` | thititongumpun | Complete; placeholder parity checked mechanically; not independently native-reviewed |
 
 Completeness checks prove key and placeholder coverage, not native wording,
 plural grammar, right-to-left layout, or glyph coverage.
