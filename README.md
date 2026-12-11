@@ -79,7 +79,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Super Ink Scale](skills/super-ink-scale/SKILL.md) | Audit agent-facing instructions, enforce rules with code, and test which prose earns its context. |
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | Rewrite a task around expert practice, primary evidence, concrete methods, and independent proof without growing the scope. |
 | [Rederive](skills/super-rederive/SKILL.md) | Understand a codebase by working through how its design could be derived. |
-| [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | Put the next action first and give ADHD readers fewer steps at once. |
+| [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | Put the next action first and give ADHD readers fewer steps at once. [Optional Claude Code project startup](docs/demos/claude-adhd-session-start.md). |
 | [Gh Axi](skills/super-gh-axi/SKILL.md) | Use an agent-oriented CLI for GitHub operations, including bounded CI log reads. |
 | [Diagram Design](skills/super-diagram-design/SKILL.md) | Design HTML or SVG diagrams, or import draw.io, Mermaid, Excalidraw, and PlantUML. |
 | [Frontend Design](skills/super-frontend-design/SKILL.md) | Choose and review a visual direction for a new or redesigned interface. |

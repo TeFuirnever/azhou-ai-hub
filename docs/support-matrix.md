@@ -10,6 +10,8 @@ The [experimental Antigravity Desktop project route](installation.md#try-antigra
 
 The optional Foundation doctor Treehouse probe reads recorded pool state and Git registration without healing the pool. Codex CLI checks exercised the snapshot probe and an invalid boundary on [2026-11-29](../evidence/doctor-treehouse-codex-2026-11-29.md), and replayed the lease scenario after synchronization with main on [2026-11-30](../evidence/doctor-treehouse-codex-2026-11-30.md). Earlier Foundation host receipts predate this implementation. See [Treehouse diagnostics](foundations.md#treehouse-diagnostics).
 
+Claude Code has a [project-local startup example for Super i-have-adhd](demos/claude-adhd-session-start.md). It is not installed by Hub setup and does not change the Skill package. Hook execution and model behavior are separate verification claims.
+
 <details>
 <summary>MiMo Code and DeepSeek Harness discovery evidence</summary>
 

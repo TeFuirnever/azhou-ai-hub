@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"This project opts into Super i-have-adhd for fresh sessions when the installed super-i-have-adhd Skill is available. Use that Skill to start the mode for this session only. If unavailable, continue normally without installing anything. Honor stop adhd mode and do not reactivate it in this session unless the user asks.\"}}'",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}
