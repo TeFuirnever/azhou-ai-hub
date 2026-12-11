@@ -18,7 +18,9 @@ agy plugin validate --strict plugins/antigravity
 agy plugin install plugins/antigravity
 ```
 
-在 Antigravity 的 Customizations → Installed → 阿舟 Agent 工作台 → Hooks 中，可关闭计时组 `azhou-workbench-timing`。如需统计 Token，请保持计时组开启，并启用默认关闭的 `azhou-workbench-token-usage`。在 Antigravity 的侧栏插件菜单手动打开时，工作台可能没有当前对话的绑定。若宿主向手动打开的侧栏提供 MCP Apps `message` 能力，未绑定面板会显示「绑定当前会话」按钮；否则请在当前对话输入 `/azhou-workbench` 或请求「打开阿舟 Agent 工作台」（也可以直接用 `/azhou-workbench` 作为输入框快捷入口）。工具结果会更新侧栏并启用「刷新」。回合结束后点「刷新」查看本轮指标。宿主要求确认 MCP 访问时，请按提示处理。更新后如果仍出现旧面板，可在 Customizations → Installed → 阿舟 Agent 工作台 → MCP 的 workbench 菜单中使用 Restart。2026-12-02 在现有 macOS 用户配置中实测了早期 0.12.14 修订版的调用、刷新及会话切换。 [Antigravity 侧栏入口文档](https://antigravity.google/docs/mcp-apps#entrypoints) · [版本验收记录](../../docs/support-matrix.md#azhou-agent-workbench)
+若从旧版升级，旧服务名下的 MCP 授权不会被本项目自动迁移。若宿主提示授权，请只确认新的 `azhou-agent-workbench_wb/session_performance` 调用；不要放宽全局权限。
+
+在 Antigravity 的 Customizations → Installed → 阿舟 Agent 工作台 → Hooks 中，可关闭计时组 `azhou-workbench-timing`。如需统计 Token，请保持计时组开启，并启用默认关闭的 `azhou-workbench-token-usage`。在 Antigravity 的侧栏插件菜单手动打开时，工作台可能没有当前对话的绑定。若宿主向手动打开的侧栏提供 MCP Apps `message` 能力，未绑定面板会显示「绑定当前会话」按钮；否则请在当前对话输入 `/azhou-workbench` 或请求「打开阿舟 Agent 工作台」（也可以直接用 `/azhou-workbench` 作为输入框快捷入口）。工具结果会更新侧栏并启用「刷新」。回合结束后点「刷新」查看本轮指标。宿主要求确认 MCP 访问时，请按提示处理。更新后如果仍出现旧面板，可在 Customizations → Installed → 阿舟 Agent 工作台 → MCP 的 wb 菜单中使用 Restart。2026-12-02 在现有 macOS 用户配置中实测了早期 0.12.14 修订版的调用、刷新及会话切换。 [Antigravity 侧栏入口文档](https://antigravity.google/docs/mcp-apps#entrypoints) · [版本验收记录](../../docs/support-matrix.md#azhou-agent-workbench)
 
 3.0.0 的 Codex、ZCode 和实验性 Antigravity 会话面板使用同一份模板和计算公式。主指标区显示整轮耗时和输出吞吐，吞吐按整轮耗时计算，包含工具等待。Codex 采用宿主记录的轮次耗时，ZCode 需要已核对的提交到 Stop 计时，Antigravity 的计时范围见上文。展开「性能详情」可查看宿主提供的首字延迟、速率、Token、缓存或 Context。缺少测量值时，主指标显示 `—`，对应详情项省略。
 
