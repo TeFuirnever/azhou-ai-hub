@@ -23,15 +23,15 @@ ROOT = Path(__file__).parents[1]
 SKILL_DIR = ROOT / "skills" / "super-lavish"
 SKILL = SKILL_DIR / "SKILL.md"
 
-UPSTREAM_COMMIT = "2b32b92ec8e8fcfb7069af3e1a89c0cabc3bf9aa"
-UPSTREAM_TAG = "lavish-axi-v0.1.98"
-UPSTREAM_CLI_VERSION = "0.1.98"
+UPSTREAM_COMMIT = "952b80866d6076773667e1b2ff2abe22eb79fd97"
+UPSTREAM_TAG = "lavish-axi-v0.1.100"
+UPSTREAM_CLI_VERSION = "0.1.100"
 UPSTREAM_SKILL_SHA256 = "00ea380ff3e993d58029e4467901333138726f734755e0eef254de2fe4c2f1ef"
 UPSTREAM_LICENSE_SHA256 = "945016bd37e1ba7211622ef60ee1d23ab727896ba7710edd21e8fbe983863969"
 UPSTREAM_NPM_INTEGRITY = (
-    "sha512-LGadkBwrutayCodUzcuE68xZ5roAQr76tNq6UQQjyTAozZJZulbm2/3sHqq8IVxLa74aVrUnkLYi18emYlhlCQ=="
+    "sha512-fAYIEMFYVgLF8/MSarJ/hl6pkwmHi0AKNXc2xmi2CxdMGAQpcRLb81rBg1rnGzxY+7mx3i/p69cedFlzeK95Hg=="
 )
-UPSTREAM_TARBALL_SHA256 = "429d796a03771a759d1df8967a58ff596ad5b5634a6382a530b4f917ea67d0fb"
+UPSTREAM_TARBALL_SHA256 = "6334dd84dde5cb83bb4bf07908af0b6e76fd46b9e0d59e8f40c94059d2cef923"
 
 LOCKED_INVOCATION = f"lavish-axi@{UPSTREAM_CLI_VERSION}"
 UNPINNED_NPX = re.compile(r"npx -y lavish-axi(?!@)")
@@ -243,6 +243,14 @@ class SuperLavishPackageTest(unittest.TestCase):
             (root / ".git" / "HEAD").unlink()
             self.assertNotEqual(0, git("rev-parse", "--show-toplevel", cwd=root / ".lavish").returncode)
             self.assertTrue((root / ".git").exists())
+
+    def test_hub_keeps_public_origins_and_network_exposure_opt_in(self) -> None:
+        for text in (self.text, self.setup):
+            self.assertIn("LAVISH_AXI_HOST=127.0.0.1", text)
+            self.assertIn("LAVISH_AXI_PUBLIC_URL", text)
+            self.assertIn("LAVISH_AXI_DISCOVER_ALL_INTERFACES", text)
+            self.assertIn("separate authorization", text)
+            self.assertIn("Do not restart an existing service", text)
 
     def test_no_lavish_application_code_is_vendored(self) -> None:
         for forbidden in ("dist", "node_modules", "package.json", "package-lock.json"):

@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIR = ROOT / "skills" / "super-lavish"
-LOCKED_CLI = "lav" + "ish-axi@0.1.98"
+LOCKED_CLI = "lav" + "ish-axi@0.1.100"
 VALID_STATUSES = ("complete", "complete_with_holds", "hold", "failed")
 
 
