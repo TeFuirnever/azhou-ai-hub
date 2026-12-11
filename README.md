@@ -73,7 +73,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Session Insights](skills/super-session-insights/SKILL.md) | Summarize usage and patterns in authorized local agent sessions. |
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | Rewrite agent instructions in controlled English using ASD-STE100 rules. |
 | [Archify](skills/super-archify/SKILL.md) | Turn a system, plan, or codebase into an interactive HTML map. |
-| [Lavish](skills/super-lavish/SKILL.md) | Make agent output reviewable in HTML and send annotations back. |
+| [Lavish](skills/super-lavish/SKILL.md) | Make agent output reviewable in HTML and send annotations back. Local review uses loopback. |
 | [Imagegen](skills/super-imagegen/SKILL.md) | Use the installed private azhou-imagegen skill to generate plain images without a reference and deliver prompt- and path-free export copies, or to run prepared candidate requests. |
 | [Super Margin Sieve](skills/super-margin-sieve/SKILL.md) | Audit source-code comments, preserve durable decisions in ADRs, and prevent comment debt with a ratchet. |
 | [Super Ink Scale](skills/super-ink-scale/SKILL.md) | Audit agent-facing instructions, enforce rules with code, and test which prose earns its context. |
