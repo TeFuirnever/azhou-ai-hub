@@ -295,7 +295,8 @@ console.log(JSON.stringify({local,official,renamedRejected}));
                 "</body>", '<a href="#hub-missing-anchor">Read more</a></body>', 1,
             )
             for base, unresolved in (
-                ("custom:opaque", True), ("https://example.invalid/read", False), (output.as_uri(), True),
+                ("custom:opaque", True), ("https://example.invalid/read", False),
+                ("./answer.html", True), ("./other.html", False),
             ):
                 with self.subTest(base=base):
                     output.write_text(html.replace("<head>", f'<head><base href="{base}">', 1), encoding="utf-8")
