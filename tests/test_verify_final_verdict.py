@@ -227,6 +227,23 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             )
             self.assertEqual(1, len(stderr.getvalue().strip().splitlines()))
 
+    def test_benchmarks_only_runs_every_suite_in_full_gate_order_and_stays_red(self) -> None:
+        runner = FakeRunner(codes={"super-repo-pedant/benchmark.py": 4, "super-ink-scale/benchmark.py": 6})
+        code, out, err = run_main(["--benchmarks-only", "--print-summary"], runner)
+        expected = [
+            (label, command) for label, command in commands(sys.executable)
+            if command[1].startswith("benchmarks/")
+        ]
+        self.assertEqual([command for _, command in expected], runner.calls)
+        report, verdict = split_summary(out)
+        self.assertEqual([label for label, _ in expected], [gate["label"] for gate in report["gates"]])
+        self.assertEqual(4, code)
+        self.assertEqual([expected[0][0], expected[-1][0]], report["failed_gates"])
+        self.assertIn(expected[0][0], err)
+        self.assertIn(expected[-1][0], err)
+        self.assertEqual("azhou-hub.benchmark-verify-summary.v1", report["schema"])
+        self.assertTrue(verdict.startswith("benchmark verification FAILED"))
+
     def test_package_verification_is_registered_as_a_gate(self) -> None:
         self.assertIn(
             (

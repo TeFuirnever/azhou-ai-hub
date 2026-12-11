@@ -29,7 +29,16 @@ The capability baseline at the locked commit is the complete diagram pipeline: 5
 - adds this provenance record and the [upstream compatibility map](upstream-compatibility.md);
 - compresses the frontmatter description's visual-type enumeration to representative types, and names the functional boundaries with `super-archify` and `super-excalidraw-diagram` in the entry description; the upstream name `diagram-design` keeps working as a trigger.
 
-Classification: `faithful` — the complete upstream capability is retained (byte-identically except the packaging increments on `SKILL.md`), and every local addition (frontmatter normalization, brand protocol, receipt, provenance, setup and compatibility records) is packaging or interaction layer, which skill-standard §2.3 excludes from `adapted`. Precedent: verbatim retention of the entire upstream capability with packaging-only additions decides `faithful`. Skill-standard §2.3.
+Classification: `faithful` — the full upstream capability is retained. The reviewed local packaging, hardening, and behavior-preserving cleanup are recorded here rather than described as byte-identical upstream source. Skill-standard §2.3.
+
+### Dead helper removal
+
+Remove only the two private declarations below, including their following blank lines, from the prior Hub package. A full tracked-tree name search found only their definitions. The active CSS rule parser and PlantUML endpoint validation are unchanged.
+
+| File | Removed declaration | Prior Hub SHA-256 | Shipped SHA-256 |
+|---|---|---|---|
+| `scripts/export_svg.py` | `_css_blocks` (38 lines) | `d6891a70deb16bc0b6abf375c9eb152e79913cb9256d880a450ce45df7b8c849` | `33c01aa2f74c049417de21e63f6ad097849e74112941be07d1292cec614375e9` |
+| `scripts/plantuml_extract.py` | `_quoted_or_token` (17 lines) | `d4c2fe72ed59b1f046aeea88adad7f2d94da7471e25ce2b616323f00cf61863c` | `a9721cd035a54e35593a90120f4e565a1df29182dfc7c8e728b57e6beb6c3e94` |
 
 ## Showcase record
 

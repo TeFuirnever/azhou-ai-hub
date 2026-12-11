@@ -2417,10 +2417,17 @@ def check_skill_benchmark_coverage(root: Path) -> list[str]:
     if not verify_path.is_file():
         errors.append("scripts/verify.py missing for benchmark registration check")
     else:
-        verify_text = verify_path.read_text(encoding="utf-8")
-        for entry in sorted(entrypoints):
-            if entry not in verify_text:
-                errors.append(f"benchmark entrypoint not registered in scripts/verify.py: {entry}")
+        if __name__ == "__main__":
+            from verify import benchmark_commands
+        else:
+            from scripts.verify import benchmark_commands
+        registered = [argv[1] for _, argv in benchmark_commands(sys.executable)]
+        for entry in sorted(entrypoints - set(registered)):
+            errors.append(f"benchmark entrypoint not registered in scripts/verify.py: {entry}")
+        for entry in sorted(set(registered) - entrypoints):
+            errors.append(f"unexpected benchmark entrypoint registered in scripts/verify.py: {entry}")
+        if len(registered) != len(set(registered)):
+            errors.append("duplicate benchmark entrypoints registered in scripts/verify.py")
 
     ci_path = root / ".github" / "workflows" / "ci.yml"
     if not ci_path.is_file():
@@ -2432,9 +2439,8 @@ def check_skill_benchmark_coverage(root: Path) -> list[str]:
         else:
             _, tail = ci_text.split("  benchmarks:\n", 1)
             benchmark_job, _ = tail.split("\n  policy:\n", 1)
-            for entry in sorted(entrypoints):
-                if entry not in benchmark_job:
-                    errors.append(f"benchmark entrypoint not registered in ci.yml benchmarks job: {entry}")
+            if benchmark_job.splitlines().count("      - run: python scripts/verify.py --benchmarks-only") != 1:
+                errors.append("ci.yml benchmarks job must run the registered verifier benchmark suites once")
 
     return errors
 

@@ -722,46 +722,6 @@ def retarget_root_selector(selector: str, original_id: str, root_id: str) -> str
     return "".join(out)
 
 
-def _css_blocks(css: str) -> Iterator[tuple[str, str]]:
-    """Yield whole balanced rules without flattening nested conditional blocks."""
-    start = 0
-    opening = -1
-    depth = 0
-    quote = ""
-    escaped = False
-    for index, char in enumerate(css):
-        if escaped:
-            escaped = False
-            continue
-        if char == "\\":
-            escaped = True
-            continue
-        if quote:
-            if char == quote:
-                quote = ""
-            continue
-        if char in "\"'":
-            quote = char
-        elif char == "{":
-            if depth == 0:
-                opening = index
-            depth += 1
-        elif char == "}":
-            if depth == 0:
-                # Browsers ignore stray closing braces between top-level rules.
-                start = index + 1
-                continue
-            depth -= 1
-            if depth == 0:
-                yield css[start:opening].strip(), css[opening + 1:index]
-                start = index + 1
-        elif char == ";" and depth == 0:
-            # Statement at-rules are not diagram paint rules.
-            start = index + 1
-    if depth or quote:
-        raise ValueError("diagram CSS has an unclosed rule or string")
-
-
 class _CssRule:
     """Source spans plus one cached classification; nested bodies are not copied."""
     def __init__(self, css: str, start: int, opening: int):

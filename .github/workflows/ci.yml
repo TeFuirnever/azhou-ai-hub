@@ -38,24 +38,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          set -e
+          set -eo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ] \
              || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed="$(git diff --name-only --no-renames "${BASE_SHA}...HEAD")"
-          if [ -z "$changed" ]; then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          non_docs="$(printf '%s\n' "$changed" | grep -v -E '(^|/)docs/|(^|/)evidence/|\.md$' || true)"
-          if [ -n "$non_docs" ]; then
-            printf 'Non-docs changed paths:\n%s\n' "$non_docs"
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "docs_only=true" >> "$GITHUB_OUTPUT"
-          fi
+          docs_only="$(git diff --name-only --no-renames -z "${BASE_SHA}...HEAD" | python3 scripts/classify_ci_paths.py)"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
   tests:
     name: Python ${{ matrix.python-version }}
@@ -233,48 +223,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24.15.0"
-      - name: Super Repo Pedant
-        run: python benchmarks/super-repo-pedant/benchmark.py check
-      - name: Excalidraw Diagram
-        run: python benchmarks/super-excalidraw-diagram/ordinary-model-floor/benchmark.py check
-      - name: Session Insights
-        run: python benchmarks/super-session-insights/benchmark.py check
-      - name: Super Arch Doc
-        run: python benchmarks/super-arch-doc/run_case.py
-      - name: Foundation CLI
-        run: python benchmarks/foundation-cli/benchmark.py check
-      - name: Super Brainstorming
-        run: python benchmarks/super-brainstorming/benchmark.py check
-      - name: Super Frontend Design
-        run: python benchmarks/super-frontend-design/benchmark.py check
-      - name: Super Grill Me
-        run: python benchmarks/super-grill-me/benchmark.py check
-      - name: Super Ask Azhou
-        run: python benchmarks/super-ask-azhou/benchmark.py check
-      - name: Super Archify
-        run: python benchmarks/super-archify/benchmark.py check
-      - name: Super Diagram Design
-        run: python benchmarks/super-diagram-design/benchmark.py check
-      - name: Super ASD-STE100
-        run: python benchmarks/super-asd-ste100/benchmark.py check
-      - name: Super ELI5
-        run: python benchmarks/super-eli5/benchmark.py check
-      - name: Super Rederive
-        run: python benchmarks/super-rederive/benchmark.py check
-      - name: Super Gh Axi
-        run: python benchmarks/super-gh-axi/benchmark.py check
-      - name: Super Imagegen
-        run: python benchmarks/super-imagegen/benchmark.py check
-      - name: Super Lavish
-        run: python benchmarks/super-lavish/benchmark.py check
-      - name: Super i-have-adhd
-        run: python benchmarks/super-i-have-adhd/benchmark.py check
-      - name: Super Margin Sieve
-        run: python benchmarks/super-margin-sieve/benchmark.py check
-      - name: Super Sounding Line
-        run: python benchmarks/super-sounding-line/benchmark.py check
-      - name: Super Ink Scale benchmark wiring
-        run: python benchmarks/super-ink-scale/benchmark.py check
+      - run: python scripts/verify.py --benchmarks-only
 
   policy:
     name: Repository policy
