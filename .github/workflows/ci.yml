@@ -368,6 +368,10 @@ jobs:
           path: ${{ runner.temp }}/report.json
           if-no-files-found: error
 
+      - name: Inject a one-attempt runner failure
+        if: ${{ matrix.slot == 'b' && github.run_attempt == '1' }}
+        run: exit 1
+
   verify-windows:
     name: Verify on Windows
     needs: [changes, windows-shards]
