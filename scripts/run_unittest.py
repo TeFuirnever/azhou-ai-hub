@@ -7,26 +7,17 @@ import platform
 from time import perf_counter_ns
 import unittest
 
-from scripts import windows_ci_shards
-
 
 def main() -> None:
     report = os.environ.pop("AZHOU_UNIT_TEST_REPORT", "")
-
-    shard = os.environ.pop("AZHOU_WINDOWS_TEST_SHARD", "")
-    if shard and not report:
-        raise SystemExit("Windows test sharding requires a receipt path.")
 
     class TimingResult(unittest.TextTestResult):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self.modules = {}
-            self.started = []
 
         def startTest(self, test):
             super().startTest(test)
-            if shard:
-                self.started.append(test.id())
             self.started_ns = perf_counter_ns()
 
         def stopTest(self, test):
@@ -41,10 +32,6 @@ def main() -> None:
         resultclass = TimingResult
 
         def run(self, test):
-            if shard:
-                test, inventory = windows_ci_shards.select(test, shard)
-                if not test.countTestCases():
-                    raise SystemExit("Empty Windows test shard.")
             started_ns = perf_counter_ns()
             result = super().run(test)
             wall_ns = perf_counter_ns() - started_ns
@@ -63,12 +50,6 @@ def main() -> None:
                     "modules": sorted(result.modules.values(), key=lambda row: (-row["elapsed_ns"], row["module"])),
                 },
             }
-            if shard:
-                sha, run, attempt = windows_ci_shards.run_identity()
-                payload["shard"] = {
-                    "slot": shard, "sha": sha, "run": run, "attempt": attempt,
-                    "inventory": inventory, "started": result.started,
-                }
             Path(report).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             return result
 
