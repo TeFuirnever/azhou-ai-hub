@@ -17,6 +17,7 @@ ADAPTERS = {
     "pstack": "integration_pstack",
     "pstack-antigravity": "integration_pstack_antigravity",
     "azhou-agent-inspector": "integration_agent_inspector",
+    "agent-compatibility": "integration_agent_compatibility",
 }
 
 

@@ -412,6 +412,8 @@ def check_skill_frontmatter_yaml(files: list[Path], root: Path) -> list[str]:
         if path.name != "SKILL.md":
             continue
         relative = path.relative_to(root).as_posix()
+        if relative == "packages/agent-compatibility/upstream/skills/check-agent-compatibility/SKILL.md":
+            continue
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
@@ -901,6 +903,7 @@ def check_integration_provenance_versions(root: Path) -> list[str]:
 
 
 VENDORED_ROOTS = (
+    "packages/agent-compatibility/upstream/",
     "packages/pstack-agent-harness/pstack/",
     "packages/pstack-agent-harness/components/",
     "packages/pstack-agent-harness/harness/",

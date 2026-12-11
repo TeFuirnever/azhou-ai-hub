@@ -18,12 +18,17 @@ The experimental `python scripts/azhou_hub.py integrations pstack-antigravity pl
 
 | Entry | Package runtime and adapter scope | Native owner and boundary |
 |---|---|---|
+| `agent-compatibility` | `packages/agent-compatibility/` provides fingerprinted host layouts and a locked scanner. | The builder owns its new output directory. The host owns plugin and project registration. |
 | `azhou-agent-inspector` | `packages/azhou-agent-inspector/` provides read-only plans with a runtime fingerprint and installation instructions. Codex and ZCode plans identify the marketplace root; the experimental Antigravity plan identifies its plugin root. | Each host's plugin manager installs and updates the Workbench. |
 | `pstack` | `packages/pstack-agent-harness/`; current `runtime_paths` fingerprint, private snapshot, native install/doctor/remove adapter and read-only transition review | Codex plugin manager owns registration and cache; the Hub adapter owns only the coexistence model-sheet line it writes. Bun/Node support bundled scripts; forge workflows may need their declared tools. |
 
 When you apply a reviewed pstack install plan, the adapter copies only manifest-selected runtime inputs below `<workspace>/.azhou/hub/sources/` and records the digest in an ignored private receipt. Receipts can contain local paths, frozen source bytes and exact rollback bytes; do not publish them. They keep recovery and owned cleanup tied to the reviewed package snapshot even after package files change. Build outputs and explicitly supplied private inputs have separate checks. A digest detects input changes; it is not a signature or an upstream license grant.
 
 The adapters do not modify package source files. A runtime input change produces a new plan fingerprint. Review the pstack plan before applying it. An existing pstack installation may require recovery or removal using its recorded snapshot before a changed package can be installed. See [package provenance and updates](integration-provenance.md).
+
+## Agent Compatibility pilot
+
+[Agent Compatibility](../packages/agent-compatibility/README.md) is an optional integration. Build with `python scripts/azhou_hub.py integrations agent-compatibility build --host <host> --output <new-directory>`. The project layout includes one Skill and all four native role definitions. The build checks the original source tree and fingerprints the host adapter and locked scanner. It writes only to the requested build directory.
 
 ## pstack: local source to native plugin
 
