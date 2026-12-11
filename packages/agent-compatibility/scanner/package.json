@@ -1,0 +1,7 @@
+{
+  "name": "azhou-hub-agent-compatibility-scanner",
+  "private": true,
+  "dependencies": {
+    "agent-compatibility": "0.1.7"
+  }
+}
