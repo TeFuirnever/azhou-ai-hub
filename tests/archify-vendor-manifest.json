@@ -4,7 +4,7 @@
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "LICENSE-MIT": "b799ab081703e7821ae5096d2c1abdf14bbdc75e8ea1c4045998c36ed6db9706",
     "NOTICE": "4c88357b600f24214bd6d12ee70e37d66a160c6069bba2aec2d35486f6ff1a3a",
-    "SKILL.md": "577b743fe32a7d9a8ed2b695b99c73cbea44d68a0d803c2a772143a2b151883c",
+    "SKILL.md": "c0c2d17ac732e18cd6a3cc66d0431fcd5d562621f1b5cc17911a7c2edba2a036",
     "THIRD_PARTY_NOTICES.md": "6595f9485861d8e1f46bdae09bde7288be4f82f3f286e2a41d3f8356d6fdc3b9",
     "assets/JetBrainsMono-OFL.txt": "c1ab7c666206842a02b35b30770dac0d7a10156ed401c9defc3f02a754d89e90",
     "assets/template.html": "d181d7852f35684f6e9eb72b1f2179d7c07fd3b9ed70731f5cd991465d74c798",
@@ -553,7 +553,7 @@
       "base_sha256": "e5c49b1c3e1b5b46ffb044aa676c46a58715cb34b459cbabd7f48e5887fed808",
       "disposition": "upstream_capability_body_with_local_wrapper",
       "local_sha256": "6d4c24088823edad678bba507c9d53b706c86cae95c0dfaaac559998f2021ac3",
-      "packaged_sha256": "577b743fe32a7d9a8ed2b695b99c73cbea44d68a0d803c2a772143a2b151883c",
+      "packaged_sha256": "c0c2d17ac732e18cd6a3cc66d0431fcd5d562621f1b5cc17911a7c2edba2a036",
       "path": "SKILL.md",
       "resolution": "Preserve neutral frontmatter, Azhou identity and named receipt/hold boundaries. Record the bundled Archify PR companion entry.",
       "target_sha256": "f3f2d1f3c8f08a8ec506d340279d1eeff58265fd248c5c7edf8a647b5431ef3f"

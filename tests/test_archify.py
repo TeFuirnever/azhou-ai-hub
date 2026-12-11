@@ -143,10 +143,10 @@ class ArchifyPackageTest(unittest.TestCase):
 class ArchifyCliSmokeTest(unittest.TestCase):
     def test_pr_entry_builds_existing_fixture_and_refuses_other_commands(self) -> None:
         entry = ["node", str(SKILL_DIR / "bin/archify-pr.mjs")]
-        help_result = subprocess.run([*entry, "--help"], capture_output=True, text=True, timeout=10)
+        help_result = subprocess.run([*entry, "--help"], capture_output=True, text=True, encoding="utf-8", timeout=10)
         self.assertEqual(0, help_result.returncode, help_result.stderr)
         self.assertIn("dry-run", help_result.stdout)
-        blocked = subprocess.run([*entry, "deliver", "--json"], capture_output=True, text=True, timeout=10)
+        blocked = subprocess.run([*entry, "deliver", "--json"], capture_output=True, text=True, encoding="utf-8", timeout=10)
         self.assertEqual(2, blocked.returncode)
         self.assertEqual("archify-pr/unsupported-command", json.loads(blocked.stdout)["diagnostics"][0]["code"])
         with tempfile.TemporaryDirectory(prefix="hub-archify-pr-") as directory:
@@ -185,13 +185,13 @@ class ArchifyCliSmokeTest(unittest.TestCase):
             result = subprocess.run(
                 [*entry, "build", str(SKILL_DIR / "examples/checkout-ledger.pr-pack.json"),
                  "--out-dir", str(out), "--platform", "github", "--json"],
-                cwd=root, capture_output=True, text=True, env=env, timeout=30,
+                cwd=root, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
             )
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             result = subprocess.run(
                 [*entry, "attach", "https://github.com/acme/checkout/pull/7",
                  "--manifest", str(out / "pr-pack.receipt.json"), "--target", "comment", "--json"],
-                cwd=root, capture_output=True, text=True, env=env, timeout=30,
+                cwd=root, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
             )
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             receipt = json.loads(result.stdout)
