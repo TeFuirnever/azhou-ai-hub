@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 ## 安装 Ask Azhou
 
-不确定该用哪个技能时，先装 Ask Azhou。它会推荐一个适合任务的技能，说明理由和下一步。
+不确定该用哪个技能时，先装 Ask Azhou。它会推荐一个适合任务的技能，说明理由和下一步。没有合适的技能时，它不会记录请求。
 
 ### 让 Agent 安装
 

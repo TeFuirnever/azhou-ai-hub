@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 ## Install Ask Azhou
 
-Start with Ask Azhou if you are unsure which skill to use. It gives you one recommendation, why it fits, and the next step.
+Start with Ask Azhou if you are unsure which skill to use. It gives you one recommendation, why it fits, and the next step. It does not record unmatched requests.
 
 ### Let your agent install
 

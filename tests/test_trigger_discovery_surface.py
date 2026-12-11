@@ -1,18 +1,14 @@
 """Trigger and discovery surface gates from the u4 batch.
 
-Covers four evidence-backed surfaces (docs/research/2026-10-06-cross-harness-
+Covers three evidence-backed surfaces (docs/research/2026-10-06-cross-harness-
 execution-evidence.md §3.3): the super-ask-azhou routing catalog is generated from
 the canonical skills manifest and gate-checked for parity; super-eli5's frontmatter
 carries a paired positive/negative trigger-phrase list (the repo-pedant C1
-precedent); every canonical description declares its trigger surface; and
-unrouted routing misses are recorded under `.azhou/super-ask-azhou/` as
-count-plus-hash telemetry with negative controls.
+precedent); and every canonical description declares its trigger surface.
 """
 
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -29,7 +25,6 @@ from scripts.check_repository import (
 
 ROOT = Path(__file__).parents[1]
 GENERATOR = ROOT / "skills" / "super-ask-azhou" / "scripts" / "generate_routing_index.py"
-RECORDER = ROOT / "skills" / "super-ask-azhou" / "scripts" / "record_unrouted.py"
 ROUTER = ROOT / "skills" / "super-ask-azhou" / "SKILL.md"
 ELI5 = ROOT / "skills" / "super-eli5" / "SKILL.md"
 BEGIN_MARKER = "<!-- generated-routing-index:begin -->"
@@ -40,10 +35,9 @@ UPSTREAM_ELI5_SENTENCE = (
 )
 
 
-def run_script(script: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+def run_script(script: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(script), *args],
-        input=None if stdin is None else stdin.encode("utf-8"),
         capture_output=True,
         timeout=120,
     )
@@ -230,119 +224,6 @@ class DescriptionTriggerSurfaceTest(unittest.TestCase):
                 any(marker in description.group(1) for marker in markers),
                 f"trigger surface missing in {relative}",
             )
-
-
-class UnroutedTelemetryTest(unittest.TestCase):
-    STORE = Path(".azhou") / "super-ask-azhou" / "unrouted-telemetry.json"
-    REQUEST = "how do I fold this into the quarterly report xf7qzunitmarker"
-
-    def store_text(self, root: Path) -> str:
-        return (root / self.STORE).read_text(encoding="utf-8")
-
-    def test_record_stores_hash_and_count_only(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            first = run_script(RECORDER, "--root", str(root), "--prompt", self.REQUEST)
-            self.assertEqual(0, first.returncode, first.stderr.decode("utf-8"))
-            second = run_script(RECORDER, "--root", str(root), "--stdin", stdin=f"  {self.REQUEST}  \n")
-            self.assertEqual(0, second.returncode, second.stderr.decode("utf-8"))
-
-            payload = json.loads(self.store_text(root))
-            self.assertEqual("super-ask-azhou.unrouted-telemetry.v1", payload["schema"])
-            self.assertEqual(1, len(payload["events"]))
-            event = next(iter(payload["events"].values()))
-            self.assertEqual(2, event["count"])
-            self.assertEqual(event["first_seen"], event["last_seen"])
-            self.assertRegex(event["first_seen"], r"^\d{4}-\d{2}-\d{2}$")
-
-            stored = self.store_text(root)
-            self.assertNotIn("xf7qzunitmarker", stored)
-            self.assertNotIn("quarterly report", stored)
-            self.assertIn("recorded", second.stdout.decode("utf-8"))
-
-    def test_summary_prints_aggregates_without_raw_text(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.assertEqual(0, run_script(RECORDER, "--root", str(root), "--prompt", self.REQUEST).returncode)
-            result = run_script(RECORDER, "--root", str(root), "--summary")
-            self.assertEqual(0, result.returncode, result.stderr.decode("utf-8"))
-            output = result.stdout.decode("utf-8")
-            self.assertIn("1 distinct, 1 total", output)
-            self.assertRegex(output, r"sha256=[0-9a-f]{12}")
-            self.assertNotIn("xf7qzunitmarker", output)
-            self.assertNotIn("quarterly report", output)
-
-    def test_empty_request_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            result = run_script(RECORDER, "--root", str(root), "--prompt", "   ")
-            self.assertEqual(1, result.returncode)
-            self.assertIn("empty", result.stderr.decode("utf-8"))
-            self.assertFalse((root / self.STORE).exists())
-
-    def test_prompt_or_stdin_is_required(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_script(RECORDER, "--root", directory)
-            self.assertEqual(2, result.returncode)
-
-    def test_corrupt_store_fails_closed_and_stays_untouched(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            store = root / self.STORE
-            store.parent.mkdir(parents=True)
-            store.write_text("{not json", encoding="utf-8")
-            result = run_script(RECORDER, "--root", str(root), "--prompt", self.REQUEST)
-            self.assertEqual(1, result.returncode)
-            self.assertIn("unreadable", result.stderr.decode("utf-8"))
-            self.assertEqual("{not json", store.read_text(encoding="utf-8"))
-
-    def test_schema_mismatch_fails_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            store = root / self.STORE
-            store.parent.mkdir(parents=True)
-            store.write_text(json.dumps({"schema": "other.schema.v1", "events": {}}), encoding="utf-8")
-            result = run_script(RECORDER, "--root", str(root), "--prompt", self.REQUEST)
-            self.assertEqual(1, result.returncode)
-            self.assertIn("schema mismatch", result.stderr.decode("utf-8"))
-
-    def test_raw_shape_violation_fails_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            store = root / self.STORE
-            store.parent.mkdir(parents=True)
-            digest = "a" * 64
-            store.write_text(
-                json.dumps({"schema": "super-ask-azhou.unrouted-telemetry.v1", "events": {digest: {"count": 1}}}),
-                encoding="utf-8",
-            )
-            result = run_script(RECORDER, "--root", str(root), "--prompt", self.REQUEST)
-            self.assertEqual(1, result.returncode)
-            self.assertIn("event shape is unsupported", result.stderr.decode("utf-8"))
-
-    def test_symlink_ancestor_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            outside = Path(directory) / "outside"
-            outside.mkdir()
-            (root / ".azhou").symlink_to(outside, target_is_directory=True)
-            result = run_script(RECORDER, "--root", str(root), "--prompt", self.REQUEST)
-            self.assertEqual(1, result.returncode)
-            self.assertIn("symlink", result.stderr.decode("utf-8"))
-            self.assertFalse((outside / "super-ask-azhou" / "unrouted-telemetry.json").exists())
-
-    def test_missing_root_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_script(RECORDER, "--root", str(Path(directory) / "absent"), "--prompt", self.REQUEST)
-            self.assertEqual(1, result.returncode)
-            self.assertIn("not a directory", result.stderr.decode("utf-8"))
-
-    def test_store_lives_in_the_ask_azhou_runtime_namespace(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.assertEqual(0, run_script(RECORDER, "--root", str(root), "--prompt", self.REQUEST).returncode)
-            self.assertTrue((root / ".azhou" / "super-ask-azhou" / "unrouted-telemetry.json").is_file())
-            self.assertTrue(os.path.islink(root / ".azhou") is False)
 
 
 if __name__ == "__main__":

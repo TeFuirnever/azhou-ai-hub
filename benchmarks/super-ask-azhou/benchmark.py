@@ -11,7 +11,6 @@ import hashlib
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,49 +42,8 @@ def check_routing_index() -> dict[str, str]:
     return {"name": "routing_index_check", "status": "passed", "detail": result.stdout.strip() or "routing index is current"}
 
 
-def check_record_unrouted() -> dict[str, str]:
-    probe = "synthetic unrouted miss probe phrase"
-    script = SCRIPTS / "record_unrouted.py"
-    with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
-        record = subprocess.run(
-            [sys.executable, str(script), "--root", str(root), "--prompt", probe],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=15,
-            check=False,
-        )
-        if record.returncode != 0:
-            detail = (record.stderr or record.stdout).strip() or f"exit {record.returncode}"
-            return {"name": "record_unrouted_roundtrip", "status": "failed", "detail": detail}
-        summary = subprocess.run(
-            [sys.executable, str(script), "--root", str(root), "--summary"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=15,
-            check=False,
-        )
-        if summary.returncode != 0:
-            detail = (summary.stderr or summary.stdout).strip() or f"exit {summary.returncode}"
-            return {"name": "record_unrouted_roundtrip", "status": "failed", "detail": detail}
-        if "1 distinct" not in summary.stdout or "1 total" not in summary.stdout:
-            return {"name": "record_unrouted_roundtrip", "status": "failed", "detail": f"unexpected summary output: {summary.stdout.strip()}"}
-        state_files = [path for path in (root / ".azhou").rglob("*") if path.is_file()]
-        if not state_files:
-            return {"name": "record_unrouted_roundtrip", "status": "failed", "detail": "no telemetry store created under .azhou"}
-        for path in state_files:
-            if probe in path.read_text(encoding="utf-8"):
-                return {"name": "record_unrouted_roundtrip", "status": "failed", "detail": f"plaintext prompt leaked in {path.name}"}
-    return {"name": "record_unrouted_roundtrip", "status": "passed", "detail": "recorded hashed miss and verified summary without plaintext leak"}
-
-
 def cmd_check() -> int:
-    checks = [
-        check_routing_index(),
-        check_record_unrouted(),
-    ]
+    checks = [check_routing_index()]
     errors = [f"{item['name']}: {item['detail']}" for item in checks if item["status"] == "failed"]
     payload = {
         "schema_version": 1,
