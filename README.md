@@ -83,7 +83,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Gh Axi](skills/super-gh-axi/SKILL.md) | Use an agent-oriented CLI for GitHub operations, including bounded CI log reads. |
 | [Diagram Design](skills/super-diagram-design/SKILL.md) | Design HTML or SVG diagrams, or import draw.io, Mermaid, Excalidraw, and PlantUML. |
 | [Frontend Design](skills/super-frontend-design/SKILL.md) | Choose and review a visual direction for a new or redesigned interface. |
-| [Brainstorming](skills/super-brainstorming/SKILL.md) | Explore an idea and agree on the design before building it. |
+| [Brainstorming](skills/super-brainstorming/SKILL.md) | Explore an idea and agree on the design before building it. The browser companion records clicked and explicit choices. |
 
 </details>
 

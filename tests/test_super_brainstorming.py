@@ -59,7 +59,7 @@ VERBATIM_FILES = (
 DELTA_FILE_SHA256 = {
     "SKILL.md": "0b04e7aa0d6783ba81b655571d2059f014db5e4ea87065217ac6944f078bced0",
     "visual-companion.md": "0d00eeb35af93d8d822f2cde5088992ca442f1df87fcb6080f31142c66ff461c",
-    "scripts/server.cjs": "06906cfa7b3ccb68fb1be76ee237a12bd8854b3d8c43ffe2c646198cb9f0d21a",
+    "scripts/server.cjs": "4f30ce22eaa897343fa02d3888f4306860c2c99cc0ae02da55996216db34dc1e",
     "scripts/stop-server.sh": "a9eece9a2abfd790aab39ff7dd4de9b09bb9ca99acafe734b077e3bef81f3fab",
     "scripts/frame-template.html": "e75dcce1c6e0c68f3554573d34e236ba787eb1f5f0f109f6dca034d0dfa66601",
 }
@@ -91,7 +91,7 @@ SEGMENTS = {
         ("**Launching the server by platform:**", None, "295ba52fcba12be372f776fa2f0209f13ef190256fc95276a43515f9587baaa5"),
     ),
     "scripts/server.cjs": (
-        ("function brandMarkup() {", None, "f76e4de24366cf94a9a0ca23dd024e54801ae130bb303ca4b1b1d07a1b4ff78d"),
+        ("function brandMarkup() {", None, "0ac5059cc4f98323d6c030cc806d7bb42fdc95057a651f3d64077b823529ebf3"),
     ),
     "scripts/frame-template.html": (
         ("<!DOCTYPE", "<style>", "ac79f21fff31d746f97bc28d783ace6a86c59ea08b6b42c8d550204c7aeffa68"),
@@ -437,17 +437,24 @@ assert.throws(() => mod.decodeFrame(oversized), /maximum allowed size/);
                     self.assertIn("101 Switching Protocols", handshake_text.splitlines()[0])
                     self.assertIn(f"Sec-WebSocket-Accept: {expected_accept}", handshake_text)
 
-                    event_bytes = json.dumps({"type": "click", "choice": "choice-b"}).encode("utf-8")
-                    ws.sendall(self._masked_text_frame(event_bytes))
-                    time.sleep(0.1)
+                    click = {"type": "click", "choice": "choice-b"}
+                    explicit = {"type": "choice", "value": "choice-a", "text": "Option A"}
+                    unrelated = {"type": "note", "value": "not-a-selection"}
+                    final_click = {"type": "click", "choice": "choice-c"}
+                    for event in (click, explicit, unrelated, final_click):
+                        ws.sendall(self._masked_text_frame(json.dumps(event).encode("utf-8")))
 
-                events_file = session_dir / "state" / "events"
-                wait_deadline = time.monotonic() + 3.0
-                while time.monotonic() < wait_deadline and not events_file.is_file():
-                    time.sleep(0.05)
-                self.assertTrue(events_file.is_file())
-                recorded = [json.loads(line) for line in events_file.read_text(encoding="utf-8").splitlines() if line]
-                self.assertEqual([{"type": "click", "choice": "choice-b"}], recorded)
+                    events_file = session_dir / "state" / "events"
+                    wait_deadline = time.monotonic() + 3.0
+                    recorded = []
+                    while time.monotonic() < wait_deadline:
+                        if events_file.is_file():
+                            lines = events_file.read_text(encoding="utf-8").splitlines(keepends=True)
+                            recorded = [json.loads(line) for line in lines if line.endswith("\n")]
+                            if recorded and recorded[-1] == final_click:
+                                break
+                        time.sleep(0.05)
+                    self.assertEqual([click, {**explicit, "choice": "choice-a"}, final_click], recorded)
             finally:
                 proc.terminate()
                 try:
