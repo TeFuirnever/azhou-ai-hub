@@ -352,9 +352,9 @@
     "references/delivery-contract.md": "3f860e2b33eb6e0b0233a3aa7b87ea70e9b6a3c1d56746c52f0a00a1ee394d25",
     "references/explainer-authoring.md": "6a04d9738171da4c7403b7e8e7ab8b4791dea7ba433cd774cbb2bd5a64eaa1ca",
     "references/pr-review.md": "a5475b707472af6bb08b99631220ee4c76207be7841a295d9caffd3a8deecd80",
-    "references/provenance.md": "449d80a27c76f25f6df6401e35947adb757ecc856a0b0e09f8f507d07329fbba",
+    "references/provenance.md": "09af062482bfafcdef023bf8506d105779c0ddcf76fa85827947df4c16780b0b",
     "references/repository-authoring.md": "5b8d1fb14f941928f555828efda86d0a2ff78b4247d08b08216afa805070c8e9",
-    "references/setup.md": "b169bd32e51ff17f970d78b03de4f0b1c9b64952746a1163fab2cd8af394cdd3",
+    "references/setup.md": "d1126a9b39ea8c9f539d1040bbcf7356a8c5e7e0564bbdcfb4760ff144643e92",
     "references/story-authoring.md": "5c64104efb79c146d5668b9cc3c8333fc1b7fc965549b521eb983d6397483eed",
     "references/update-awareness.md": "d390932afd6b80c38185bac182981b74b5bb4a571aad6fb1323f924b660141de",
     "references/upstream-compatibility.md": "624af0f48d306571ec756d0182cb0043865405e5e2d80c8d069faaa4068e2106",
@@ -5088,9 +5088,9 @@
       "base_sha256": null,
       "disposition": "retain_local_packaging_delta",
       "local_sha256": "1d9818eb444dd7226e665d676c96e24e92f6e0f98e3419ed938115309640ebee",
-      "packaged_sha256": "449d80a27c76f25f6df6401e35947adb757ecc856a0b0e09f8f507d07329fbba",
+      "packaged_sha256": "09af062482bfafcdef023bf8506d105779c0ddcf76fa85827947df4c16780b0b",
       "path": "references/provenance.md",
-      "resolution": "Keep the Hub-authored package reference.",
+      "resolution": "Keep the Hub-authored package reference. Separate current source observations from the historical review and restore the documentation link.",
       "target_sha256": null
     },
     {
@@ -5106,9 +5106,9 @@
       "base_sha256": null,
       "disposition": "retain_local_packaging_delta",
       "local_sha256": "b169bd32e51ff17f970d78b03de4f0b1c9b64952746a1163fab2cd8af394cdd3",
-      "packaged_sha256": "b169bd32e51ff17f970d78b03de4f0b1c9b64952746a1163fab2cd8af394cdd3",
+      "packaged_sha256": "d1126a9b39ea8c9f539d1040bbcf7356a8c5e7e0564bbdcfb4760ff144643e92",
       "path": "references/setup.md",
-      "resolution": "Keep the Hub-authored package reference.",
+      "resolution": "Keep the Hub-authored package reference. Separate current source observations from the historical review and restore the documentation link.",
       "target_sha256": null
     },
     {

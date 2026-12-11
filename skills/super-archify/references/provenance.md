@@ -84,7 +84,7 @@ Beyond the finding set, the renderer emission boundary carries its own stricter 
 
 ## Accepted upstream-behavior notes at the pin
 
-Eight review findings reported against the packaged bytes (2026-11-24) sit in files identical to the pin — `renderers/shared/svg-export.mjs`, `pr/build.mjs`, `pr/attach.mjs` (four sites), `modules/code-analysis/overlay/page.mjs` and `story/tool.mjs` — and were accepted as upstream-behavior notes rather than patched, so the upstream bytes and their pins stay intact and upstream keeps ownership of the fixes: an export destination that can alias the input specification, a story artifact path that collides with a same-named view, sticky-comment selection that does not filter by author, a PR review snapshot that drops its comparison source, a final attach publication that does not re-check the head after upload, attachment bytes that are hashed but never compared with the build receipt's recorded digest, a final publication that rebuilds the description from the preflight snapshot and discards concurrent edits, and a story code excerpt that reads the repository head instead of the citation's verified revision. The itemized record and the hub-layer guidance are in [upstream-compatibility](upstream-compatibility.md#accepted-upstream-behavior-notes-at-the-pin) and [setup](setup.md#known-upstream-behavior-at-the-pin).
+The [historical v3.3.0 review record](upstream-compatibility.md#historical-v330-upstream-behavior-notes) is separate from the [current setup guidance](setup.md#known-upstream-behavior-at-the-pin). All five related modules changed upstream in v3.3.5; their packaged bytes match the new pin. The historical observations do not by themselves establish current behavior.
 
 ## Retained third-party notices
 
