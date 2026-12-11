@@ -26,6 +26,20 @@ class RetiredSurfaceReverseScanTest(unittest.TestCase):
     def test_repository_scans_clean_after_the_cut(self) -> None:
         self.assertEqual([], run_checks(ROOT))
 
+    def test_retired_grill_me_package_and_catalog_cannot_return(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = write(root, "skills/super-grill-me/SKILL.md", "")
+            catalog = write(root, "docs/catalog.md", "Install super-grill-me.\n")
+            history = write(root, "CHANGELOG.md", "Retired super-grill-me.\n")
+            self.assertEqual(
+                [
+                    "retired surface resurrected: skills/super-grill-me/SKILL.md",
+                    "retired-surface reference: docs/catalog.md:1: super-grill-me",
+                ],
+                check_retired_surface_references([package, catalog, history], root),
+            )
+
     def test_retired_pdf_skill_cannot_return_but_generic_pdf_work_stays(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -42,7 +42,6 @@ A_MODULES = frozenset({
     'test_subprocess_encoding',
     'test_subprocess_utf8_encoding',
     'test_super_gh_axi',
-    'test_super_grill_me',
     'test_super_lavish',
     'test_super_rederive',
     'test_super_repo_pedant_parity',

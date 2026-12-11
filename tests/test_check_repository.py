@@ -508,22 +508,6 @@ class RenameResidueTest(unittest.TestCase):
             preview.write_text(literal + "// repo-pedant\n", encoding="utf-8")
             self.assertTrue(any("repo-pedant ->" in e for e in check_rename_residue([preview], root)))
 
-    def test_wayfinder_label_exception_is_exact_and_path_scoped(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            tracker = root / "docs/agents/issue-tracker.md"
-            tracker.parent.mkdir(parents=True)
-            label_line = "Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`).\n"
-            tracker.write_text(label_line, encoding="utf-8")
-            self.assertEqual([], check_rename_residue([tracker], root))
-            tracker.write_text(label_line + "Ask grilling to review it.\n", encoding="utf-8")
-            self.assertTrue(any("grilling ->" in e for e in check_rename_residue([tracker], root)))
-            tracker.write_text(label_line + "Run repo-pedant reconcile.\n", encoding="utf-8")
-            self.assertTrue(any("repo-pedant ->" in e for e in check_rename_residue([tracker], root)))
-            other = root / "docs/other.md"
-            other.write_text(label_line, encoding="utf-8")
-            self.assertTrue(check_rename_residue([other], root))
-
     def test_old_name_outside_allowed_surfaces_fails(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -892,7 +876,6 @@ class RepositoryPolicyTest(unittest.TestCase):
                 root / "skills" / "super-gh-axi" / "SKILL.md",
                 root / "skills" / "super-session-insights" / "SKILL.md",
                 root / "skills" / "super-brainstorming" / "SKILL.md",
-                root / "skills" / "super-grill-me" / "SKILL.md",
             ]
             self.assertEqual([], check_skill_discovery(expected, root))
             bundled = [
@@ -1439,7 +1422,7 @@ class InvocationCompositionLawTest(unittest.TestCase):
             )
             self._write_skill(
                 root,
-                "skills/super-grill-me/SKILL.md",
+                "skills/super-gh-axi/SKILL.md",
                 "model-invoked discipline",
                 "Do not invoke super-azhou-info; instead call super-eli5.\n",
             )
@@ -1475,7 +1458,7 @@ class InvocationCompositionLawTest(unittest.TestCase):
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
-                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-grill-me/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-gh-axi/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-i-have-adhd/SKILL.md: super-eli5",
                 ],
                 errors,
@@ -1517,7 +1500,7 @@ class InvocationCompositionLawTest(unittest.TestCase):
             )
             self._write_skill(
                 root,
-                "skills/super-grill-me/SKILL.md",
+                "skills/super-gh-axi/SKILL.md",
                 "model-invoked discipline",
                 "Ensure super-eli5 handles the explanation before continuing.\n",
             )
@@ -1540,7 +1523,7 @@ class InvocationCompositionLawTest(unittest.TestCase):
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
-                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-grill-me/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-gh-axi/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-i-have-adhd/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-lavish/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-rederive/SKILL.md: super-eli5",
@@ -1578,7 +1561,7 @@ class InvocationCompositionLawTest(unittest.TestCase):
             )
             self._write_skill(
                 root,
-                "skills/super-grill-me/SKILL.md",
+                "skills/super-gh-axi/SKILL.md",
                 "model-invoked discipline",
                 "super-eli5 is out of scope unless the user asks, in which case invoke it.\n",
             )
@@ -1589,7 +1572,7 @@ class InvocationCompositionLawTest(unittest.TestCase):
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-brainstorming/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-diagram-design/SKILL.md: super-eli5",
                     "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-frontend-design/SKILL.md: super-eli5",
-                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-grill-me/SKILL.md: super-eli5",
+                    "invocation composition violation (model-invoked discipline -> user-invoked orchestrator): skills/super-gh-axi/SKILL.md: super-eli5",
                 ],
                 errors,
             )
@@ -1901,18 +1884,18 @@ class SkillSetupContractTest(unittest.TestCase):
     def test_registered_brand_layer_requires_a_link_from_skill(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            package = root / "skills/super-grill-me"
+            package = root / "skills/super-brainstorming"
             (package / "references").mkdir(parents=True)
-            skill = (ROOT / "skills/super-grill-me/SKILL.md").read_text(encoding="utf-8")
+            skill = (ROOT / "skills/super-brainstorming/SKILL.md").read_text(encoding="utf-8")
             (package / "SKILL.md").write_text(skill.replace("](references/brand-layer.md)", "](removed.md)"), encoding="utf-8")
-            shutil.copy(ROOT / "skills/super-grill-me/references/brand-layer.md", package / "references/brand-layer.md")
+            shutil.copy(ROOT / "skills/super-brainstorming/references/brand-layer.md", package / "references/brand-layer.md")
             self.assertTrue(any("brand layer is not linked" in error for error in check_skill_brand_contract(root)))
 
     def test_commented_brand_link_does_not_satisfy_the_link_contract(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
@@ -1926,7 +1909,7 @@ class SkillSetupContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
@@ -1941,7 +1924,7 @@ class SkillSetupContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
@@ -1956,7 +1939,7 @@ class SkillSetupContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
@@ -1974,7 +1957,7 @@ class SkillSetupContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
@@ -1989,7 +1972,7 @@ class SkillSetupContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
@@ -2008,7 +1991,7 @@ class SkillSetupContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
@@ -2201,7 +2184,7 @@ class SkillSetupContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
@@ -2218,7 +2201,7 @@ class SkillSetupContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             copy_skill_brand_surfaces(root)
-            relative = "skills/super-grill-me/SKILL.md"
+            relative = "skills/super-brainstorming/SKILL.md"
             skill = root / relative
             link = "[Azhou interaction layer](references/brand-layer.md)"
             text = skill.read_text(encoding="utf-8")
