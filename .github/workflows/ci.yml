@@ -289,10 +289,40 @@ jobs:
           export PR_BODY
           python3 scripts/check_experience_review.py pr --base "$BASE_SHA"
 
-  verify-windows:
-    name: Verify on Windows
+  windows-wheel:
+    name: Prepare Windows comment lexer
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      artifact: ${{ steps.wheel.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Download locked wheel
+        run: >-
+          python -m pip download --disable-pip-version-check --no-deps
+          --only-binary=:all: --require-hashes -r .github/requirements/comment-lint.txt
+          --dest "${{ runner.temp }}/wheelhouse"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: wheel
+        with:
+          name: windows-wheel-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wheelhouse/*.whl
+          if-no-files-found: error
+
+  windows-shards:
+    name: Windows shard (${{ matrix.slot }})
+    needs: windows-wheel
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [a, b]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -309,21 +339,68 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24.15.0"
-      - name: Install comment lexer
-        run: "python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/comment-lint.txt"
+      - name: Require locked wheel artifact
+        shell: bash
+        env:
+          WHEEL_ARTIFACT_ID: ${{ needs.windows-wheel.outputs.artifact }}
+        run: test -n "$WHEEL_ARTIFACT_ID"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.windows-wheel.outputs.artifact }}
+          path: ${{ runner.temp }}/wheelhouse
+      - name: Install locked wheel offline
+        run: >-
+          python -m pip install --disable-pip-version-check --no-index --no-deps
+          --find-links "$env:RUNNER_TEMP/wheelhouse" --only-binary=:all: --require-hashes
+          -r .github/requirements/comment-lint.txt
       - name: Full deterministic gate
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUTF8: "1"
-          AZHOU_UNIT_TEST_REPORT: ${{ runner.temp }}/windows-unit-tests.json
+          AZHOU_WINDOWS_TEST_SHARD: ${{ matrix.slot }}
+          AZHOU_UNIT_TEST_REPORT: ${{ runner.temp }}/report.json
         run: python scripts/verify.py
       - name: Upload Windows unit test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
+          name: windows-shard-${{ github.run_attempt }}-${{ matrix.slot }}
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+
+  verify-windows:
+    name: Verify on Windows
+    needs: [changes, windows-shards]
+    if: ${{ always() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both Windows shards
+        env:
+          SHARDS_RESULT: ${{ needs.windows-shards.result }}
+        run: |
+          if [ "$SHARDS_RESULT" != "success" ]; then
+            echo "::error::Windows shards did not pass. Use Re-run all jobs to collect both reports in the same attempt."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: windows-shard-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/windows-receipts
+      - name: Verify coverage and produce compatibility report
+        run: >-
+          python3 -m scripts.windows_ci_shards
+          "${{ runner.temp }}/windows-receipts" "${{ runner.temp }}/windows-unit-tests.json"
+      - name: Upload Windows unit test results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
           name: windows-unit-tests
           path: ${{ runner.temp }}/windows-unit-tests.json
           if-no-files-found: error
+          overwrite: true
 
   required:
     name: Required
