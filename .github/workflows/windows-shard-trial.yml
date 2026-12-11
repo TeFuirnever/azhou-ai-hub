@@ -1,0 +1,156 @@
+name: Windows shard with locked wheel prototype
+on:
+  push:
+    branches: [codex/windows-wheel-shadow-pr-750-46320668]
+permissions:
+  contents: read
+jobs:
+  wheel_prep:
+    name: Prepare locked wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - name: Download locked universal wheel
+        run: >-
+          python -m pip download --disable-pip-version-check --no-deps
+          --only-binary=:all: --require-hashes -r .github/requirements/comment-lint.txt
+          --dest wheelhouse
+      - name: Prove hash and offline failure controls
+        run: python scripts/windows_wheel_trial.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: locked-comment-lint-wheel
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  windows_serial:
+    name: Windows serial control
+    needs: [wheel_prep]
+    timeout-minutes: 17
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      AZHOU_SHARD_TRIAL: serial
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24.15.0"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: locked-comment-lint-wheel
+          path: ${{ runner.temp }}/wheelhouse
+      - name: Install locked wheel offline
+        run: >-
+          python -m pip install --disable-pip-version-check --no-index --no-deps
+          --find-links "$env:RUNNER_TEMP/wheelhouse" --only-binary=:all: --require-hashes
+          -r .github/requirements/comment-lint.txt
+      - run: python scripts/verify.py
+        env:
+          AZHOU_UNIT_TEST_REPORT: ${{ runner.temp }}/trial.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: trial-serial
+          path: ${{ runner.temp }}/trial.json
+          if-no-files-found: error
+
+  windows_shards:
+    name: Windows shard (${{ matrix.slot }})
+    needs: [wheel_prep]
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [a, b]
+    timeout-minutes: 17
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      AZHOU_SHARD_TRIAL: ${{ matrix.slot }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24.15.0"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: locked-comment-lint-wheel
+          path: ${{ runner.temp }}/wheelhouse
+      - name: Install locked wheel offline
+        run: >-
+          python -m pip install --disable-pip-version-check --no-index --no-deps
+          --find-links "$env:RUNNER_TEMP/wheelhouse" --only-binary=:all: --require-hashes
+          -r .github/requirements/comment-lint.txt
+      - run: python scripts/verify.py
+        env:
+          AZHOU_UNIT_TEST_REPORT: ${{ runner.temp }}/trial.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: trial-${{ matrix.slot }}
+          path: ${{ runner.temp }}/trial.json
+          if-no-files-found: error
+
+  shard_required:
+    name: Trial shard gate
+    needs: [windows_shards]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful runners
+        run: |
+          test "${{ needs.windows_shards.result }}" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: trial-*
+          path: receipts
+      - run: python scripts/windows_shard_trial.py aggregate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-unit-tests
+          path: windows-unit-tests.json
+          if-no-files-found: error
+
+  parity:
+    name: Trial serial parity
+    needs: [windows_serial, windows_shards]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful runners
+        run: |
+          test "${{ needs.windows_shards.result }}" = success
+          test "${{ needs.windows_serial.result }}" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: trial-*
+          path: receipts
+      - run: python scripts/windows_shard_trial.py compare

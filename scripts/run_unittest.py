@@ -7,17 +7,24 @@ import platform
 from time import perf_counter_ns
 import unittest
 
+from scripts.windows_shard_trial import select_tests
+
 
 def main() -> None:
     report = os.environ.pop("AZHOU_UNIT_TEST_REPORT", "")
+
+    mode = os.environ.pop("AZHOU_SHARD_TRIAL", "")
 
     class TimingResult(unittest.TextTestResult):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self.modules = {}
+            self.started_cases = []
 
         def startTest(self, test):
             super().startTest(test)
+            if mode:
+                self.started_cases.append(test.id())
             self.started_ns = perf_counter_ns()
 
         def stopTest(self, test):
@@ -32,6 +39,9 @@ def main() -> None:
         resultclass = TimingResult
 
         def run(self, test):
+            manifest = None
+            if mode:
+                test, manifest = select_tests(test, mode)
             started_ns = perf_counter_ns()
             result = super().run(test)
             wall_ns = perf_counter_ns() - started_ns
@@ -50,6 +60,12 @@ def main() -> None:
                     "modules": sorted(result.modules.values(), key=lambda row: (-row["elapsed_ns"], row["module"])),
                 },
             }
+            if mode:
+                payload["shard_trial"] = {
+                    **manifest, "mode": mode, "started_cases": result.started_cases,
+                    "revision": os.environ["GITHUB_SHA"], "run": os.environ["GITHUB_RUN_ID"],
+                    "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "passed": result.wasSuccessful(),
+                }
             Path(report).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             return result
 
