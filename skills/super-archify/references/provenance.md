@@ -33,6 +33,10 @@ Explainer base resolution accepts only the HTTP, HTTPS and file schemes; a runti
 
 The preceding v3.3.0 boundary remains the design baseline. The dated migration and hardening notes below are historical unless reverified against the new modules.
 
+## Archify PR companion entry
+
+The [companion Skill at the same immutable source](https://github.com/tt-a1i/archify/tree/9045d28304f325409b5170198633bb653fc203b9/archify-pr) is outside the core release ZIP. Its Apache-2.0 license matches the retained package license. The Hub adopts its explicit diff-to-visual entry in the existing package, not a second renderer or a separately installed Skill. It replaces the upstream wrapper's host-directory search with a same-package core path and keeps the companion entry dry-run only. Upstream source hashes: entry `f4cdfd62d9a66d645d93967b9c96206058709bf258c6ba2d4aa59ff11a5f8b58`; wrapper `19f1a75cad4122b0c3d30d464006e13a00142de932b2fff8790c59bbd4230788`; workflow `dc671e0210f8bee9409c6453ab2b06ad80612753d1e4e4a0efe83fc85abcff5f`.
+
 ## Historical v3.3.0 migration and local layer
 
 This pin move compares the v3.2.0 `archify/` tree (203 files), the Hub package and the complete v3.3.0 `archify/` tree (596 files). The prior fifteen rendered-example HTML exclusions dissolved because upstream itself stopped shipping them; the dev-only `package-lock.json` and the development-only `modules/code-analysis/test/` unit-test subtree are the documented exclusions (AGENTS.md keeps development-only evaluation material under repository-level `benchmarks/`; the subtree's upstream bytes stay recoverable from the pin through `source_files`), and with the three Hub reference files the package carries 448 files. Per-file upstream and local digests, exclusions and dispositions are recorded in `tests/archify-vendor-manifest.json`.
