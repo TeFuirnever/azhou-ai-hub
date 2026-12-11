@@ -803,25 +803,6 @@ def _statement_too_long(line_number: int) -> NoReturn:
     )
 
 
-def _quoted_or_token(text: str) -> tuple[str, str]:
-    """Return (display_or_id, remainder) from a leading quoted string or token."""
-    stripped = text.strip()
-    if stripped[:1] in "\"'":
-        quote = stripped[0]
-        end = 1
-        while end < len(stripped):
-            if stripped[end] == quote and stripped[end - 1] != "\\":
-                break
-            end += 1
-        else:
-            return stripped, ""
-        return stripped[1:end], stripped[end + 1 :].strip()
-    match = re.match(r"^([A-Za-z_][\w.-]*|[\w.-]+)\s*(.*)$", stripped)
-    if not match:
-        return stripped, ""
-    return match.group(1), match.group(2).strip()
-
-
 COLOR_TOKEN_RE = re.compile(r"^#{1,2}(?:\[[^\]]*\])?[\w:;.#/\\|-]*$")
 # A participant or class reference: one quoted string, or one bare name with
 # no whitespace, quotes, arrow heads, colons, brackets, or commas.
