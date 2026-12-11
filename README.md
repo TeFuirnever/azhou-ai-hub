@@ -66,7 +66,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Azhou Setup](skills/super-azhou-setup/SKILL.md) | Plan, install, update, or remove a skill from a local Hub checkout. |
 | [Azhou Verify](skills/super-azhou-verify/SKILL.md) | Run the full repository verification suite. |
 | [Super Repo Pedant](skills/super-repo-pedant/SKILL.md) | Audit docs, rules, and handoff notes with all audit records outside the reviewed repository. |
-| [Excalidraw Diagram](skills/super-excalidraw-diagram/SKILL.md) | Draw an editable Excalidraw diagram and export it as SVG or PNG. |
+| [Excalidraw Diagram](skills/super-excalidraw-diagram/SKILL.md) | Draw or convert diagrams offline and export SVG or PNG. Mermaid state, class, ER and other supported diagrams become editable elements; types such as pie stay embedded images. |
 | [Eli5](skills/super-eli5/SKILL.md) | Explain a difficult idea with a self-contained HTML visual. |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | Describe your task and get a skill recommendation. |
 | [Arch Doc](skills/super-arch-doc/SKILL.md) | Draft or review an architecture document using upstream sources; scaffolds use the requested title and refuse existing output paths. |
