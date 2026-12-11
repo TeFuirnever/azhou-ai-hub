@@ -1276,7 +1276,6 @@ class SkillBenchmarkCoverageTest(unittest.TestCase):
             SPECIAL_BENCHMARK_ENTRYPOINTS,
         )
 
-        entrypoints: list[str] = []
         shared = root / FOUNDATION_SHARED_BENCHMARK
         shared.mkdir(parents=True, exist_ok=True)
         (shared / "benchmark.py").write_text("", encoding="utf-8")
@@ -1285,14 +1284,12 @@ class SkillBenchmarkCoverageTest(unittest.TestCase):
             f'{{"skills": {sorted(FOUNDATION_SKILL_NAMES)!r}}}'.replace("'", '"'),
             encoding="utf-8",
         )
-        entrypoints.append(f"{FOUNDATION_SHARED_BENCHMARK}/benchmark.py")
 
         for rel in sorted(INSTALLABLE_SKILL_PATHS | REPOSITORY_EXTENSION_SKILL_PATHS):
             name = Path(rel).parent.name
             if name in FOUNDATION_SKILL_NAMES:
                 continue
             entry = SPECIAL_BENCHMARK_ENTRYPOINTS.get(name, f"benchmarks/{name}/benchmark.py")
-            entrypoints.append(entry)
             entry_path = root / entry
             entry_path.parent.mkdir(parents=True, exist_ok=True)
             entry_path.write_text("", encoding="utf-8")
@@ -1301,13 +1298,13 @@ class SkillBenchmarkCoverageTest(unittest.TestCase):
                 (entry_path.parent / "README.md").write_text("", encoding="utf-8")
 
         (root / "scripts").mkdir(parents=True, exist_ok=True)
-        (root / "scripts" / "verify.py").write_text("\n".join(entrypoints), encoding="utf-8")
+        (root / "scripts" / "verify.py").touch()
         workflow = root / ".github" / "workflows"
         workflow.mkdir(parents=True, exist_ok=True)
         (workflow / "ci.yml").write_text(
-            "jobs:\n  benchmarks:\n    steps:\n      - run: |\n        "
-            + "\n        ".join(entrypoints)
-            + "\n  policy:\n    steps: []\n",
+            "jobs:\n  benchmarks:\n    steps:\n"
+            "      - run: python scripts/verify.py --benchmarks-only\n"
+            "  policy:\n    steps: []\n",
             encoding="utf-8",
         )
 
@@ -1320,13 +1317,32 @@ class SkillBenchmarkCoverageTest(unittest.TestCase):
             self._seed_benchmarks(root)
             self.assertEqual([], check_skill_benchmark_coverage(root))
             (root / "benchmarks" / "super-lavish" / "benchmark.py").unlink()
-            (root / "scripts" / "verify.py").write_text("", encoding="utf-8")
-            errors = check_skill_benchmark_coverage(root)
+            from scripts.verify import benchmark_commands
+            registered = benchmark_commands("python")
+            registered = [row for row in registered if row[1][1] != "benchmarks/super-lavish/benchmark.py"]
+            with mock.patch("scripts.verify.benchmark_commands", return_value=registered):
+                errors = check_skill_benchmark_coverage(root)
             self.assertIn("skill benchmark entrypoint missing: benchmarks/super-lavish/benchmark.py", errors)
             self.assertIn(
                 "benchmark entrypoint not registered in scripts/verify.py: benchmarks/super-lavish/benchmark.py",
                 errors,
             )
+
+
+    def test_ci_must_execute_benchmark_verifier_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._seed_benchmarks(root)
+            path = root / ".github/workflows/ci.yml"
+            workflow = path.read_text(encoding="utf-8")
+            target = "      - run: python scripts/verify.py --benchmarks-only"
+            for replacement in ("      # " + target.strip(), target + "\n" + target):
+                with self.subTest(replacement=replacement):
+                    path.write_text(workflow.replace(target, replacement), encoding="utf-8")
+                    self.assertIn(
+                        "ci.yml benchmarks job must run the registered verifier benchmark suites once",
+                        check_skill_benchmark_coverage(root),
+                    )
 
 
 class InvocationCompositionLawTest(unittest.TestCase):

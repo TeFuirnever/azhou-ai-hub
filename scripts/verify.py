@@ -187,19 +187,8 @@ def decode_and_run_command(encoded: str) -> str:
     return f'{runner} -c "{LOSSLESS_DECODE_SNIPPET}" {encoded}'
 
 
-def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]]:
-    comment_command = [python, "scripts/check_comments.py"]
-    if base is not None:
-        comment_command.extend(["--base", base])
+def benchmark_commands(python: str) -> list[tuple[str, list[str]]]:
     return [
-        ("repository policy", [python, "scripts/check_repository.py"]),
-        ("source comment ratchet", comment_command),
-        (
-            "retired-surface reverse scan",
-            [python, "scripts/check_retired_surfaces.py"],
-        ),
-        ("unit tests", [python, "-m", "scripts.run_unittest", "discover", "-s", "tests"]),
-        ("package manifests and POSIX lifecycle suites", [python, "scripts/verify_packages.py"]),
         ("super-repo-pedant benchmark", [python, "benchmarks/super-repo-pedant/benchmark.py", "check"]),
         (
             "excalidraw benchmark wiring",
@@ -281,14 +270,33 @@ def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]
             "super-ink-scale benchmark wiring",
             [python, "benchmarks/super-ink-scale/benchmark.py", "check"],
         ),
+    ]
+
+
+def commands(python: str, base: str | None = None) -> list[tuple[str, list[str]]]:
+    comment_command = [python, "scripts/check_comments.py"]
+    if base is not None:
+        comment_command.extend(["--base", base])
+    return [
+        ("repository policy", [python, "scripts/check_repository.py"]),
+        ("source comment ratchet", comment_command),
+        (
+            "retired-surface reverse scan",
+            [python, "scripts/check_retired_surfaces.py"],
+        ),
+        ("unit tests", [python, "-m", "scripts.run_unittest", "discover", "-s", "tests"]),
+        ("package manifests and POSIX lifecycle suites", [python, "scripts/verify_packages.py"]),
+        *benchmark_commands(python),
         ("working-tree whitespace", ["git", "diff", "--check"]),
         ("staged whitespace", ["git", "diff", "--cached", "--check"]),
     ]
 
 
-def run_gates(python: str, *, environment: dict[str, str], base: str | None = None) -> list[dict[str, object]]:
+def run_gates(python: str, *, environment: dict[str, str], base: str | None = None,
+              benchmarks_only: bool = False) -> list[dict[str, object]]:
     results: list[dict[str, object]] = []
-    for label, command in commands(python, base):
+    selected = benchmark_commands(python) if benchmarks_only else commands(python, base)
+    for label, command in selected:
         print(f"==> {label}", flush=True)
         skipped = 0
         try:
@@ -362,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     base_options = parser.add_mutually_exclusive_group()
     base_options.add_argument("--base", help="Check the comment baseline against this Git revision")
     base_options.add_argument("--no-base", action="store_true", help="Do not compare the comment baseline to a Git revision")
+    base_options.add_argument("--benchmarks-only", action="store_true", help="Run only benchmark wiring suites")
     parser.add_argument(
         "--print-summary",
         action="store_true",
@@ -372,12 +381,14 @@ def main(argv: list[str] | None = None) -> int:
     environment = os.environ.copy()
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     base = args.base
-    if base is None and not args.no_base and not environment.get("CI"):
+    if base is None and not args.no_base and not args.benchmarks_only and not environment.get("CI"):
         base = default_base()
         if base is None:
             print("NOTE: origin/main merge base unavailable; comment baseline growth is not checked. Use --base REV to select one.", flush=True)
-    results = run_gates(args.python, environment=environment, base=base)
+    results = run_gates(args.python, environment=environment, base=base, benchmarks_only=args.benchmarks_only)
     payload = summary_payload(results)
+    if args.benchmarks_only:
+        payload["schema"] = "azhou-hub.benchmark-verify-summary.v1"
     for result in results:
         if result["exit_code"]:
             hint = f"Rerun {result['label']}: {result['command']}"
@@ -392,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"NOTE: {payload['skipped_tests']} test(s) skipped on {sys.platform}", flush=True)
     if args.print_summary:
         print(json.dumps(payload, indent=2), flush=True)
-    print(verdict_line(payload), flush=True)
+    print(("benchmark " if args.benchmarks_only else "") + verdict_line(payload), flush=True)
     return int(payload["exit_code"])
 
 

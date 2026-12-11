@@ -5,7 +5,6 @@
   "wiring_only": true,
   "note": "fixtures prove verifier wiring only",
   "checks": [
-    "routing_index_check",
-    "record_unrouted_roundtrip"
+    "routing_index_check"
   ]
 }

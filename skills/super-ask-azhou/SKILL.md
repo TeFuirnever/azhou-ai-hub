@@ -38,7 +38,7 @@ When several visual Skills accept the same input, choose by what the user will d
 - Edit the original drawing in Excalidraw later → `super-excalidraw-diagram`.
 - Explain a topic to a reader with no background, using pictures and a few words → `super-eli5`.
 - Generate a raster image → `super-imagegen` when its local prerequisites are available.
-- Edit a bitmap the user already has, such as cropping it, replacing its background or retouching it → no Hub Skill edits a supplied image, so do not recommend `super-imagegen`: it generates a new image from a prompt, and the catalog's "raster images belong to super-imagegen" lines mean that generation. Say so, name that boundary, record the miss (see Unrouted telemetry) and point to a general image editor.
+- Edit a bitmap the user already has, such as cropping it, replacing its background or retouching it → no Hub Skill edits a supplied image, so do not recommend `super-imagegen`: it generates a new image from a prompt, and the catalog's "raster images belong to super-imagegen" lines mean that generation. Say so, name that boundary, and point to a general image editor.
 - Produce a polished diagram in a specific visual format, such as a Wardley map, or convert a draw.io file → `super-diagram-design`.
 - Explore a system or process in interactive HTML, or read a structured one-page explanation → `super-archify`.
 
@@ -89,23 +89,13 @@ Name the matching Skill and why it fits. Give one next action in the user's lang
 
 - Recommendation only: name the skill and its mode; the user stays in control of what runs.
 - Catalog edges: questions about mattpocock-skills workflows (tdd, specs) belong to the locally installed `ask-matt`, not this map — point there instead of duplicating it. Stress-testing a plan or design through interview belongs to `super-grill-me`.
-- No request fits everything: when no eligible skill owns the intent, say so plainly, name the nearest boundary, and record the miss (see Unrouted telemetry).
-
-## Unrouted telemetry
-
-When no eligible Skill fits, record the miss once if the local project allows the write. Say whether the local miss was recorded, without quoting the request. The protocol outcome is `❌ 验证失败` or `🔒 阿舟暂停这一项`. Run this from the working checkout:
-
-```bash
-python skills/super-ask-azhou/scripts/record_unrouted.py --prompt "<the user's request as asked>"
-```
-
-For a standalone router installation, use its own `scripts/record_unrouted.py` and pass the active workspace as `--root`. Quote the request through `--stdin` when shell quoting or history is a concern. The store is `.azhou/super-ask-azhou/unrouted-telemetry.json` (git-ignored runtime state): per-request SHA-256 hashes with counts and day stamps only — the raw text is never written, so it cannot leak into receipts, reports, or Git. `--summary` prints the aggregate; accumulated misses are trigger-candidate evidence under the same paired positive/negative standard as the trigger-phrase inventory.
+- No request fits everything: when no eligible skill owns the intent, say so plainly, name the nearest boundary, and offer a useful next step. Do not write routing state.
 
 ## Verification
 
 The routing catalog is generated from the canonical skills manifest, so it cannot go stale silently: adding, renaming, or re-describing a skill requires regenerating this file, and the router-coverage plus generated-index parity checks in `scripts/check_repository.py` fail closed otherwise (removal is caught by discovery parity). The router-pattern source pin and update path live in [provenance.md](references/provenance.md).
 
-In protocol mode, end with this single-line receipt. Replace every placeholder with a short value. For a match, use `artifacts/changes=none`. If you recorded a miss, name the local telemetry update without quoting the request.
+In protocol mode, end with this single-line receipt. Replace every placeholder with a short value. Use `artifacts/changes=none` for every outcome.
 
 ```text
 schema=<schema> · status=<status> · current truth=<state> · artifacts/changes=<changes> · verification=<check> · holds=<holds> · next action=<action> · learning signal=<signal>
