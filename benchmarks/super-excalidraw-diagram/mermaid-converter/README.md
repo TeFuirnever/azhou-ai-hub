@@ -2,6 +2,8 @@
 
 This development-only recipe rebuilds the parser bundle without changing the export engine or fonts. The runtime bundle and its license copies are in the Skill's vendor directory.
 
+The lock deliberately overrides the converter's Nano ID dependency to 6.0.2. Keep the patched version and its license together.
+
 Copy this folder into a scratch directory, then run:
 
 ```sh

@@ -52,6 +52,11 @@ class MermaidBundleTest(unittest.TestCase):
         lock = json.loads((BUILD / "package-lock.json").read_text(encoding="utf-8"))["packages"]
         self.assertEqual(receipt["version"], receipt["npm"][receipt["package"]]["version"])
         self.assertEqual(4, len(receipt["npm"]))
+        build = json.loads((BUILD / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(receipt["overrides"]["nanoid"]["resolved"], build["overrides"]["nanoid"])
+        self.assertEqual(receipt["overrides"]["nanoid"]["resolved"], receipt["npm"]["nanoid"]["version"])
+        parent = lock[f'node_modules/{receipt["package"]}']
+        self.assertEqual(receipt["overrides"]["nanoid"]["upstream_declared"], parent["dependencies"]["nanoid"])
         for name, identity in receipt["npm"].items():
             entry = lock[f"node_modules/{name}"]
             self.assertEqual(identity, {key: entry[key] for key in ("version", "integrity")}, name)

@@ -3,10 +3,10 @@
   "version": "3.6.0",
   "git_commit": "569217629e0a8b754686d7596a57e5568f715494",
   "artifacts": {
-    "mermaid.esm.js": "aaecce1acf8258eecb3d52f3c3337f8bf532d39107a9bdc948cff899818ff4d2",
+    "mermaid.esm.js": "c81808adc0f93cb300b42b32afc670931903b86f6b5618a4529099528321d5ed",
     "mermaid-licenses/Markdown-to-Text-MIT.txt": "3acc8d9f13c242ce59c38e7f01eaa8d8af8bc6ba83571decc84f54664195aa8e",
     "mermaid-licenses/Mermaid-to-Excalidraw-MIT.txt": "96629b93f34c2d51a5c77a07bee6936b43eb9c3147051eb6dfd21f0a698097e6",
-    "mermaid-licenses/Nano-ID-MIT.txt": "da4db1480d9beea3483a2eda5c53b22238d0827d57da162b48f122e04d2d9987",
+    "mermaid-licenses/Nano-ID-MIT.txt": "4383cb2c3608397ce7a4159502614ed66890f8999c2a9c056dd3b1024d6721f0",
     "mermaid-licenses/Pele-MIT.txt": "311bccc30de6f7b9cbfb64232bb0c911ccb2191abe316550813ae25b2c7925b9"
   },
   "npm": {
@@ -19,12 +19,18 @@
       "integrity": "sha512-Ie8UKY9x00MsuR3jO6AzUwzK2Z6MIV3Tf4EDdITiuk8Uaz8K7g0R082WqsqNaSU8DdgkrRvZThzhit83mi/uiw=="
     },
     "nanoid": {
-      "version": "4.0.2",
-      "integrity": "sha512-7ZtY5KTCNheRGfEFxnedV5zFiORN1+Y1N6zvPTnHQd8ENUvfaDBeuJDZb2bN/oXwXxu3qkTXDzy57W5vAmDTBw=="
+      "version": "6.0.2",
+      "integrity": "sha512-hIvVOb9Qr1p/9CNNLOe0OlWvgx/ziTsVwKN/GDSsuArN2K0wDiafP3s0SWmsm7o2BdnyS8Z9Z64NFBUbn6ziBg=="
     },
     "@excalidraw/markdown-to-text": {
       "version": "0.1.2",
       "integrity": "sha512-1nDXBNAojfi3oSFwJswKREkFm5wrSjqay81QlyRv2pkITG/XYB5v+oChENVBQLcxQwX4IUATWvXM5BcaNhPiIg=="
+    }
+  },
+  "overrides": {
+    "nanoid": {
+      "upstream_declared": "4.0.2",
+      "resolved": "6.0.2"
     }
   }
 }

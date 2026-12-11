@@ -8,5 +8,8 @@
   },
   "scripts": {
     "build": "esbuild entry.mjs --bundle --format=esm --platform=browser --target=es2022 --minify --charset=utf8 --legal-comments=external --outfile=mermaid.esm.js"
+  },
+  "overrides": {
+    "nanoid": "6.0.2"
   }
 }
