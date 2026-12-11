@@ -87,7 +87,7 @@
     "examples/web-app.architecture.json": "490b72be25ad2377ae1285b74eb411b0e7e83bc9d037210443d10e5c615d6b52",
     "explainer/browser-check.mjs": "1e7139ba0b97544837fe2175ee5864f51d51efc06d691b897ca70e75398b2a12",
     "explainer/charts.mjs": "a04f68a59aac67b8214ec65a2d9681b96887530a36b1c56b5a5a1856aa4ea11a",
-    "explainer/check.mjs": "48b3814596736c2b735bd1055da2f429975cf8a9012629883f24cdfcf946e20d",
+    "explainer/check.mjs": "1e17220003e3a2be83e08ab11336bbb8d79ba719121791f7d2b9079ae2d75500",
     "explainer/diagrams.mjs": "d132e8b0adb3ef47db4a101b77fd1b499f8e7507db99c819dea764d64ea422b2",
     "explainer/diff.mjs": "0851a6b9715a3f277308cb88c84a5ef5fc943f09a9e0a391a573438fe8a30fbb",
     "explainer/inline.mjs": "e024b719a365077b547cb3d50ac9909db7e080ca5bde62387e5d62ead3f819f3",
@@ -352,7 +352,7 @@
     "references/delivery-contract.md": "3f860e2b33eb6e0b0233a3aa7b87ea70e9b6a3c1d56746c52f0a00a1ee394d25",
     "references/explainer-authoring.md": "6a04d9738171da4c7403b7e8e7ab8b4791dea7ba433cd774cbb2bd5a64eaa1ca",
     "references/pr-review.md": "a5475b707472af6bb08b99631220ee4c76207be7841a295d9caffd3a8deecd80",
-    "references/provenance.md": "09af062482bfafcdef023bf8506d105779c0ddcf76fa85827947df4c16780b0b",
+    "references/provenance.md": "d670157d3793ed1fd6cc0fea72df219d1e2078b27c0847ab8ba2a72b7974f0b5",
     "references/repository-authoring.md": "5b8d1fb14f941928f555828efda86d0a2ff78b4247d08b08216afa805070c8e9",
     "references/setup.md": "d1126a9b39ea8c9f539d1040bbcf7356a8c5e7e0564bbdcfb4760ff144643e92",
     "references/story-authoring.md": "5c64104efb79c146d5668b9cc3c8333fc1b7fc965549b521eb983d6397483eed",
@@ -1299,9 +1299,9 @@
       "base_sha256": "151211edd6f1b842ee63b1aef8682cb68e6237ce3b9e7a81e09667420f2b9b3b",
       "disposition": "upstream_with_comment_ratchet",
       "local_sha256": "151211edd6f1b842ee63b1aef8682cb68e6237ce3b9e7a81e09667420f2b9b3b",
-      "packaged_sha256": "48b3814596736c2b735bd1055da2f429975cf8a9012629883f24cdfcf946e20d",
+      "packaged_sha256": "1e17220003e3a2be83e08ab11336bbb8d79ba719121791f7d2b9079ae2d75500",
       "path": "explainer/check.mjs",
-      "resolution": "Packaged bytes match the verified upstream source. Packaging also removes newly introduced non-executable comments under the Hub ratchet; the JavaScript syntax tree or HTML non-comment token stream is unchanged.",
+      "resolution": "Packaged bytes match the verified upstream source. Packaging also removes newly introduced non-executable comments under the Hub ratchet; the JavaScript syntax tree or HTML non-comment token stream is unchanged. Apply an explicit scheme allowlist for document base resolution so an unsupported scheme cannot suppress validation of local references.",
       "target_sha256": "61f06f27306dc490cb8cdac60f67ac56431087af240b87fc5ec89dffa1852f6d"
     },
     {
@@ -5088,9 +5088,9 @@
       "base_sha256": null,
       "disposition": "retain_local_packaging_delta",
       "local_sha256": "1d9818eb444dd7226e665d676c96e24e92f6e0f98e3419ed938115309640ebee",
-      "packaged_sha256": "09af062482bfafcdef023bf8506d105779c0ddcf76fa85827947df4c16780b0b",
+      "packaged_sha256": "d670157d3793ed1fd6cc0fea72df219d1e2078b27c0847ab8ba2a72b7974f0b5",
       "path": "references/provenance.md",
-      "resolution": "Keep the Hub-authored package reference. Separate current source observations from the historical review and restore the documentation link.",
+      "resolution": "Keep the Hub-authored package reference. Separate current source observations from the historical review and restore the documentation link. Record the tested base URL boundary.",
       "target_sha256": null
     },
     {

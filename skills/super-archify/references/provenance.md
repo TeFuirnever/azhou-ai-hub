@@ -29,6 +29,8 @@ Compared the 596-file upstream v3.3.0 tree, the current 448-file Hub package, an
 
 The new CLI split is adopted, with the Hub name and help semantics replayed in the new entry points. Thai localization, renderer changes and offline pinned-comparison code are in the package. Keep the Hub's drilldown href guard, overlay encoding, isolated diagnostics identity, bounded SVG tokenizer and legacy text extraction used for render measurements. In the explainer, the upstream DOM/text-node builder takes over from the local escaped interpolation; clipboard fallback remains required. Report upstream releases through the existing receipt; do not embed upstream install prompts in the standalone HTML. The existing no-notice flag is accepted for compatibility.
 
+Explainer base resolution accepts only the HTTP, HTTPS and file schemes; a runtime regression checks that an unsupported base cannot suppress a missing local anchor.
+
 The preceding v3.3.0 boundary remains the design baseline. The dated migration and hardening notes below are historical unless reverified against the new modules.
 
 ## Historical v3.3.0 migration and local layer

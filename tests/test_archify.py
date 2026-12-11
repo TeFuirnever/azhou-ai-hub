@@ -281,6 +281,37 @@ console.log(JSON.stringify({local,official,renamedRejected}));
             self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(), receipt["artifact"]["sha256"])
 
 
+    def test_explainer_only_applies_supported_document_base_protocols(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="hub-archify-base-") as directory:
+            output = Path(directory) / "answer.html"
+            env = {**os.environ, "ARCHIFY_UPDATE_CHECK_DISABLED": "1"}
+            cli = ["node", str(SKILL_DIR / "bin/archify.mjs")]
+            render = subprocess.run(
+                [*cli, "render", "explainer", str(SKILL_DIR / "examples/delivery.explainer.json"), str(output)],
+                cwd=directory, env=env, capture_output=True, text=True, encoding="utf-8", timeout=20,
+            )
+            self.assertEqual(0, render.returncode, render.stdout + render.stderr)
+            html = output.read_text(encoding="utf-8").replace(
+                "</body>", '<a href="#hub-missing-anchor">Read more</a></body>', 1,
+            )
+            for base, unresolved in (
+                ("custom:opaque", True), ("https://example.invalid/read", False), (output.as_uri(), True),
+            ):
+                with self.subTest(base=base):
+                    output.write_text(html.replace("<head>", f'<head><base href="{base}">', 1), encoding="utf-8")
+                    result = subprocess.run(
+                        [*cli, "check", str(output), "--json"], cwd=directory, env=env,
+                        capture_output=True, text=True, encoding="utf-8", timeout=20,
+                    )
+                    receipt = json.loads(result.stdout)
+                    diagnostics = receipt["diagnostics"]
+                    missing = any(
+                        item["code"] == "explainer/unresolved-reference" and "hub-missing-anchor" in item["message"]
+                        for item in diagnostics
+                    )
+                    self.assertEqual(unresolved, missing, diagnostics)
+                    self.assertEqual(1 if unresolved else 0, result.returncode, result.stdout + result.stderr)
+
     def test_copy_handlers_keep_manual_fallback_when_clipboard_is_unavailable(self) -> None:
         program = r"""
 import assert from 'node:assert/strict';

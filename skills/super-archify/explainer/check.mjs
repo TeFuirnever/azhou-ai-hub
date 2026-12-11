@@ -1777,7 +1777,7 @@ function resolveViewDocUrls(view, file, outputHint = '') {
     const cleanedBase = cleanResourceUrl(firstBaseHref);
     try {
       const candUrl = new URL(cleanedBase, docUrlNoHash);
-      if (candUrl.protocol !== 'data:' && candUrl.protocol !== 'javascript:'
+      if ((candUrl.protocol === 'https:' || candUrl.protocol === 'http:' || candUrl.protocol === 'file:')
         && baseUriPolicies.every(tokens => cspBaseUriAllows(tokens, candUrl, docUrlObj))) {
         baseUrl = candUrl.href;
         hasExplicitBase = true;
