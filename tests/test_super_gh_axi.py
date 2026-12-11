@@ -73,6 +73,13 @@ class SuperGhAxiPackageTest(unittest.TestCase):
         self.assertIsNotNone(match)
         self.frontmatter = match.group("frontmatter")
 
+    def test_restricted_runtime_does_not_recommend_an_unverified_fallback(self) -> None:
+        cli_contract = self.text.split("In restricted subprocess sandboxes", 1)[1].split("Never run", 1)[0]
+        self.assertNotIn("bare `gh-axi", cli_contract)
+        self.assertNotRegex(cli_contract, r"after installing version [0-9]")
+        self.assertIn("same version", cli_contract)
+        self.assertIn("report a named hold", cli_contract)
+
     def test_frontmatter_matches_the_hub_contract(self) -> None:
         keys = {line.split(":", 1)[0] for line in self.frontmatter.splitlines()}
         self.assertEqual({"name", "description"}, keys - {"invocation"})

@@ -4,10 +4,11 @@
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "LICENSE-MIT": "b799ab081703e7821ae5096d2c1abdf14bbdc75e8ea1c4045998c36ed6db9706",
     "NOTICE": "4c88357b600f24214bd6d12ee70e37d66a160c6069bba2aec2d35486f6ff1a3a",
-    "SKILL.md": "a45f78ef737ba981d7e1d796de9aff566c9124c62df20ace024da2628ee27fb6",
+    "SKILL.md": "c0c2d17ac732e18cd6a3cc66d0431fcd5d562621f1b5cc17911a7c2edba2a036",
     "THIRD_PARTY_NOTICES.md": "6595f9485861d8e1f46bdae09bde7288be4f82f3f286e2a41d3f8356d6fdc3b9",
     "assets/JetBrainsMono-OFL.txt": "c1ab7c666206842a02b35b30770dac0d7a10156ed401c9defc3f02a754d89e90",
     "assets/template.html": "d181d7852f35684f6e9eb72b1f2179d7c07fd3b9ed70731f5cd991465d74c798",
+    "bin/archify-pr.mjs": "922795f167f6d1a646e2d88ced9110d7bd8c5846458f8290b4b811e22ce29692",
     "bin/archify.mjs": "e38550fa7a66b13f51392b4e3f3c15e931e0de22996b75f38d2a0c19c09d9f48",
     "bin/cli/artifact-commands.mjs": "d9e475b31d211114d03264ddc07d05efa5d307250c9c510555f035f1db04c2d6",
     "bin/cli/browser-evidence.mjs": "700d05198a446cc933e815bd3d90f989eed512e7597767f905108d34a48be912",
@@ -332,7 +333,7 @@
     "modules/code-analysis/vendor/LICENSES.txt": "002f5dde457db23e555446b36bdbd8aae2fa85253cd9905a851bb884b9d257e3",
     "modules/code-analysis/vendor/deps.cjs": "00cc62b4d3b907520908cf42307b5c405f8f2e2d049fd5a57849a6a90ecd2039",
     "modules/code-analysis/vendor/typescript.cjs": "e499c262d649295f279336ff8e98f304e63c433cdf58bee7592d9ec5726fb280",
-    "package.json": "72ed0136552a61563f86438d8ea04cdf2839144be72bf3207db31efe386cde60",
+    "package.json": "07bd1864e1842934b1f32dc22a6743820d6d674650be3797920dd7ea55b8df88",
     "pr/attach-common.mjs": "702238350a6a3e267bb5f20188bfdbb53607691ae60c8a9d302426b8bd5dcee0",
     "pr/attach-gitlab.mjs": "8ffee94951e0408dcac829b8d9fdb0d3f78b190ab19ae25c50a8aa713a41bb17",
     "pr/attach.mjs": "80fc1b8ec1e0c5fd15fd9b9b8f4d8bcbdf46ab8f554fdd5fbd00395daff67333",
@@ -351,13 +352,13 @@
     "references/brand-marks.md": "c8028168428fbf77e8cd02d0cf3b2b7357c2f2b95dbe7d3169e93e8518697955",
     "references/delivery-contract.md": "3f860e2b33eb6e0b0233a3aa7b87ea70e9b6a3c1d56746c52f0a00a1ee394d25",
     "references/explainer-authoring.md": "6a04d9738171da4c7403b7e8e7ab8b4791dea7ba433cd774cbb2bd5a64eaa1ca",
-    "references/pr-review.md": "a5475b707472af6bb08b99631220ee4c76207be7841a295d9caffd3a8deecd80",
-    "references/provenance.md": "d670157d3793ed1fd6cc0fea72df219d1e2078b27c0847ab8ba2a72b7974f0b5",
+    "references/pr-review.md": "a6108ffd513f7211c60c4c06094c612e72875210bba7c870016b68506129c662",
+    "references/provenance.md": "a1510eb47b0835dc1474537b1536547828b6f002dd651d33f86ee69ff0fe754d",
     "references/repository-authoring.md": "5b8d1fb14f941928f555828efda86d0a2ff78b4247d08b08216afa805070c8e9",
     "references/setup.md": "d1126a9b39ea8c9f539d1040bbcf7356a8c5e7e0564bbdcfb4760ff144643e92",
     "references/story-authoring.md": "5c64104efb79c146d5668b9cc3c8333fc1b7fc965549b521eb983d6397483eed",
     "references/update-awareness.md": "d390932afd6b80c38185bac182981b74b5bb4a571aad6fb1323f924b660141de",
-    "references/upstream-compatibility.md": "624af0f48d306571ec756d0182cb0043865405e5e2d80c8d069faaa4068e2106",
+    "references/upstream-compatibility.md": "9c0935e59bbfae9133e8291823750aa94df4f0af8b9cfecd91cdb9b7724c8ae0",
     "references/viewer-runtime.md": "229e729444321e1ee2ecee54833b3ede90c1ad66315123fbbfdb08ab47742bba",
     "renderers/architecture/architecture-boundaries.mjs": "f73991c06f85143872acc0f940ac58cb202dcd8ada7e103a3e0546addbeb27f5",
     "renderers/architecture/architecture-compiler.mjs": "e1c984076770b4b0746be382259f1ab9c0b350c0bc6c873b02861301649bc1af",
@@ -552,9 +553,9 @@
       "base_sha256": "e5c49b1c3e1b5b46ffb044aa676c46a58715cb34b459cbabd7f48e5887fed808",
       "disposition": "upstream_capability_body_with_local_wrapper",
       "local_sha256": "6d4c24088823edad678bba507c9d53b706c86cae95c0dfaaac559998f2021ac3",
-      "packaged_sha256": "a45f78ef737ba981d7e1d796de9aff566c9124c62df20ace024da2628ee27fb6",
+      "packaged_sha256": "c0c2d17ac732e18cd6a3cc66d0431fcd5d562621f1b5cc17911a7c2edba2a036",
       "path": "SKILL.md",
-      "resolution": "Preserve neutral frontmatter, Azhou identity and named receipt/hold boundaries.",
+      "resolution": "Preserve neutral frontmatter, Azhou identity and named receipt/hold boundaries. Record the bundled Archify PR companion entry.",
       "target_sha256": "f3f2d1f3c8f08a8ec506d340279d1eeff58265fd248c5c7edf8a647b5431ef3f"
     },
     {
@@ -583,6 +584,15 @@
       "path": "assets/template.html",
       "resolution": "Keep the Hub packaging or runtime boundary in the local port; see revision provenance and regression gates. Packaging also removes newly introduced non-executable comments under the Hub ratchet; the JavaScript syntax tree or HTML non-comment token stream is unchanged.",
       "target_sha256": "a87a5d3ae6ff83a6d9c38a52dc34d1836ad434396af519760041f0e27213518b"
+    },
+    {
+      "base_sha256": null,
+      "disposition": "hub_addition",
+      "local_sha256": null,
+      "packaged_sha256": "922795f167f6d1a646e2d88ced9110d7bd8c5846458f8290b4b811e22ce29692",
+      "path": "bin/archify-pr.mjs",
+      "resolution": "Adapt the separate upstream archify-pr companion into an explicitly invoked Hub entry; fixed same-package core path; dry-run only.",
+      "target_sha256": null
     },
     {
       "base_sha256": "759a026a6bc61cdf1086963f7d5547439851f1bb6b5be1c60c8ab916efe54040",
@@ -4908,9 +4918,9 @@
       "base_sha256": "b7e293f5414ff6072a136fe7087e46513cb6ca340810ea58153fb747a0b115bb",
       "disposition": "adopt_upstream_with_documented_local_fix",
       "local_sha256": "a1b5ab2e0a4b066cd7459e2aacdda181d15d34cb87fd1b020575d7cc885570be",
-      "packaged_sha256": "72ed0136552a61563f86438d8ea04cdf2839144be72bf3207db31efe386cde60",
+      "packaged_sha256": "07bd1864e1842934b1f32dc22a6743820d6d674650be3797920dd7ea55b8df88",
       "path": "package.json",
-      "resolution": "Keep the Hub packaging or runtime boundary in the local port; see revision provenance and regression gates.",
+      "resolution": "Keep the Hub packaging or runtime boundary in the local port; see revision provenance and regression gates. Record the bundled Archify PR companion entry.",
       "target_sha256": "7c682a544daf2ebc2eecf97dff369246ec18a22ac8edc5bac1941381d37c91ae"
     },
     {
@@ -5079,18 +5089,18 @@
       "base_sha256": "19b7a96effddaec87b0badf0f4f190d05ce5973f8951f520a80cce9f6c085487",
       "disposition": "adopt_upstream",
       "local_sha256": "19b7a96effddaec87b0badf0f4f190d05ce5973f8951f520a80cce9f6c085487",
-      "packaged_sha256": "a5475b707472af6bb08b99631220ee4c76207be7841a295d9caffd3a8deecd80",
+      "packaged_sha256": "a6108ffd513f7211c60c4c06094c612e72875210bba7c870016b68506129c662",
       "path": "references/pr-review.md",
-      "resolution": "Packaged bytes match the verified upstream source.",
+      "resolution": "Packaged bytes match the verified upstream source. Record the bundled Archify PR companion entry.",
       "target_sha256": "a5475b707472af6bb08b99631220ee4c76207be7841a295d9caffd3a8deecd80"
     },
     {
       "base_sha256": null,
       "disposition": "retain_local_packaging_delta",
       "local_sha256": "1d9818eb444dd7226e665d676c96e24e92f6e0f98e3419ed938115309640ebee",
-      "packaged_sha256": "d670157d3793ed1fd6cc0fea72df219d1e2078b27c0847ab8ba2a72b7974f0b5",
+      "packaged_sha256": "a1510eb47b0835dc1474537b1536547828b6f002dd651d33f86ee69ff0fe754d",
       "path": "references/provenance.md",
-      "resolution": "Keep the Hub-authored package reference. Separate current source observations from the historical review and restore the documentation link. Record the tested base URL boundary.",
+      "resolution": "Keep the Hub-authored package reference. Separate current source observations from the historical review and restore the documentation link. Record the tested base URL boundary. Record the bundled Archify PR companion entry.",
       "target_sha256": null
     },
     {
@@ -5133,9 +5143,9 @@
       "base_sha256": null,
       "disposition": "retain_local_packaging_delta",
       "local_sha256": "4e2d4e9b190bb3f82e58b751612c80ec9c4021de5b29a8888add17355977a2ae",
-      "packaged_sha256": "624af0f48d306571ec756d0182cb0043865405e5e2d80c8d069faaa4068e2106",
+      "packaged_sha256": "9c0935e59bbfae9133e8291823750aa94df4f0af8b9cfecd91cdb9b7724c8ae0",
       "path": "references/upstream-compatibility.md",
-      "resolution": "Keep the Hub-authored package reference. Distinguishes historical v3.3.0 observations from current evidence and documents the unchanged Hub comment ratchet.",
+      "resolution": "Keep the Hub-authored package reference. Distinguishes historical v3.3.0 observations from current evidence and documents the unchanged Hub comment ratchet. Record the bundled Archify PR companion entry.",
       "target_sha256": null
     },
     {
