@@ -41,6 +41,7 @@ RETIRED_PACKAGE_ROOTS = (
     "packages/codex-startup-animation/",
     "packages/agent-skin/",
     "skills/super-pdf/",
+    "skills/super-grill-me/",
 )
 
 RETIRED_AGENT_SKIN_FILES = (
@@ -64,6 +65,7 @@ RETIRED_AGENT_SKIN_FILES = (
 )
 
 RETIRED_REFERENCE_TOKENS = (
+    ("super-grill-me", re.compile(r"(?<![\w-])super[- _]grill[- _]me(?![\w-])", re.IGNORECASE)),
     ("super-pdf", re.compile(r"(?<![\w-])super[- _]pdf(?![\w-])", re.IGNORECASE)),
     ("Codex Pet tooling", re.compile(r"(?<![\w-])(?:manage|import|test|test-import)-codex-pet(?![\w-])")),
     ("Codex Pet theme path", re.compile(r"(?<![\w-])pet/theme\.json(?![\w-])")),

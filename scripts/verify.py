@@ -215,10 +215,6 @@ def benchmark_commands(python: str) -> list[tuple[str, list[str]]]:
             [python, "benchmarks/super-frontend-design/benchmark.py", "check"],
         ),
         (
-            "super-grill-me benchmark wiring",
-            [python, "benchmarks/super-grill-me/benchmark.py", "check"],
-        ),
-        (
             "super-ask-azhou benchmark wiring",
             [python, "benchmarks/super-ask-azhou/benchmark.py", "check"],
         ),

@@ -89,7 +89,6 @@ INSTALLABLE_SKILL_PATHS = {
     "skills/super-excalidraw-diagram/SKILL.md",
     "skills/super-frontend-design/SKILL.md",
     "skills/super-gh-axi/SKILL.md",
-    "skills/super-grill-me/SKILL.md",
     "skills/super-i-have-adhd/SKILL.md",
     "skills/super-imagegen/SKILL.md",
     "skills/super-lavish/SKILL.md",
@@ -601,12 +600,6 @@ SKILL_BRAND_CONTRACTS = {
         "motto": "先问为什么，再画怎么做，门没过不写码。",
         "startup": "🦊 阿舟 · Brainstorming 启动（mode=<start|resume>, scope=<topic>）",
         "brand_path": "skills/super-brainstorming/references/brand-layer.md",
-    },
-    "skills/super-grill-me/SKILL.md": {
-        "display_name": "Grill Me",
-        "motto": "回合拷问，问到计划扛得住。",
-        "startup": "🦊 阿舟 · Grill Me 启动（mode=<start|resume>, scope=<plan-or-decision>）",
-        "brand_path": "skills/super-grill-me/references/brand-layer.md",
     },
 }
 
@@ -1255,7 +1248,7 @@ SETUP_VERIFY_PATTERN = re.compile(
     r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
 )
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
-INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-margin-sieve", "super-frontend-design", "super-grill-me", "super-i-have-adhd", "super-sounding-line"})
+INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-margin-sieve", "super-frontend-design", "super-i-have-adhd", "super-sounding-line"})
 EXTERNAL_SETUP_PACKAGES = frozenset({
     "super-arch-doc", "super-archify", "super-azhou-doctor", "super-azhou-info",
     "super-azhou-setup", "super-azhou-verify", "super-brainstorming", "super-diagram-design",
@@ -1720,8 +1713,6 @@ RENAMED_AWAY_SKILLS = {
     "gh-axi": "super-gh-axi",
     "session-insights": "super-session-insights",
     "brainstorming": "super-brainstorming",
-    "grill-me": "super-grill-me",
-    "grilling": "super-grill-me",
 }
 
 RESIDUE_COMPATIBILITY_TRIGGER_PATHS = {
@@ -1847,7 +1838,6 @@ RESIDUE_EXEMPT_LITERALS = {
         "Use: archify patch explainer ",
         "archify code-analysis commands: prepare, serve, check, task, verify-change, drift, verify-drift, import-review.",
     ),
-    "docs/agents/issue-tracker.md": ("`wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`)",),
 }
 
 
