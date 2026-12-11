@@ -197,7 +197,10 @@ link, without scanning for or guessing the sibling name.
 
 If a currently verified owner fails after an older HTML exists, Archify writes
 a new `status: "failed"` sidecar and leaves the journal until recovery is
-complete. An unreadable old HTML does not prevent that marker; its artifact hash
+complete. When delivery rejects an inconsistent checker receipt before publishing,
+it removes its journal after recording failed provenance or verifying that both
+the artifact and provenance paths are still absent.
+An unreadable old HTML does not prevent that marker; its artifact hash
 and byte count may be absent. If the sidecar is locked or otherwise unwritable,
 Archify keeps the prior sidecar rather than deleting evidence, and the journal
 prevents checkers from trusting it. A rejected concurrent, stale, or invalid
@@ -275,7 +278,7 @@ Use final verified delivery only after the candidate is frozen:
 node bin/archify.mjs deliver <type> <candidate.json> <output.html> --quality showcase --json
 ```
 
-Deliver reads the specification once, writes those exact bytes to a private same-directory candidate snapshot, renders that snapshot, runs the complete artifact checker, and only replaces the target after all artifact checks pass. The JSON receipt includes SHA-256 and byte counts for both `specification` and `artifact`.
+Deliver reads the specification once, writes those exact bytes to a private same-directory candidate snapshot, renders that snapshot, runs the complete artifact checker, and only replaces the target after all artifact checks pass. The JSON receipt includes SHA-256 and byte counts for both `specification` and `artifact`. Deliver adds a required [update notice](update-awareness.md) before running the checker. The hash binds the delivered bytes, and the receipt records `updateNotice`. The dismissible notice uses the top bar on wide Viewer diagrams when the title and toolbar leave space, and the footer otherwise. It includes a one-click copy button for a localized Agent update prompt and the official release notes link. Opening the page and copying the prompt work offline and make zero network requests.
 
 For the ordinary agent handoff path, prefer the finalizer:
 

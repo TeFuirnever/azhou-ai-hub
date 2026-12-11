@@ -61,6 +61,15 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
   };
   return {
     reads,
+    recordFailedLookups(locations) {
+      if (!capturedOnly) return;
+      // TypeScript can skip host probes for directories outside the snapshot.
+      for (const file of locations ?? []) {
+        if (!file.endsWith('.json')) continue;
+        const absolute = path.resolve(file);
+        if (!captured(absolute) && !reads.has(absolute)) reads.set(absolute, undefined);
+      }
+    },
     useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
     getCurrentDirectory: () => root,
     fileExists(file) {
@@ -69,9 +78,11 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
       return exists;
     },
     directoryExists: dir => captured(dir) ? directories.has(canonical(dir)) : live('directoryExists', dir),
-    getDirectories: dir => captured(dir)
-      ? [...directories].filter(child => child !== canonical(dir) && canonical(path.dirname(child)) === canonical(dir)).sort()
-      : live('getDirectories', dir),
+    getDirectories(dir) {
+      if (!captured(dir)) return live('getDirectories', dir);
+      const names = children.get(canonical(dir))?.directories || [];
+      return [...names].map(name => canonical(path.join(dir, name))).sort();
+    },
     readFile(file) {
       const text = readFile(file);
       reads.set(path.resolve(file), text);

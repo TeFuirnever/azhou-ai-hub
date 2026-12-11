@@ -32,7 +32,7 @@ export function extract(root, config) { … }
 ### Where it bites
 
 - Relative imports in ESM **must include the extension**: `'./files.mjs'`, not `'./files'`.
-- There is no `__dirname` in ESM. To find the directory of the current file use `fileURLToPath(import.meta.url)`; `scripts/build-python.mjs` uses it for the build entrypoint.
+- There is no `__dirname` in ESM. To find the directory of the current file use `fileURLToPath(import.meta.url)`; `modules/code-analysis/scripts/build-python.mjs` uses it for the build entrypoint.
 - `import()` with parentheses is a **dynamic import**: it returns a Promise and its argument can be any expression. This comes back in the "opaque" section below.
 
 ---
@@ -425,7 +425,7 @@ The second panel's diagrams are plain SVG strings built in the page: the cycle r
 
 The button POSTs to `/analyze`. The request must come from the served page (the `Origin` header) and carry a token minted for this process; anything else is refused, so a page in another tab cannot start an analysis or pick paths. On the first accepted request the server starts `bin/analyze-run.mjs` as a child process. It passes the `analyzeRepository` options as JSON on stdin and reads back one JSON line: the receipt, or the structured diagnostics. Extract → graphs → evaluate → overlay run there, so a large repository does not block the server's event loop.
 
-Each run writes to `<out>/analysis.next-<random>`. Only on success is it swapped in: the current `<out>/analysis` moves to `<out>/analysis.previous`, and the new directory becomes `<out>/analysis`. A failed run's directory is removed. The current `findings.json` is passed as `previous`, so every run carries a comparison with the one before. The response is the analysis page. Concurrent clicks share the one run; later clicks get the latest result back without running again.
+Each run writes to `<out>/analysis.next-<random>`. Only on success is it swapped in: the current `<out>/analysis` moves to `<out>/analysis.previous`, and the new directory becomes `<out>/analysis`. A failed run's directory is removed. The current `findings.json` is passed as `previous`, so the report overview compares with the preceding run. Local runs also stage a bounded findings history for task verification. A receipt compares the capture named by the task with the current capture. Duplicate captures occupy one history slot. The response is the analysis page. Concurrent clicks share the one run; later clicks get the latest result back without running again.
 
 ### Re-analysis
 

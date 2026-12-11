@@ -1,6 +1,6 @@
 """Integrity suite for the super-archify canonical skill.
 
-Pins the vendored upstream baseline (tt-a1i/archify v3.3.0), the hub wrapper
+Pins the vendored upstream baseline (tt-a1i/archify v3.3.5), the hub wrapper
 layer (frontmatter contract, carved coexistence boundary, brand protocol,
 receipt) and the deterministic CLI surfaces the receipt depends on.
 """
@@ -25,11 +25,11 @@ ROOT = Path(__file__).parents[1]
 SKILL_DIR = ROOT / "skills" / "super-archify"
 SKILL = SKILL_DIR / "SKILL.md"
 
-UPSTREAM_TAG = "v3.3.0"
-UPSTREAM_COMMIT = "af3aaf3c36762f2afb62a4a09533f6c7273b07e5"
+UPSTREAM_TAG = "v3.3.5"
+UPSTREAM_COMMIT = "9045d28304f325409b5170198633bb653fc203b9"
 UPSTREAM_URL = "https://github.com/tt-a1i/archify"
-UPSTREAM_SKILL_SHA256 = "e5c49b1c3e1b5b46ffb044aa676c46a58715cb34b459cbabd7f48e5887fed808"
-VENDORED_FILE_COUNT = 448
+UPSTREAM_SKILL_SHA256 = "f3f2d1f3c8f08a8ec506d340279d1eeff58265fd248c5c7edf8a647b5431ef3f"
+VENDORED_FILE_COUNT = 518
 VENDOR_MANIFEST = ROOT / "tests" / "archify-vendor-manifest.json"
 
 
@@ -109,8 +109,8 @@ class ArchifyPackageTest(unittest.TestCase):
         self.assertEqual(UPSTREAM_TAG, manifest["tag"])
         self.assertEqual(UPSTREAM_COMMIT, manifest["commit"])
         self.assertEqual(UPSTREAM_SKILL_SHA256, manifest["source_files"]["SKILL.md"])
-        self.assertEqual(596, len(manifest["source_files"]))
-        self.assertEqual(151, sum(row["disposition"] == "retain_documented_exclusion" for row in manifest["migration"]))
+        self.assertEqual(671, len(manifest["source_files"]))
+        self.assertEqual(156, sum(row["disposition"] == "retain_documented_exclusion" for row in manifest["migration"]))
         actual = {
             path.relative_to(SKILL_DIR).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted(SKILL_DIR.rglob("*")) if path.is_file()
@@ -162,7 +162,10 @@ class ArchifyCliSmokeTest(unittest.TestCase):
                 line = next(line.strip() for line in lines if line.startswith(f"  super-archify {command} "))
                 self.assertIn("[--language ts|py|java|go|rust|c|cpp]", line)
                 if command != "code-analysis check":
-                    self.assertIn("[--pr <URL-or-number> [--repository OWNER/REPO] [--scope path]]", line)
+                    self.assertIn("--pr <URL-or-number>", line)
+                    self.assertIn("--repository OWNER/REPO", line)
+                    self.assertIn("--base <commit> --head <commit>", line)
+                    self.assertIn("--scope path", line)
         start = run_cli("start", "-h")
         self.assertEqual(0, start.returncode, start.stdout + start.stderr)
         start_line = next(line.strip() for line in lines if line.startswith("  super-archify start "))
@@ -212,6 +215,22 @@ try {
             self.assertEqual(hashlib.sha256(output_path.read_bytes()).hexdigest(), state["lastVerified"]["sha256"])
             self.assertEqual(state["lastVerified"]["checkCount"], state["lastVerified"]["checksPassed"])
 
+    def test_hub_delivery_does_not_embed_upstream_upgrade_prompt(self) -> None:
+        notice = json.dumps({"installedVersion": "3.3.5", "availableVersion": "9.0.0"})
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "diagram.html"
+            proc = subprocess.run(
+                ["node", str(SKILL_DIR / "bin" / "archify.mjs"), "deliver",
+                 "architecture", str(SKILL_DIR / "examples/web-app.architecture.json"),
+                 str(output), "--json"],
+                cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=20,
+                env={**os.environ, "ARCHIFY_UPDATE_CHECK_DISABLED": "1",
+                     "ARCHIFY_DELIVERY_UPDATE_NOTICE": notice},
+            )
+            self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+            self.assertNotIn("updateNotice", json.loads(proc.stdout))
+            self.assertNotIn("data-archify-update-notice=", output.read_text(encoding="utf-8"))
+
     def test_official_update_identity_is_distinct_from_canonical_name(self) -> None:
         manifest = {
             "schemaVersion": 1, "skillId": "archify", "channel": "stable", "version": "3.1.0",
@@ -241,7 +260,7 @@ console.log(JSON.stringify({local,official,renamedRejected}));
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         payload = json.loads(result.stdout)
         self.assertEqual("archify", payload["local"]["skillId"])
-        self.assertEqual("3.3.0", payload["local"]["version"])
+        self.assertEqual(UPSTREAM_TAG.removeprefix("v"), payload["local"]["version"])
         self.assertEqual(manifest, payload["official"])
         self.assertTrue(payload["renamedRejected"])
 
@@ -270,9 +289,10 @@ import path from 'node:path';
 import vm from 'node:vm';
 const source=fs.readFileSync(path.join(process.argv[1],'explainer/reader.js'),'utf8');
 const lineByPrefix=prefix=>{const i=source.indexOf(prefix);assert.ok(i>=0,prefix);return source.slice(i,source.indexOf('\n',i)+1);};
-// The vendored file defines copyText and escapeText at the top level; the regression
-// slices the handlers and prepends those two single-line definitions unchanged.
-const preamble=lineByPrefix('  async function copyText(')+lineByPrefix('  const escapeText = value => String(value');
+const helperStart=source.indexOf('  const domEl = ');
+const helperEnd=source.indexOf('  // Walk-through:',helperStart);
+assert.ok(helperStart >= 0 && helperEnd > helperStart);
+const preamble=lineByPrefix('  async function copyText(')+source.slice(helperStart,helperEnd);
 let start=source.indexOf("  all('[data-copy]')");
 const end=source.indexOf('  // Source cards:',start);
 assert.ok(start>=0&&end>start);
@@ -286,7 +306,7 @@ for(const handler of ['snippet','ask'])for(const mode of ['missing','reject','su
   dialog.querySelector=selector=>({'textarea':area,'blockquote':quote,'.ask-where':where,'.ask-note':note,'form':form}[selector]);
   dialog.querySelectorAll=()=>[];dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
   const panel={id:'panel',dataset:{title:'Panel title'},querySelector:selector=>selector==='.panel-id'?{textContent:'1'}:head};
-  const document={body:{append(){}},createElement:tag=>tag==='dialog'?dialog:element(),querySelector:selector=>selector==='.masthead'?{dataset:{title:'Page title'}}:{textContent:'Page title'},addEventListener(){}};
+  const document={body:{append(){}},createElementNS:()=>element(),createElement:tag=>({dialog,textarea:area,blockquote:quote,form}[tag]??element()),querySelector:selector=>selector==='.masthead'?{dataset:{title:'Page title'}}:{textContent:'Page title'},addEventListener(){}};
   const clipboard=mode==='missing'?undefined:{writeText(text){assert.equal(this,clipboard);writes.push(text);return mode==='reject'?Promise.reject(new Error('Denied')):Promise.resolve();}};
   const words=new Proxy({askChips:['Explain this'],copy:'Copy',copied:'Copied',askCopied:'Question copied'},{get:(target,key)=>target[key]??String(key)});
   vm.runInNewContext(handlers+'\nsetupAsk();',{
@@ -1071,7 +1091,7 @@ console.log(JSON.stringify({ sinks, withEscapedPayload: escaped.length, passed: 
           removeAttribute(k) { delete this.attributes[String(k).toLowerCase()]; }
           _adopt(child) { if (child.parentNode) child.parentNode.childNodes = child.parentNode.childNodes.filter((n) => n !== child); child.parentNode = this; }
           appendChild(child) { this._adopt(child); this.childNodes.push(child); return child; }
-          append(...nodes) { nodes.forEach((n) => this.appendChild(n)); }
+          append(...nodes) { nodes.forEach((n) => this.appendChild(typeof n === "string" ? textNode(n) : n)); }
           prepend(...nodes) { nodes.forEach((n) => { this._adopt(n); }); this.childNodes.unshift(...nodes); }
           insertBefore(child, ref) { this._adopt(child); const at = ref ? this.childNodes.indexOf(ref) : -1; if (at < 0) this.childNodes.push(child); else this.childNodes.splice(at, 0, child); return child; }
           _sibling(nodes, offset) { const parent = this.parentNode; if (!parent) return; const at = parent.childNodes.indexOf(this) + offset; nodes.forEach((n, i) => { n.parentNode = parent; parent.childNodes.splice(at + i, 0, n); }); }
@@ -2022,11 +2042,8 @@ console.log(JSON.stringify({ cases: cases.length, threw, expected: hostile.lengt
         program = r"""
 import fs from 'node:fs';
 import path from 'node:path';
-const source = fs.readFileSync(path.join(process.argv[1], 'scripts/check-render-output.mjs'), 'utf8');
-const marker = 'const SVG_TAG_TOKEN = ';
-const at = source.indexOf(marker);
-const lineEnd = source.indexOf('\n', at);
-const NEW = new Function('return ' + source.slice(at + marker.length, lineEnd).replace(/;$/, ''))();
+import { pathToFileURL } from 'node:url';
+const {SVG_TAG_TOKEN: NEW} = await import(pathToFileURL(path.join(process.argv[1], 'renderers/shared/svg-tags.mjs')));
 const OLD = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<(\/?)([A-Za-z][\w:-]*)(?=[\s/>])(?:=\s*"[^"]*"|=\s*'[^']*'|[^>"']|["'])*>/g;
 if (NEW.source === OLD.source) throw new Error('the tag tokenizer alternation was not restructured');
 const tokenize = (re, text) => Array.from(text.matchAll(re), (m) => [m.index, m[0], m[1] || '', m[2] || '']);

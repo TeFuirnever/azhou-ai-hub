@@ -23,6 +23,8 @@ import { fail } from '../core/index.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 import { summarizeModule } from './module-summary.mjs';
 import { taskIdOf } from './task-id.mjs';
+import { assertFactsMatch } from './snapshot.mjs';
+import { taskAnalysisDigest } from './verification-context.mjs';
 
 export const TASK_SCHEMA_VERSION = 1;
 export const KIND = 'archify-code-analysis-task';
@@ -108,20 +110,20 @@ const ACCEPTANCE = {
 //   ids:      finding ids to include (1–EXCERPT.maxLocations; order kept)
 //   commands: optional verification commands already known to be valid for
 //             this project, as [{ command, purpose, source }]; never invented
-export function buildTask(options) {
+export function buildTask(options, snapshotOptions) {
+  validateTaskInputs(options.findings, options.facts, snapshotOptions);
   return buildTaskWithContext(options);
 }
 
 // The batch owns this context. Standalone calls get a fresh one; no captured
 // source or finding index survives into a later analysis or public call.
-function buildTaskWithContext({ findings, facts, ids, commands = [], review = null }, context = {}) {
+function validateTaskInputs(findings, facts, snapshotOptions) {
   if (!findings || !Array.isArray(findings.diagnostics)) fail('task/input-invalid', 'buildTask needs a findings document.', { supportedFixes: ['pass findings.json of the analysis run'] });
   if (!facts || !Array.isArray(facts.files)) fail('task/input-invalid', 'buildTask needs the raw facts of the same run.', { supportedFixes: ['pass raw-facts.json of the analysis run'] });
-  if (findings.repository?.snapshotId && facts.repository?.snapshotId && findings.repository.snapshotId !== facts.repository.snapshotId) {
-    fail('task/snapshot-mismatch', 'findings.json and raw-facts.json come from different analysis runs.', {
-      evidence: { findings: findings.repository.snapshotId, facts: facts.repository.snapshotId }, supportedFixes: ['use both files from the same analysis directory'],
-    });
-  }
+  assertFactsMatch(findings, facts, 'task/snapshot-mismatch', snapshotOptions);
+}
+
+function buildTaskWithContext({ findings, facts, ids, commands = [], review = null }, context = {}) {
   const wanted = [...new Set(ids || [])];
   if (!wanted.length) fail('task/no-findings', 'Select at least one finding for the task.', { supportedFixes: ['pass one or more finding ids'] });
   const byId = context.byId ??= new Map(findings.diagnostics.map((d) => [d.id, d]));
@@ -205,7 +207,7 @@ function buildTaskWithContext({ findings, facts, ids, commands = [], review = nu
       ...(d.evidenceDigest ? { evidenceDigest: d.evidenceDigest } : {}),
       ...(d.external ? { external: d.external } : {}),
     })),
-    source: { ...sourceOf(findings, facts), ...(external.length ? { external: externalSources } : {}) },
+    source: { ...sourceOf(findings, facts, context.analysisSha256 ??= taskAnalysisDigest(findings)), ...(external.length ? { external: externalSources } : {}) },
     locations,
     ...(moduleSummaries.length ? { moduleSummaries } : {}),
     facts: selected.map((d) => ({ findingId: d.id, statement: d.message, evidence: keyEvidence(d) })),
@@ -263,10 +265,12 @@ function buildTaskWithContext({ findings, facts, ids, commands = [], review = nu
 // One task per finding, for a page that offers "Copy AI task" on each
 // finding without a server. Status stays `captured`.
 export function buildTaskPayloads({ findings, facts, ids = null, commands = [], review = null }) {
+  const selected = findings.diagnostics.filter(d => !ids || ids.includes(d.id));
+  if (!selected.length) return {};
+  validateTaskInputs(findings, facts);
   const out = {};
   const context = {};
-  for (const d of findings.diagnostics) {
-    if (ids && !ids.includes(d.id)) continue;
+  for (const d of selected) {
     const task = buildTaskWithContext({ findings, facts, ids: [d.id], commands, review }, context);
     out[d.id] = { task, markdown: renderTaskMarkdown(task) };
   }
@@ -369,7 +373,7 @@ export function withExcerpt(loc, lines) {
 
 // ---- metadata ----------------------------------------------------------
 
-function sourceOf(findings, facts) {
+function sourceOf(findings, facts, analysisSha256) {
   const repo = facts.repository || findings.repository || {};
   return {
     root: repo.root ?? null,
@@ -377,6 +381,7 @@ function sourceOf(findings, facts) {
     adapter: repo.adapter ?? null,
     sourceKind: repo.sourceKind ?? null,
     snapshotId: repo.snapshotId ?? null,
+    analysisSha256,
     configDigest: findings.analysis?.configDigest ?? null,
     analyzer: findings.analysis?.analyzer ?? null,
     // Context only: the analyzed text is the working tree, which may differ from HEAD.

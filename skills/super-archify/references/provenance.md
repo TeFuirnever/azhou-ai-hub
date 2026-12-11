@@ -8,14 +8,14 @@ Repository-wide notices and the retained license copies live in [THIRD_PARTY_NOT
 |---|---|
 | Official upstream | `https://github.com/tt-a1i/archify` |
 | Original import | `v3.1.0` / `1c2b42d660e4a7571813fb43839c79e3e9ca7720` |
-| Previous pin | `v3.2.0` / `208acba8d412335185b2056fedf54b3405df43fb` |
-| Current stable release | [`v3.3.0`](https://github.com/tt-a1i/archify/releases/tag/v3.3.0) / `af3aaf3c36762f2afb62a4a09533f6c7273b07e5` |
-| Release published | 2026-11-22T18:04:07Z; `draft=false`, `prerelease=false`, tag `v3.3.0` resolves to the commit (`git rev-parse v3.3.0^{commit}`) |
-| Release artifact | `archify.zip` uploaded by `github-actions[bot]`, SHA-256 `00e4ff53267aee7dabf22ed333360cd3e380db20271a50264ae146ee25cf2538` |
-| Verification date | 2026-11-23 (Asia/Shanghai), official release list and exact tag tree |
-| Browser-observation evidence | Not re-run at this pin (recorded 2026-11-23): the six-branch real-Chrome browser observations and the PR #430 version recordings were not repeated; no visual-acceptance claim is made |
+| Previous pin | `v3.3.0` / `af3aaf3c36762f2afb62a4a09533f6c7273b07e5` |
+| Current stable release | [`v3.3.5`](https://github.com/tt-a1i/archify/releases/tag/v3.3.5) / `9045d28304f325409b5170198633bb653fc203b9` |
+| Release published | 2026-12-06T12:27:08Z; `draft=false`, `prerelease=false`, verified against the official release endpoint and the dereferenced tag |
+| Source artifact | Source archive at the exact Git commit, SHA-256 `f9174bd4d2555aa587f2625fb1462b1b6ea2bc816ae00b08004306a9cd938e80`; archived files verified against all 671 Git blobs independently |
+| Verification date | 2026-12-11, official release and exact tag tree |
+| Browser-observation evidence | A local Chrome run finalized the architecture example with all four gates green. This is not a native agent or human visual acceptance claim. |
 | Upstream package path / identity | `archify/` / `archify`; the Hub canonical package is `super-archify` |
-| Upstream `archify/SKILL.md` SHA-256 | `e5c49b1c3e1b5b46ffb044aa676c46a58715cb34b459cbabd7f48e5887fed808` |
+| Upstream `archify/SKILL.md` SHA-256 | `f3f2d1f3c8f08a8ec506d340279d1eeff58265fd248c5c7edf8a647b5431ef3f` |
 | License at the current immutable commit | Apache-2.0 (`LICENSE` SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`), with pre-transition MIT grants preserved upstream as `LICENSE-MIT` (SHA-256 `b799ab081703e7821ae5096d2c1abdf14bbdc75e8ea1c4045998c36ed6db9706`, byte-identical to the license text at the previous pins) and named in `NOTICE` (SHA-256 `4c88357b600f24214bd6d12ee70e37d66a160c6069bba2aec2d35486f6ff1a3a`); the transition names pre-transition commit `82c7e0f089a02a4d514714adf37dc2061682da5f` and keeps existing MIT grants and the separately versioned DSH adapter MIT |
 | License at the earlier immutable commits | MIT, SHA-256 `b799ab081703e7821ae5096d2c1abdf14bbdc75e8ea1c4045998c36ed6db9706` |
 
@@ -23,7 +23,15 @@ Upstream adopted Apache-2.0 on stable main in PRs #1098/#1099 between v3.2.0 and
 
 The v3.3.0 capability baseline keeps the ten native diagram modes, typed schemas, deterministic CLI and browser gates, the Viewer runtime, the authoring/delivery/update contracts and the explainer family, and adds: the local-repository Code Analysis workbench (`modules/code-analysis/`, vendored parser/schema packages so the skill needs no install), Story walkthroughs with native HTML stages and video export (`story/`), the explicit PR review attachment (`pr/`, `references/pr-review.md`), cross-diagram drilldown navigation, authored node explanations in the Semantic Passport, a static SVG export path for README delivery, the Architecture Diagnosis offer, `bin/export-svg.mjs`, proactive-by-default explainer mode with an `[archify explainer: on-demand]` switch, the Russian locale moving from `examples/locales/` to `locales/`, and upstream removal of the fifteen pre-rendered example HTML files (#1453). Existing diagram and explainer capabilities remain present.
 
-## Three-way migration and local layer
+## v3.3.5 alignment
+
+Compared the 596-file upstream v3.3.0 tree, the current 448-file Hub package, and the complete 671-file v3.3.5 source tree. The package now includes 518 files. The five additional development tests remain excluded with their official-source hashes; no formerly excluded development path was promoted. The root Apache-2.0, historical MIT, NOTICE and third-party notices are byte-identical to the previous upstream release.
+
+The new CLI split is adopted, with the Hub name and help semantics replayed in the new entry points. Thai localization, renderer changes and offline pinned-comparison code are in the package. Keep the Hub's drilldown href guard, overlay encoding, isolated diagnostics identity, bounded SVG tokenizer and legacy text extraction used for render measurements. In the explainer, the upstream DOM/text-node builder takes over from the local escaped interpolation; clipboard fallback remains required. Report upstream releases through the existing receipt; do not embed upstream install prompts in the standalone HTML. The existing no-notice flag is accepted for compatibility.
+
+The preceding v3.3.0 boundary remains the design baseline. The dated migration and hardening notes below are historical unless reverified against the new modules.
+
+## Historical v3.3.0 migration and local layer
 
 This pin move compares the v3.2.0 `archify/` tree (203 files), the Hub package and the complete v3.3.0 `archify/` tree (596 files). The prior fifteen rendered-example HTML exclusions dissolved because upstream itself stopped shipping them; the dev-only `package-lock.json` and the development-only `modules/code-analysis/test/` unit-test subtree are the documented exclusions (AGENTS.md keeps development-only evaluation material under repository-level `benchmarks/`; the subtree's upstream bytes stay recoverable from the pin through `source_files`), and with the three Hub reference files the package carries 448 files. Per-file upstream and local digests, exclusions and dispositions are recorded in `tests/archify-vendor-manifest.json`.
 
@@ -92,7 +100,7 @@ The previously accepted CodeQL finding in `delta/architecture-delta.mjs` is unch
 
 ```bash
 git clone https://github.com/tt-a1i/archify /tmp/archify-upstream
-git -C /tmp/archify-upstream checkout af3aaf3c36762f2afb62a4a09533f6c7273b07e5
+git -C /tmp/archify-upstream checkout 9045d28304f325409b5170198633bb653fc203b9
 shasum -a 256 /tmp/archify-upstream/archify/SKILL.md /tmp/archify-upstream/archify/LICENSE /tmp/archify-upstream/archify/LICENSE-MIT
 ```
 

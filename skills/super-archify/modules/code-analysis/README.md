@@ -83,9 +83,8 @@ belong to another default project; each source is still recorded once. See the
 [ts-pattern acceptance](docs/TS-REAL-PROJECT-ACCEPTANCE.md) for the verified improvement.
 
 Optional [C6 duplicate detection](docs/USAGE.md#duplicate-code-c6-optional) uses a
-separately installed jscpd 5.4.3 executable for all six languages. They use five
-analysis adapters: `ts` covers JavaScript and TypeScript, alongside `py`, `java`,
-`go` and `rust`. C6 preserves
+separately installed jscpd 5.4.3 executable with the `ts` (JavaScript and
+TypeScript), `py`, `java`, `go` and `rust` adapters. C6 preserves
 both source locations, scan coverage, baselines and AI task evidence. It is
 disabled by default and does not replace dependency or function analysis.
 
@@ -107,6 +106,8 @@ modules a component stands for), `--config file.json` (thresholds, include /
 exclude, roles), `--quality standard|showcase` (passed to `archify deliver`).
 Use `--baseline baseline.json` to retain review decisions at a stable project
 path; otherwise the local viewer writes `<out>/baseline.json`.
+See [C and C++ source analysis](docs/C_CPP.md) for the compilation database
+and parser prerequisites for `c` and `cpp`.
 
 Output under `--out`: `architecture.html` (Archify's artifact, untouched) and,
 after the click, `analysis/raw-facts.json`, `analysis/module-graph.json`,

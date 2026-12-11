@@ -1,6 +1,6 @@
 # Upstream compatibility
 
-This map records the current upstream `archify/` baseline at tag `v3.3.0` (commit `af3aaf3c36762f2afb62a4a09533f6c7273b07e5`). The original import remains `v3.1.0` at `1c2b42d660e4a7571813fb43839c79e3e9ca7720` and the previous pin `v3.2.0` at `208acba8d412335185b2056fedf54b3405df43fb`. Preserve every non-conflicting capability during updates.
+This map records the current upstream `archify/` baseline at tag `v3.3.5` (commit `9045d28304f325409b5170198633bb653fc203b9`). The previous pin is `v3.3.0` at `af3aaf3c36762f2afb62a4a09533f6c7273b07e5`; original import remains `v3.1.0`. Preserve every non-conflicting upstream capability during updates.
 
 | Upstream capability | Local status | Evidence / difference |
 |---|---|---|
@@ -15,14 +15,14 @@ This map records the current upstream `archify/` baseline at tag `v3.3.0` (commi
 | Story walkthroughs and video export | preserved | `story/` with vendored parse5/entities subset and licenses; `references/story-authoring.md` |
 | Explicit PR review attachment | preserved | `pr/`, `references/pr-review.md`, `schemas/pr-pack.schema.json` |
 | Cross-diagram drilldown, node explanations, Architecture Diagnosis offer | preserved | `schemas/*.schema.json` drilldown fields, Semantic Passport explanations, delivery-contract diagnosis offer |
-| `finalize` / `deliver` / `validate` / `doctor` / `demo` / `guide` / `start` CLI | preserved with existing display-name packaging | `bin/`; retained user-facing usage/warning substitutions replayed with byte-validated rules on the v3.3.0 bytes |
+| `finalize` / `deliver` / `validate` / `doctor` / `demo` / `guide` / `start` CLI | preserved with existing display-name packaging | `bin/`; retained user-facing usage/warning substitutions replayed on the split v3.3.5 command modules |
 | Real browser gates | preserved | Native diagrams require browser-check; explainer supports `--browser-check` and otherwise records `not-run`; neither means visual review |
-| Live preview for ten native diagram types | upstream identity retained | v3.3.0 `bin/preview.mjs` adopted verbatim; it still drives the real sibling `bin/archify.mjs` |
-| Viewer themes, pan/zoom, search, motion and exports | preserved | `renderers/`, `assets/template.html`; generator label carries the local `super-archify 3.3.0` marker; whitespace-only line normalization retained |
+| Live preview for ten native diagram types | upstream identity retained | v3.3.5 `bin/preview.mjs` adopted verbatim; it still drives the real sibling `bin/archify.mjs` |
+| Viewer themes, pan/zoom, search, motion and exports | preserved | `renderers/`, `assets/template.html`; generator label carries the local `super-archify 3.3.5` marker; whitespace-only line normalization retained |
 | Authoring, delivery, Mermaid and repository evidence contracts | preserved | `references/`; existing canonical-folder documentation examples retained |
 | Static SVG export for README delivery (`bin/export-svg.mjs`) | preserved | Adopted verbatim; hub examples keep the `file:///abs/path/...html` link adaptation |
 | Timeline timezone/DST ticks, workflow migration contracts, ERD and waterfall fixes | absorbed from stable source | Target renderers and workflow migration geometry; local packaging does not rewrite these algorithms |
-| Stable update awareness | upstream protocol identity | Official `archify` manifest identity stays separate from Hub canonical discovery identity; `skill-release.json` now carries the upstream v3.3.0 bytes verbatim; no automatic install |
+| Stable update awareness | upstream protocol identity | Official `archify` manifest identity stays separate from Hub canonical discovery identity; `skill-release.json` now carries the upstream v3.3.5 bytes verbatim; no automatic install or inline update prompt |
 | JSON examples, translations, moved Russian locale | preserved | `examples/`, `locales/` (upstream moved `examples/locales/ru.json` to `locales/ru.json`; both recorded in the manifest) |
 | Fifteen pre-rendered example `*.html` files | removed upstream | v3.3.0 stopped shipping them (#1453); the prior documented exclusions dissolved with the paths |
 | `package-lock.json` | intentionally omitted | Existing development-only exclusion; no npm runtime installation required |
@@ -49,13 +49,15 @@ This map records the current upstream `archify/` baseline at tag `v3.3.0` (commi
 | Editable `.excalidraw` coexistence boundary | Azhou addition | Existing carve preserved; no sibling-package runtime dependency |
 | Azhou brand, hold boundary, receipt and three local references | Azhou addition | Existing standalone packaging/interaction layer, with actual explainer gate state reported |
 
+For v3.3.5 the Hub comment ratchet removes newly introduced non-executable comments in governed paths, without loosening the lint or expanding its baseline. The import check matched removed JavaScript spans against a JavaScript parser and compared the syntax trees. The HTML template retained its non-comment tokens and is covered by the renderer and browser gates. The upstream source hashes and license/notice files remain unchanged.
+
 The complete source/local per-file comparison belongs to `tests/archify-vendor-manifest.json`. A future removal or replacement needs a documented safety conflict or implementation disadvantage plus regression evidence. On every upstream pin move, re-derive exclusions and local deltas against the exact tag, retain all new runtime dependencies and notices, and execute the runtime behavior gates before landing.
 
-## Accepted upstream-behavior notes at the pin
+## Historical v3.3.0 upstream-behavior notes
 
-Eight review findings reported against the packaged bytes (2026-11-24) sit in files identical to the pin — `renderers/shared/svg-export.mjs`, `pr/build.mjs`, `pr/attach.mjs` (four sites), `modules/code-analysis/overlay/page.mjs` and `story/tool.mjs` are vendored byte-for-byte — and were accepted as upstream-behavior notes rather than patched here: a hub-side fix would turn upstream bytes into unrecorded deltas and move the defect out of upstream's view. Upstream owns this surface, and a future re-pin at a fixed upstream commit carries the fixes; re-check each item against the new pin and drop the ones upstream has fixed. Each item was read in the packaged source, and the review threads on the adopting pull request carry the reviewer's reproductions.
+The eight entries below were retained during the v3.3.0 migration in November 2026. See the review of the adopting change for the original evidence. This table is a historical record, not a fresh v3.3.5 behavior claim. Recheck the relevant conditions at the current pin before relying on a workaround.
 
-| Where at the pin | Behavior | Hub-layer guidance |
+| Where in v3.3.0 | Behavior | Hub-layer guidance |
 |---|---|---|
 | `renderers/shared/svg-export.mjs`, `export-svg` publishing | The input's resolved path is checked for existence but never compared with the destination, and this exporter never establishes the input-aware `resolveOutputPath` guard the native renderer path uses, so an output path that is a symlink to the input JSON (reproduced in the adopting PR's review) overwrites the specification with SVG and reports success. | Pass an output destination that cannot alias the input; if the destination is a symlink, repoint it before exporting. |
 | `pr/build.mjs`, story artifact paths | The story writes to `views/<story.id>` (defaulting to `walkthrough`) with no collision check against view ids, so a view named `walkthrough` — or any view whose id equals the story id — has its static SVGs overwritten by the story bake while the receipt keeps duplicate asset ids whose static-view hashes no longer match the files. | Keep view ids distinct from the story id (and from `walkthrough` when the story has no id), and re-check the receipt's asset hashes after a build that uses both. |
