@@ -84,7 +84,6 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Diagram Design](skills/super-diagram-design/SKILL.md) | Design HTML or SVG diagrams, or import draw.io, Mermaid, Excalidraw, and PlantUML. |
 | [Frontend Design](skills/super-frontend-design/SKILL.md) | Choose and review a visual direction for a new or redesigned interface. |
 | [Brainstorming](skills/super-brainstorming/SKILL.md) | Explore an idea and agree on the design before building it. |
-| [Grill Me](skills/super-grill-me/SKILL.md) | Stress-test a plan by working through one decision at a time. |
 
 </details>
 

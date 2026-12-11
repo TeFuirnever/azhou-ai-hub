@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = (
     "super-brainstorming",
     "super-frontend-design",
-    "super-grill-me",
     "super-margin-sieve",
     "super-sounding-line",
 )

@@ -272,7 +272,6 @@ class VerifyFinalVerdictTest(unittest.TestCase):
             ("benchmarks/foundation-cli/benchmark.py", "check"),
             ("benchmarks/super-brainstorming/benchmark.py", "check"),
             ("benchmarks/super-frontend-design/benchmark.py", "check"),
-            ("benchmarks/super-grill-me/benchmark.py", "check"),
             ("benchmarks/super-ask-azhou/benchmark.py", "check"),
             ("benchmarks/super-archify/benchmark.py", "check"),
             ("benchmarks/super-diagram-design/benchmark.py", "check"),
