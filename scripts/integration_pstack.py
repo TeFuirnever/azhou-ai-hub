@@ -298,14 +298,13 @@ def _native(binary: Path, home: Path, arguments: list[str]) -> dict | list:
         raise common.IntegrationError("native Codex returned non-JSON output for " + repr(arguments)) from exc
 
 
-def _registered(value: dict, name: str, section: str) -> bool:
+def _registry_rows(value: object, section: str) -> list[dict]:
     if not isinstance(value, dict):
         raise common.IntegrationError("native Codex registry returned an unexpected JSON shape")
-    key, field = {"marketplaces": ("marketplaces", "name"), "installed": ("installed", "pluginId")}[section]
-    rows = value.get(key)
+    rows = value.get(section)
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-        raise common.IntegrationError("native Codex registry is missing " + key)
-    return any(row.get(field) == name for row in rows)
+        raise common.IntegrationError("native Codex registry is missing " + section)
+    return rows
 
 
 _MARKETPLACE_TABLE_KEY = re.compile(
@@ -329,28 +328,23 @@ def _config_mentions_managed_pstack(config_text: str) -> bool:
     return any(word in config_text for word in [PLUGIN, LEGACY_MARKETPLACE, "pstack@"])
 
 
-def _verify_registry_source(marketplaces: dict, snapshot: Path, plugins: dict | None = None,
-                            *, plugin_id: str = PLUGIN, plugin_root: str = PLUGIN_ROOT,
-                            marketplace: str = MARKETPLACE, require_enabled: bool = True) -> None:
-    _registered(marketplaces, marketplace, "marketplaces")
-    entries = marketplaces.get("marketplaces", [])
-    selected = [item for item in entries if item.get("name") == marketplace]
+def _verify_marketplace_source(selected: list[dict], snapshot: Path) -> None:
     expected_source = {"sourceType": "local", "source": str(snapshot)}
     if len(selected) != 1 or selected[0].get("root") != str(snapshot) or selected[0].get("marketplaceSource") != expected_source:
         raise common.IntegrationError("native marketplace is not the selected pinned local pstack snapshot")
-    if plugins is not None:
-        _registered(plugins, plugin_id, "installed")
-        selected = [item for item in plugins.get("installed", []) if item.get("pluginId") == plugin_id]
-        if len(plugins.get("installed", [])) != len(selected):
-            raise common.IntegrationError("native pstack marketplace contains another plugin; do not remove it")
-        if (len(selected) != 1 or selected[0].get("installed") is not True
-                or not isinstance(selected[0].get("enabled"), bool)
-                or (require_enabled and selected[0]["enabled"] is not True)):
-            raise common.IntegrationError("native Codex does not report one valid pstack installation" +
-                                          (" enabled" if require_enabled else ""))
-        if (selected[0].get("source") != {"source": "local", "path": str(snapshot / plugin_root.rstrip("/"))}
-                or selected[0].get("marketplaceSource") != expected_source):
-            raise common.IntegrationError("native pstack plugin resolves to a different source")
+
+
+def _verify_plugin_source(selected: list[dict], snapshot: Path, plugin_root: str,
+                          *, require_enabled: bool) -> None:
+    if (len(selected) != 1 or selected[0].get("installed") is not True
+            or not isinstance(selected[0].get("enabled"), bool)
+            or (require_enabled and selected[0]["enabled"] is not True)):
+        raise common.IntegrationError("native Codex does not report one valid pstack installation" +
+                                      (" enabled" if require_enabled else ""))
+    expected_source = {"sourceType": "local", "source": str(snapshot)}
+    if (selected[0].get("source") != {"source": "local", "path": str(snapshot / plugin_root.rstrip("/"))}
+            or selected[0].get("marketplaceSource") != expected_source):
+        raise common.IntegrationError("native pstack plugin resolves to a different source")
 
 
 def _snapshot_plugin_identity(lock: dict) -> tuple[str, str]:
@@ -624,8 +618,16 @@ def doctor(*, workspace: Path, codex_home: Path, codex_bin: Path, hub_root: Path
     dependencies = _check_runtime_tree(installed, lock, allow_dependencies=True, plugin_root=plugin_root)
     marketplaces = _native(Path(codex_bin), home, ["marketplace", "list"])
     plugins = _native(Path(codex_bin), home, ["list", "--marketplace", marketplace])
-    _verify_registry_source(marketplaces, Path(receipt["snapshot"]), plugins,
-                            plugin_id=plugin_id, plugin_root=plugin_root, marketplace=marketplace)
+    snapshot = Path(receipt["snapshot"])
+    _verify_marketplace_source(
+        [row for row in _registry_rows(marketplaces, "marketplaces") if row.get("name") == marketplace],
+        snapshot,
+    )
+    plugin_rows = _registry_rows(plugins, "installed")
+    selected = [row for row in plugin_rows if row.get("pluginId") == plugin_id]
+    if len(selected) != len(plugin_rows):
+        raise common.IntegrationError("native pstack marketplace contains another plugin; do not remove it")
+    _verify_plugin_source(selected, snapshot, plugin_root, require_enabled=True)
     sheet = _sheet_bytes(home)
     hook = _sheet_hook(sheet)
     coexistence = {
@@ -1194,26 +1196,26 @@ def apply_plan(plan: dict, *, plan_id: str, hub_root: Path = ROOT) -> dict:
             if sheet_change:
                 _establish_sheet(home, sheet_change, receipt, receipt_file)
             if plan["operation"] == "install" and 0 in receipt["completed_steps"]:
-                _verify_registry_source(_native(binary, home, ["marketplace", "list"]), snapshot)
+                registered = _registry_rows(_native(binary, home, ["marketplace", "list"]), "marketplaces")
+                _verify_marketplace_source([row for row in registered if row.get("name") == MARKETPLACE], snapshot)
             if plan["operation"] == "remove":
                 marketplaces = _native(binary, home, ["marketplace", "list"])
-                if _registered(marketplaces, marketplace, "marketplaces"):
-                    _verify_registry_source(marketplaces, snapshot, marketplace=marketplace)
+                selected_marketplaces = [row for row in _registry_rows(marketplaces, "marketplaces")
+                                         if row.get("name") == marketplace]
+                if selected_marketplaces:
+                    _verify_marketplace_source(selected_marketplaces, snapshot)
                     plugins = _native(binary, home, ["list", "--marketplace", marketplace])
-                    is_registered = _registered(plugins, plugin_id, "installed")
-                    rows = plugins["installed"]
+                    rows = _registry_rows(plugins, "installed")
                     if any(not isinstance(row.get("pluginId"), str) or not row["pluginId"]
                            for row in rows):
                         raise common.IntegrationError("native Codex plugin registry contains malformed plugin identity")
                     selected = [row for row in rows if row["pluginId"] == plugin_id]
                     if len(selected) != len(rows):
                         raise common.IntegrationError("native pstack marketplace contains another plugin; preserve its registration")
-                    if not is_registered:
+                    if not selected:
                         receipt["completed_steps"] = sorted(set(receipt["completed_steps"]) | {0})
                     else:
-                        _verify_registry_source(marketplaces, snapshot, plugins,
-                                                plugin_id=plugin_id, plugin_root=plugin_root,
-                                                marketplace=marketplace, require_enabled=False)
+                        _verify_plugin_source(selected, snapshot, plugin_root, require_enabled=False)
                         _installed_copy(home, snapshot_lock)
                 elif old.get("operation") == "remove" and 0 in old.get("completed_steps", []):
                     receipt["completed_steps"] = [0, 1]
@@ -1233,9 +1235,7 @@ def apply_plan(plan: dict, *, plan_id: str, hub_root: Path = ROOT) -> dict:
                         _installed_copy(home, snapshot_lock)
                     elif index == 1:
                         current = _native(binary, home, ["list", "--marketplace", marketplace])
-                        _registered(current, plugin_id, "installed")
-                        rows = current["installed"]
-                        if rows:
+                        if _registry_rows(current, "installed"):
                             raise common.IntegrationError(
                                 "native pstack marketplace still contains installed plugins; preserve registration")
                 output = _native(binary, home, command[2:-1])
@@ -1252,7 +1252,8 @@ def apply_plan(plan: dict, *, plan_id: str, hub_root: Path = ROOT) -> dict:
                 return {**doctor(workspace=workspace, codex_home=home, codex_bin=binary, hub_root=hub_root), "changed": True}
             remaining_marketplaces = _native(binary, home, ["marketplace", "list"])
             remaining_plugins = _native(binary, home, ["list"])
-            if _registered(remaining_marketplaces, marketplace, "marketplaces") or _registered(remaining_plugins, plugin_id, "installed"):
+            if (any(row.get("name") == marketplace for row in _registry_rows(remaining_marketplaces, "marketplaces"))
+                    or any(row.get("pluginId") == plugin_id for row in _registry_rows(remaining_plugins, "installed"))):
                 raise common.IntegrationError("native removal returned success but pstack is still registered")
             return {"status": "removed", "changed": True, "native_owner": "Codex plugin manager", "snapshot_retained": str(snapshot),
                     "native_registry": {"marketplaces": remaining_marketplaces, "plugins": remaining_plugins}}
