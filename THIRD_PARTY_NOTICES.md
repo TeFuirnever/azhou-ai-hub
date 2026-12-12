@@ -36,6 +36,10 @@ To reproduce the import, check out the linked commit. For each top-level book di
 
 For an update, review the upstream diff and license at the proposed commit first. Reapply the import to the reviewed book directories, update the revision links here, and register any added or removed entries in `BOOK_SKILL_PATHS` in `scripts/check_repository.py` and the [Ask Azhou book list](skills/super-ask-azhou/references/book-skills.txt). Verify the changed files with `python3 scripts/verify.py`.
 
+## Agent Cast
+
+Super Agent Cast adapts the five collaboration scenes from [KKKKhazix/khazix-skills v1.4.3](https://github.com/KKKKhazix/khazix-skills/tree/e9a59f44cf255b2397392a37433be78f524171bd/agent-cast). The standalone package retains the [upstream MIT notice](skills/super-agent-cast/LICENSE). The [provenance record](skills/super-agent-cast/references/provenance.md) identifies which behavior was replaced and how to verify an update.
+
 ## Optional external integrations
 
 The optional integrations live under `packages/`. Azhou Agent Workbench records its imported ZCode code and bundled artwork terms in its [package notice](packages/azhou-agent-inspector/NOTICE.md). See [integration provenance](docs/integration-provenance.md) for source revisions and update procedures.

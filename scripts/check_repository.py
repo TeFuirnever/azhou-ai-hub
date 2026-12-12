@@ -92,6 +92,7 @@ INSTALLABLE_SKILL_PATHS = {
     "skills/super-i-have-adhd/SKILL.md",
     "skills/super-imagegen/SKILL.md",
     "skills/super-lavish/SKILL.md",
+    "skills/super-agent-cast/SKILL.md",
     "skills/super-sounding-line/SKILL.md",
     "skills/super-repo-pedant/SKILL.md",
     "skills/super-rederive/SKILL.md",
@@ -573,6 +574,12 @@ SKILL_BRAND_CONTRACTS = {
         "startup": "🦊 阿舟 · Super Margin Sieve 启动（mode=<audit|apply>, scope=<repo-or-path>）",
         "brand_path": "skills/super-margin-sieve/references/brand-layer.md",
     },
+    "skills/super-agent-cast/SKILL.md": {
+        "display_name": "Super Agent Cast",
+        "motto": "多一个视角，少一个盲点。",
+        "startup": "🦊 阿舟 · Super Agent Cast 启动（mode=<plan|critique|implement|review|ask>, scope=<task>）",
+        "brand_path": "skills/super-agent-cast/references/brand-layer.md",
+    },
     "skills/super-sounding-line/SKILL.md": {
         "display_name": "Super Sounding Line",
         "motto": "做深一件事，不做大一圈。",
@@ -1013,6 +1020,7 @@ SUPPORT_MATRIX_MAIN_HEADER = (
     "MiMo Code",
     "zcode",
     "DeepSeek Harness",
+    "Pi",
     "Other harnesses (unsupported)",
 )
 SUPPORT_MATRIX_OS_HEADING = "## Operating system support"
@@ -1023,6 +1031,7 @@ PLATFORM_VIEW_MAIN_HEADER = (
     "MiMo Code",
     "zcode",
     "DeepSeek Harness",
+    "Pi",
     "Other harnesses (unsupported)",
     "Linux",
     "macOS",
@@ -1108,6 +1117,11 @@ def check_skill_platform_view(root: Path) -> list[str]:
         for row in capability_rows[1:]
         if len(row) >= 2
     }
+    pi_capability_by_title = {
+        _normalize_claim(row[0]): _normalize_claim(row[SUPPORT_MATRIX_MAIN_HEADER.index("Pi")])
+        for row in capability_rows[1:]
+        if len(row) == len(SUPPORT_MATRIX_MAIN_HEADER)
+    }
     os_row_text: dict[str, str] = {}
     for row in os_rows[1:]:
         if len(row) < 2:
@@ -1189,6 +1203,10 @@ def check_skill_platform_view(root: Path) -> list[str]:
                 governing_titles.append(fragment)
         allowed_capability_text = " ".join(capability_by_title[title] for title in governing_titles)
 
+        allowed_pi_text = " ".join(
+            pi_capability_by_title.get(title, "") for title in governing_titles
+        )
+
         os_allowed = [
             os_row_text[title]
             for title in PLATFORM_VIEW_SHARED_OS_ROWS
@@ -1202,16 +1220,21 @@ def check_skill_platform_view(root: Path) -> list[str]:
         for column, cell in enumerate(view_rows[name][1:], start=1):
             is_os_column = column > len(PLATFORM_VIEW_MAIN_HEADER) - 4
             allowed_text = os_allowed_text if is_os_column else allowed_capability_text
+            is_pi_column = PLATFORM_VIEW_MAIN_HEADER[column] == "Pi"
+            if is_pi_column:
+                allowed_text = allowed_pi_text
             for fragment in cell.split(PLATFORM_VIEW_FRAGMENT_SEPARATOR):
                 fragment = _normalize_claim(fragment)
                 if not fragment:
                     continue
-                if fragment.lower() in PLATFORM_VIEW_STATUS_VOCABULARY:
+                if fragment.lower() in PLATFORM_VIEW_STATUS_VOCABULARY and not (
+                    is_pi_column and fragment.lower() == "supported"
+                ):
                     continue
                 if fragment not in allowed_text:
                     errors.append(
                         "skill platform view claim not derived from its governing rows: "
-                        f"{name}: {fragment}"
+                        f"{name}: {fragment} (column: {PLATFORM_VIEW_MAIN_HEADER[column]})"
                     )
     return errors
 
@@ -1252,7 +1275,7 @@ SETUP_VERIFY_PATTERN = re.compile(
     r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
 )
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
-INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-margin-sieve", "super-frontend-design", "super-i-have-adhd", "super-sounding-line"})
+INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-agent-cast", "super-margin-sieve", "super-frontend-design", "super-i-have-adhd", "super-sounding-line"})
 EXTERNAL_SETUP_PACKAGES = frozenset({
     "super-arch-doc", "super-archify", "super-azhou-doctor", "super-azhou-info",
     "super-azhou-setup", "super-azhou-verify", "super-brainstorming", "super-diagram-design",

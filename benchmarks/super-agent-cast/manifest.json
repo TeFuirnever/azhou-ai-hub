@@ -1,0 +1,5 @@
+{
+  "skill": "super-agent-cast",
+  "scenes": ["Independent plan", "Plan critique", "Bounded implementation", "Diff review", "Second opinion"],
+  "package_files": ["SKILL.md", "LICENSE", "references/scenes.md", "references/setup.md", "references/brand-layer.md", "references/provenance.md"]
+}

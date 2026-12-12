@@ -25,6 +25,8 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 [按 Agent 工具选择安装方式（英文）](docs/installation.md#choose-your-agent-host)。Skills CLI 见[包管理器安装指南（英文）](docs/installation.md#package-manager-install)。也可以从本地仓库[手动复制（英文）](docs/installation.md#manual-copy)或[创建开发软链接（英文）](docs/installation.md#development-symlink)。
 
+Pi 已纳入支持矩阵，目前只覆盖 [Super Agent Cast 的项目级发现和调用](docs/installation.md#use-pi-for-super-agent-cast)。
+
 Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installation.md#try-antigravity-desktop)可安装单个 Skill，或同时安装 Hub Skills 和 Agent Rules Books。已测试部分 Desktop 和 CLI 案例，但宿主尚未进入正式生产支持范围；详见[逐模块记录](evidence/antigravity-recon-2026-12-01.md#module-level-observations)。Session Insights 会明确提示 Antigravity 会话统计尚不支持。此方式不会安装 pstack、Hooks 或 Azhou Agent Workbench；这些能力的 Antigravity 插件与 Hook 候选正在开发，已在部分 CLI 与 Desktop 案例中验证 pstack 子代理调用和工作台计时、刷新。当前工作台候选默认开启计时 Hook。用户可另行开启 Token 用量 Hook，允许工作台读取会话记录来计算 Token 数和模型调用均速。早期修订版曾通过[有限用量验证](evidence/workbench-antigravity-usage-2026-12-02.md)覆盖一次已安装的 Desktop 用量路径。完整工作流和安装验收仍待完成；依赖浏览器的流程可能需要宿主权限。从本地仓库复制安装要求文件系统支持目标不存在时的原子重命名。
 
 渲染或导出 Excalidraw 图前，先核对[本地运行要求（英文）](skills/super-excalidraw-diagram/references/setup.md#runtime-requirements)。
@@ -55,7 +57,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 在站内打开技能说明后，即使切换了语言，也能回到原来的搜索结果。
 
 <details>
-<summary>全部 23 个可安装包</summary>
+<summary>全部 24 个可安装包</summary>
 
 | 技能 | 能帮你做什么 |
 |---|---|
@@ -75,6 +77,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Imagegen](skills/super-imagegen/SKILL.md) | 用本机已安装的私有 azhou-imagegen 技能生成无参考图的普通图片并交付不含提示词和本机路径的导出副本，或执行已准备好的候选请求。 |
 | [Super Margin Sieve](skills/super-margin-sieve/SKILL.md) | 审计代码注释，把重要决策写入 ADR，并用 ratchet 防止注释债反弹。 |
 | [称墨 · Super Ink Scale](skills/super-ink-scale/SKILL.md) | 把 Agent 指令中的可执行规则交给代码，再用盲测判断哪些文字值得留下。 |
+| [Super Agent Cast](skills/super-agent-cast/SKILL.md) | 通过宿主已授权的入口，请另一位 Agent 出方案、做复核或执行独立任务。 |
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | 用专家动作、原始材料、具体方法和独立验证把任务做深，不扩大范围。 |
 | [Rederive](skills/super-rederive/SKILL.md) | 通过重新推导设计，理解一个代码库。 |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | 把下一步放在最前面，每次给 ADHD 读者一小组行动。[Claude Code 项目启动示例（可选）](docs/demos/claude-adhd-session-start.md)。 |

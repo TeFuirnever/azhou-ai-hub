@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680" viewBox="0 0 1200 680">
+  <rect width="1200" height="680" fill="#211b1a"/>
+  <rect x="52" y="49" width="1096" height="582" rx="32" fill="#fff8e9"/>
+  <path d="M97 152V96l40 23 39-23v56l-40 31z" fill="#dd6739"/>
+  <path d="M106 149l30 27 30-27-30 12z" fill="#ffefd4"/>
+  <circle cx="122" cy="144" r="3.5" fill="#332623"/><circle cx="150" cy="144" r="3.5" fill="#332623"/>
+  <text x="200" y="136" font-family="DejaVu Sans" font-size="44" font-weight="bold" fill="#2d221e">Super Agent Cast</text>
+  <text x="202" y="176" font-family="DejaVu Sans" font-size="24" fill="#604c43">A second perspective. One accountable decision.</text>
+  <rect x="96" y="247" width="291" height="208" rx="21" fill="#2b2524"/>
+  <rect x="455" y="247" width="290" height="208" rx="21" fill="#ffe2bd" stroke="#cc7143" stroke-width="3"/>
+  <rect x="813" y="247" width="291" height="208" rx="21" fill="#2b2524"/>
+  <g fill="#ffc887" font-family="DejaVu Sans" font-size="19" font-weight="bold">
+    <text x="124" y="289">01  PRIMARY</text><text x="842" y="289">03  PRIMARY</text>
+  </g>
+  <text x="484" y="289" font-family="DejaVu Sans" font-size="19" font-weight="bold" fill="#903e20">02  NAMED ADVISER</text>
+  <g fill="#fff8e9" font-family="DejaVu Sans" font-size="29" font-weight="bold">
+    <text x="124" y="350">Define the task</text><text x="842" y="350">Verify the result</text>
+  </g>
+  <text x="484" y="350" font-family="DejaVu Sans" font-size="29" font-weight="bold" fill="#35221b">Review or plan</text>
+  <g fill="#e7d9cc" font-family="DejaVu Sans" font-size="21">
+    <text x="124" y="395">Share the approved brief.</text><text x="842" y="395">Check before adopting.</text>
+  </g>
+  <text x="484" y="395" font-family="DejaVu Sans" font-size="21" fill="#513c31">Return evidence and gaps.</text>
+  <path d="M400 350h41m-12-12 12 12-12 12m329-12h41m-12-12 12 12-12 12" fill="none" stroke="#a74825" stroke-width="4" stroke-linecap="round"/>
+  <path d="M98 500h1004" stroke="#e5cab3" stroke-width="2"/>
+  <text x="99" y="550" font-family="DejaVu Sans" font-size="23" fill="#604c43">No authorized route? Return a handoff, not a claim of execution.</text>
+  <text x="99" y="588" font-family="DejaVu Sans" font-size="16" fill="#765e51">AZHOU AI HUB  /  WORKFLOW ILLUSTRATION</text>
+</svg>

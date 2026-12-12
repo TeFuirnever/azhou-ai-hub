@@ -25,7 +25,7 @@ Open an agent session in your project and paste this install prompt. Your agent 
 <details>
 <summary>Install manually</summary>
 
-[Choose your agent host](docs/installation.md#choose-your-agent-host). See [package-manager install](docs/installation.md#package-manager-install) for Skills CLI, or install from a checkout with a [manual copy](docs/installation.md#manual-copy) or [development symlink](docs/installation.md#development-symlink).
+[Choose your agent host](docs/installation.md#choose-your-agent-host). Pi has [limited, version-specific Skill support](docs/installation.md#use-pi-for-super-agent-cast). See [package-manager install](docs/installation.md#package-manager-install) for Skills CLI, or install from a checkout with a [manual copy](docs/installation.md#manual-copy) or [development symlink](docs/installation.md#development-symlink).
 
 An [experimental Antigravity Desktop project route](docs/installation.md#try-antigravity-desktop) can install individual Skills or both Hub Skill and Agent Rules Book catalogs. Selected Desktop and CLI cases have been exercised, but the host is not yet supported for production; see the [module-level observations](evidence/antigravity-recon-2026-12-01.md#module-level-observations). Session Insights reports Antigravity session statistics as unsupported. pstack, hooks and Azhou Agent Workbench are not installed by this route. Separate plugin and hook candidates are under development; selected CLI and Desktop cases exercised pstack subagent dispatch and Workbench timing and refresh. The Workbench candidate enables timing by default. Users can opt in to transcript-based Token counts and model invocation averages. An earlier revision exercised one installed Desktop usage path in the [bounded usage checks](evidence/workbench-antigravity-usage-2026-12-02.md). Full workflow and installation acceptance remains open. Browser-dependent workflows may require host permission. Checkout copy installation requires a filesystem with atomic no-replace rename support.
 
@@ -57,7 +57,7 @@ Open a new chat in the same project. Ask your agent to use `super-ask-azhou` for
 Read a skill guide on the site and return to the same search, even after switching languages.
 
 <details>
-<summary>All 23 installable packages</summary>
+<summary>All 24 installable packages</summary>
 
 | Skill | What it helps you do |
 |---|---|
@@ -77,6 +77,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Imagegen](skills/super-imagegen/SKILL.md) | Use the installed private azhou-imagegen skill to generate plain images without a reference and deliver prompt- and path-free export copies, or to run prepared candidate requests. |
 | [Super Margin Sieve](skills/super-margin-sieve/SKILL.md) | Audit source-code comments, preserve durable decisions in ADRs, and prevent comment debt with a ratchet. |
 | [Super Ink Scale](skills/super-ink-scale/SKILL.md) | Audit agent-facing instructions, enforce rules with code, and test which prose earns its context. |
+| [Super Agent Cast](skills/super-agent-cast/SKILL.md) | Ask a second agent for a plan, review or bounded task through an authorized host route. |
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | Rewrite a task around expert practice, primary evidence, concrete methods, and independent proof without growing the scope. |
 | [Rederive](skills/super-rederive/SKILL.md) | Understand a codebase by working through how its design could be derived. |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | Put the next action first and give ADHD readers fewer steps at once. [Optional Claude Code project startup](docs/demos/claude-adhd-session-start.md). |

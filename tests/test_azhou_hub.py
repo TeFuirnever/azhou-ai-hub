@@ -197,6 +197,7 @@ class AzhouHubCliTest(unittest.TestCase):
         )
         self.assertEqual(
             [
+                "super-agent-cast",
                 "super-arch-doc",
                 "super-archify",
                 "super-asd-ste100",
