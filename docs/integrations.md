@@ -37,7 +37,7 @@ The adapters do not modify package source files. A runtime input change produces
 
 ## Super Engineering Kit
 
-The [Claude Code build candidate](super-engineering-kit.md) assembles pstack, Cursor Engineering Toolkit, and Agent Compatibility in one native plugin. Their standalone package IDs and lifecycle commands remain available. The combined plugin registers no Hooks or MCP servers.
+The [native build candidate](super-engineering-kit.md) assembles pstack, Cursor Engineering Toolkit, and Agent Compatibility in one native plugin. Their standalone package IDs and lifecycle commands remain available. The combined plugin registers no Hooks or MCP servers.
 
 ## pstack: local source to native plugin
 

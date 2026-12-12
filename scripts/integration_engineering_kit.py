@@ -1,13 +1,15 @@
-"""Assemble one Claude Code plugin without installing it or enabling integrations."""
+"""Assemble a native plugin without installing it or enabling integrations."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import tempfile
+import uuid
 
 try:
     from . import integration_agent_compatibility as compatibility
@@ -21,7 +23,9 @@ except ImportError:
 COMPONENT = "super-engineering-kit"
 DISPLAY_NAME = "Super Engineering Kit"
 VERSION = "0.1.0"
-HOST = "claude-code"
+CLAUDE = "claude-code"
+CODEX = "codex"
+HOST_MANIFESTS = {CLAUDE: ".claude-plugin/plugin.json", CODEX: ".codex-plugin/plugin.json"}
 COLLISIONS = {
     "skills": {"thermos", "thermo-nuclear-review", "thermo-nuclear-code-quality-review"},
     "agents": {"thermo-nuclear-review-subagent.md", "thermo-nuclear-code-quality-review-subagent.md"},
@@ -29,8 +33,8 @@ COLLISIONS = {
 REGISTRATION_NAMES = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "plugin.json"}
 
 
-def _pstack(root: Path) -> Path:
-    return common.package_root("pstack", hub_root=root) / "harness" / "pstack" / HOST
+def _pstack(root: Path, host: str) -> Path:
+    return common.package_root("pstack", hub_root=root) / "harness" / "pstack" / host
 
 
 def _plain_tree(directory: Path) -> None:
@@ -40,12 +44,12 @@ def _plain_tree(directory: Path) -> None:
 
 
 def plan(host: str, root: Path) -> dict:
-    if host != HOST:
-        raise common.IntegrationError("the one-plugin candidate currently supports Claude Code only")
-    pstack = _pstack(root)
+    if host not in HOST_MANIFESTS:
+        raise common.IntegrationError("unsupported host for the one-plugin candidate")
+    pstack = _pstack(root, host)
     _plain_tree(pstack)
     pstack_package = common.package_root("pstack", hub_root=root)
-    meta = json.loads((pstack / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    meta = json.loads((pstack / HOST_MANIFESTS[host]).read_text(encoding="utf-8"))
     source = json.loads((pstack_package / "hub-package.json").read_text(encoding="utf-8"))
     if meta["version"] != source["version"]:
         raise common.IntegrationError("pstack native version differs from its source record")
@@ -60,14 +64,15 @@ def plan(host: str, root: Path) -> dict:
                 "native_tree": compatibility.git_tree_id(pstack).hex(),
             },
             "cursor-toolkit": {
-                "version": "1.0.0", **toolkit.plan(host, "native", root),
+                "version": "1.0.0", **toolkit.plan(host, "project" if host == CODEX else "native", root),
             },
             "agent-compatibility": {
                 "version": "1.0.0", **compatibility.plan(host, "native", root),
             },
         },
         "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "activation": {"hooks": False, "mcp": False},
+        "activation": {"hooks": False, "mcp": False,
+                       "project_roles": "explicit" if host == CODEX else "native"},
         "distribution_files": {
             label: hashlib.sha256(path.read_bytes()).hexdigest()
             for label, path in {
@@ -136,16 +141,25 @@ def _adapt_pstack_for_kit(output: Path) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def _join_components(output: Path, third_party: Path, compat: Path) -> None:
+def _join_components(output: Path, third_party: Path, compat: Path, host: str) -> None:
     for surface, expected in COLLISIONS.items():
         target = output / surface
         additional = third_party / surface
+        if host == CODEX:
+            additional = third_party / (".agents" if surface == "skills" else ".codex") / surface
+            if surface == "agents":
+                target = output / "project-roles/agents"
+                expected = set()
         existing = {path.name.casefold() for path in target.iterdir()}
         overlap = existing & {path.name.casefold() for path in additional.iterdir()}
         if overlap != expected:
             raise common.IntegrationError(f"{surface} collisions changed; review before building")
         for item in sorted(additional.iterdir()):
-            alias = "cursor-toolkit-" + item.name if item.name in expected else item.name
+            alias_required = item.name in expected or (
+                host == CODEX and surface == "agents"
+                and item.with_suffix(".md").name in COLLISIONS["agents"]
+            )
+            alias = "cursor-toolkit-" + item.name if alias_required else item.name
             installed = target / alias
             if alias.casefold() in existing:
                 raise common.IntegrationError(f"duplicate host entry: {alias}")
@@ -153,6 +167,12 @@ def _join_components(output: Path, third_party: Path, compat: Path) -> None:
             if alias != item.name:
                 if surface == "skills":
                     _rename_header(installed / "SKILL.md", item.name, alias)
+                elif host == CODEX:
+                    text = installed.read_text(encoding="utf-8")
+                    marker = f'name = "{item.stem}"\n'
+                    if text.count(marker) != 1:
+                        raise common.IntegrationError("unexpected Codex role identity")
+                    installed.write_text(text.replace(marker, f'name = "{installed.stem}"\n', 1), encoding="utf-8")
                 else:
                     _rename_header(installed, item.stem, installed.stem)
             existing.add(alias.casefold())
@@ -164,14 +184,30 @@ def _join_components(output: Path, third_party: Path, compat: Path) -> None:
 
     thermos = output / "skills/cursor-toolkit-thermos/SKILL.md"
     text = thermos.read_text(encoding="utf-8")
-    reviewer = r"`cursor-toolkit:(thermo-nuclear-(?:code-quality-)?review-subagent)`"
-    text, count = re.subn(reviewer, rf"`{COMPONENT}:cursor-toolkit-\1`", text)
     field = r'(subagent_type: ")(thermo-nuclear-(?:code-quality-)?review-subagent)(")'
-    text, fields = re.subn(field, rf"\g<1>{COMPONENT}:cursor-toolkit-\g<2>\g<3>", text)
-    if count != 2 or fields != 2:
+    if host == CODEX:
+        text, fields = re.subn(field, r"\g<1>cursor-toolkit-\g<2>\g<3>", text)
+    else:
+        reviewer = r"`cursor-toolkit:(thermo-nuclear-(?:code-quality-)?review-subagent)`"
+        text, count = re.subn(reviewer, rf"`{COMPONENT}:cursor-toolkit-\1`", text)
+        text, fields = re.subn(field, rf"\g<1>{COMPONENT}:cursor-toolkit-\g<2>\g<3>", text)
+        if count != 2:
+            raise common.IntegrationError("Toolkit reviewer hints changed")
+    if fields != 2:
         raise common.IntegrationError("Toolkit reviewer contract changed")
     thermos.write_text(text, encoding="utf-8")
     skill = output / "skills" / compatibility.SKILL / "SKILL.md"
+    if host == CODEX:
+        for selected in (thermos, skill):
+            note = (
+                "> Codex does not register the accompanying project roles when this plugin is installed. "
+                "If a required role is unavailable or resolves outside the selected project, stop that "
+                "dispatch and explain how to enable the exact project role. Do not substitute a role.\n\n"
+            )
+            content = selected.read_text(encoding="utf-8")
+            index = content.index("\n---\n")+5
+            selected.write_text(content[:index]+"\n"+note+content[index:], encoding="utf-8")
+        return
     text = skill.read_text(encoding="utf-8")
     for role in sorted(path.stem for path in (compat / "agents").glob("*.md")):
         marker = f"`agent-compatibility:{role}`"
@@ -180,7 +216,6 @@ def _join_components(output: Path, third_party: Path, compat: Path) -> None:
         text = text.replace(marker, f"`{COMPONENT}:{role}`")
     skill.write_text(text, encoding="utf-8")
 
-
 def build(host: str, output: Path, root: Path) -> dict:
     receipt = plan(host, root)
     try:
@@ -188,23 +223,34 @@ def build(host: str, output: Path, root: Path) -> dict:
     except FileExistsError as exc:
         raise common.IntegrationError("build output must be a new directory") from exc
     try:
-        pstack = _pstack(root)
-        for surface in ("skills", "agents", "docs"):
+        pstack = _pstack(root, host)
+        for surface in ("skills", "docs"):
             _copy_surface(pstack / surface, output / surface)
-        _adapt_pstack_for_kit(output)
+        _copy_surface(pstack / "agents", output / "agents")
+        if host == CODEX:
+            (output / "project-roles/agents").mkdir(parents=True)
+        else:
+            _adapt_pstack_for_kit(output)
         with tempfile.TemporaryDirectory(prefix="azhou-kit-inputs-") as directory:
             staging = Path(directory)
             third_party, compat = staging / "toolkit", staging / "compat"
-            toolkit.build(host, "native", third_party, root)
+            toolkit.build(host, "project" if host == CODEX else "native", third_party, root)
             compatibility.build(host, "native", compat, root)
-            _join_components(output, third_party, compat)
+            _join_components(output, third_party, compat, host)
 
         manifest = {
             "name": COMPONENT, "version": VERSION,
             "description": f"{DISPLAY_NAME}: pstack, Cursor Engineering Toolkit, and Agent Compatibility",
             "author": {"name": "Azhou AI Hub"}, "license": "MIT",
         }
-        destination = output / ".claude-plugin/plugin.json"
+        if host == CODEX:
+            manifest.update({"skills": "./skills/", "interface": {
+                "displayName": DISPLAY_NAME,
+                "shortDescription": "Project engineering, reviews, and compatibility",
+                "developerName": "Azhou AI Hub",
+                "category": "Developer Tools",
+            }})
+        destination = output / HOST_MANIFESTS[host]
         destination.parent.mkdir()
         destination.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         licenses = output / "licenses"
@@ -233,14 +279,105 @@ def build(host: str, output: Path, root: Path) -> dict:
         raise
 
 
+def role_plan(project: Path, payload: dict[str, bytes]) -> dict:
+    if (not project.is_absolute() or not project.is_dir() or project != project.resolve()
+            or project == Path.home().resolve() or project == Path(project.anchor)):
+        raise common.IntegrationError("use a canonical, existing project directory, not the home or filesystem root")
+    if not payload or any(not re.fullmatch(r"[a-z0-9-]+\.toml", name) for name in payload):
+        raise common.IntegrationError("invalid project role inputs")
+    config = project / ".codex"
+    target = config / "agents"
+    if any(path.is_symlink() for path in (config, target)):
+        raise common.IntegrationError("project configuration must not be a symlink")
+    if config.exists() and not config.is_dir():
+        raise common.IntegrationError("project configuration is not a directory")
+    status = "ready"
+    if target.exists():
+        if (not target.is_dir() or {path.name for path in target.iterdir()} != set(payload)
+                or any(not file.is_file() or file.is_symlink() or file.read_bytes() != payload[file.name]
+                       for file in target.iterdir())):
+            raise common.IntegrationError("existing project roles are not replaced or merged")
+        status = "already_present"
+    inputs = {
+        "schema": "azhou-hub.engineering-kit-project-roles.v1",
+        "project": str(project),
+        "destination": str(target),
+        "files": {name: hashlib.sha256(body).hexdigest() for name, body in sorted(payload.items())},
+        "status": status,
+    }
+    return {**inputs, "plan_id": common.plan_digest(inputs)}
+
+
+def apply_roles(project: Path, payload: dict[str, bytes], reviewed_id: str) -> dict:
+    receipt = role_plan(project, payload)
+    if receipt["plan_id"] != reviewed_id:
+        raise common.IntegrationError("project role plan changed; review a new preview")
+    if receipt["status"] == "already_present":
+        return receipt
+    if not common.azhou_runtime_state.DIR_FD_SUPPORTED:
+        raise common.IntegrationError("project role activation requires native directory safety support")
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    stage = ".kit-roles-" + uuid.uuid4().hex
+    root_fd = os.open(project, flags)
+    try:
+        try:
+            os.mkdir(".codex", mode=0o700, dir_fd=root_fd)
+        except FileExistsError:
+            pass
+        config_fd = os.open(".codex", flags, dir_fd=root_fd)
+        try:
+            os.mkdir(stage, mode=0o700, dir_fd=config_fd)
+            stage_fd = os.open(stage, flags, dir_fd=config_fd)
+            published = False
+            try:
+                for name, body in payload.items():
+                    file_fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=stage_fd)
+                    with os.fdopen(file_fd, "wb") as handle:
+                        handle.write(body)
+                common.azhou_runtime_state._publish_exclusive_rename(stage, "agents", directory_fd=config_fd)
+                published = True
+            finally:
+                if not published:
+                    for name in os.listdir(stage_fd):
+                        os.unlink(name, dir_fd=stage_fd)
+                    os.rmdir(stage, dir_fd=config_fd)
+                os.close(stage_fd)
+        finally:
+            os.close(config_fd)
+    except OSError as exc:
+        raise common.IntegrationError(f"project roles could not be published without replacing files: {exc}") from exc
+    finally:
+        os.close(root_fd)
+    return {**receipt, "status": "applied"}
+
+
+def _current_roles(root: Path) -> dict[str, bytes]:
+    with tempfile.TemporaryDirectory(prefix="azhou-kit-role-preview-") as directory:
+        ready = Path(directory) / "kit"
+        build(CODEX, ready, root)
+        return {path.name: path.read_bytes() for path in (ready / "project-roles/agents").glob("*.toml")}
+
+
 def main(argv: list[str], *, hub_root: Path = common.ROOT) -> int:
     parser = argparse.ArgumentParser(prog=f"azhou-ai-hub integrations {COMPONENT}")
-    parser.add_argument("action", choices=("plan", "build"))
-    parser.add_argument("--host", choices=(HOST,), required=True)
+    parser.add_argument("action", choices=("plan", "build", "roles"))
+    parser.add_argument("--host", choices=HOST_MANIFESTS, required=True)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--project", type=Path)
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--plan-id")
     args = parser.parse_args(argv)
-    if (args.action == "build") != (args.output is not None):
-        parser.error("build requires --output; plan does not take --output")
-    result = build(args.host, args.output.absolute(), hub_root) if args.output else plan(args.host, hub_root)
+    if args.action == "roles":
+        if args.host != CODEX or args.output or not args.project or args.apply != bool(args.plan_id):
+            parser.error("roles requires --host codex and --project; --apply requires --plan-id")
+        project = args.project
+        payload = _current_roles(hub_root)
+        result = (apply_roles(project, payload, args.plan_id) if args.apply
+                  else role_plan(project, payload))
+    else:
+        if (args.action == "build") != (args.output is not None) or args.project or args.apply or args.plan_id:
+            parser.error("build requires --output; project activation options belong to roles")
+        result = build(args.host, args.output.absolute(), hub_root) if args.output else plan(args.host, hub_root)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

@@ -114,7 +114,7 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 ## Integrations
 
 - [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn duration and speed in Codex and ZCode.
-- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one Claude Code build candidate. Existing standalone installs stay unchanged.
+- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one native build candidate for Claude Code or Codex. Existing standalone installs stay unchanged.
 - [Azhou mouse cursors](assets/cursors/azhou-double-hug/README.md) are a standalone Mousecape theme for macOS with a hand-shaped link cursor.
 - [Azhou Cursor Pendant](packages/azhou-cursor-pendant/README.md) follows the mouse across macOS apps. It blinks when the mouse rests and hugs its tail when you release a drag. Build the experimental app locally from the repository.
 
@@ -126,7 +126,7 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 | `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer. ZCode shows session history in the same panel; the full dashboard is a separate, optional entry. Version 3.0.0 shares panel and metric code with the experimental Antigravity adapter. The native managers installed 3.0.0 in existing macOS user profiles for all three hosts, with the same runtime files used in the earlier native panel checks. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **candidate**: native Codex and Claude Code plugins and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
 | `agent-compatibility` | [Agent Compatibility pilot](packages/agent-compatibility/README.md) | Pinned upstream scanner and four-role repository checks. Project and user-scoped native plugin layouts for ZCode, Codex, Claude Code and experimental Antigravity; Codex personal roles are installed separately. |
-| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | One Claude Code build candidate containing the three upstream-derived components. No default Hooks or MCP. |
+| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | One native build candidate for Claude Code or Codex containing the three upstream-derived components. No default Hooks or MCP. |
 | `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | Pinned Thermos, CLI design guidance and selected Team Kit verification workflows. Host packages are a candidate; see the [ZCode read-only memory boundary](packages/cursor-toolkit/README.md#zcode-read-only-reviews). |
 
 </details>
