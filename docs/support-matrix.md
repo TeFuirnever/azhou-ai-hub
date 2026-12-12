@@ -59,7 +59,7 @@ DeepSeek Harness is no longer a maintained target. Its historical 2026-11-02 loc
 
 ## Optional integrations
 
-The Hub maintains [pstack](integrations.md#pstack-local-source-to-native-plugin) and [Azhou Agent Workbench](#azhou-agent-workbench) as optional integrations. Each has its own supported hosts and version-specific receipts.
+The Hub maintains [pstack](integrations.md#pstack-local-source-to-native-plugin), [Azhou Agent Workbench](#azhou-agent-workbench), and [Agent Compatibility](integrations.md#agent-compatibility-pilot) as optional integrations. Each has its own supported hosts and version-specific receipts.
 
 | Surface | Verified evidence | Current limit, blocked or outside the claim |
 |---|---|---|
