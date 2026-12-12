@@ -60,6 +60,28 @@ def adapt_review_canvas(skill: Path) -> None:
   });"""
     old_parse = """    if (line.startsWith('+')) {
       var ae ="""
+    old_header = """  var oL = 0, nL = 0, pD = false, pA = false;
+  for (var pi = 0; pi < wsOut.length; pi++) {
+    var line = wsOut[pi];
+    if (line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('diff ')) continue;
+    if (line.startsWith('@@')) {"""
+    new_header = r"""  var oL = 0, nL = 0, pD = false, pA = false, inHunk = false, oldEnd = 0, newEnd = 0;
+  for (var pi = 0; pi < wsOut.length; pi++) {
+    var line = wsOut[pi];
+    if (line.startsWith('diff ')) { inHunk = false; continue; }
+    if (!inHunk && (line.startsWith('--- ') || line.startsWith('+++ '))) continue;
+    if (line.startsWith('\\ No newline at end of file')) continue;
+    if (line === '' && (!inHunk || (oL >= oldEnd && nL >= newEnd))) continue;
+    if (line.startsWith('@@')) {
+      inHunk = true;"""
+    old_hunk = r"""      var hm = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)/);
+      if (hm) { oL = parseInt(hm[1]); nL = parseInt(hm[2]); }"""
+    new_hunk = r"""      var hm = line.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/);
+      if (hm) {
+        oL = parseInt(hm[1], 10); nL = parseInt(hm[3], 10);
+        oldEnd = oL + (hm[2] === undefined ? 1 : parseInt(hm[2], 10));
+        newEnd = nL + (hm[4] === undefined ? 1 : parseInt(hm[4], 10));
+      }"""
     new_parse = """    if (isImport(line)) {
       if (!line.startsWith('+')) oL++;
       if (!line.startsWith('-')) nL++;
@@ -67,9 +89,11 @@ def adapt_review_canvas(skill: Path) -> None:
     }
     if (line.startsWith('+')) {
       var ae ="""
-    if text.count(old_filter) != 1 or text.count(old_parse) != 1:
+    if any(text.count(s) != 1 for s in (old_filter, old_header, old_hunk, old_parse)):
         raise common.IntegrationError("PR review renderer changed; review adapter")
     renderer.write_text(text.replace(old_filter, "  var filtered = lines;", 1)
+                        .replace(old_header, new_header, 1)
+                        .replace(old_hunk, new_hunk, 1)
                         .replace(old_parse, new_parse, 1), encoding="utf-8")
 
 
@@ -127,9 +151,11 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
             "Require each reported finding to cite the actual changed file and lines, "
             "and distinguish observed evidence from unverified hypotheses. "
             "Check cited evidence before combining the reports. "
-            "Verify numerical claims and proposed fixes against concrete examples, "
-            "including relevant boundary and rounding cases. If verification is unavailable, "
-            "label the claim or fix unverified; do not assert behavioral equivalence. "
+            "Resolve each rubric relative to this SKILL.md and include its exact path "
+            "in the corresponding assignment: ../thermo-nuclear-review/SKILL.md and "
+            "../thermo-nuclear-code-quality-review/SKILL.md. Never substitute another "
+            "plugin's same-named Skill. For read-only Git checks use --no-optional-locks. "
+            "Verify proposed fixes; do not assert behavioral equivalence without evidence. "
             "When the user requests a read-only review, do not write files, notes, or memories, "
             "including outside the project; apply the same constraint to each reviewer. "
             "If either reviewer cannot run, report the missing review. "
@@ -142,7 +168,55 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
                 "`cursor-toolkit:thermo-nuclear-code-quality-review-subagent`; "
                 "do not substitute similarly named roles from another plugin.\n"
             )
-        thermos.write_text(text.replace(marker, marker + guidance, 1), encoding="utf-8")
+        end = "5. After both finish,"
+        if text.count(end) != 1:
+            raise common.IntegrationError("Thermos synthesis changed; review delivery adapter")
+        workflow = text.split(end)[0].replace(marker, marker + guidance, 1)
+        if host == "claude-code":
+            workflow = workflow.replace("async background subagents", "foreground subagents").replace(
+                "run_in_background: true", "run_in_background: false"
+            )
+        contract = """5. Wait silently for both results. Deduplicate by root cause, not symptom.
+   Keep the draft private. Give a fresh independent verifier subagent the scoped diff,
+   draft, cited sources and read-only constraints. Require both reviewers and the final synthesis
+   verifier to return numerical observations as data only (arguments, baseline, changed).
+   Have the verifier independently reproduce them. If unavailable, say the synthesis is unverified.
+
+## Choose exactly one delivery mode
+
+- For ordinary findings, prioritize confirmed issues with evidence, resolve disagreements,
+  and identify remaining uncertainties. Preserve unrelated findings in mixed reviews.
+- For a single numerical regression, including multiple symptoms of one expression,
+  deliver the renderer output alone. No interim summaries. Discard prose from all agents.
+  Include a failing test case and a boundary case when available. Never extrapolate a ratio.
+  Run `python3 -I -B <this Skill directory>/render_cases.py` with JSON on stdin.
+  Schema example (replace all values with verified evidence):
+  `{"location":"module.py:8","source":"test_module.py:9","cases":[[[2,3],5,6]]}`.
+  If blocked or unverified, cite the source and mark unverified without numbers.
+  Otherwise copy stdout verbatim from **Numerical change** through the last table row.
+  Do not translate the heading or column names. No verdict, explanation, fix or footer.
+  The rendered Markdown is the complete final message. Stop at the last pipe character.
+"""
+        renderer = (upstream.parent / "render_cases.py").read_text(encoding="utf-8")
+        if host == "zcode":
+            contract += """
+### ZCode 数值报告交付校验
+
+单项数值回归的最终回复是供程序读取的 Markdown。即使会话使用中文，以下字段也必须原样保留：
+**Numerical change** 和 | Input | Baseline | Changed |。保留所有行内代码反引号。
+发送前运行 `python3 -I -B <this Skill directory>/render_cases.py --check`，通过标准输入提交
+`{"report":"完整待发送原文","evidence":复核后的原始渲染输入对象}`。校验通过后直接发送
+report 字符串的内容。禁止本地化字段、润色、添加代码围栏或任何说明。校验失败时重新取渲染器
+原文校验。无法校验时明确标注未验证。
+"""
+            for label, literal in (("**Numerical change**", "`Δ`"),
+                                   ("| Input | Baseline | Changed |", "| `args` | `baseline(*args)` | `changed(*args)` |")):
+                if renderer.count(label) != 1 or label not in contract:
+                    raise common.IntegrationError("Thermos labels changed; review ZCode formatting")
+                renderer = renderer.replace(label, literal)
+                contract = contract.replace(label, literal)
+        thermos.write_text(workflow + contract, encoding="utf-8")
+        (thermos.parent / "render_cases.py").write_text(renderer, encoding="utf-8")
         agents = output / agents_path
         agents.mkdir(parents=True)
         for original in sorted((upstream / "thermos" / "agents").glob("*.md")):

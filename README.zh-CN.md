@@ -127,7 +127,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **候选版**：Codex 和 Claude Code 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
 | `agent-compatibility` | [Agent Compatibility 试点](packages/agent-compatibility/README.md) | 固定上游与扫描器，提供四项仓库检查。可为 ZCode、Codex、Claude Code 和实验性的 Antigravity 生成项目包与用户级原生插件；Codex 个人角色需单独安装。 |
 | `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | 将三个上游组件组装成一个 Claude Code 或 Codex 候选插件，默认不注册 Hook 或 MCP。 |
-| `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | 固定上游的 Thermos、CLI 设计指导及选定的 Team Kit 验证流程。宿主安装包为候选版；请查看 [ZCode 只读审查的记忆边界](packages/cursor-toolkit/README.md#zcode-read-only-reviews)。 |
+| `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | 固定上游的 Thermos、CLI 设计指导及选定的 Team Kit 验证流程。宿主安装包为候选版；请查看 [ZCode 只读审查的记忆边界](packages/cursor-toolkit/README.md#zcode-read-only-reviews)。 [四宿主浏览器实测](evidence/cursor-toolkit-followup-2026-12-12.md)覆盖 PR 差异画布。 |
 
 </details>
 
