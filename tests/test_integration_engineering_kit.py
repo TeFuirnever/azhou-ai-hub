@@ -31,6 +31,8 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertIn("name: cursor-toolkit-thermos", secondary)
             self.assertIn("super-engineering-kit:cursor-toolkit-thermo-nuclear-review-subagent", secondary)
             self.assertNotIn("`cursor-toolkit:", secondary)
+            self.assertNotIn('subagent_type: "thermo-nuclear-', secondary)
+            self.assertIn('subagent_type: "super-engineering-kit:cursor-toolkit-thermo-nuclear-review-subagent"', secondary)
             self.assertTrue((output / "agents/thermo-nuclear-review-subagent.md").is_file())
             self.assertTrue((output / "agents/cursor-toolkit-thermo-nuclear-review-subagent.md").is_file())
             compat = output / "skills/check-agent-compatibility"

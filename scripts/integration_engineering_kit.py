@@ -166,7 +166,9 @@ def _join_components(output: Path, third_party: Path, compat: Path) -> None:
     text = thermos.read_text(encoding="utf-8")
     reviewer = r"`cursor-toolkit:(thermo-nuclear-(?:code-quality-)?review-subagent)`"
     text, count = re.subn(reviewer, rf"`{COMPONENT}:cursor-toolkit-\1`", text)
-    if count != 2:
+    field = r'(subagent_type: ")(thermo-nuclear-(?:code-quality-)?review-subagent)(")'
+    text, fields = re.subn(field, rf"\g<1>{COMPONENT}:cursor-toolkit-\g<2>\g<3>", text)
+    if count != 2 or fields != 2:
         raise common.IntegrationError("Toolkit reviewer contract changed")
     thermos.write_text(text, encoding="utf-8")
     skill = output / "skills" / compatibility.SKILL / "SKILL.md"
