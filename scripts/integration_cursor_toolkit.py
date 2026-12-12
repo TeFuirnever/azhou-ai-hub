@@ -23,6 +23,41 @@ SELECTION = {
 }
 
 
+def adapt_review_canvas(skill: Path) -> None:
+    instructions = skill / "SKILL.md"
+    text = instructions.read_text(encoding="utf-8")
+    old = "--paginate \\\n  --jq '[.[] | {key:"
+    new = "--paginate --slurp \\\n  | jq '[.[][] | {key:"
+    if text.count(old) != 1:
+        raise common.IntegrationError("PR review pagination changed; review adapter")
+    text = text.replace(old, new, 1)
+    command = "gh api repos/{owner}/{repo}/pulls/{number}/files --paginate --slurp \\\n  | jq "
+    if text.count(command) != 1:
+        raise common.IntegrationError("PR review fetch command changed; review adapter")
+    text = text.replace(command, "set -o pipefail\n" + command, 1)
+    instructions.write_text(text, encoding="utf-8")
+
+    renderer = skill / "renderer.js"
+    text = renderer.read_text(encoding="utf-8")
+    old_filter = """  var filtered = lines.filter(function(l) {
+    if (l.startsWith('--- ') || l.startsWith('+++ ') || l.startsWith('@@') || l.startsWith('diff ')) return true;
+    return !isImport(l);
+  });"""
+    old_parse = """    if (line.startsWith('+')) {
+      var ae ="""
+    new_parse = """    if (isImport(line)) {
+      if (!line.startsWith('+')) oL++;
+      if (!line.startsWith('-')) nL++;
+      pD = false; pA = false; continue;
+    }
+    if (line.startsWith('+')) {
+      var ae ="""
+    if text.count(old_filter) != 1 or text.count(old_parse) != 1:
+        raise common.IntegrationError("PR review renderer changed; review adapter")
+    renderer.write_text(text.replace(old_filter, "  var filtered = lines;", 1)
+                        .replace(old_parse, new_parse, 1), encoding="utf-8")
+
+
 def plan(host: str, layout: str, hub_root: Path) -> dict:
     if host not in HOSTS or layout not in ("project", "native"):
         raise common.IntegrationError("unknown host or layout")
@@ -65,6 +100,7 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
                 destination = skills / name
                 shutil.copytree(upstream / component / "skills" / name, destination)
                 shutil.copyfile(upstream / component / "LICENSE", destination / "LICENSE")
+        adapt_review_canvas(skills / "pr-review-canvas")
         thermos = skills / "thermos" / "SKILL.md"
         text = thermos.read_text(encoding="utf-8")
         marker = "## Workflow\n"

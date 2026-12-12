@@ -1,8 +1,11 @@
 """Exercise portable outputs and source identity for the Cursor toolkit."""
 
 import json
+import os
 from pathlib import Path
+import re
 import shutil
+import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -13,6 +16,61 @@ from scripts import integration_cursor_toolkit as adapter
 
 
 class CursorToolkitTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the review renderer")
+    def test_review_canvas_hidden_imports_keep_line_numbers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "bundle"
+            adapter.build("zcode", "project", output, common.ROOT)
+            renderer = output / ".agents/skills/pr-review-canvas/renderer.js"
+            js = r"""
+const fs = require('fs'), vm = require('vm');
+const context = {document: {addEventListener() {}}};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
+const target = {innerHTML: ''};
+context.renderDiff(target, '@@ -1,3 +1,3 @@\n import x from "x"\n-old()\n+new()\n tail');
+if (!target.innerHTML.includes('<td class="diff-ln">2</td><td class="diff-ln"></td><td class="diff-code">old()') ||
+    !target.innerHTML.includes('<td class="diff-ln"></td><td class="diff-ln">2</td><td class="diff-code">new()') ||
+    target.innerHTML.includes('import x')) throw Error(target.innerHTML);
+context.renderDiff(target, '@@ -8,2 +8,2 @@\n-import old from "x"\n+import replacement from "y"\n-call()\n+run()');
+if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></td><td class="diff-code">call()') ||
+    !target.innerHTML.includes('<td class="diff-ln"></td><td class="diff-ln">9</td><td class="diff-code">run()')) throw Error(target.innerHTML);
+"""
+            subprocess.run(["node", "-e", js, str(renderer)], check=True, capture_output=True, text=True)
+
+    @unittest.skipUnless(shutil.which("jq"), "jq is required to check the paginated review command")
+    def test_review_canvas_combines_paginated_file_patches(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "bundle"
+            adapter.build("codex", "project", output, common.ROOT)
+            text = (output / ".agents/skills/pr-review-canvas/SKILL.md").read_text(encoding="utf-8")
+            match = re.search(r"gh api repos/\{owner\}/\{repo\}/pulls/\{number\}/files ([^\n]+)\\\n  \| jq '([^']+)'", text)
+            self.assertIsNotNone(match)
+            self.assertIn("--paginate --slurp", match.group(1))
+            pages = [[{"filename": "one.py", "patch": "-a\n+b"}],
+                     [{"filename": "two.py", "patch": "-c\n+d"}]]
+            result = subprocess.run(["jq", "-c", match.group(2)], input=json.dumps(pages),
+                                    check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(result.stdout), {"one_py": "-a\n+b", "two_py": "-c\n+d"})
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable fixture")
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "bash and jq are required")
+    def test_review_canvas_reports_failed_github_fetch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            output = root / "bundle"
+            adapter.build("codex", "project", output, common.ROOT)
+            text = (output / ".agents/skills/pr-review-canvas/SKILL.md").read_text(encoding="utf-8")
+            command = re.search(r"```bash\n(set -o pipefail\ngh api[^`]+)\n```", text)
+            self.assertIsNotNone(command)
+            gh = root / "gh"
+            gh.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+            gh.chmod(0o755)
+            script = command.group(1).replace("/tmp/pr-patches-{number}.json", str(root / "patches.json"))
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ.get("PATH", ""))
+            result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 7)
+
     def test_build_all_hosts(self):
         with tempfile.TemporaryDirectory() as temp:
             for host, (manifest, project_skills, project_agents) in adapter.HOSTS.items():

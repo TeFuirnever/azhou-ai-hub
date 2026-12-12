@@ -2,7 +2,7 @@
 
 This optional integration packages Thermos, CLI for Agents, and four Cursor Team Kit workflows. Thermos delegates correctness and maintainability review to two reviewers. CLI for Agents guides command design and review. Team Kit provides CLI and UI drivers, evidence comparison, and a standalone HTML PR review.
 
-The upstream directories and their MIT licenses remain intact under `upstream/`. The Hub builder adds a host dispatch instruction to the generated Thermos Skill and translates its two agent definitions. It copies the other selected Skills with their assets. The source commit and tree identities are recorded in `hub-package.json`.
+The upstream directories and their MIT licenses remain intact under `upstream/`. The Hub builder adds a host dispatch instruction to the generated Thermos Skill and translates its two agent definitions. It also adapts the generated PR review canvas to combine paginated GitHub results and preserve line numbers when imports are hidden. The source commit and tree identities are recorded in `hub-package.json`.
 
 ## Build
 
@@ -15,7 +15,7 @@ python scripts/azhou_hub.py integrations cursor-toolkit build --host codex --out
 
 Choose `zcode`, `codex`, `claude-code` or `antigravity`. The Codex target is intended for Codex CLI and ChatGPT Desktop's Codex mode. The project layout contains Skills and the two reviewer roles. Copy the files into the target project after inspecting existing names and configuration. For Codex, merge the generated `multi_agent_v2` setting into the project configuration and trust the project. Start a new session and invoke a Skill by name.
 
-ZCode, Claude Code and Antigravity also support `--layout native`. Install that output with the host's plugin manager or load it for an isolated session. Antigravity offers `agy plugin validate --strict <directory>` before installation. The PR review needs GitHub CLI and access to the selected PR. UI and terminal verification need the appropriate local browser or terminal tools.
+ZCode, Claude Code and Antigravity also support `--layout native`. Install that output with the host's plugin manager or load it for an isolated session. Antigravity offers `agy plugin validate --strict <directory>` before installation. The PR review needs GitHub CLI, `jq`, a shell with `pipefail`, and access to the selected PR. UI and terminal verification need the appropriate local browser or terminal tools.
 
 The Thermos Skill and reviewer names also appear in the Hub pstack distribution. In a Claude Code native plugin session, the generated dispatcher requests the `cursor-toolkit:`-qualified reviewer types so the two plugins can be distinguished. For other layouts, check discovery in the target host and avoid activating duplicate names in the same scope. Host installation, Skill discovery and an actual task each require separate verification. Review findings against their cited source and test evidence.
 
