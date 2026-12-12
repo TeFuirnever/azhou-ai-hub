@@ -2,7 +2,7 @@
 
 The hub uses repository-level Semantic Versioning. A tag such as <code>v0.2.0</code> identifies one installable snapshot of every skill; release notes list which skills changed.
 
-[`VERSION`](../VERSION) defines the Hub version and the first-party versions for Workbench, Cursor Pendant, the website, and Source Library. After editing it, run `python scripts/release_manifest.py sync` to update the package metadata and lockfiles. The Cursor Pendant build number follows its own sequence. pstack follows its pinned upstream version.
+[`VERSION`](../VERSION) defines the Hub version and the first-party versions for Workbench, Cursor Pendant, the website, and Source Library. After editing it, run `python scripts/release_manifest.py sync` to update the package metadata and lockfiles. The Cursor Pendant build number follows its own sequence. pstack follows its pinned upstream version. Super Engineering Kit keeps its own version. The release manifest records both build plans, their input fingerprints, and their shared source pins. It does not claim that archives were published or that daily installations were migrated. Generate it from a clean checkout of the exact release commit.
 
 Each formal GitHub release includes `azhou-hub-release.json` with its Hub tag, exact source commit, and component versions. The pstack entry also identifies its upstream commit.
 
