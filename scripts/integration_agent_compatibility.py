@@ -50,8 +50,8 @@ def git_tree_id(root: Path) -> bytes:
 
 
 def plan(host: str, layout: str, hub_root: Path) -> dict:
-    if host == "codex" and layout == "native":
-        raise common.IntegrationError("build Codex's project layout to register its TOML roles and Skill together")
+    if host == "antigravity" and layout == "marketplace":
+        raise common.IntegrationError("Antigravity installs its native plugin directory directly")
     lock = common.load_lock(COMPONENT, hub_root=hub_root)
     source = common.package_root(COMPONENT, hub_root=hub_root)
     if git_tree_id(source / "upstream").hex() != lock["upstream_tree"]:
@@ -112,13 +112,18 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
     if skill_text.count("## Workflow\n\n") != 1:
         raise common.IntegrationError("upstream workflow changed; review the host dispatch adapter")
     skill_text = skill_text.replace("## Workflow\n\n", "## Workflow\n\n" + dispatch, 1)
+    if host == "claude-code" and layout != "project":
+        for filename, _ in roles:
+            role = Path(filename).stem
+            skill_text = skill_text.replace(f"`{role}`", f"`{COMPONENT}:{role}`")
     try:
         output.mkdir()
     except FileExistsError as exc:
         raise common.IntegrationError("build output must be a new directory") from exc
     try:
+        plugin = output / COMPONENT if layout == "marketplace" else output
         skills_path, agents_path = (project_skills, project_agents) if layout == "project" else ("skills", "agents")
-        skill = output / skills_path / SKILL
+        skill = plugin / skills_path / SKILL
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text(skill_text, encoding="utf-8")
         scanner = skill / "scanner"
@@ -126,23 +131,54 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
         for filename in ("scan.py", "package.json", "package-lock.json"):
             shutil.copyfile(package / "scanner" / filename, scanner / filename)
         shutil.copyfile(upstream / "LICENSE", skill / "LICENSE")
-        agents = output / agents_path
+        agents = plugin / agents_path
         agents.mkdir(parents=True)
         for filename, text in roles:
             (agents / filename).write_text(text, encoding="utf-8")
-        if host == "codex":
+        if host == "codex" and layout == "project":
             (output / ".codex" / "config.toml").write_text("[features]\nmulti_agent_v2 = true\n", encoding="utf-8")
-        if layout == "native":
+        if layout != "project":
             original = json.loads((upstream / ".cursor-plugin" / "plugin.json").read_text(encoding="utf-8"))
             manifest = {key: original[key] for key in ("name", "version", "description")}
             if host == "antigravity":
                 manifest.update({"$schema": "https://antigravity.google/schemas/v1/plugin.json",
                                  "displayName": "Agent Compatibility"})
+            elif host == "codex":
+                manifest.update({"skills": "./skills/", "interface": {
+                    "displayName": "Agent Compatibility",
+                    "shortDescription": "Review a repository's agent compatibility",
+                    "longDescription": original["description"],
+                    "developerName": "Cursor and Azhou AI Hub",
+                    "category": "Developer Tools",
+                    "capabilities": ["Read"],
+                }})
+            elif host == "claude-code":
+                manifest["license"] = "MIT"
+                manifest["author"] = original["author"]
             else:
                 manifest.update({"skills": "./skills/", "agents": "./agents/"})
-            path = output / manifest_path
+            path = plugin / manifest_path
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        if layout == "marketplace":
+            entry = {"name": COMPONENT, "description": original["description"]}
+            if host == "codex":
+                entry.update({"source": {"source": "local", "path": f"./{COMPONENT}"},
+                              "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL",
+                                         "products": ["CODEX"]}, "category": "Developer Tools"})
+                market = {"name": "azhou-agent-compatibility", "interface": {"displayName": "Agent Compatibility"},
+                          "plugins": [entry]}
+                market_path = output / ".agents/plugins/marketplace.json"
+            elif host == "claude-code":
+                entry.update({"source": f"./{COMPONENT}", "version": original["version"]})
+                market = {"name": "azhou-agent-compatibility", "owner": {"name": "Azhou AI Hub"},
+                          "description": "Agent Compatibility from Azhou AI Hub", "plugins": [entry]}
+                market_path = output / ".claude-plugin/marketplace.json"
+            else:
+                market = {"name": "azhou-agent-compatibility", "plugins": [entry]}
+                market_path = output / "marketplace.json"
+            market_path.parent.mkdir(parents=True, exist_ok=True)
+            market_path.write_text(json.dumps(market, indent=2) + "\n", encoding="utf-8")
         result["output"] = str(output)
         return result
     except BaseException:
@@ -154,7 +190,7 @@ def main(argv: list[str], *, hub_root: Path = common.ROOT) -> int:
     parser = argparse.ArgumentParser(prog="azhou-ai-hub integrations agent-compatibility")
     parser.add_argument("action", choices=("plan", "build"))
     parser.add_argument("--host", choices=HOSTS, required=True)
-    parser.add_argument("--layout", choices=("project", "native"), default="project")
+    parser.add_argument("--layout", choices=("project", "native", "marketplace"), default="project")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     if args.action == "build" and args.output is None:

@@ -45,10 +45,6 @@ class AgentCompatibilityTests(unittest.TestCase):
     def test_native_manifest_and_output_collision(self):
         with tempfile.TemporaryDirectory() as directory:
             for host, (manifest, _, _) in adapter.HOSTS.items():
-                if host == "codex":
-                    with self.assertRaisesRegex(common.IntegrationError, "project layout"):
-                        adapter.plan(host, "native", common.ROOT)
-                    continue
                 with self.subTest(host=host):
                     output = Path(directory) / host
                     adapter.build(host, "native", output, common.ROOT)
@@ -57,3 +53,28 @@ class AgentCompatibilityTests(unittest.TestCase):
                     with self.assertRaisesRegex(common.IntegrationError, "new directory"):
                         adapter.build(host, "native", output, common.ROOT)
                     self.assertEqual((output / manifest).read_bytes(), before)
+
+    def test_marketplaces_resolve_the_built_plugin(self):
+        paths = {"codex": ".agents/plugins/marketplace.json",
+                 "claude-code": ".claude-plugin/marketplace.json",
+                 "zcode": "marketplace.json"}
+        with tempfile.TemporaryDirectory() as directory:
+            for host, market_path in paths.items():
+                with self.subTest(host=host):
+                    output = Path(directory) / host
+                    adapter.build(host, "marketplace", output, common.ROOT)
+                    market = json.loads((output / market_path).read_text())
+                    self.assertEqual(market["name"], "azhou-agent-compatibility")
+                    self.assertEqual(market["plugins"][0]["name"], adapter.COMPONENT)
+                    plugin = output / adapter.COMPONENT
+                    self.assertTrue((plugin / adapter.HOSTS[host][0]).is_file())
+                    self.assertTrue((plugin / "skills" / adapter.SKILL / "scanner/scan.py").is_file())
+                    self.assertEqual(len(list((plugin / "agents").iterdir())), 4)
+                    if host == "claude-code":
+                        skill = (plugin / "skills" / adapter.SKILL / "SKILL.md").read_text()
+                        for role in ("compatibility-scan-review", "startup-review", "validation-review", "docs-reliability-review"):
+                            self.assertIn(f"`agent-compatibility:{role}`", skill)
+                        manifest = json.loads((plugin / adapter.HOSTS[host][0]).read_text())
+                        self.assertNotIn("agents", manifest)
+            with self.assertRaisesRegex(common.IntegrationError, "directly"):
+                adapter.plan("antigravity", "marketplace", common.ROOT)
