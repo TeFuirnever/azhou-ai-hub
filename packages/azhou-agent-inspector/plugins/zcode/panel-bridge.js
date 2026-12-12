@@ -48,6 +48,10 @@
       }
     };
     onRefresh = () => {
+      if (history.open) {
+        if (historyRequest) historyRefreshQueued = true;
+        else void readHistory();
+      }
       if (manualQueued || activeRefresh?.manual) return;
       if (nativePending && activeRefresh) {
         manualQueued = true;
@@ -58,15 +62,100 @@
         void update();
       }
     };
-    const dashboard = document.querySelector("#open-dashboard");
-    dashboard.addEventListener("click", async () => {
+    const history = document.querySelector("#session-history");
+    const historyData = history.querySelector("dl");
+    const historyStatus = history.querySelector("[role=status]");
+    const historySummary = history.querySelector("summary");
+    const historyTerms = history.querySelectorAll("dt");
+    const historyValues = history.querySelectorAll("dd");
+    const historyCopy = {
+      "zh-CN": {
+        labels: ["会话历史", "累计生成 Token", "已完成模型请求", "近期生成均速", "近期生成峰值"],
+        loading: "正在读取会话历史…", empty: "此会话暂无可用的历史数据。",
+        failure: "无法读取会话历史，请刷新重试。", stale: "读取历史失败，仍显示上次数据。",
+      },
+      "en-US": {
+        labels: ["Session history", "Total generated tokens", "Completed model requests", "Recent average generation rate", "Recent peak generation rate"],
+        loading: "Reading session history…", empty: "No history available for this session.",
+        failure: "Could not read session history. Try refreshing.", stale: "History refresh failed. Showing the last reading.",
+      },
+    };
+    let historyReading;
+    let historyFeedback = "";
+    let historyRequest;
+    let historyRefreshQueued = false;
+    function renderHistory() {
+      const copy = historyCopy[language];
+      [historySummary, ...historyTerms].forEach((node, i) => {
+        if (node.textContent !== copy.labels[i]) node.textContent = copy.labels[i];
+      });
+      const status = copy[historyFeedback] ?? "";
+      if (historyStatus.textContent !== status) historyStatus.textContent = status;
+      historyStatus.hidden = !status;
+      historyData.hidden = !historyReading;
+      const values = historyReading
+        ? [formats.outputTokens(historyReading.tokens) + " tok", formats.requests(historyReading.requests),
+          ...[historyReading.avg, historyReading.max].map(rate => rate === null ? "" : formats.generationTps(rate))]
+        : [];
+      historyValues.forEach((node, i) => {
+        const value = values[i] ?? "";
+        node.parentElement.hidden = !value;
+        if (node.textContent !== value) node.textContent = value;
+      });
+    }
+    async function readHistory() {
+      if (!ready || historyRequest || !history.open) return;
+      const request = {};
+      historyRequest = request;
+      historyFeedback = "loading";
+      renderHistory();
+      let timer;
       try {
-        const result = await host.callTool("open_dashboard", {});
-        if (!result?.structuredContent?.opened) throw Error("dashboard");
+        const result = await Promise.race([
+          host.callTool("session_history", {}),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(Error("timeout")), 8000); }),
+        ]);
+        if (historyRequest !== request || !history.open) return;
+        const data = result?.structuredContent;
+        const nonNegative = value => Number.isFinite(value) && value >= 0;
+        if (result?.isError || !["complete", "empty", "unbound"].includes(data?.state) ||
+            (data.state === "complete" && (!nonNegative(data.tokens) || !nonNegative(data.requests) ||
+              ![data.avg, data.max].every(rate => rate === null || nonNegative(rate))))) {
+          throw Error("history unavailable");
+        }
+        historyReading = data.state === "complete" ? data : null;
+        historyFeedback = historyReading ? "" : "empty";
       } catch {
-        setFeedback("dashboardFailure");
+        if (historyRequest === request && history.open) historyFeedback = historyReading ? "stale" : "failure";
+      } finally {
+        clearTimeout(timer);
+        if (historyRequest === request) {
+          historyRequest = undefined;
+          renderHistory();
+          if (historyRefreshQueued) {
+            historyRefreshQueued = false;
+            void readHistory();
+          }
+        }
       }
+    }
+    function cancelHistoryRead() {
+      historyRequest = undefined;
+      historyRefreshQueued = false;
+    }
+    history.addEventListener("toggle", () => {
+      if (history.open) void readHistory();
+      else cancelHistoryRead();
     });
+    function resetHistory(keepOpen) {
+      cancelHistoryRead();
+      historyReading = undefined;
+      historyFeedback = "";
+      if (!keepOpen) history.open = false;
+      renderHistory();
+      if (history.open) void readHistory();
+    }
+    renderHistory();
     function scheduleRead() {
       clearTimeout(readTimer);
       if (!document.hidden && !nativePending) readTimer = setTimeout(read, 1000);
@@ -87,10 +176,13 @@
       host.ready().then(() => {
         ready = true;
         syncHostLanguage();
+        renderHistory();
         refresh.hidden = false;
-        dashboard.hidden = false;
+        history.hidden = false;
         host.subscribe?.(() => {
-          if (syncHostLanguage()) return;
+          const localeChanged = syncHostLanguage();
+          resetHistory(localeChanged);
+          if (localeChanged) return;
           manualQueued = false;
           acceptSnapshot(null);
           refresh.disabled = nativePending;

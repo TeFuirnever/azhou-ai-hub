@@ -93,20 +93,21 @@ function toItem(r, minGenMs = MIN_GEN_MS) {
   };
 }
 
-function sessionAggregate(db, scopeSql, args, rated) {
-  if (!rated.length) return null;
+function sessionAggregate(db, scopeSql, args, rated, includeUnrated = false) {
+  if (!rated.length && !includeUnrated) return null;
   const sumRow = db
     .prepare(
       "SELECT COUNT(*) n, SUM(output_tokens) o, SUM(reasoning_tokens) r," +
       " SUM(input_tokens) i, SUM(cache_read_input_tokens) c FROM (" + scopeSql + ")"
     )
     .get(...args);
+  if (!sumRow.n) return null;
   return {
     samples: rated.length,
     requests: sumRow.n ?? 0,
-    avg: Math.round((rated.reduce((s, i) => s + i.tokPerSec, 0) / rated.length) * 10) / 10,
-    max: Math.max(...rated.map((i) => i.tokPerSec)),
-    min: Math.min(...rated.map((i) => i.tokPerSec)),
+    avg: rated.length ? Math.round((rated.reduce((s, i) => s + i.tokPerSec, 0) / rated.length) * 10) / 10 : null,
+    max: rated.length ? Math.max(...rated.map((i) => i.tokPerSec)) : null,
+    min: rated.length ? Math.min(...rated.map((i) => i.tokPerSec)) : null,
     totalOutput: sumRow.o ?? 0,
     totalReasoning: sumRow.r ?? 0,
     totalInput: sumRow.i ?? 0,
@@ -114,7 +115,7 @@ function sessionAggregate(db, scopeSql, args, rated) {
   };
 }
 
-function query(sessionId) {
+function query(sessionId, { includeUnrated = false } = {}) {
   const db = openDb();
   try {
     const { sid, scoped } = resolveSession(db, sessionId);
@@ -123,7 +124,7 @@ function query(sessionId) {
     const items = histRows.slice(0, N).map((row) => toItem(row));
     const rated = items.filter((i) => i.tokPerSec != null);
     const latest = rated[0] ?? items[0] ?? null;
-    const session = sessionAggregate(db, scopeSql, args, rated);
+    const session = sessionAggregate(db, scopeSql, args, rated, includeUnrated);
     return { sessionId: sid, scoped, latest, session, history: items.slice().reverse() };
   } finally {
     db.close();

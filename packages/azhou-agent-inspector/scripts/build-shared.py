@@ -19,6 +19,8 @@ def artifacts():
         bridge = (root / "panel-bridge.js").read_text(encoding="utf-8")
         html = panel.replace("__WORKBENCH_MCP__\n", mcp if host in PYTHON_HOSTS else "")
         html = html.replace("__WORKBENCH_BRIDGE__", bridge.rstrip())
+        history = (root / "dashboard" / "session-history.html").read_text(encoding="utf-8") if host == "zcode" else ""
+        html = html.replace("__WORKBENCH_HISTORY__", history)
         if host == "zcode":
             html = html.replace('src="data:image/webp;base64,__ART__"', "")
             html = html.replace('url("data:image/webp;base64,__WALLPAPER__")', "none")

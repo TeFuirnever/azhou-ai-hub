@@ -231,8 +231,23 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const shortNativeTurn = queryTurn("sess-a", { composer: true }).turn;
   assert.equal(shortNativeTurn.totalOutput, 98);
   assert.equal(shortNativeTurn.tokPerSec, null);
-  await panel.tools.open_dashboard.run(payload, { view: { sessionId: "sess-a" } });
-  assert.deepEqual(current.opened.at(-1), { id: "dashboard", scope: { sessionId: "sess-a" } });
+  const openedBeforeHistory = current.opened.length;
+  const readHistory = (sessionId) => panel.tools.session_history.run({}, { view: { sessionId } });
+  assert.equal(panel.tools.open_dashboard, undefined);
+  assert.deepEqual(await readHistory(undefined), { state: "unbound" });
+  assert.deepEqual(await readHistory("unknown-session"), { state: "empty" });
+  addRequest.run("sess-no-rate", 5, now - 1000, now - 1000, 200, "turn-short");
+  db.prepare("UPDATE model_usage SET reasoning_tokens = 2 WHERE session_id = ?").run("sess-no-rate");
+  assert.deepEqual(await readHistory("sess-no-rate"), {
+    state: "complete", requests: 1, tokens: 7, avg: null, max: null,
+  });
+  const history = await readHistory("sess-a");
+  assert.ok(history.requests > 0);
+  assert.ok(history.avg > 0);
+  assert.ok(Number.isFinite(history.tokens) && history.tokens > 0);
+  assert.ok(Number.isFinite(history.max) && history.max >= history.avg);
+  assert.deepEqual(Object.keys(history).sort(), ["avg", "max", "requests", "state", "tokens"]);
+  assert.equal(current.opened.length, openedBeforeHistory);
   const stateFile = join(root, "sessions", "sess-a.json");
   const promptTs = now - 1800;
   writeFileSync(stateFile, JSON.stringify({
