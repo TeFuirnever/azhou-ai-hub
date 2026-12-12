@@ -904,6 +904,7 @@ def check_integration_provenance_versions(root: Path) -> list[str]:
 
 VENDORED_ROOTS = (
     "packages/agent-compatibility/upstream/",
+    "packages/cursor-toolkit/upstream/",
     "packages/pstack-agent-harness/pstack/",
     "packages/pstack-agent-harness/components/",
     "packages/pstack-agent-harness/harness/",

@@ -13,6 +13,7 @@ Each project's `hub-package.json` declares its repository/import provenance, nat
 | pstack | [packages/pstack-agent-harness](../packages/pstack-agent-harness/README.md), assembled from three upstream components of [cursor/plugins](https://github.com/cursor/plugins) (pstack, six cursor-team-kit skills, three thermos skills) at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a`; downstream defects ride the patch queue at [patches/series](../packages/pstack-agent-harness/patches/series) | Hub distribution `0.15.51` (pinned upstream `0.15.51`), MIT with retained Cursor Team Kit and thermos notices |
 | Azhou Agent Workbench | [packages/azhou-agent-inspector](../packages/azhou-agent-inspector/README.md), whose ZCode adapter derives from [zcode-tps-monitor](https://github.com/TeFuirnever/zcode-tps-monitor) at commit `e23245990d525f333d59318abbd20bb2aa8dfda1` | `3.0.0`; MIT code, CC BY-NC-ND 4.0 Azhou artwork |
 | Agent Compatibility | [packages/agent-compatibility](../packages/agent-compatibility/README.md), based on [cursor/plugins](https://github.com/cursor/plugins) at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a` | Plugin `1.0.0`, MIT; locked npm scanner `0.1.7`, ISC |
+| Cursor Engineering Toolkit | [packages/cursor-toolkit](../packages/cursor-toolkit/README.md), preserving three [cursor/plugins](https://github.com/cursor/plugins) components at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a` | Candidate `1.0.0`, MIT with component licenses retained |
 | Model router (retired; historical row) | Agent Orchestration Kit, a local continuation of [donvito/codex-astra-luna-orchestrator](https://github.com/donvito/codex-astra-luna-orchestrator) at continuation commit `4d1a2081f96cdab8a9ea0fe3d357312471546dcc`; the package directory was physically removed on 2026-11-12 and Git history is the traceability record | Unreleased package; Apache-2.0, with the notice obligation surviving for any distribution made from the historical bytes |
 | Legacy startup-animation (retired; historical row) | `packages/codex-startup-animation/`, physically removed on 2026-11-12 after the reviewed receipt-ownership handoff; Git history holds the exact bytes and the dated evidence below remains historical | Runtime `0.7.1`, build `8`; unlicensed upstream-derived bytes with no distribution authorization; Agent Skin's MIT status does not extend to them |
 
@@ -23,6 +24,10 @@ Only each manifest's declared runtime paths are initially materialized under the
 ## Agent Compatibility source
 
 The [pilot package](../packages/agent-compatibility/README.md) preserves the MIT-licensed upstream plugin at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a`, tree `15e6ab7fb112967ab0933cb80147cb674e2a4444`. Its build verifies that Git tree before rendering host layouts. The npm lockfile pins the separate scanner and its dependencies. Hub renders Agent metadata and adapts scanner invocation in generated files. Native host managers own their plugin registrations; Codex's separate personal role files remain outside the plugin manager's lifecycle. The [dated user-install record](../evidence/agent-compatibility-global-2026-12-12.md) binds observed registrations and task outcomes to their candidate fingerprints and host versions.
+
+## Cursor Engineering Toolkit source
+
+The [toolkit package](../packages/cursor-toolkit/README.md) retains the complete MIT-licensed Thermos, CLI for Agents and Cursor Team Kit directories at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a`. Its manifest records their individual Git tree identities, which the builder verifies before selecting workflows and rendering host adapters. Thermos also ships through pstack, so discovery must be checked when both integrations are enabled.
 
 ## pstack: source and generation chain
 
