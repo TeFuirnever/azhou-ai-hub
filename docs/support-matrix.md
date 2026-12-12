@@ -59,6 +59,8 @@ DeepSeek Harness is no longer a maintained target. Its historical 2026-11-02 loc
 
 ## Optional integrations
 
+The Cursor Engineering Toolkit is a build candidate. Project packages target ZCode, Codex, Claude Code and Antigravity, and native plugin packages target ZCode, Claude Code and Antigravity. Local validators accepted the three native packages. All four CLIs loaded `cli-for-agents` for the same scoped review. Claude Code's native plugin, ChatGPT Desktop and Antigravity Desktop completed two-reviewer Thermos checks on an isolated Git diff. ZCode Desktop completed the same kind of review in a session started with Workspace Memory disabled; the observed project memory files remained unchanged. An earlier session with memory enabled wrote project memories despite the read-only request. The [ZCode guide](../packages/cursor-toolkit/README.md#zcode-read-only-reviews) explains that host setting and its scope. Earlier ZCode CLI results also included unsupported or numerically inaccurate details. These examples do not establish complete Team Kit workflows, a filesystem-wide read-only guarantee, or universal review accuracy. See the [bounded host check](../evidence/cursor-toolkit-host-check-2026-12-12.md).
+
 The Hub maintains [pstack](integrations.md#pstack-local-source-to-native-plugin) and [Azhou Agent Workbench](#azhou-agent-workbench) as optional integrations. Each has its own supported hosts and version-specific receipts.
 
 | Surface | Verified evidence | Current limit, blocked or outside the claim |
