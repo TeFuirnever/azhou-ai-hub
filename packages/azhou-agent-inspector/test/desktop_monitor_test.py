@@ -258,6 +258,24 @@ class PanelTests(unittest.TestCase):
         hello = monitor.dispatch("initialize", {}, None)
         self.assertEqual(version, hello["serverInfo"]["version"])
 
+    def test_display_brand_does_not_change_native_install_identity(self):
+        package = monitor.ROOT.parents[1]
+        def read(relative):
+            return json.loads((package / relative).read_text("utf8"))
+
+        hub = read("hub-package.json")
+        codex = read("plugins/azhou-agent-inspector/.codex-plugin/plugin.json")
+        zcode = read("plugins/zcode/.zcode-plugin/plugin.json")
+        antigravity = read("plugins/antigravity/plugin.json")
+        self.assertEqual("Super Workbench", hub["display_name"])
+        self.assertEqual("Super Workbench", codex["interface"]["displayName"])
+        self.assertEqual("Super Workbench", antigravity["displayName"])
+        self.assertEqual("azhou-agent-inspector", codex["name"])
+        self.assertEqual("azhou-agent-inspector", zcode["name"])
+        self.assertEqual("azhou-agent-workbench", antigravity["name"])
+        for view in zcode["extension"]["contributes"]["views"]:
+            self.assertEqual({"Super Workbench"}, set(view["title"].values()))
+
     def test_resource_is_registered_and_self_contained(self):
         listed = monitor.dispatch("tools/list",{},None)["tools"][0]
         self.assertEqual([{"type":"thread"}],listed["_meta"]["openai/ui"]["entrypoints"])

@@ -1,9 +1,9 @@
 ---
 name: azhou-workbench
-description: Open and read the Azhou Agent Workbench session performance panel for the current Codex conversation.
+description: Open and read the Super Workbench session performance panel for the current Codex conversation.
 ---
 
-# Azhou Agent Workbench
+# Super Workbench
 
 1. Call the `azhou-agent-inspector` MCP tool `session_performance` once with `{}` (no arguments).
 2. Summarize the returned session metrics concisely, or honestly report `unavailable`, `unbound`, or `read-error` without inventing numbers.

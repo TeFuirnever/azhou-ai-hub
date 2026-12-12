@@ -30,7 +30,7 @@ const chinese = {
   seconds: "秒",
   milliseconds: "毫秒",
   cache: "缓存命中",
-  open: "打开 Agent 工作台",
+  open: "打开 Super Workbench",
 };
 
 const english = {
@@ -51,7 +51,7 @@ const english = {
   seconds: "s",
   milliseconds: "ms",
   cache: "Cache hit",
-  open: "Open Agent Workbench",
+  open: "Open Super Workbench",
 };
 
 const copyForLocale = (locale) => /^zh(?:[-_]|$)/i.test(locale) ? chinese : english;

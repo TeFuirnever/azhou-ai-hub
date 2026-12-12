@@ -91,14 +91,14 @@ def dispatch(method: str, params: dict[str, object]) -> dict[str, object]:
                            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
                            "annotations": {"readOnlyHint": True, "openWorldHint": False},
                            "_meta": {"ui": {"resourceUri": URI}, "com.google.antigravity/ui": {
-                               "entrypoints": [{"type": "aux_pane", "title": "阿舟 Agent 工作台"}]}}},
+                               "entrypoints": [{"type": "aux_pane", "title": "Super Workbench"}]}}},
                           {"name": "refresh_session", "description": "Refresh the session bound to this panel.",
                            "inputSchema": {"type": "object", "properties": {"token": {"type": "string"}},
                                            "required": ["token"], "additionalProperties": False},
                            "annotations": {"readOnlyHint": True, "openWorldHint": False},
                            "_meta": {"ui": {"visibility": ["app"]}}}]}
     if method == "resources/list":
-        return {"resources": [{"uri": URI, "name": "阿舟 Agent 工作台", "mimeType": MIME}]}
+        return {"resources": [{"uri": URI, "name": "Super Workbench", "mimeType": MIME}]}
     if method == "resources/templates/list":
         return {"resourceTemplates": []}
     if method == "resources/read" and params.get("uri") == URI:

@@ -117,7 +117,7 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     const bindElement = selector => bindable.contentDocument?.querySelector(selector);
     const metric = key => element('[data-metric=' + key + ']');
     const details = () => element('#performance').parentElement;
-    const instruction = '在当前对话输入 /azhou-workbench 或请求「打开阿舟 Agent 工作台」后即可刷新。';
+    const instruction = '在当前对话输入 /azhou-workbench 或请求「打开 Super Workbench」后即可刷新。';
     await wait(() => idle.contentDocument?.querySelector('#state')?.textContent === instruction &&
       !idle.contentDocument.querySelector('#refresh').hidden, 'manual sidebar initial instructions');
     if (!idle.contentDocument.querySelector('#bind-session').hidden) {

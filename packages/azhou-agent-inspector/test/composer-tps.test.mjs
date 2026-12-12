@@ -117,7 +117,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   current.setLocale("en-US");
   assert.match(current.tooltips.get("sess-a"), /TTFT 0.8 s · Total/);
   assert.doesNotMatch(current.tooltips.get("app"), /Cache hit|Context|Memory/);
-  assert.match(current.tooltips.get("app"), /Open Agent Workbench$/);
+  assert.match(current.tooltips.get("app"), /Open Super Workbench$/);
   current.setLocale("zh-TW");
   const dashboard = current.views.get("dashboard");
   const firstContext = {
@@ -1725,7 +1725,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   await current.generate("sess-large", "final", 2_500_000_000);
   const tooltip = current.tooltips.get("sess-large");
   assert.match(tooltip, /^2\.5B tok\/s · 最近一段\n/);
-  assert.match(tooltip, /\n\n打开 Agent 工作台$/);
+  assert.match(tooltip, /\n\n打开 Super Workbench$/);
   assert.ok(tooltip.length <= 200);
 
   const localized = await load("3.19.0", "sess-large", "en-US");
