@@ -105,7 +105,9 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
             def run():
                 return subprocess.run(command, input=json.dumps(data), capture_output=True, text=True, encoding="utf-8")
 
-            table = run().stdout
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            table = result.stdout
             self.assertIn("| `(3, 1)` | `0` | `12` |", table)
             for report in (table, table + "Always doubles", table.replace("`12`", "`13`")):
                 payload = json.dumps({"report": report, "evidence": data})
@@ -116,6 +118,31 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
                 result = run()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, "")
+
+    def test_renderer_pipes_use_utf8_under_legacy_windows_encoding(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "bundle"
+            adapter.build("zcode", "project", output, common.ROOT)
+            renderer = output / ".agents/skills/thermos/render_cases.py"
+            # Isolated Python ignores PYTHONIOENCODING. Set the initial pipe encodings in-process.
+            bootstrap = (
+                "import runpy, sys; sys.stdin.reconfigure(encoding='cp1252'); "
+                "sys.stdout.reconfigure(encoding='cp1252'); sys.argv.pop(0); "
+                "runpy.run_path(sys.argv[0], run_name='__main__')"
+            )
+            command = [sys.executable, "-I", "-B", "-c", bootstrap, str(renderer)]
+            data = {"location": "账单.py:2", "source": "test.py:4", "cases": [[[3, 1], 0, 12]]}
+
+            def invoke(payload, *flags):
+                result = subprocess.run([*command, *flags], input=json.dumps(payload, ensure_ascii=False),
+                                        capture_output=True, encoding="utf-8")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            invoke({**data, "location": "billing.py:2"})
+            report = invoke(data)
+            self.assertIn("`Δ` `账单.py:2` · `test.py:4`", report)
+            invoke({"report": report, "evidence": data}, "--check")
 
     def test_build_all_hosts(self):
         with tempfile.TemporaryDirectory() as temp:
