@@ -1,6 +1,6 @@
 ---
 name: super-agent-cast
-description: "Azhou skill. On explicit request, ask a named second agent for an independent plan, plan critique, diff review, second opinion, or bounded implementation using the host's authorized delegation. If no suitable route exists, prepare a handoff instead."
+description: "Azhou skill. Use when the user explicitly asks a named second agent for an independent plan, plan critique, diff review, second opinion, or bounded implementation using the host's authorized delegation. If no suitable route exists, prepare a handoff instead."
 invocation: user-invoked orchestrator
 ---
 
