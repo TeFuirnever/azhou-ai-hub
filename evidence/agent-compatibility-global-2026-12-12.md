@@ -18,3 +18,18 @@
 | ZCode Desktop 4.2.0 | The native user manager installed the plugin; it listed one Skill, and the Desktop Skill invocation exposed four named plugin agents. | Start Plan / GLM-5.4 invoked the Skill and initiated four plugin roles. Validation exited 0 with 16 tests and the docs command exited 0 in the initial batch. The first startup child failed with `The system is busy` before executing its command; after reducing effort and retrying sequentially, scanner returned score 86 and startup returned exit 0. The four successful role results span the original batch and retries. |
 
 The scanner skipped some unreadable paths and large files and read a bounded source subset. Its recommendations are signals for follow-up, not independently confirmed repository defects. The specified `info` check establishes a working CLI entry, not the full contributor gate. The Claude and Codex plugin managers own their registrations and caches; the Codex personal role files are separate user-owned artifacts. Raw local transcripts and install paths are not published here.
+
+## Post-merge user-installation recheck
+
+On 2026-12-12, the four user installations were checked again against the same real Hub checkout after its `main` had advanced to `4033d80c773851fce07ff82b08dcab3bc7df9929`, the merge of the global plugin integration. Rebuilding the four host layouts from that revision produced files identical to the corresponding installed candidates. The installed host plugin files also matched their candidates, and the four Codex personal role files matched their generated counterparts. Byte identity and component discovery are installation evidence; the live tasks below establish invocation and execution separately.
+
+Each task loaded the installed global `check-agent-compatibility` Skill and dispatched `compatibility-scan-review`, `startup-review`, `validation-review`, and `docs-reliability-review`. The roles respectively ran the locked scanner, `python3 scripts/azhou_hub.py info --json`, `python3 -m unittest discover -s tests -p test_integration_common.py`, and a read of `docs/integrations.md` followed by `python3 scripts/azhou_hub.py integrations list --json`.
+
+| Host | Live result on `4033d80c` |
+|---|---|
+| ChatGPT Desktop | The Skill dispatched four installed personal agent types; all returned and the four checks exited 0. The focused test ran 16 tests. The checkout was clean before and after the task. |
+| Claude Code | A subsequent retry using the existing MiMo Pro route invoked all four plugin-qualified Agent types and waited for their reports. All four checks exited 0 and the focused test ran 16 tests. The parent completed its synthesis with the checkout clean before and after. An earlier retry was stopped after waiting for the model service and is not used as the verdict. |
+| Antigravity Desktop | The Skill dispatched all four named plugin agents in a Desktop project conversation; their reports and the parent synthesis recorded four exit-0 checks and 16 passing focused tests. Antigravity support remains experimental. |
+| ZCode Desktop | Start Plan / GLM-5.4 dispatched all four named roles. Each role returned and each assigned command exited 0; the focused test ran 16 tests. The parent encountered a model-service busy retry limit before its synthesis, then resumed and completed the final report. The tracked checkout remained clean. |
+
+These are observations of the installed plugin on one machine and one checkout, not a full contributor gate or a guarantee for other host versions. The scanner also traversed local ignored material and skipped some unreadable paths and large files; its score is not a clean-checkout measurement, and its recommendations require independent validation.
