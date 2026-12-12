@@ -11,6 +11,7 @@ const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pl
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tps-test-"));
 const dbFile = path.join(tmp, "db.sqlite");
+const T0 = Date.now() - 60000;
 process.env.ZCODE_USAGE_DB = dbFile;
 process.env.TOKEN_RATE_WINDOW = "5";
 process.env.TOKEN_RATE_HIST = "10";
@@ -28,7 +29,6 @@ const { DatabaseSync } = await loadSqlite();
   const ins = db.prepare(
     "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'test-model', ?, ?, 120000, 118000, ?, ?, ?, ?)"
   );
-  const T0 = Date.now() - 60000;
   ins.run("s1", 500, 100, T0 + 1000, T0 + 2000, 800, "t_old");
   ins.run("s1", 900, 0, T0 + 2000, T0 + 5000, 700, "t_old");
   ins.run("s1", 80, 0, T0 + 6500, T0 + 7000, 450, "t_new");
@@ -153,7 +153,7 @@ test("ZCode CLI --current does not expose a historical turn without a verified s
   t.after(() => fs.rmSync(stateFile, { force: true }));
   const now = Date.now();
   const expired = now - 8 * 24 * 3600_000;
-  const valid = { sessionId: "s1", cwd: process.cwd(), source: "prompt-submit", ts: now, promptTs: now - 55000 };
+  const valid = { sessionId: "s1", cwd: process.cwd(), source: "prompt-submit", ts: now, promptTs: T0 + 5000 };
   const cliText = (...flags) => execFileSync(process.execPath, [
     path.join(PLUGIN, "scripts", "token-rate.mjs"), "--turn", ...flags,
   ], { env: { ...process.env, ZCODE_SESSION_ID: "s1" }, encoding: "utf8" });
@@ -202,24 +202,28 @@ test("--current 守卫:提问时刻晚于本轮全部数据 → 不返回本问(
   assert.equal(formatTurnLine(r), "暂无本轮请求记录");
 });
 
-test("--current 守卫:本问已有入库数据 → 正常返回", () => {
+test("--current 守卫:本问已有入库数据 → 正常返回", (t) => {
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 6000);
   fs.writeFileSync(
     process.env.TPS_MONITOR_STATE_FILE,
-    JSON.stringify({ sessionId: "s1", cwd: process.cwd(), ts: Date.now(), promptTs: Date.now() - 55000, source: "prompt-submit" })
+    JSON.stringify({ sessionId: "s1", cwd: process.cwd(), ts: Date.now(), promptTs: T0 + 5000, source: "prompt-submit" })
   );
   const r = queryTurn("s1", { current: true });
   assert.equal(r.noCurrentTurnData, undefined);
   assert.equal(r.turn.tokPerSec, 187.5);
 });
 
-test("--current 守卫:Stop 钩子更新过状态文件后,仍以已确认的提问时刻为准", () => {
+test("--current 守卫:Stop 钩子更新过状态文件后,仍以已确认的提问时刻为准", (t) => {
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 6000);
   fs.writeFileSync(
     process.env.TPS_MONITOR_STATE_FILE,
     JSON.stringify({
       sessionId: "s1",
       ts: Date.now(),
-      submittedAt: Date.now() - 55000,
-      promptTs: Date.now() - 55000,
+      submittedAt: T0 + 5000,
+      promptTs: T0 + 5000,
       source: "stop",
     })
   );

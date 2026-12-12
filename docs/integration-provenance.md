@@ -1,6 +1,6 @@
 # Package provenance and updates
 
-This ledger records current pstack provenance and historical retirements.
+This ledger records optional integration provenance and historical retirements.
 
 来源、安装和运行是三层不同证据：包内来源记录不能证明宿主已经调用；原生安装成功不能证明模型身份或视觉效果。本页不把历史目录名、旧 source lock 或验收报告当作当前实现。
 
@@ -11,6 +11,9 @@ Each project's `hub-package.json` declares its repository/import provenance, nat
 | Integration | Complete project and provenance | Runtime version and rights |
 | --- | --- | --- |
 | pstack | [packages/pstack-agent-harness](../packages/pstack-agent-harness/README.md), assembled from three upstream components of [cursor/plugins](https://github.com/cursor/plugins) (pstack, six cursor-team-kit skills, three thermos skills) at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a`; downstream defects ride the patch queue at [patches/series](../packages/pstack-agent-harness/patches/series) | Hub distribution `0.15.51` (pinned upstream `0.15.51`), MIT with retained Cursor Team Kit and thermos notices |
+| Azhou Agent Workbench | [packages/azhou-agent-inspector](../packages/azhou-agent-inspector/README.md), whose ZCode adapter derives from [zcode-tps-monitor](https://github.com/TeFuirnever/zcode-tps-monitor) at commit `e23245990d525f333d59318abbd20bb2aa8dfda1` | `3.0.0`; MIT code, CC BY-NC-ND 4.0 Azhou artwork |
+| Agent Compatibility | [packages/agent-compatibility](../packages/agent-compatibility/README.md), based on [cursor/plugins](https://github.com/cursor/plugins) at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a` | Plugin `1.0.0`, MIT; locked npm scanner `0.1.7`, ISC |
+| Cursor Engineering Toolkit | [packages/cursor-toolkit](../packages/cursor-toolkit/README.md), preserving three [cursor/plugins](https://github.com/cursor/plugins) components at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a` | Candidate `1.0.0`, MIT with component licenses retained |
 | Model router (retired; historical row) | Agent Orchestration Kit, a local continuation of [donvito/codex-astra-luna-orchestrator](https://github.com/donvito/codex-astra-luna-orchestrator) at continuation commit `4d1a2081f96cdab8a9ea0fe3d357312471546dcc`; the package directory was physically removed on 2026-11-12 and Git history is the traceability record | Unreleased package; Apache-2.0, with the notice obligation surviving for any distribution made from the historical bytes |
 | Legacy startup-animation (retired; historical row) | `packages/codex-startup-animation/`, physically removed on 2026-11-12 after the reviewed receipt-ownership handoff; Git history holds the exact bytes and the dated evidence below remains historical | Runtime `0.7.1`, build `8`; unlicensed upstream-derived bytes with no distribution authorization; Agent Skin's MIT status does not extend to them |
 
