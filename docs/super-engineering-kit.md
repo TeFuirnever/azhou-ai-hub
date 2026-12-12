@@ -33,4 +33,4 @@ Use the `plan_id` from the first command in the second. The command only populat
 - pstack's SessionStart is not registered by this candidate. Its sources remain in the upstream package for explicit, separately validated opt-in.
 - Super Workbench is an independent plugin. Its existing installation IDs and feature connections are not part of the combined plugin.
 
-The candidate covers the three Hub-maintained component surfaces, not every entry in the upstream Cursor marketplace. The tested Codex surface is native Skill discovery plus explicit project role discovery; no new live reviewer-model turn is claimed there. ZCode, Antigravity, Pi, and migration of daily installs are not claimed by this candidate.
+The candidate covers the three Hub-maintained component surfaces, not every entry in the upstream Cursor marketplace. See the [support matrix](support-matrix.md#optional-integrations) for the bounded host evidence. The tested Codex surface is native Skill discovery plus explicit project role discovery; no new live reviewer-model turn is claimed there. ZCode, Antigravity, Pi, and migration of daily installs are not claimed by this candidate.

@@ -2,6 +2,7 @@ from pathlib import Path
 import json
 import os
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -64,6 +65,29 @@ class EngineeringKitTest(unittest.TestCase):
                 (kit._pstack(common.ROOT, "codex") / "skills/poteto-mode/SKILL.md").read_bytes(),
             )
             self.assertTrue((output / "skills/cli-for-agents/SKILL.md").is_file())
+
+    def test_toolkit_dispatch_and_roles_resolve_their_own_rubrics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for host, directory, suffix in (
+                ("claude-code", "agents", ".md"),
+                ("codex", "project-roles/agents", ".toml"),
+            ):
+                with self.subTest(host=host):
+                    output = Path(tmp) / host
+                    kit.build(host, output, common.ROOT)
+                    dispatch = output / "skills/cursor-toolkit-thermos/SKILL.md"
+                    for skill in ("thermo-nuclear-review", "thermo-nuclear-code-quality-review"):
+                        alias = f"cursor-toolkit-{skill}"
+                        link = f"../{alias}/SKILL.md"
+                        self.assertIn(link, dispatch.read_text())
+                        self.assertNotIn(f"../{skill}/SKILL.md", dispatch.read_text())
+                        rubric = dispatch.parent / link
+                        self.assertIn(f"name: {alias}\n", rubric.read_text())
+                        role = (output / directory / f"{alias}-subagent{suffix}").read_text()
+                        prompt = tomllib.loads(role)["developer_instructions"] if suffix == ".toml" else role
+                        self.assertIn(f"`{alias}`", prompt)
+                        self.assertNotIn(f"`{skill}`", prompt)
+                        self.assertNotIn(f'type: "{skill}-subagent"', prompt)
 
     def test_unsupported_host_and_existing_output_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

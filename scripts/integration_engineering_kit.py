@@ -195,6 +195,40 @@ def _join_components(output: Path, third_party: Path, compat: Path, host: str) -
             raise common.IntegrationError("Toolkit reviewer hints changed")
     if fields != 2:
         raise common.IntegrationError("Toolkit reviewer contract changed")
+    role_dir = output / ("project-roles/agents" if host == CODEX else "agents")
+    role_suffix = ".toml" if host == CODEX else ".md"
+    for source in sorted(COLLISIONS["agents"]):
+        reviewer_name = Path(source).stem
+        rubric = reviewer_name.removesuffix("-subagent")
+        aliased_rubric = f"cursor-toolkit-{rubric}"
+        rubric_link = f"../{rubric}/SKILL.md"
+        if text.count(rubric_link) != 1:
+            raise common.IntegrationError(f"Toolkit rubric link changed: {rubric}")
+        text = text.replace(rubric_link, f"../{aliased_rubric}/SKILL.md")
+
+        role = role_dir / f"cursor-toolkit-{reviewer_name}{role_suffix}"
+        role_text = role.read_text(encoding="utf-8")
+        rubric_reference = f"`{rubric}` skill (shipped in the Thermos plugin)"
+        if role_text.count(rubric_reference) != 1:
+            raise common.IntegrationError(f"Toolkit role rubric changed: {rubric}")
+        role_text = role_text.replace(
+            rubric_reference,
+            f"`{aliased_rubric}` skill in Super Engineering Kit at the path supplied by the parent",
+        ).replace(
+            f"the {rubric} skill in the Thermos plugin",
+            f"the {aliased_rubric} skill in Super Engineering Kit",
+        )
+        native_role = f"cursor-toolkit-{reviewer_name}"
+        if host == CLAUDE:
+            native_role = f"{COMPONENT}:{native_role}"
+        quote = '"' if host == CLAUDE else '\\' + '"'
+        old_dispatch = f"subagent_type: {quote}{reviewer_name}{quote}"
+        if role_text.count(old_dispatch) != 1:
+            raise common.IntegrationError(f"Toolkit role dispatch example changed: {reviewer_name}")
+        role.write_text(
+            role_text.replace(old_dispatch, f"subagent_type: {quote}{native_role}{quote}"),
+            encoding="utf-8",
+        )
     thermos.write_text(text, encoding="utf-8")
     skill = output / "skills" / compatibility.SKILL / "SKILL.md"
     if host == CODEX:
