@@ -7,16 +7,27 @@ import re
 import sys
 
 
+def reference(value):
+    if not isinstance(value, str) or not value.isprintable():
+        raise ValueError("expected file:line")
+    path, _, line = value.rpartition(":")
+    if not path.strip() or not re.fullmatch(r"[1-9][0-9]*", line):
+        raise ValueError("expected file:line")
+    longest = max(map(len, re.findall(r"`+", path)), default=0)
+    fence = "`" * (longest + 1)
+    padding = " " if longest else ""
+    return f"{fence}{padding}{value}{padding}{fence}"
+
+
 def render(data):
     if not isinstance(data, dict) or set(data) != {"location", "source", "cases"}:
         raise ValueError("expected location, source and cases")
-    for key in ("location", "source"):
-        if not isinstance(data[key], str) or not re.fullmatch(r"[\w./ -]+:[1-9]\d*", data[key]):
-            raise ValueError("expected file:line")
+    location = reference(data["location"])
+    source = reference(data["source"])
     cases = data["cases"]
     if not isinstance(cases, list) or not cases:
         raise ValueError("missing cases")
-    lines = [f"**Numerical change** `{data['location']}` · `{data['source']}`", "",
+    lines = [f"**Numerical change** {location} · {source}", "",
              "| Input | Baseline | Changed |", "| --- | --- | --- |"]
     for row in cases:
         if not isinstance(row, list) or len(row) != 3 or not isinstance(row[0], list):

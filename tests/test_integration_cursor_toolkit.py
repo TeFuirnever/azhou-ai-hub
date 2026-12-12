@@ -113,6 +113,16 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
                 payload = json.dumps({"report": report, "evidence": data})
                 check = subprocess.run([*command, "--check"], input=payload, capture_output=True, encoding="utf-8")
                 self.assertEqual(check.returncode == 0, report == table)
+            data.update(location="app/[id]/price.ts:8", source="tests/(shop)/a`b.ts:12")
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("`app/[id]/price.ts:8` · `` tests/(shop)/a`b.ts:12 ``", result.stdout)
+            payload = json.dumps({"report": result.stdout, "evidence": data})
+            subprocess.run([*command, "--check"], input=payload, encoding="utf-8", check=True)
+            for invalid in (":1", "a:0", "a:1x", "a\nb:3", "a\r:2", "a\x00:2", None):
+                data["source"] = invalid
+                self.assertNotEqual(run().returncode, 0, invalid)
+            data["source"] = "test.py:4"
             for invalid in (True, "roughly double", float("inf")):
                 data["cases"][0][2] = invalid
                 result = run()
