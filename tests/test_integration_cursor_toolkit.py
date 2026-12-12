@@ -31,6 +31,7 @@ class CursorToolkitTests(unittest.TestCase):
                         self.assertIn("native subagent dispatcher", thermos)
                         self.assertIn("distinguish observed evidence from unverified hypotheses", thermos)
                         self.assertIn("do not assert behavioral equivalence", thermos)
+                        self.assertIn("do not write files, notes, or memories", thermos)
                         if host == "claude-code" and layout == "native":
                             for name in ("thermo-nuclear-review-subagent", "thermo-nuclear-code-quality-review-subagent"):
                                 self.assertIn(f"`cursor-toolkit:{name}`", thermos)

@@ -79,6 +79,8 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
             "Verify numerical claims and proposed fixes against concrete examples, "
             "including relevant boundary and rounding cases. If verification is unavailable, "
             "label the claim or fix unverified; do not assert behavioral equivalence. "
+            "When the user requests a read-only review, do not write files, notes, or memories, "
+            "including outside the project; apply the same constraint to each reviewer. "
             "If either reviewer cannot run, report the missing review. "
             "Do not publish comments or merge without the user's authorization.\n"
         )
