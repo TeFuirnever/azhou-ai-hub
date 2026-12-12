@@ -1,9 +1,9 @@
 ---
 name: azhou-workbench
-description: Open and bind the Azhou Agent Workbench side panel to the current Antigravity conversation so timing and optional Token metrics can be inspected and refreshed.
+description: Open and bind the Super Workbench side panel to the current Antigravity conversation so timing and optional Token metrics can be inspected and refreshed.
 ---
 
-# Azhou Agent Workbench
+# Super Workbench
 
 1. Call the `azhou-agent-workbench_wb` MCP tool `session_performance` once with `{}` (no arguments).
 2. If the host prompts for MCP tool confirmation, wait for the user's decision without retrying or bypassing it.

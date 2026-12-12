@@ -154,6 +154,7 @@ class RetiredSurfaceReverseScanTest(unittest.TestCase):
                 root,
                 "docs/new-guide.md",
                 "MIT with retained Cursor Team Kit and thermos notices.\n"
+                "Super Engineering Kit is a new plugin, not an old routing surface.\n"
                 "Kit-owned files and cursor-team-kit stay compounds.\n"
                 "The same text a model router sees.\n"
                 "WebKit and SDKs are unrelated.\n",

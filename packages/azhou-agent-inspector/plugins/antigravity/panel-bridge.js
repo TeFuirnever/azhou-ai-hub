@@ -1,6 +1,6 @@
     document.querySelector("#duration-label").textContent = "耗时（首次模型调用至空闲，含工具）";
     document.querySelector("#throughput-label").textContent = "输出吞吐（首次模型调用至空闲）";
-    notices.unbound = "在当前对话输入 /azhou-workbench 或请求「打开阿舟 Agent 工作台」后即可刷新。";
+    notices.unbound = "在当前对话输入 /azhou-workbench 或请求「打开 Super Workbench」后即可刷新。";
     notices.unavailable = "暂无可用的会话耗时。";
 
     let ready = false;
@@ -40,7 +40,7 @@
       try {
         const result = await rpc("ui/message", {
           role: "user",
-          content: [{ type: "text", text: "/azhou-workbench 打开阿舟 Agent 工作台" }],
+          content: [{ type: "text", text: "/azhou-workbench 打开 Super Workbench" }],
         });
         if (result?.isError) throw Error("bind");
         if (binding === null) setFeedback("bindSent");
@@ -79,5 +79,5 @@
         syncRefreshAvailability();
       }).catch(syncRefreshAvailability);
     } else {
-      state.textContent = "请在 Antigravity 当前对话中输入 /azhou-workbench 或请求「打开阿舟 Agent 工作台」。";
+      state.textContent = "请在 Antigravity 当前对话中输入 /azhou-workbench 或请求「打开 Super Workbench」。";
     }

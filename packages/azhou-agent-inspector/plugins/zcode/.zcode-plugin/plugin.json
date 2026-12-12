@@ -1,10 +1,10 @@
 {
   "name": "azhou-agent-inspector",
   "version": "3.0.0",
-  "description": "Shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a conversation dashboard, and MCP tools.",
+  "description": "Super Workbench shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a conversation dashboard, and MCP tools.",
   "description_i18n": {
-    "en": "Shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a conversation dashboard, and MCP tools.",
-    "zh-CN": "在 ZCode 桌面端输入框底部显示当前会话的 tok/s。要求 ZCode 3.18.2 或更高版本，另提供 /tps、会话仪表盘和 MCP 工具。"
+    "en": "Super Workbench shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a conversation dashboard, and MCP tools.",
+    "zh-CN": "Super Workbench 在 ZCode 桌面端输入框底部显示当前会话的 tok/s。要求 ZCode 3.18.2 或更高版本，另提供 /tps、会话仪表盘和 MCP 工具。"
   },
   "author": {
     "name": "Azhou AI Hub"
@@ -32,8 +32,8 @@
         {
           "id": "open-workbench",
           "title": {
-            "zh-CN": "打开阿舟 Agent 工作台",
-            "en-US": "Open Azhou Agent Workbench"
+            "zh-CN": "打开Super Workbench",
+            "en-US": "Open Super Workbench"
           }
         },
         {
@@ -48,16 +48,16 @@
         {
           "id": "session-performance",
           "title": {
-            "zh-CN": "阿舟 Agent 工作台",
-            "en-US": "Azhou Agent Workbench"
+            "zh-CN": "Super Workbench",
+            "en-US": "Super Workbench"
           },
           "icon": "activity"
         },
         {
           "id": "dashboard",
           "title": {
-            "zh-CN": "阿舟 Agent 工作台",
-            "en-US": "Azhou Agent Workbench"
+            "zh-CN": "Super Workbench",
+            "en-US": "Super Workbench"
           },
           "icon": "activity"
         }
