@@ -114,7 +114,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 ## 集成
 
 - [Super Workbench](packages/azhou-agent-inspector/README.md)在 Codex 和 ZCode 显示对话耗时和速度。
-- [pstack](packages/pstack-agent-harness/README.md)提供实现和审查工作流。当前状态见[支持矩阵](docs/support-matrix.md#optional-integrations)。
+- [Super Engineering Kit](docs/super-engineering-kit.md)将三个工程组件组成一个 Claude Code 候选插件，保留现有独立安装。
 - [阿舟鼠标指针](assets/cursors/azhou-double-hug/README.md)是独立的 macOS Mousecape 主题，悬停在链接上时显示手形指针。
 - [阿舟跟随挂件](packages/azhou-cursor-pendant/README.md)在 macOS 上跨应用跟随鼠标。鼠标停稳后偶尔眨眼，松开拖拽时抱一下尾巴。可从仓库本地构建体验。
 

@@ -114,7 +114,7 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 ## Integrations
 
 - [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn duration and speed in Codex and ZCode.
-- [pstack](packages/pstack-agent-harness/README.md) provides engineering and review workflows. See its [current support status](docs/support-matrix.md#optional-integrations).
+- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one Claude Code build candidate. Existing standalone installs stay unchanged.
 - [Azhou mouse cursors](assets/cursors/azhou-double-hug/README.md) are a standalone Mousecape theme for macOS with a hand-shaped link cursor.
 - [Azhou Cursor Pendant](packages/azhou-cursor-pendant/README.md) follows the mouse across macOS apps. It blinks when the mouse rests and hugs its tail when you release a drag. Build the experimental app locally from the repository.
 

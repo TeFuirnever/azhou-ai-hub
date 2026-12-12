@@ -87,7 +87,7 @@ RETIRED_REFERENCE_TOKENS = (
 )
 
 MARKDOWN_ONLY_REFERENCE_TOKENS = (
-    ("Kit", re.compile(r"(?<![\w-])(?<!Team )Kit(?![\w-])")),
+    ("Kit", re.compile(r"(?<![\w-])(?<!Team )(?<!Super Engineering )Kit(?![\w-])")),
 )
 
 FROZEN_IDENTITY_STRINGS = (
