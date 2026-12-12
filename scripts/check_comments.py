@@ -31,7 +31,8 @@ LEXERS = {
     ".plist": "xml", ".xml": "xml", ".svg": "xml", ".ini": "ini",
     ".rs": "rust", ".go": "go", ".java": "java", ".awk": "awk",
 }
-PROTECTED = ("packages/pstack-agent-harness/", *VENDORED_SKILL_PACKAGES, *VENDORED_SKILL_SUBTREES)
+PROTECTED = ("packages/pstack-agent-harness/", "packages/cursor-toolkit/upstream/",
+             *VENDORED_SKILL_PACKAGES, *VENDORED_SKILL_SUBTREES)
 SHELL_BLOCK = re.compile(r"^(?P<indent> +)(?:- )?run: *[|>][1-9]?[+-]? *(?:#.*)?$", re.MULTILINE)
 DIGEST = re.compile(r"[0-9a-f]{64}")
 

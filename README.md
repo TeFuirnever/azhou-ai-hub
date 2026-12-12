@@ -125,6 +125,7 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 | `azhou-agent-inspector` | [Azhou Agent Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer with a session panel and history dashboard. Version 3.0.0 shares panel and metric code with the experimental Antigravity adapter. The native managers installed 3.0.0 in existing macOS user profiles for all three hosts, with the same runtime files used in the earlier native panel checks. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **candidate**: native Codex and Claude Code plugins and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
 | `agent-compatibility` | [Agent Compatibility pilot](packages/agent-compatibility/README.md) | Pinned upstream scanner and four-role repository checks. Project packages for ZCode, Codex, Claude Code and experimental Antigravity. |
+| `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | Pinned Thermos, CLI design guidance and selected Team Kit verification workflows. Host packages are a candidate pending end-to-end verification. |
 
 </details>
 
