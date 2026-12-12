@@ -2,7 +2,7 @@
 
 The 24 canonical Skills under `skills/` keep their independent install, discovery and invocation contracts. Optional entries are complete projects under `packages/`. Codex users can select pstack in the [unified installer](installation.md#install-hub-components-in-codex), which delegates to the existing pstack adapter. The `integrations` command remains the operational entry for native installation and lifecycle management.
 
-The packages include [Azhou Agent Workbench](../packages/azhou-agent-inspector/README.md) and [pstack-agent-harness](../packages/pstack-agent-harness/README.md). Each keeps its own native layout and toolchain. `hub-package.json` declares the runtime paths; every plan computes a fingerprint from those current files and their executable modes. No tracked external source lock pins a checkout. The `commit` metadata records original import provenance, not the current Hub revision or package contents.
+The packages include [Super Workbench](../packages/azhou-agent-inspector/README.md) and [pstack-agent-harness](../packages/pstack-agent-harness/README.md). Each keeps its own native layout and toolchain. `hub-package.json` declares the runtime paths; every plan computes a fingerprint from those current files and their executable modes. No tracked external source lock pins a checkout. The `commit` metadata records original import provenance, not the current Hub revision or package contents.
 
 
 ```sh
@@ -34,6 +34,10 @@ The adapters do not modify package source files. A runtime input change produces
 ## Cursor Engineering Toolkit
 
 [Cursor Engineering Toolkit](../packages/cursor-toolkit/README.md) builds Thermos, CLI for Agents and four Team Kit Skills. Its plan verifies the three upstream Git trees and fingerprints the package and adapters. Build with `python scripts/azhou_hub.py integrations cursor-toolkit build --host <host> --output <new-directory>`. The project layout targets ZCode, Codex, Claude Code and Antigravity. Native plugin layouts are available for ZCode, Claude Code and Antigravity. Installation and complete host workflows remain separate from build validation.
+
+## Super Engineering Kit
+
+The [Claude Code build candidate](super-engineering-kit.md) assembles pstack, Cursor Engineering Toolkit, and Agent Compatibility in one native plugin. Their standalone package IDs and lifecycle commands remain available. The Kit registers no Hooks or MCP servers.
 
 ## pstack: local source to native plugin
 

@@ -19,6 +19,7 @@ ADAPTERS = {
     "azhou-agent-inspector": "integration_agent_inspector",
     "agent-compatibility": "integration_agent_compatibility",
     "cursor-toolkit": "integration_cursor_toolkit",
+    "super-engineering-kit": "integration_engineering_kit",
 }
 
 
