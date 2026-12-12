@@ -36,7 +36,7 @@ context.renderDiff(target, '@@ -8,2 +8,2 @@\n-import old from "x"\n+import repla
 if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></td><td class="diff-code">call()') ||
     !target.innerHTML.includes('<td class="diff-ln"></td><td class="diff-ln">9</td><td class="diff-code">run()')) throw Error(target.innerHTML);
 """
-            subprocess.run(["node", "-e", js, str(renderer)], check=True, capture_output=True, text=True)
+            subprocess.run(["node", "-e", js, str(renderer)], check=True, capture_output=True, text=True, encoding="utf-8")
 
     @unittest.skipUnless(shutil.which("jq"), "jq is required to check the paginated review command")
     def test_review_canvas_combines_paginated_file_patches(self):
@@ -50,7 +50,7 @@ if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></
             pages = [[{"filename": "one.py", "patch": "-a\n+b"}],
                      [{"filename": "two.py", "patch": "-c\n+d"}]]
             result = subprocess.run(["jq", "-c", match.group(2)], input=json.dumps(pages),
-                                    check=True, capture_output=True, text=True)
+                                    check=True, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(json.loads(result.stdout), {"one_py": "-a\n+b", "two_py": "-c\n+d"})
 
     @unittest.skipIf(os.name == "nt", "POSIX executable fixture")
@@ -68,7 +68,7 @@ if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></
             gh.chmod(0o755)
             script = command.group(1).replace("/tmp/pr-patches-{number}.json", str(root / "patches.json"))
             env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ.get("PATH", ""))
-            result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(result.returncode, 7)
 
     def test_build_all_hosts(self):
