@@ -73,9 +73,19 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
         guidance = (
             "\nUse this host's native subagent dispatcher for the two named reviewers. "
             "Provide each reviewer the same diff and file context, and wait for both. "
+            "Require each reported finding to cite the actual changed file and lines, "
+            "and distinguish observed evidence from unverified hypotheses. "
+            "Check cited evidence before combining the reports. "
             "If either reviewer cannot run, report the missing review. "
             "Do not publish comments or merge without the user's authorization.\n"
         )
+        if host == "claude-code" and layout == "native":
+            guidance += (
+                "Use the plugin-qualified reviewer types "
+                "`cursor-toolkit:thermo-nuclear-review-subagent` and "
+                "`cursor-toolkit:thermo-nuclear-code-quality-review-subagent`; "
+                "do not substitute similarly named roles from another plugin.\n"
+            )
         thermos.write_text(text.replace(marker, marker + guidance, 1), encoding="utf-8")
         agents = output / agents_path
         agents.mkdir(parents=True)

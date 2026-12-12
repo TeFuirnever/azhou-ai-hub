@@ -27,8 +27,12 @@ class CursorToolkitTests(unittest.TestCase):
                                          {name for names in adapter.SELECTION.values() for name in names})
                         self.assertTrue((skill_dir / "pr-review-canvas" / "renderer.js").is_file())
                         self.assertEqual(len(list(agent_dir.iterdir())), 2)
-                        self.assertIn("native subagent dispatcher",
-                                      (skill_dir / "thermos" / "SKILL.md").read_text(encoding="utf-8"))
+                        thermos = (skill_dir / "thermos" / "SKILL.md").read_text(encoding="utf-8")
+                        self.assertIn("native subagent dispatcher", thermos)
+                        self.assertIn("distinguish observed evidence from unverified hypotheses", thermos)
+                        if host == "claude-code" and layout == "native":
+                            for name in ("thermo-nuclear-review-subagent", "thermo-nuclear-code-quality-review-subagent"):
+                                self.assertIn(f"`cursor-toolkit:{name}`", thermos)
                         if host == "codex":
                             for role in agent_dir.iterdir():
                                 self.assertEqual(tomllib.loads(role.read_text(encoding="utf-8"))["name"], role.stem)
