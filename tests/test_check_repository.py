@@ -861,6 +861,7 @@ class RepositoryPolicyTest(unittest.TestCase):
                 root / "skills" / "super-azhou-verify" / "SKILL.md",
                 root / "skills" / "super-diagram-design" / "SKILL.md",
                 root / "skills" / "super-margin-sieve" / "SKILL.md",
+                root / "skills" / "super-agent-cast" / "SKILL.md",
                 root / "skills" / "super-sounding-line" / "SKILL.md",
                 root / "skills" / "super-ink-scale" / "SKILL.md",
                 root / "skills" / "super-repo-pedant" / "SKILL.md",
