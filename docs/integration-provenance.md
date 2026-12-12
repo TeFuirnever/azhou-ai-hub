@@ -20,7 +20,7 @@ Only each manifest's declared runtime paths are initially materialized under the
 
 ## Agent Compatibility source
 
-The [pilot package](../packages/agent-compatibility/README.md) preserves the MIT-licensed upstream plugin at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a`, tree `15e6ab7fb112967ab0933cb80147cb674e2a4444`. Its build verifies that Git tree before rendering host layouts. The npm lockfile pins the separate scanner and its dependencies. Hub renders Agent metadata and adapts scanner invocation in generated files.
+The [pilot package](../packages/agent-compatibility/README.md) preserves the MIT-licensed upstream plugin at commit `8b41f6814e682e6c9614ab8537724a0dc72bdc3a`, tree `15e6ab7fb112967ab0933cb80147cb674e2a4444`. Its build verifies that Git tree before rendering host layouts. The npm lockfile pins the separate scanner and its dependencies. Hub renders Agent metadata and adapts scanner invocation in generated files. Native host managers own their plugin registrations; Codex's separate personal role files remain outside the plugin manager's lifecycle. The [dated user-install record](../evidence/agent-compatibility-global-2026-12-12.md) binds observed registrations and task outcomes to their candidate fingerprints and host versions.
 
 ## Cursor Engineering Toolkit source
 
