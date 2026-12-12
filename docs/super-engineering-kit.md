@@ -17,7 +17,7 @@ Claude Code can inspect the output with its native plugin validator. To try it, 
 
 ## Enable reviewer roles in one Codex project
 
-Codex 0.177.1 loads the Kit's Skills from the native plugin but does not discover the bundled role assets as host agents. Use this explicit step only for a project that needs the two Toolkit reviewers or the four Agent Compatibility roles. pstack keeps its existing Codex ad-hoc dispatch; its Markdown role references are not registered. Preview the destination and filenames first:
+Codex 0.177.1 loads Super Engineering Kit Skills from the native plugin but does not discover the bundled role assets as host agents. Use this explicit step only for a project that needs the two Toolkit reviewers or the four Agent Compatibility roles. pstack keeps its existing Codex ad-hoc dispatch; its Markdown role references are not registered. Preview the destination and filenames first:
 
 ~~~bash
 python scripts/azhou_hub.py integrations super-engineering-kit roles --host codex --project /absolute/path/to/project
