@@ -28,7 +28,7 @@ The adapters do not modify package source files. A runtime input change produces
 
 ## Agent Compatibility pilot
 
-[Agent Compatibility](../packages/agent-compatibility/README.md) is an optional integration. Build with `python scripts/azhou_hub.py integrations agent-compatibility build --host <host> --output <new-directory>`. The project layout includes one Skill and all four native role definitions. The build checks the original source tree and fingerprints the host adapter and locked scanner. It writes only to the requested build directory.
+[Agent Compatibility](../packages/agent-compatibility/README.md) is an optional integration. Build with `python scripts/azhou_hub.py integrations agent-compatibility build --host <host> --output <new-directory>`. The project layout includes one Skill and all four role definitions. `--layout marketplace` builds native marketplace sources for Codex, Claude Code and ZCode; `--layout native` builds a plugin directory for all four hosts. The Codex plugin requires separate personal role registration. The build checks the original source tree and fingerprints the host adapter and locked scanner. It writes only to the requested build directory. Follow the [native install guide](../packages/agent-compatibility/README.md#install-a-user-scoped-native-plugin) and retain its source while registered.
 
 ## pstack: local source to native plugin
 
