@@ -34,6 +34,7 @@ SKILL_DIRS = (
     ROOT / "skills" / "super-asd-ste100",
     ROOT / "skills" / "super-rederive",
     ROOT / "skills" / "super-margin-sieve",
+    ROOT / "skills" / "super-agent-cast",
     ROOT / "skills" / "super-sounding-line",
     ROOT / "skills" / "super-ink-scale",
     ROOT / "skills" / "super-diagram-design",

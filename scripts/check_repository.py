@@ -92,6 +92,7 @@ INSTALLABLE_SKILL_PATHS = {
     "skills/super-i-have-adhd/SKILL.md",
     "skills/super-imagegen/SKILL.md",
     "skills/super-lavish/SKILL.md",
+    "skills/super-agent-cast/SKILL.md",
     "skills/super-sounding-line/SKILL.md",
     "skills/super-repo-pedant/SKILL.md",
     "skills/super-rederive/SKILL.md",
@@ -572,6 +573,12 @@ SKILL_BRAND_CONTRACTS = {
         "motto": "删除噪音，保留决策。",
         "startup": "🦊 阿舟 · Super Margin Sieve 启动（mode=<audit|apply>, scope=<repo-or-path>）",
         "brand_path": "skills/super-margin-sieve/references/brand-layer.md",
+    },
+    "skills/super-agent-cast/SKILL.md": {
+        "display_name": "Super Agent Cast",
+        "motto": "多一个视角，少一个盲点。",
+        "startup": "🦊 阿舟 · Super Agent Cast 启动（mode=<plan|critique|implement|review|ask>, scope=<task>）",
+        "brand_path": "skills/super-agent-cast/references/brand-layer.md",
     },
     "skills/super-sounding-line/SKILL.md": {
         "display_name": "Super Sounding Line",
@@ -1252,7 +1259,7 @@ SETUP_VERIFY_PATTERN = re.compile(
     r"(?i)(?:--version|--check|--help|command -v|doctor|smoke|verif(?:y|ication)|检测命令|验证)"
 )
 NON_PYTHON_SCRIPT_SUFFIXES = frozenset({".mjs", ".cjs", ".js", ".sh"})
-INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-margin-sieve", "super-frontend-design", "super-i-have-adhd", "super-sounding-line"})
+INSTRUCTION_ONLY_SETUP_PACKAGES = frozenset({"super-agent-cast", "super-margin-sieve", "super-frontend-design", "super-i-have-adhd", "super-sounding-line"})
 EXTERNAL_SETUP_PACKAGES = frozenset({
     "super-arch-doc", "super-archify", "super-azhou-doctor", "super-azhou-info",
     "super-azhou-setup", "super-azhou-verify", "super-brainstorming", "super-diagram-design",
