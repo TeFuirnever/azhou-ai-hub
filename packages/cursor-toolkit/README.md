@@ -2,7 +2,7 @@
 
 This optional integration packages Thermos, CLI for Agents, and four Cursor Team Kit workflows. Thermos delegates correctness and maintainability review to two reviewers. CLI for Agents guides command design and review. Team Kit provides CLI and UI drivers, evidence comparison, and a standalone HTML PR review.
 
-The upstream directories and their MIT licenses remain intact under `upstream/`. The Hub builder adds a host dispatch instruction to the generated Thermos Skill and translates its two agent definitions. It also adapts the generated PR review canvas to combine paginated GitHub results and preserve line numbers when imports are hidden. The source commit and tree identities are recorded in `hub-package.json`.
+The upstream directories and their MIT licenses remain intact under `upstream/`. The Hub builder adds a host dispatch instruction to the generated Thermos Skill and translates its two agent definitions. It also adapts the generated PR review canvas to combine paginated GitHub results, use exact filenames as patch keys, and preserve line numbers when imports are hidden. The source commit and tree identities are recorded in `hub-package.json`.
 
 ## Build
 

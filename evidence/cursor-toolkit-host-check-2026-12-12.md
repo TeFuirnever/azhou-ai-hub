@@ -24,3 +24,5 @@ A later ZCode Desktop review used the same generated project files after syncing
 The checks use synthetic examples. They do not establish a real PR workflow, complete Thermos dispatch on every host, or the end-to-end UI and terminal verification Skills.
 
 After these host sessions, the generated PR review canvas was adapted without changing the pinned upstream files. A real GitHub PR with 60 changed files was fetched in pages of 10 and aggregated into one JSON patch map. A generated renderer was exercised with hidden context and changed import lines; subsequent visible changes retained their source line numbers. These checks exercise the canvas adapter and do not repeat the host sessions above.
+
+The generated fetch command also uses exact filenames as patch keys: a two-page fixture with `src/foo-bar.ts` and `src/foo_bar.ts` preserves both patches. The generated HTML guidance uses matching filenames and requires attribute escaping.

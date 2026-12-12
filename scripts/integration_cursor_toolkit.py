@@ -35,6 +35,21 @@ def adapt_review_canvas(skill: Path) -> None:
     if text.count(command) != 1:
         raise common.IntegrationError("PR review fetch command changed; review adapter")
     text = text.replace(command, "set -o pipefail\n" + command, 1)
+    old_key = '(.filename | gsub("[^a-zA-Z0-9]"; "_"))'
+    old_example = '<div data-diff="path_to_file_ts"></div>'
+    old_card = 'data-diff="retryClient"'
+    old_guidance = 'The diff data keys should match the `data-diff` attribute values in the HTML:'
+    if any(text.count(s) != 1 for s in (old_key, old_example, old_card, old_guidance)):
+        raise common.IntegrationError("PR review patch keys changed; review adapter")
+    text = text.replace(old_key, '.filename', 1).replace(
+        old_example, '<div data-diff="path/to/file.ts"></div>', 1
+    ).replace(old_card, 'data-diff="retryClient.ts"', 1)
+    text = text.replace(
+        old_guidance,
+        'The diff data keys are the exact filenames. Use the same filename in each '
+        '`data-diff` attribute, HTML-escaping attribute values (including quotes and ampersands):',
+        1,
+    )
     instructions.write_text(text, encoding="utf-8")
 
     renderer = skill / "renderer.js"

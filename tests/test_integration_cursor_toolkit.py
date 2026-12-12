@@ -47,11 +47,13 @@ if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></
             match = re.search(r"gh api repos/\{owner\}/\{repo\}/pulls/\{number\}/files ([^\n]+)\\\n  \| jq '([^']+)'", text)
             self.assertIsNotNone(match)
             self.assertIn("--paginate --slurp", match.group(1))
-            pages = [[{"filename": "one.py", "patch": "-a\n+b"}],
-                     [{"filename": "two.py", "patch": "-c\n+d"}]]
+            pages = [[{"filename": "src/foo-bar.ts", "patch": "-a\n+b"}],
+                     [{"filename": "src/foo_bar.ts", "patch": "-c\n+d"}]]
             result = subprocess.run(["jq", "-c", match.group(2)], input=json.dumps(pages),
                                     check=True, capture_output=True, text=True, encoding="utf-8")
-            self.assertEqual(json.loads(result.stdout), {"one_py": "-a\n+b", "two_py": "-c\n+d"})
+            self.assertEqual(json.loads(result.stdout), {"src/foo-bar.ts": "-a\n+b", "src/foo_bar.ts": "-c\n+d"})
+            self.assertIn('data-diff="path/to/file.ts"', text)
+            self.assertIn('HTML-escaping attribute values', text)
 
     @unittest.skipIf(os.name == "nt", "POSIX executable fixture")
     @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "bash and jq are required")
