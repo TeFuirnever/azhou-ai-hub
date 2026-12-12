@@ -586,7 +586,10 @@ const performanceHost = `<script>
   let delayNext = false;
   let failPerformance = false;
   let running = false;
-  let dashboardOpened = false;
+  let historyReads = 0;
+  let failHistory = false;
+  let releaseHistory;
+  let holdHistory = false;
   let reads = 0;
   window.zcode = {
     async ready() {},
@@ -596,9 +599,16 @@ const performanceHost = `<script>
         portrait: "data:image/webp;base64,${panelArt}",
         wallpaper: "data:image/webp;base64,${wallpaper}",
       }};
-      if (name === "open_dashboard") {
-        dashboardOpened = true;
-        return { structuredContent: { opened: true } };
+      if (name === "open_dashboard") throw Error("New view forbidden from the session panel");
+      if (name === "session_history") {
+        historyReads++;
+        const result = session === "A" ? { state: "complete", requests: 3, tokens: 1234, avg: 82, max: 100 } : { state: "empty" };
+        if (holdHistory) {
+          holdHistory = false;
+          await new Promise(resolve => { releaseHistory = resolve; });
+        }
+        if (failHistory) throw Error("history unavailable");
+        return { structuredContent: result };
       }
       reads++;
       if (failPerformance) throw Error("session database unavailable");
@@ -619,12 +629,20 @@ const performanceHost = `<script>
     running: value => { running = value; },
     hold: () => { delayNext = true; },
     readyToSwitch: () => Boolean(finishOld),
-    switchSession: (next = "B") => { session = next; onSwitch(); },
+    switchSession: (next = "B", locale) => {
+      session = next;
+      if (locale) window.zcode.locale = locale;
+      onSwitch();
+    },
     resolveOld: () => {
       finishOld();
       finishOld = undefined;
     },
-    dashboard: () => dashboardOpened,
+    historyReads: () => historyReads,
+    failHistory: value => { failHistory = value; },
+    holdHistory: () => { holdHistory = true; },
+    historyPending: () => Boolean(releaseHistory),
+    releaseHistory: () => { releaseHistory(); releaseHistory = undefined; },
   };
 </script>`;
 
@@ -655,16 +673,56 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     details.open = true;
     fixture.locale("en-US");
     if (frame.contentDocument.documentElement.lang !== "en-US" ||
-        select("#refresh").textContent !== "Refresh" || select("#open-dashboard").textContent !== "Session dashboard" ||
+        select("#refresh").textContent !== "Refresh" || select("#session-history summary")?.textContent !== "Session history" ||
         select("#duration-label").textContent !== "Turn duration (submit to finish)" ||
         requestCount.previousElementSibling.textContent !== "Model requests" ||
         generationRate.previousElementSibling.textContent !== "Generation segment average" ||
-        select('[data-metric="durationMs"]').textContent !== "2.0 s" ||
-        select(".rate").textContent !== "42.5 tok/s" || !details.open) {
-      throw Error("ZCode live locale change did not translate or retain the current reading");
+        select("#session-history").open) {
+      throw Error("ZCode live locale change did not translate the panel");
     }
-    select("#open-dashboard").click();
-    await until(fixture.dashboard, "ZCode did not open the dashboard from the shared panel");
+    await until(() => select('[data-metric="durationMs"]').textContent === "2.0 s" &&
+      select(".rate").textContent === "42.5 tok/s", "Updated locale did not restore the scoped reading");
+    details.open = true;
+    const history = select("#session-history");
+    const toggle = history.querySelector("summary");
+    if (history.hidden || history.open || fixture.historyReads() !== 0 || select("#open-dashboard")) {
+      throw Error("History is not an on-demand disclosure");
+    }
+    const sameDocument = frame.contentDocument;
+    toggle.focus();
+    toggle.click();
+    await until(() => select("#history-tokens").textContent === "1,234 tok", "History did not render inline");
+    if (frame.contentDocument !== sameDocument || sameDocument.activeElement !== toggle || !details.open) {
+      throw Error("Showing history moved the user away from their work");
+    }
+    fixture.holdHistory();
+    select("#refresh").click();
+    await until(fixture.historyPending, "Expected delayed history refresh");
+    const queuedHistoryRead = fixture.historyReads() + 1;
+    select("#refresh").click();
+    fixture.releaseHistory();
+    await until(() => fixture.historyReads() === queuedHistoryRead, "Refresh requested during read was silently lost");
+    fixture.failHistory(true);
+    select("#refresh").click();
+    await until(() => select("#history-status").textContent.includes("Showing the last reading"), "Missing history failure feedback");
+    if (select("#history-tokens").textContent !== "1,234 tok") throw Error("Failed read discarded history");
+    fixture.failHistory(false);
+    toggle.click();
+    await until(() => !history.open, "Clicking again did not close history");
+    const countBeforeClose = fixture.historyReads();
+    select("#refresh").click();
+    if (fixture.historyReads() !== countBeforeClose) throw Error("Collapsed history requested data");
+    fixture.holdHistory();
+    toggle.click();
+    await until(fixture.historyPending, "Expected an in-flight history read");
+    fixture.switchSession("B", "zh-CN");
+    fixture.releaseHistory();
+    if (select("#history-tokens").textContent !== "") throw Error("Previous session persisted on combined locale and session change");
+    await until(() => history.open && select("#history-status").textContent.includes("暂无可用"),
+      "Combined locale and session change did not render only the new session");
+    if (select("#history-tokens").textContent !== "") throw Error("Old in-flight history leaked into the new session");
+    fixture.switchSession("A", "en-US");
+    await until(() => select(".rate").textContent === "42.5 tok/s", "Could not restore test session");
     fixture.fail(true);
     select("#refresh").click();
     await until(() => select("#feedback").textContent === "Refresh failed. Showing the last reading.",
