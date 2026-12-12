@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -35,6 +36,27 @@ if (!target.innerHTML.includes('<td class="diff-ln">2</td><td class="diff-ln"></
 context.renderDiff(target, '@@ -8,2 +8,2 @@\n-import old from "x"\n+import replacement from "y"\n-call()\n+run()');
 if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></td><td class="diff-code">call()') ||
     !target.innerHTML.includes('<td class="diff-ln"></td><td class="diff-ln">9</td><td class="diff-code">run()')) throw Error(target.innerHTML);
+context.renderDiff(target, '--- a/file\n+++ b/file\n@@ -1,2 +1,2 @@\n--- sql comment\n+++ sql addition\n-tail\n\\ No newline at end of file\n+head\n\\ No newline at end of file');
+if (!target.innerHTML.includes('<td class="diff-ln">1</td><td class="diff-ln"></td><td class="diff-code">-- sql comment') ||
+    !target.innerHTML.includes('<td class="diff-ln"></td><td class="diff-ln">1</td><td class="diff-code">++ sql addition') ||
+    !target.innerHTML.includes('<td class="diff-ln">2</td><td class="diff-ln"></td><td class="diff-code">tail') ||
+    !target.innerHTML.includes('<td class="diff-ln"></td><td class="diff-ln">2</td><td class="diff-code">head') ||
+    target.innerHTML.includes('No newline at end of file')) throw Error(target.innerHTML);
+context.renderDiff(target, '@@ -1 +1 @@\n-old\n+new\n');
+if ((target.innerHTML.match(/<tr /g) || []).length !== 3) throw Error(target.innerHTML);
+const arrayDiff = ['@@ -1 +1 @@', '-old', '+new', ''];
+context.renderDiff(target, arrayDiff);
+if ((target.innerHTML.match(/<tr /g) || []).length !== 3 || arrayDiff.length !== 4) throw Error(target.innerHTML);
+context.renderDiff(target, ['@@ -1,2 +1,3 @@', ' line1', '+line2', '']);
+if (!target.innerHTML.includes('<td class="diff-ln">2</td><td class="diff-ln">3</td><td class="diff-code"></td>')) throw Error(target.innerHTML);
+context.renderDiff(target, ['@@ -1 +1 @@', '-old', '+new', '', '']);
+if ((target.innerHTML.match(/<tr /g) || []).length !== 3) throw Error(target.innerHTML);
+context.renderDiff(target, ['@@ -1 +1 @@', '-old', '+new', '', '@@ -5 +5 @@', '-before', '+after']);
+if ((target.innerHTML.match(/<tr /g) || []).length !== 6 ||
+    target.innerHTML.includes('<td class="diff-ln">2</td><td class="diff-ln">2</td>')) throw Error(target.innerHTML);
+context.renderDiff(target, '@@ -1,2 +1,3 @@\n line1\n+line2\n\n');
+if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
+    !target.innerHTML.includes('<td class="diff-ln">2</td><td class="diff-ln">3</td><td class="diff-code"></td>')) throw Error(target.innerHTML);
 """
             subprocess.run(["node", "-e", js, str(renderer)], check=True, capture_output=True, text=True, encoding="utf-8")
 
@@ -73,6 +95,64 @@ if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></
             result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(result.returncode, 7)
 
+    def test_numerical_report_keeps_evidence_and_rejects_prose(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "bundle"
+            adapter.build("zcode", "project", output, common.ROOT)
+            command = [sys.executable, "-I", "-B", str(output / ".agents/skills/thermos/render_cases.py")]
+            data = {"location": "billing.py:2", "source": "test.py:4", "cases": [[[3, 1], 0, 12]]}
+
+            def run():
+                return subprocess.run(command, input=json.dumps(data), capture_output=True, text=True, encoding="utf-8")
+
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            table = result.stdout
+            self.assertIn("| `(3, 1)` | `0` | `12` |", table)
+            for report in (table, table + "Always doubles", table.replace("`12`", "`13`")):
+                payload = json.dumps({"report": report, "evidence": data})
+                check = subprocess.run([*command, "--check"], input=payload, capture_output=True, encoding="utf-8")
+                self.assertEqual(check.returncode == 0, report == table)
+            data.update(location="app/[id]/price.ts:8", source="tests/(shop)/a`b.ts:12")
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("`app/[id]/price.ts:8` · `` tests/(shop)/a`b.ts:12 ``", result.stdout)
+            payload = json.dumps({"report": result.stdout, "evidence": data})
+            subprocess.run([*command, "--check"], input=payload, encoding="utf-8", check=True)
+            for invalid in (":1", "a:0", "a:1x", "a\nb:3", "a\r:2", "a\x00:2", None):
+                data["source"] = invalid
+                self.assertNotEqual(run().returncode, 0, invalid)
+            data["source"] = "test.py:4"
+            for invalid in (True, "roughly double", float("inf")):
+                data["cases"][0][2] = invalid
+                result = run()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+
+    def test_renderer_pipes_use_utf8_under_legacy_windows_encoding(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "bundle"
+            adapter.build("zcode", "project", output, common.ROOT)
+            renderer = output / ".agents/skills/thermos/render_cases.py"
+            bootstrap = (
+                "import runpy, sys; sys.stdin.reconfigure(encoding='cp1252'); "
+                "sys.stdout.reconfigure(encoding='cp1252'); sys.argv.pop(0); "
+                "runpy.run_path(sys.argv[0], run_name='__main__')"
+            )
+            command = [sys.executable, "-I", "-B", "-c", bootstrap, str(renderer)]
+            data = {"location": "账单.py:2", "source": "test.py:4", "cases": [[[3, 1], 0, 12]]}
+
+            def invoke(payload, *flags):
+                result = subprocess.run([*command, *flags], input=json.dumps(payload, ensure_ascii=False),
+                                        capture_output=True, encoding="utf-8")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            invoke({**data, "location": "billing.py:2"})
+            report = invoke(data)
+            self.assertIn("`Δ` `账单.py:2` · `test.py:4`", report)
+            invoke({"report": report, "evidence": data}, "--check")
+
     def test_build_all_hosts(self):
         with tempfile.TemporaryDirectory() as temp:
             for host, (manifest, project_skills, project_agents) in adapter.HOSTS.items():
@@ -91,6 +171,31 @@ if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></
                         self.assertIn("native subagent dispatcher", thermos)
                         self.assertIn("distinguish observed evidence from unverified hypotheses", thermos)
                         self.assertIn("do not assert behavioral equivalence", thermos)
+                        self.assertTrue((skill_dir / "thermos" / "render_cases.py").is_file())
+                        self.assertIn("both reviewers and the final synthesis", thermos)
+                        self.assertNotIn("Surface the unified verdict", thermos)
+                        self.assertIn("Do not translate", thermos)
+                        if host == "zcode":
+                            self.assertIn("render_cases.py --check", thermos)
+                            header = "| `args` | `baseline(*args)` | `changed(*args)` |"
+                            self.assertIn(header, thermos)
+                            command = [sys.executable, "-I", "-B", str(skill_dir / "thermos/render_cases.py")]
+                            evidence = {"location": "a.py:1", "source": "b.py:2", "cases": [[[1], 2, 3]]}
+                            report = subprocess.check_output(command, input=json.dumps(evidence), text=True, encoding="utf-8")
+                            self.assertTrue(report.startswith("`Δ` "))
+                            self.assertIn(header, report)
+                            for value, expected in ((report, 0), (report.replace("args", "输入"), 1)):
+                                result = subprocess.run(command + ["--check"], capture_output=True, text=True, encoding="utf-8",
+                                                        input=json.dumps({"report": value, "evidence": evidence}))
+                                self.assertEqual(result.returncode, expected)
+                        if host == "claude-code":
+                            self.assertNotIn("run_in_background: true", thermos)
+                        for rubric in ("thermo-nuclear-review", "thermo-nuclear-code-quality-review"):
+                            relative = f"../{rubric}/SKILL.md"
+                            self.assertIn(relative, thermos)
+                            self.assertTrue((skill_dir / "thermos" / relative).is_file())
+                        self.assertIn("fresh independent verifier subagent", thermos)
+                        self.assertIn("synthesis is unverified", thermos)
                         self.assertIn("do not write files, notes, or memories", thermos)
                         if host == "claude-code" and layout == "native":
                             for name in ("thermo-nuclear-review-subagent", "thermo-nuclear-code-quality-review-subagent"):
@@ -119,11 +224,7 @@ if (!target.innerHTML.includes('<td class="diff-ln">9</td><td class="diff-ln"></
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             package = root / "packages" / adapter.COMPONENT
-            package.mkdir(parents=True)
-            original = common.package_root(adapter.COMPONENT)
-            shutil.copytree(original / "upstream", package / "upstream")
-            shutil.copyfile(original / "hub-package.json", package / "hub-package.json")
-            shutil.copyfile(original / "README.md", package / "README.md")
+            shutil.copytree(common.package_root(adapter.COMPONENT), package)
             (package / "upstream" / "cli-for-agent" / "README.md").write_text("modified", encoding="utf-8")
             with self.assertRaisesRegex(common.IntegrationError, "upstream tree changed"):
                 adapter.plan("codex", "project", root)
