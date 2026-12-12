@@ -516,10 +516,11 @@
       historyData.hidden = !historyReading;
       const values = historyReading
         ? [formats.outputTokens(historyReading.tokens) + " tok", formats.requests(historyReading.requests),
-          formats.generationTps(historyReading.avg), formats.generationTps(historyReading.max)]
+          ...[historyReading.avg, historyReading.max].map(rate => rate === null ? "" : formats.generationTps(rate))]
         : [];
       historyValues.forEach((node, i) => {
         const value = values[i] ?? "";
+        node.parentElement.hidden = !value;
         if (node.textContent !== value) node.textContent = value;
       });
     }
@@ -537,8 +538,10 @@
         ]);
         if (historyRequest !== request || !history.open) return;
         const data = result?.structuredContent;
+        const nonNegative = value => Number.isFinite(value) && value >= 0;
         if (result?.isError || !["complete", "empty", "unbound"].includes(data?.state) ||
-            (data.state === "complete" && !["tokens", "requests", "avg", "max"].every(key => Number.isFinite(data[key]) && data[key] >= 0))) {
+            (data.state === "complete" && (!nonNegative(data.tokens) || !nonNegative(data.requests) ||
+              ![data.avg, data.max].every(rate => rate === null || nonNegative(rate))))) {
           throw Error("history unavailable");
         }
         historyReading = data.state === "complete" ? data : null;

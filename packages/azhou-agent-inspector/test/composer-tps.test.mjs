@@ -236,6 +236,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(panel.tools.open_dashboard, undefined);
   assert.deepEqual(await readHistory(undefined), { state: "unbound" });
   assert.deepEqual(await readHistory("unknown-session"), { state: "empty" });
+  addRequest.run("sess-no-rate", 5, now - 1000, now - 1000, 200, "turn-short");
+  db.prepare("UPDATE model_usage SET reasoning_tokens = 2 WHERE session_id = ?").run("sess-no-rate");
+  assert.deepEqual(await readHistory("sess-no-rate"), {
+    state: "complete", requests: 1, tokens: 7, avg: null, max: null,
+  });
   const history = await readHistory("sess-a");
   assert.ok(history.requests > 0);
   assert.ok(history.avg > 0);

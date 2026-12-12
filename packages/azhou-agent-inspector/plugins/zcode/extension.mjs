@@ -325,7 +325,7 @@ export async function activate(ctx) {
           const sessionId = view?.sessionId;
           if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
           const { query } = await import("./scripts/token-rate.mjs");
-          const { session } = query(sessionId);
+          const { session } = query(sessionId, { includeUnrated: true });
           return session ? {
             state: "complete", requests: session.requests, tokens: session.totalOutput + session.totalReasoning,
             avg: session.avg, max: session.max,

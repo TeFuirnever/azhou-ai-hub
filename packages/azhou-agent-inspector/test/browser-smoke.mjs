@@ -602,7 +602,8 @@ const performanceHost = `<script>
       if (name === "open_dashboard") throw Error("New view forbidden from the session panel");
       if (name === "session_history") {
         historyReads++;
-        const result = session === "A" ? { state: "complete", requests: 3, tokens: 1234, avg: 82, max: 100 } : { state: "empty" };
+        const result = session === "A" ? { state: "complete", requests: 3, tokens: 1234, avg: 82, max: 100 }
+          : session === "short" ? { state: "complete", requests: 1, tokens: 7, avg: null, max: null } : { state: "empty" };
         if (holdHistory) {
           holdHistory = false;
           await new Promise(resolve => { releaseHistory = resolve; });
@@ -721,7 +722,13 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     await until(() => history.open && select("#history-status").textContent.includes("暂无可用"),
       "Combined locale and session change did not render only the new session");
     if (select("#history-tokens").textContent !== "") throw Error("Old in-flight history leaked into the new session");
-    fixture.switchSession("A", "en-US");
+    fixture.switchSession("short", "en-US");
+    await until(() => select("#history-tokens").textContent === "7 tok", "Unrated requests did not show history totals");
+    if (select("#history-requests").textContent !== "1" || !select("#history-average").parentElement.hidden ||
+        !select("#history-peak").parentElement.hidden || !select("#history-status").hidden) {
+      throw Error("Unavailable rate readings should be hidden without replacing the totals");
+    }
+    fixture.switchSession("A");
     await until(() => select(".rate").textContent === "42.5 tok/s", "Could not restore test session");
     fixture.fail(true);
     select("#refresh").click();
