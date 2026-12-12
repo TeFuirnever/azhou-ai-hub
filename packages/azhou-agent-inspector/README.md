@@ -5,7 +5,7 @@ Azhou AI Hub 的会话性能面板。Codex 和 ZCode 的插件 ID 是 `azhou-age
 | 宿主 | 安装 | 使用 |
 |---|---|---|
 | Codex Desktop | `codex plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `codex plugin add azhou-agent-inspector@azhou-agent-tools` | 在会话中调用 `azhou-workbench` skill 或直接请求阿舟 Agent 工作台读取统计。若回复中出现可展开的面板卡片，可从卡片打开侧栏。需要 Python 3 和本地 rollout 记录。 |
-| ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 点击输入框底部的生成速率可打开会话面板，再用「会话仪表盘」查看历史统计；也可通过 `azhou-workbench` skill 或 `/tps`、`/dashboard` 等辅助命令查看。需要 Node.js。 |
+| ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 点击输入框底部的生成速率可打开会话面板，可在同一面板展开「会话历史」；也可通过 `azhou-workbench` skill 或 `/tps`、`/dashboard` 等辅助命令查看。需要 Node.js。 |
 
 Antigravity 的实验性插件入口位于 `plugins/antigravity/`。计时 Hook 从首次模型调用计到本轮空闲结束，涵盖工具等待。计时 Hook 默认开启。启用独立的 Token 用量 Hook 后，工作台才会在每次模型调用结束时临时读取当前会话记录，提取输入、缓存和输出 Token 数。工作台只保存状态和指标。输出数可能包含思考。「模型调用均速」使用模型调用耗时计算，包含思考和等待。记录不可读、不完整、超过 8 MiB 或会话无法确定时，Token 和速率留空。会话或工作区不匹配、事件重叠或计时异常时，耗时也留空。费用和 Context 占用暂时不可用。
 
@@ -30,7 +30,9 @@ Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0
 
 在独立悬浮窗中，暂停自动刷新之后仍可点「立即刷新一次」。再次点暂停按钮会恢复自动刷新。卡片模式可展开或收起速率曲线。
 
-ZCode 的独立历史仪表盘显示会话统计和生成速率曲线。切到要查看的会话，再从该会话的输入框打开面板并选择「会话仪表盘」。完整工作目录显示在仪表盘的会话标题下。窄栏中，工作目录和主指标标签可换行，深浅色切换按钮留在页头内。输入框提示和历史仪表盘可以显示中断轮次已记录的请求区段。如果中断轮次没有请求记录，两处可回看中断前同一会话已有宿主汇总的已完成轮次，并标明来源。仪表盘用 `≈` 标记从请求记录估算的耗时。已安装旧版独立 ZCode TPS 插件的用户可先在插件管理器停用它，避免重复状态项。
+ZCode 的独立历史仪表盘显示会话统计和生成速率曲线。只看当前会话时，在输入框打开工作台并展开「会话历史」，不另开页签。需要趋势曲线或本机资源时，可从 ZCode 命令入口打开「TPS 监控面板」，也可用 `/dashboard` 明确在浏览器打开。完整工作目录显示在仪表盘的会话标题下。窄栏中，工作目录和主指标标签可换行，深浅色切换按钮留在页头内。输入框提示和历史仪表盘可以显示中断轮次已记录的请求区段。如果中断轮次没有请求记录，两处可回看中断前同一会话已有宿主汇总的已完成轮次，并标明来源。仪表盘用 `≈` 标记从请求记录估算的耗时。已安装旧版独立 ZCode TPS 插件的用户可先在插件管理器停用它，避免重复状态项。
+
+In ZCode, select the generation rate below the composer and expand **Session history** in the same panel. Use **Open TPS dashboard** or `/dashboard` only if you need the trend chart and local diagnostics.
 
 From this package directory:
 

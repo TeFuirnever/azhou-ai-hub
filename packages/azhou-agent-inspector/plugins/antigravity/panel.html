@@ -151,7 +151,6 @@
         <img alt="" width="40" height="40" src="data:image/webp;base64,__ART__">
         <h1 data-copy="title">阿舟 Agent 工作台</h1>
       </div>
-      <button type="button" id="open-dashboard" data-copy="dashboard" hidden>会话仪表盘</button>
       <button type="button" id="bind-session" aria-label="绑定当前会话" hidden>绑定当前会话</button>
       <button type="button" id="refresh" data-copy="refresh" data-copy-aria="refreshLabel" aria-label="刷新会话数据" hidden>刷新</button>
     </header>
@@ -209,7 +208,7 @@
       empty: "No turn statistics for this session yet.",
     };
     const english = {
-      title: "Azhou Agent Workbench", dashboard: "Session dashboard",
+      title: "Azhou Agent Workbench",
       refresh: "Refresh",
       refreshLabel: "Refresh session data", metricsLabel: "Performance metrics",
       previousRound: "Data from the previous completed turn", duration: "Turn duration (including tools)",
@@ -229,7 +228,7 @@
     const feedbackCopy = {
       "zh-CN": {
         loading: "正在刷新…", success: "已刷新。", failure: "刷新失败，请重试。",
-        stale: "刷新失败，仍显示上次数据。", dashboardFailure: "无法打开会话仪表盘，请重试。",
+        stale: "刷新失败，仍显示上次数据。",
         expired: "刷新凭据已过期，当前指标已保留；请重新执行一次会话查询以恢复刷新。",
         expiredEmpty: "刷新凭据已过期；请重新执行一次会话查询以恢复刷新。",
         binding: "正在请求绑定当前会话…", bindSent: "已发送绑定请求，请稍候。",
@@ -240,7 +239,6 @@
         stale: "Refresh failed. Showing the last reading.",
         expired: "Refresh credential expired. Metrics kept; run /azhou-workbench again to restore.",
         expiredEmpty: "Refresh credential expired; run /azhou-workbench again to restore.",
-        dashboardFailure: "Could not open the session dashboard. Try again.",
         binding: "Requesting session binding…", bindSent: "Binding request sent.",
         bindFailure: "Could not send binding request. Type /azhou-workbench in chat.",
       },

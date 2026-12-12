@@ -320,11 +320,16 @@ export async function activate(ctx) {
         },
       },
       artwork: { run: readArtwork },
-      open_dashboard: {
+      session_history: {
         async run(_input, { view }) {
           const sessionId = view?.sessionId;
-          if (sessionId) await ctx.views.open("dashboard", { sessionId });
-          return { opened: Boolean(sessionId) };
+          if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
+          const { query } = await import("./scripts/token-rate.mjs");
+          const { session } = query(sessionId, { includeUnrated: true });
+          return session ? {
+            state: "complete", requests: session.requests, tokens: session.totalOutput + session.totalReasoning,
+            avg: session.avg, max: session.max,
+          } : { state: "empty" };
         },
       },
     },

@@ -150,6 +150,8 @@ On 2026-11-26, Skills CLI 1.9.0 listed all 14 book skills and installed them in 
 
 ## Azhou Agent Workbench
 
+The current ZCode source opens session history in the existing composer panel rather than opening a second view. The full dashboard remains an explicit command. Browser verification uses a simulated bridge; older installed Desktop evidence below does not cover the new in-panel history.
+
 On 2026-12-03, the native managers installed Workbench 3.0.0 from revision `a212d2ca` in all three existing macOS user profiles. The installed files matched the archived candidate. The plugin manifests carry the new version, and the panel, hooks, and metric code match the files covered by the earlier Desktop checks below. [Installation provenance](integration-provenance.md#azhou-agent-workbench).
 
 The 0.12.14 source candidate uses one performance query and one session panel template for Codex, ZCode, and the experimental Antigravity adapter. ZCode's composer opens the session panel, which links to the existing history dashboard. The formulas apply to each host's available readings, so coverage varies with the host's telemetry.
