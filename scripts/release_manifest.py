@@ -169,7 +169,9 @@ def main() -> None:
             ["git", "-C", str(ROOT), "rev-parse", "--verify", "--end-of-options", f"{args.commit}^{{commit}}"],
             text=True, encoding="utf-8",
         ).strip()
-        checkout = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        checkout = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True, encoding="utf-8",
+        ).strip()
         if checkout != commit or subprocess.check_output(
             ["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--",
              "packages/pstack-agent-harness", "packages/cursor-toolkit", "packages/agent-compatibility",
