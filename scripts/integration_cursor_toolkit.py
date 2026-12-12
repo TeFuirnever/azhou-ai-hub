@@ -76,6 +76,9 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
             "Require each reported finding to cite the actual changed file and lines, "
             "and distinguish observed evidence from unverified hypotheses. "
             "Check cited evidence before combining the reports. "
+            "Verify numerical claims and proposed fixes against concrete examples, "
+            "including relevant boundary and rounding cases. If verification is unavailable, "
+            "label the claim or fix unverified; do not assert behavioral equivalence. "
             "If either reviewer cannot run, report the missing review. "
             "Do not publish comments or merge without the user's authorization.\n"
         )
