@@ -124,7 +124,6 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
             output = Path(temp) / "bundle"
             adapter.build("zcode", "project", output, common.ROOT)
             renderer = output / ".agents/skills/thermos/render_cases.py"
-            # Isolated Python ignores PYTHONIOENCODING. Set the initial pipe encodings in-process.
             bootstrap = (
                 "import runpy, sys; sys.stdin.reconfigure(encoding='cp1252'); "
                 "sys.stdout.reconfigure(encoding='cp1252'); sys.argv.pop(0); "
