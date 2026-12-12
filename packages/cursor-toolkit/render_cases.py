@@ -1,0 +1,45 @@
+"""Render a numerical observation without generating prose or inferring a ratio."""
+
+import argparse
+from decimal import Decimal
+import json
+import re
+import sys
+
+
+def render(data):
+    if not isinstance(data, dict) or set(data) != {"location", "source", "cases"}:
+        raise ValueError("expected location, source and cases")
+    for key in ("location", "source"):
+        if not isinstance(data[key], str) or not re.fullmatch(r"[\w./ -]+:[1-9]\d*", data[key]):
+            raise ValueError("expected file:line")
+    cases = data["cases"]
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("missing cases")
+    lines = [f"**Numerical change** `{data['location']}` · `{data['source']}`", "",
+             "| Input | Baseline | Changed |", "| --- | --- | --- |"]
+    for row in cases:
+        if not isinstance(row, list) or len(row) != 3 or not isinstance(row[0], list):
+            raise ValueError("expected [inputs, baseline, changed]")
+        args, baseline, changed = row
+        if not all(isinstance(n, Decimal) and n.is_finite() for n in [*args, baseline, changed]):
+            raise ValueError("only finite numbers are accepted")
+        lines.append(f"| `({', '.join(map(str, args))})` | `{baseline}` | `{changed}` |")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="compare a table-only response with independent evidence")
+    args = parser.parse_args()
+    try:
+        data = json.load(sys.stdin, parse_float=Decimal, parse_int=Decimal)
+        if args.check:
+            if not isinstance(data, dict) or set(data) != {"report", "evidence"} or not isinstance(data["report"], str):
+                raise ValueError("expected report text and independent evidence")
+            if data["report"].strip() != render(data["evidence"]):
+                raise ValueError("unverified report: expected only the independently reproduced table")
+        else:
+            print(render(data))
+    except ValueError as error:
+        sys.exit(str(error))
