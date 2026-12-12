@@ -125,8 +125,8 @@ class SkillPlatformViewTest(unittest.TestCase):
             matrix = root / "docs" / "support-matrix.md"
             original = matrix.read_text(encoding="utf-8")
             mutated = original.replace(
-                "| Codex | Claude Code | MiMo Code | zcode | DeepSeek Harness | Other harnesses (unsupported) |",
-                "| Codex | Claude Code | Kimi Code | zcode | DeepSeek Harness | Other harnesses (unsupported) |",
+                "| Codex | Claude Code | MiMo Code | zcode | DeepSeek Harness | Pi | Other harnesses (unsupported) |",
+                "| Codex | Claude Code | Kimi Code | zcode | DeepSeek Harness | Pi | Other harnesses (unsupported) |",
                 1,
             )
             self.assertNotEqual(original, mutated)
@@ -136,7 +136,7 @@ class SkillPlatformViewTest(unittest.TestCase):
             )
 
     def test_unsupported_harness_claim_fails_the_gate(self) -> None:
-        for column in (3, 5, 6):
+        for column in (3, 5, 7):
             with self.subTest(column=column), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 rows = self.real_view().splitlines()
@@ -156,7 +156,7 @@ class SkillPlatformViewTest(unittest.TestCase):
                 )
 
     def test_unsupported_harness_claim_in_matrix_fails_the_gate(self) -> None:
-        for column in (3, 5, 6):
+        for column in (3, 5, 7):
             with self.subTest(column=column), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 self.write_fixture(root, self.real_view())
@@ -202,6 +202,20 @@ class SkillPlatformViewTest(unittest.TestCase):
                     for error in errors
                 ),
                 errors,
+            )
+
+    def test_pi_cannot_inherit_another_hosts_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = self.real_view().splitlines()
+            index = next(i for i, row in enumerate(rows) if row.startswith("| super-agent-cast |"))
+            cells = rows[index].split("|")
+            cells[7] = cells[2]
+            rows[index] = "|".join(cells)
+            self.write_fixture(root, "\n".join(rows) + "\n")
+            self.assertTrue(
+                any("claim not derived" in issue and "Pi" in issue
+                    for issue in check_skill_platform_view(root))
             )
 
     def test_skill_set_drift_fails_the_gate(self) -> None:

@@ -1020,6 +1020,7 @@ SUPPORT_MATRIX_MAIN_HEADER = (
     "MiMo Code",
     "zcode",
     "DeepSeek Harness",
+    "Pi",
     "Other harnesses (unsupported)",
 )
 SUPPORT_MATRIX_OS_HEADING = "## Operating system support"
@@ -1030,6 +1031,7 @@ PLATFORM_VIEW_MAIN_HEADER = (
     "MiMo Code",
     "zcode",
     "DeepSeek Harness",
+    "Pi",
     "Other harnesses (unsupported)",
     "Linux",
     "macOS",
@@ -1115,6 +1117,11 @@ def check_skill_platform_view(root: Path) -> list[str]:
         for row in capability_rows[1:]
         if len(row) >= 2
     }
+    pi_capability_by_title = {
+        _normalize_claim(row[0]): _normalize_claim(row[SUPPORT_MATRIX_MAIN_HEADER.index("Pi")])
+        for row in capability_rows[1:]
+        if len(row) == len(SUPPORT_MATRIX_MAIN_HEADER)
+    }
     os_row_text: dict[str, str] = {}
     for row in os_rows[1:]:
         if len(row) < 2:
@@ -1196,6 +1203,10 @@ def check_skill_platform_view(root: Path) -> list[str]:
                 governing_titles.append(fragment)
         allowed_capability_text = " ".join(capability_by_title[title] for title in governing_titles)
 
+        allowed_pi_text = " ".join(
+            pi_capability_by_title.get(title, "") for title in governing_titles
+        )
+
         os_allowed = [
             os_row_text[title]
             for title in PLATFORM_VIEW_SHARED_OS_ROWS
@@ -1209,16 +1220,21 @@ def check_skill_platform_view(root: Path) -> list[str]:
         for column, cell in enumerate(view_rows[name][1:], start=1):
             is_os_column = column > len(PLATFORM_VIEW_MAIN_HEADER) - 4
             allowed_text = os_allowed_text if is_os_column else allowed_capability_text
+            is_pi_column = PLATFORM_VIEW_MAIN_HEADER[column] == "Pi"
+            if is_pi_column:
+                allowed_text = allowed_pi_text
             for fragment in cell.split(PLATFORM_VIEW_FRAGMENT_SEPARATOR):
                 fragment = _normalize_claim(fragment)
                 if not fragment:
                     continue
-                if fragment.lower() in PLATFORM_VIEW_STATUS_VOCABULARY:
+                if fragment.lower() in PLATFORM_VIEW_STATUS_VOCABULARY and not (
+                    is_pi_column and fragment.lower() == "supported"
+                ):
                     continue
                 if fragment not in allowed_text:
                     errors.append(
                         "skill platform view claim not derived from its governing rows: "
-                        f"{name}: {fragment}"
+                        f"{name}: {fragment} (column: {PLATFORM_VIEW_MAIN_HEADER[column]})"
                     )
     return errors
 

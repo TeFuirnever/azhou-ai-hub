@@ -1,0 +1,17 @@
+# Super Agent Cast native checks: macOS, 2026-12-12
+
+These checks used standalone, byte-matched copies of `skills/super-agent-cast` from PR #769 head `1991037a35e099c1fee8c41fb23085fb5d5fa208`. They used synthetic button-label tasks and did not upgrade daily installations. A catalog entry, an invoked Skill, and a second agent returning evidence are distinct results.
+
+| Host | Discovery | Invocation | Named dispatch |
+|---|---|---|---|
+| Codex CLI 0.177.1 | App Server `skills/list` found one enabled project copy; the path matched the installed package. | The unavailable-reviewer and no-separate-workspace cases produced handoffs, not dispatch or edits. | Pass for one native read-only role. One receiver was created and returned a test receipt known only to that role. The primary completed its response; no shell, MCP or file-change events appeared. |
+| Claude Code 2.1.346 | Native init listed the project Skill from a byte-matched copy. | Native Skill tool loaded the package on an existing Haiku alias routed to MiMo Flash. A standalone first-party Sonnet attempt in the project-only profile was not logged in. | Pass for one exact named, tool-less role. The native child message linked to the parent tool call and carried its own receipt; the parent relayed it. The host denied Read independently of the prompt. MCP count was zero; no project files changed. |
+| ZCode Desktop 4.2.0 / CLI 0.18.4 | Native `skills list` found one canonical package with project scope. | The signed-in plan-mode run loaded the Skill. It started user-level MCP connections despite a separate project and storage, so the run was stopped before a final result. An empty HOME had no usable model route. | Held. No named dispatch or completed handoff observed. |
+| Antigravity Desktop 2.39.0 / CLI 1.5.29 | Native CLI expanded the installed `/super-agent-cast` from the test project. | A model turn for an unavailable named reviewer returned a paste-ready handoff with no substitute. | Held. No approved, scoped named delegate was exercised. Antigravity remains experimental. |
+| Pi 1.10.0 | RPC `get_commands` with one-time project approval found the exact project Skill. With approval declined, it was absent. | Explicit `/skill:super-agent-cast` with an existing Pi model route returned a paste-ready brief and stated that no reviewer was dispatched. Tools, extensions, MCP and project context were disabled. The model mislabeled the internal mode and overgeneralized outbound status; only the actual handoff behavior is established. | Not claimed. This package installs no Pi delegation route. |
+
+## Pi support boundary
+
+Pi support here covers the project package path and this invocation on macOS. It does not establish agent dispatch, all 24 Skills, Windows or Linux behavior, native plugins, hooks, MCP or session-store integration. Managed setup is a repository CLI operation; Pi's project trust is a separate, host-controlled decision.
+
+To repeat discovery, install the package under an explicitly chosen test project's `.agents/skills` and use the Pi RPC `get_commands` endpoint with `--no-session --no-extensions --no-tools --no-mcp --no-context-files`. Compare `--approve` and `--no-approve` in that reviewed test project. For invocation, explicitly load the local Skill with `--skill` and ask for an unavailable named reviewer using synthetic content. Verify the event stream for any tool invocation and distinguish the primary provider call from a second-agent dispatch.
