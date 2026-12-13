@@ -2877,8 +2877,8 @@ def _host_config_strings(data: Any) -> Iterable[str]:
 def _referenced_skill_directory(text: str, match: re.Match) -> Path | None:
     """Find the absolute path prefix immediately before this skill reference."""
     before = text[:match.start()]
-    quoted = re.search(r'''(?:^|[\s=(,])["']((?:[A-Za-z]:/|/)[^"']*)$''', before)
-    prefix = quoted or re.search(r'''(?:^|[\s"'=(,])((?:[A-Za-z]:/|/)[^\s"'=,)}]*)$''', before)
+    quoted = re.search(r'''(?:^|[\s=(,;|&])["']((?:[A-Za-z]:/|/)[^"']*)$''', before)
+    prefix = quoted or re.search(r'''(?:^|[\s"'=(,;|&])((?:[A-Za-z]:/|/)[^\s"'=,;|&)}]*)$''', before)
     return Path(prefix.group(1) + match.group(0)) if prefix else None
 
 def _doctor_verify(root: Path) -> tuple[str, str]:

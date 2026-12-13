@@ -1164,6 +1164,14 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("fail", status)
             self.assertIn(f"missing skill directory reference: settings.json: {missing.parent}", details)
 
+    def test_doctor_skill_path_respects_shell_command_separators(self) -> None:
+        for separator in (";", "&&", "|"):
+            with self.subTest(separator=separator):
+                text = f"cd /tmp{separator}/srv/skills/tdd/run"
+                match = azhou_hub.HOST_SKILL_PATH_PATTERN.search(text)
+                self.assertIsNotNone(match)
+                self.assertEqual(Path("/srv/skills/tdd"), azhou_hub._referenced_skill_directory(text, match))
+
     def test_doctor_host_migration_judges_absolute_references_by_their_target(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _, _ = self._fixture_repo(directory)
