@@ -195,6 +195,13 @@
   display: flex;
   border-block-end: 1px solid var(--az-rule);
 }
+.capability-cell-alternate { flex-direction: column; }
+.capability-alternate {
+  align-self: start;
+  margin: 0 .75rem .75rem;
+  padding-block: .4rem;
+  font-size: .92rem;
+}
 .capability-link {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
