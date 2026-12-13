@@ -1423,6 +1423,48 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("rolled_back", payload["status"])
             self.assertFalse((target / "sample").exists())
 
+    def test_managed_setup_reports_failed_operation_and_full_path(self) -> None:
+        for step in ("copy into staging file", "publish staged skill", "publish managed receipt"):
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
+                root, _, target = self._fixture_repo(directory)
+                target = target / "shared harness with spaces"
+                receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+                argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--managed"]
+                _, preview = self._json_main([*argv, "--json"], root=root)
+                apply = [*argv, "--apply", "--plan-id", preview["planId"]]
+                seen = []
+
+                def deny(_source, path=None, **_kwargs):
+                    seen.append(str(path or _source))
+                    raise PermissionError(errno.EACCES, "Access is denied")
+
+                def deny_receipt(path, _receipt):
+                    deny(path)
+
+                with ExitStack() as stack:
+                    if step == "copy into staging file":
+                        stack.enter_context(mock.patch.object(shutil, "copy2", side_effect=deny))
+                    elif step == "publish staged skill":
+                        stack.enter_context(mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=deny))
+                    else:
+                        stack.enter_context(mock.patch.object(azhou_hub, "_write_receipt", side_effect=deny_receipt))
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        self.assertEqual(1, azhou_hub.main(apply, root=root))
+                    result, payload = self._json_main([*apply, "--json"], root=root)
+
+                details = payload.get("error") or payload["skills"][0]["details"]
+                self.assertEqual(1, result)
+                self.assertEqual("rolled_back", payload["status"])
+                self.assertFalse(payload["applied"])
+                for rendered, path in ((output.getvalue(), seen[0]), (details, seen[1])):
+                    self.assertIn(step, rendered)
+                    self.assertIn(path, rendered)
+                    self.assertIn("Access is denied", rendered)
+                self.assertFalse((target / "sample").exists())
+                self.assertFalse(receipt.exists())
+                self.assertEqual([], list(target.glob(".sample.stage-*")))
+
     def test_setup_preserves_directory_created_during_copy(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _, target = self._fixture_repo(directory)

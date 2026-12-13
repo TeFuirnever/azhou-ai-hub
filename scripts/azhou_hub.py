@@ -1653,17 +1653,25 @@ def _publish_exclusively(source: Path | str, destination: Path | str, *, directo
 
 
 def _copy_package(source: Path, destination: Path) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.stage-", dir=destination.parent))
+    stage = None
+    operation = f"create staging directory under {destination.parent}"
     try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.stage-", dir=destination.parent))
+        operation = f"read package files from {source}"
         for path in _package_files(source):
             relative = path.relative_to(source)
             target = stage / relative
+            operation = f"copy into staging file {target}"
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target, follow_symlinks=False)
+        operation = f"publish staged skill from {stage} to {destination}"
         _publish_exclusively(stage, destination)
-    except Exception:
-        shutil.rmtree(stage, ignore_errors=True)
+    except Exception as exc:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+        if isinstance(exc, OSError):
+            raise PackageError(f"cannot {operation}: {exc}") from exc
         raise
 
 
@@ -1960,6 +1968,7 @@ def setup_skills(
         payload["planId"] = computed_plan_id
         return payload
     if receipt_path is not None:
+        receipt_failure = "managed receipt finalization failed"
         try:
             receipt = _new_receipt(root, target, mode, rows)
             for item in receipt["skills"]:
@@ -1969,16 +1978,17 @@ def setup_skills(
                 if state != "current":
                     raise PackageError(f"installed artifact verification failed: {details}")
                 item["installed_digest"] = item["source_digest"] if mode == "link" else package_digest(Path(item["destination"]))
+            receipt_failure = f"cannot publish managed receipt at {receipt_path}"
             leftover = _write_receipt(receipt_path, receipt)
             payload["receipt"] = str(receipt_path.expanduser().resolve())
             if leftover:
                 payload["warning"] = leftover
         except (OSError, PackageError) as exc:
-            rollback_failed = roll_back(f"managed receipt finalization failed: {exc}")
+            rollback_failed = roll_back(f"{receipt_failure}: {exc}")
             recovery = _unconfirmed_publication(exc)
             payload["status"] = "partial" if rollback_failed or recovery else "rolled_back"
             payload["applied"] = False
-            failure = f"managed receipt finalization failed: {exc}. "
+            failure = f"{receipt_failure}: {exc}. "
             if rollback_failed and recovery:
                 failure += (
                     "Some installed skills could not be removed and are left in place, as their rows say, and a receipt "
