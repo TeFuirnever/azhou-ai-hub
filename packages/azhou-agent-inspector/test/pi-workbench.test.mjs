@@ -21,7 +21,7 @@ test("Pi shows reported tokens including zero, not synthesized missing usage", (
     if (output !== undefined) {
       emit("provider_stream_event", "a", { api: "openai-completions", data: { usage: { completion_tokens: output } } });
     }
-    emit("turn_end", "a", { turnIndex, outcome: "completed", message: { usage: { output: output ?? 0 } } });
+    emit("turn_end", "a", { turnIndex, outcome: "completed", message: { role: "assistant", usage: { output: output ?? 0 } } });
   }
   assert.equal(widget.length, 3);
   assert.match(widget[0].lines[0], /7 output tokens/);
@@ -37,8 +37,8 @@ test("Pi clears on switch and rejects late or aborted turns", () => {
   emit("session_shutdown", "a");
   emit("session_start", "b");
   emit("turn_start", "b", { turnIndex: 1 });
-  emit("turn_end", "a", { turnIndex: 1, outcome: "completed", message: { usage: { output: 9 } } });
-  emit("turn_end", "b", { turnIndex: 1, outcome: "aborted", message: { usage: { output: 0 } } });
+  emit("turn_end", "a", { turnIndex: 1, outcome: "completed", message: { role: "assistant", usage: { output: 9 } } });
+  emit("turn_end", "b", { turnIndex: 1, outcome: "aborted", message: { role: "assistant", usage: { output: 0 } } });
   emit("session_shutdown", "b");
   emit("session_start", "a");
   assert.deepEqual(widget.map(x => x.lines), [undefined, undefined]);
@@ -55,6 +55,38 @@ test("Pi discards usage from a retried request and ignores unsupported event API
   emit("provider_stream_event", "a", {
     api: "anthropic-messages", data: { usage: { completion_tokens: 7 } },
   });
-  emit("turn_end", "a", { turnIndex: 1, outcome: "completed", message: { usage: { output: 7 } } });
+  emit("turn_end", "a", { turnIndex: 1, outcome: "completed", message: { role: "assistant", usage: { output: 7 } } });
   assert.doesNotMatch(widget[0].lines.join(" "), /tokens|tok\/s/);
+});
+
+test("Pi accepts first-choice usage and preserves it across chunks without usage", () => {
+  const { emit, widget } = host();
+  emit("session_start", "a");
+  emit("turn_start", "a", { turnIndex: 1 });
+  emit("provider_stream_event", "a", {
+    api: "openai-completions", data: { choices: [{ usage: { completion_tokens: 7 } }] },
+  });
+  emit("provider_stream_event", "a", { api: "openai-completions", data: { choices: [] } });
+  emit("turn_end", "a", { turnIndex: 1, outcome: "completed", message: { role: "assistant", usage: { output: 7 } } });
+  assert.match(widget[0].lines[0], /7 output tokens/);
+});
+
+test("Pi does not carry an earlier zero into a final usage missing completion tokens", () => {
+  const { emit, widget } = host();
+  emit("session_start", "a");
+  emit("turn_start", "a", { turnIndex: 1 });
+  emit("provider_stream_event", "a", { api: "openai-completions", data: { usage: { completion_tokens: 0 } } });
+  emit("provider_stream_event", "a", {
+    api: "openai-completions", data: { usage: { prompt_tokens: 20 }, choices: [{ usage: { completion_tokens: 0 } }] },
+  });
+  emit("turn_end", "a", { turnIndex: 1, outcome: "completed", message: { role: "assistant", usage: { output: 0 } } });
+  assert.doesNotMatch(widget[0].lines[0], /tokens|tok\/s/);
+});
+
+test("Pi ignores a completed non-assistant message without reading usage", () => {
+  const { emit, widget } = host();
+  emit("session_start", "a");
+  emit("turn_start", "a", { turnIndex: 1 });
+  emit("turn_end", "a", { turnIndex: 1, outcome: "completed", message: { role: "user", content: "Hi" } });
+  assert.equal(widget.length, 0);
 });

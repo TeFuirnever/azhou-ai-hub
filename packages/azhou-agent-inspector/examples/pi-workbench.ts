@@ -4,6 +4,8 @@ import { performance as calculate } from "../shared/workbench-performance.mjs";
 const widget = "azhou-workbench";
 const title = "Super Workbench";
 
+type UsageChunk = { usage?: { completion_tokens?: unknown } | null };
+
 type Turn = {
   index: number;
   started: number;
@@ -37,15 +39,18 @@ export default function activate(pi: ExtensionAPI): void {
 
   pi.on("provider_stream_event", (event, ctx) => {
     if (!turn || ctx.sessionManager.getSessionId() !== session || event.api !== "openai-completions") return;
-    const count = (event.data as { usage?: { completion_tokens?: unknown } } | null)?.usage?.completion_tokens;
-    if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) turn.reported = count;
+    const chunk = event.data as (UsageChunk & { choices?: UsageChunk[] }) | null;
+    const usage = chunk?.usage ?? chunk?.choices?.[0]?.usage;
+    if (!usage) return;
+    const count = usage.completion_tokens;
+    turn.reported = typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
   });
 
   pi.on("turn_end", (event, ctx) => {
     if (ctx.sessionManager.getSessionId() !== session || !turn || event.turnIndex !== turn.index) return;
     const accepted = turn;
     turn = undefined;
-    if (event.outcome !== "completed") return;
+    if (event.outcome !== "completed" || event.message.role !== "assistant") return;
     const output = accepted.reported === event.message.usage.output ? accepted.reported : undefined;
     const turn_ms = performance.now() - accepted.started;
     const metrics = calculate({ output, turn_ms });
