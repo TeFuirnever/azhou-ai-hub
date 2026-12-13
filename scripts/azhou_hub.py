@@ -3254,6 +3254,11 @@ def run_doctor(
                             f"managed {receipt['mode']} matches its receipt; the checkout has moved on since install "
                             "(see target:hub-receipts)"
                         )
+                if status == "pass" and managed is None:
+                    details += (
+                        "; installation owner was not verified. Before updating or removing this copy, "
+                        "confirm the original installation method and scope."
+                    )
                 checks.append(_check(f"target:{name}", status, details))
             checks.append(_check("target:hub-receipts", receipt_status, receipt_details))
 
