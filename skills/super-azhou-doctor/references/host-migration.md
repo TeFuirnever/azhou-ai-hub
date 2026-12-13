@@ -15,7 +15,7 @@ Pass the directory that contains `skills/` to `--host-root`. If you are also che
 The probe reports:
 
 - An entry with a name in the rename map is an informational old-name match. Neither a name nor the presence of the canonical replacement proves this entry is owned by Hub. Other non-canonical entries are informational foreign skills.
-- References to non-canonical skill directories in depth-1 JSON and TOML configuration files are checked as paths. The package manager’s `.skill-lock.json` is inventory, not hook configuration, and is skipped. An absolute reference is checked at its own location; a relative reference is checked under the specified host root. An existing directory is informational, not proof that a particular hook command works.
+- References to non-canonical skill directories in string values of depth-1 JSON and TOML configuration files are checked as paths. A match is a directory reference, not proof of an active hook. The package manager’s `.skill-lock.json` is inventory, not hook configuration, and is skipped. An absolute reference is checked at its own location; a relative reference is checked under the specified host root. An existing directory is informational, not proof that a particular hook command works.
 
 A missing referenced directory fails the migration check; an unscanned root warns. Neither result grants permission to remove or change anything.
 

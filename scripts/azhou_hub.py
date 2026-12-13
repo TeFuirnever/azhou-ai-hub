@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import uuid
 from contextlib import ExitStack, nullcontext, suppress
 from typing import Any, Iterable
@@ -46,7 +47,7 @@ LINK_SUPPORTS_DIR_FD = (
 )
 IGNORED_PACKAGE_PARTS = {".git", ".omc", ".omx", ".venv", "__pycache__", "node_modules"}
 HOST_CONFIG_SUFFIXES = {".json", ".toml"}
-HOST_SKILL_PATH_PATTERN = re.compile(r"skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/")
+HOST_SKILL_PATH_PATTERN = re.compile(r"(?<![\w.-])skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/")
 RESIDUE_NAME = re.compile(r"^\.(.+)\.(?:stage-[0-9a-f]{32}|previous-[0-9a-f]{32}|[a-z0-9_]{8})$")
 CHECKOUT_RECEIPT_NAME = re.compile(r"[^.].*\.json\Z")
 KNOWN_RENAMES = {
@@ -2833,18 +2834,24 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
         except (OSError, UnicodeDecodeError):
             notes.append(f"cannot read host config: {config.name}")
             continue
+        try:
+            config_data = json.loads(text) if config.suffix == ".json" else tomllib.loads(text)
+        except (ValueError, RecursionError):
+            notes.append(f"cannot parse host config: {config.name}")
+            continue
         scanned_configs += 1
-        for match in HOST_SKILL_PATH_PATTERN.finditer(text):
-            name = match.group(1)
-            if name in canonical:
-                continue
-            referenced = _referenced_skill_directory(text, match)
-            directory = referenced if referenced is not None else skills_dir / name
-            if directory.is_dir():
-                notes.append(f"non-canonical skill reference with an existing target: {config.name}: {match.group(0)}")
-            else:
-                findings.append(f"stale hook path: {config.name}: {match.group(0)}")
-
+        for value in _host_config_strings(config_data):
+            command_text = value.replace("\\", "/") if os.name == "nt" else value
+            for match in HOST_SKILL_PATH_PATTERN.finditer(command_text):
+                name = match.group(1)
+                if name in canonical:
+                    continue
+                referenced = _referenced_skill_directory(command_text, match)
+                directory = referenced if referenced is not None else skills_dir / name
+                if directory.is_dir():
+                    notes.append(f"non-canonical skill reference with an existing target: {config.name}: {match.group(0)}")
+                else:
+                    findings.append(f"missing skill directory reference: {config.name}: {directory}")
     if findings:
         return "fail", "; ".join(findings + notes)
     if not scanned_skills and scanned_configs == 0:
@@ -2855,18 +2862,24 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
     return "pass", details
 
 
+def _host_config_strings(data: Any) -> Iterable[str]:
+    pending = [data]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(reversed(value.values()))
+        elif isinstance(value, list):
+            pending.extend(reversed(value))
+        elif isinstance(value, str):
+            yield value
+
+
 def _referenced_skill_directory(text: str, match: re.Match) -> Path | None:
-    """Best-effort absolute path for one matched ``skills/<name>/`` reference.
-
-    Takes the path-like run that ends directly at the match (POSIX or Windows
-    form), so multiple absolute paths in one config each bind to their own
-    reference instead of the first path anywhere in the file, and a config
-    pointing outside the host root is judged by its own target."""
-    prefix = re.search(r"(?:[A-Za-z]:[\\/]|/)[^\s\"';=,)}]*$", text[: match.start()])
-    if prefix is None:
-        return None
-    return Path(prefix.group(0) + match.group(0))
-
+    """Find the absolute path prefix immediately before this skill reference."""
+    before = text[:match.start()]
+    quoted = re.search(r'''(?:^|[\s=(,])["']((?:[A-Za-z]:/|/)[^"']*)$''', before)
+    prefix = quoted or re.search(r'''(?:^|[\s"'=(,])((?:[A-Za-z]:/|/)[^\s"'=,)}]*)$''', before)
+    return Path(prefix.group(1) + match.group(0)) if prefix else None
 
 def _doctor_verify(root: Path) -> tuple[str, str]:
     command = [sys.executable, "-u", "scripts/verify.py"]
