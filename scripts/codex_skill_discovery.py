@@ -5,22 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import TypedDict
+if __package__:
+    from .harness_skill_discovery import DiscoveryError, SkillEntry
+else:
+    from harness_skill_discovery import DiscoveryError, SkillEntry
 
 
 CATALOG_TIMEOUT_SECONDS = 10
 CATALOG_LINE_LIMIT = 2 * 1024 * 1024
-
-
-class SkillEntry(TypedDict):
-    name: str
-    path: str
-    scope: str
-    enabled: bool
-
-
-class DiscoveryError(RuntimeError):
-    """Codex could not provide usable discovery evidence."""
 
 
 async def _receive(process: asyncio.subprocess.Process, request_id: int) -> dict:

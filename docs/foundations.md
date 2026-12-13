@@ -32,9 +32,19 @@ python scripts/azhou_hub.py verify
 
 ### Codex Skill discovery
 
-Use `doctor --codex-project <absolute-project-path> --skill <canonical-name>` to query Codex's live Skill catalog. The installed `codex` CLI must support App Server `skills/list`. Run the check from the environment and profile used for the project.
+Use `doctor --codex-project <absolute-project-path> --skill <canonical-name>` to query Codex's live Skill catalog. The installed `codex` CLI must support App Server `skills/list`. Run the check from the environment and profile used for the project. Codex can also use `--harness-project codex <absolute-project-path>`; the existing Codex flag still works.
 
 When requested, JSON includes a `codex_discovery` object with the project path, `catalog_read`, `catalog_complete`, and matching entries with their names, paths, scopes, and enabled states. A missing or disabled Skill fails its check. Multiple enabled entries returned by Codex produce a warning. A missing CLI or timeout has a separate failure. When Codex reports catalog errors, Doctor retains the entries Codex returned and marks absent entries as unverified. Discovery does not start a model turn or establish invocation in an existing chat. The independent `--target` check can still verify installed bytes.
+
+### Pi project Skill discovery
+
+On macOS with Pi 1.10.0, run this from a terminal where `pi` is available:
+
+~~~sh
+python scripts/azhou_hub.py doctor --harness-project pi <absolute-project-path> --trust-harness-project --skill <canonical-name>
+~~~
+
+Opt in only for a project you trust. Doctor starts an offline catalog probe with a temporary Pi profile. It does not start a model turn, check user-level Skills, or change the project's trust settings. JSON includes `pi_discovery` with matching project paths. Pi exposes active commands, not a complete loader-error catalog; an absent result does not prove the Skill is not installed. Run `doctor --target` separately to check installed files.
 
 ### Experimental change scope
 

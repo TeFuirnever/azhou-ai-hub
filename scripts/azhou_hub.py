@@ -2975,39 +2975,46 @@ def _doctor_verify(root: Path) -> tuple[str, str]:
     return status, details
 
 
-def _doctor_codex_skills(project: Path, selected: list[str]) -> tuple[list[dict[str, str]], dict[str, Any]]:
-    from codex_skill_discovery import DiscoveryError, read_skills
+def _doctor_harness_skills(
+    host: str, project: Path, selected: list[str], *, legacy_codex: bool, trusted: bool
+) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    from harness_skill_discovery import DiscoveryError, catalog_adapter
 
     requested = {"project": str(project), "catalog_read": False, "catalog_complete": False, "entries": []}
     try:
+        adapter = catalog_adapter(host)
+        if adapter.needs_trust and not trusted:
+            raise DiscoveryError(f"{adapter.label} discovery requires --trust-harness-project for this run.")
+        label = adapter.label
+        project_flag = "--codex-project" if legacy_codex else "--harness-project"
         if not project.is_absolute() or not project.is_dir():
-            raise DiscoveryError("--codex-project must point to an existing absolute project directory.")
+            raise DiscoveryError(f"{project_flag} must point to an existing absolute project directory.")
         project = project.resolve(strict=True)
-        entries, complete = read_skills(project, set(selected))
+        entries, complete = adapter.reader()(project, set(selected))
     except (DiscoveryError, OSError) as exc:
-        return [_check("codex_discovery", "fail", str(exc))], requested
+        return [_check(f"{host}_discovery", "fail", str(exc))], requested
 
     checks = []
     for name in selected:
         matches = [entry for entry in entries if entry["name"] == name]
         enabled = [entry for entry in matches if entry["enabled"]]
         if not matches and not complete:
-            status, detail = "fail", "Codex reported catalog errors. Discovery of this Skill could not be verified."
+            status, detail = "fail", f"{label} did not establish a complete catalog. Discovery of this Skill could not be verified."
         elif not matches:
-            status, detail = "fail", "Codex did not find the Skill. Check the project and installation scope."
+            status, detail = "fail", f"{label} did not find the Skill. Check the project and installation scope."
         elif not enabled:
-            status, detail = "fail", "Codex found the Skill but it is disabled. Enable the intended copy in Codex."
+            status, detail = "fail", f"{label} found the Skill but it is disabled. Enable the intended copy in {label}."
         elif len(enabled) > 1:
-            status, detail = "warn", "Codex found multiple enabled copies. Confirm which copy you intend to use."
+            status, detail = "warn", f"{label} found multiple enabled copies. Confirm which copy you intend to use."
         else:
-            status, detail = "pass", "Codex found an enabled copy. Try an explicit Skill invocation in this project."
+            status, detail = "pass", f"{label} found an enabled copy. Try an explicit Skill invocation in this project."
         if matches:
             locations = ", ".join(
                 f'{entry["path"]} ({entry["scope"]}, {"enabled" if entry["enabled"] else "disabled"})'
                 for entry in matches
             )
             detail = f"{detail} {locations}"
-        checks.append(_check(f"codex:{name}", status, detail))
+        checks.append(_check(f"{host}:{name}", status, detail))
     return checks, {"project": str(project), "catalog_read": True, "catalog_complete": complete, "entries": entries}
 
 
@@ -3198,6 +3205,8 @@ def run_doctor(
     treehouse_root: Path | None = None,
     host_root: Path | None = None,
     codex_project: Path | None = None,
+    harness_project: tuple[str, Path] | None = None,
+    trust_harness_project: bool = False,
 ) -> dict[str, Any]:
     checks: list[dict[str, str]] = []
     required = [root / "README.md", root / "docs/skill-standard.md", root / "scripts/verify.py"]
@@ -3343,10 +3352,14 @@ def run_doctor(
             checks.append(_check("treehouse", "fail", str(exc)))
 
     discovery = {}
-    if codex_project is not None:
-        codex_checks, data = _doctor_codex_skills(codex_project, selected)
-        checks.extend(codex_checks)
-        discovery["codex_discovery"] = data
+    probe = ("codex", codex_project) if codex_project is not None else harness_project
+    if probe is not None:
+        host, project = probe
+        discovery_checks, data = _doctor_harness_skills(
+            host, project, selected, legacy_codex=codex_project is not None, trusted=trust_harness_project,
+        )
+        checks.extend(discovery_checks)
+        discovery[f"{host}_discovery"] = data
 
     has_failure = any(check["status"] == "fail" for check in checks)
     has_warning = any(check["status"] == "warn" for check in checks)
@@ -3783,7 +3796,12 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     doctor = subcommands.add_parser("doctor", help="Run read-only repository and installation diagnostics")
     doctor.add_argument("--target", type=Path, help="Optional harness skill root to inspect")
     doctor.add_argument("--skill", action="append", choices=skill_names, help="Limit checks to one skill; repeatable")
-    doctor.add_argument("--codex-project", type=Path, help="Explicit Codex project directory for live Skill discovery")
+    project_probe = doctor.add_mutually_exclusive_group()
+    project_probe.add_argument("--codex-project", type=Path, help="Explicit Codex project directory for live Skill discovery")
+    project_probe.add_argument("--harness-project", action="append", nargs=2, metavar=("HARNESS", "ABSOLUTE_PROJECT"),
+                               help="Query a native Skill catalog (codex or pi)")
+    doctor.add_argument("--trust-harness-project", action="store_true",
+                        help="Allow Pi to read this trusted project's catalog for this run only")
     doctor.add_argument("--verify", action="store_true", help="Run the complete repository verification gate")
     doctor.add_argument("--treehouse-root", type=Path, help="Explicit Treehouse pool root for read-only lease diagnostics")
     doctor.add_argument("--host-root", type=Path, help="Host harness root (parent of skills/) for read-only migration diagnostics")
@@ -3854,7 +3872,8 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
         except ImportError:
             import azhou_integrations
         return azhou_integrations.main(argv[1:], hub_root=root)
-    args = build_parser(root).parse_args(argv)
+    parser = build_parser(root)
+    args = parser.parse_args(argv)
     if args.command == "install":
         return install_components(args, root=root)
     skills = args.skill if getattr(args, "skill", None) else canonical_skills(root)
@@ -3885,6 +3904,11 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
         return 0
 
     if args.command == "doctor":
+        if args.harness_project and len(args.harness_project) != 1:
+            parser.error("--harness-project may be specified at most once")
+        if args.trust_harness_project and not args.harness_project:
+            parser.error("--trust-harness-project requires --harness-project")
+        native_project = args.harness_project[0] if args.harness_project else None
         payload = run_doctor(
             root=root,
             target=args.target,
@@ -3893,6 +3917,8 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
             treehouse_root=args.treehouse_root,
             host_root=args.host_root,
             codex_project=args.codex_project,
+            harness_project=(native_project[0], Path(native_project[1])) if native_project else None,
+            trust_harness_project=args.trust_harness_project,
         )
         if args.json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
