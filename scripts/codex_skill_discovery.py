@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from harness_skill_discovery import DiscoveryError, SkillEntry
+if __package__:
+    from .harness_skill_discovery import DiscoveryError, SkillEntry
+else:
+    from harness_skill_discovery import DiscoveryError, SkillEntry
 
 
 CATALOG_TIMEOUT_SECONDS = 10

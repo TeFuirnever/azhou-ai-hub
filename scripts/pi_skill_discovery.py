@@ -3,30 +3,38 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import json
+import os
 from pathlib import Path
+import signal
 import tempfile
 
-from harness_skill_discovery import DiscoveryError, SkillEntry
+if __package__:
+    from .harness_skill_discovery import DiscoveryError, SkillEntry
+else:
+    from harness_skill_discovery import DiscoveryError, SkillEntry
 
 
 TIMEOUT_SECONDS = 10
+CLEANUP_SECONDS = 1
 LINE_LIMIT = 2 * 1024 * 1024
 
 
 async def _catalog(project: Path, agent_dir: str) -> list:
     loop = asyncio.get_running_loop()
-    async with asyncio.timeout(TIMEOUT_SECONDS):
-        transport, protocol = await loop.subprocess_exec(
-            lambda: asyncio.subprocess.SubprocessStreamProtocol(LINE_LIMIT, loop),
-            "pi", "--agent-dir", agent_dir, "--offline", "--mode", "rpc", "--approve",
-            "--no-session", "--no-tools", "--no-extensions", "--no-mcp", "--no-context-files",
-            cwd=project, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        process = asyncio.subprocess.Process(transport, protocol, loop)
-        assert process.stdin is not None and process.stdout is not None
-        try:
+    posix = os.name == "posix"
+    transport, protocol = await loop.subprocess_exec(
+        lambda: asyncio.subprocess.SubprocessStreamProtocol(LINE_LIMIT, loop),
+        "pi", "--agent-dir", agent_dir, "--offline", "--mode", "rpc", "--approve",
+        "--no-session", "--no-tools", "--no-extensions", "--no-mcp", "--no-context-files",
+        cwd=project, start_new_session=posix, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    process = asyncio.subprocess.Process(transport, protocol, loop)
+    try:
+        async with asyncio.timeout(TIMEOUT_SECONDS):
+            assert process.stdin is not None and process.stdout is not None
             process.stdin.write(b'{"id":"hub-doctor","type":"get_commands"}\n')
             await process.stdin.drain()
             while line := await process.stdout.readline():
@@ -44,9 +52,17 @@ async def _catalog(project: Path, agent_dir: str) -> list:
                     raise DiscoveryError("Pi did not return a usable command catalog.")
                 return data["commands"]
             raise DiscoveryError("Pi exited before returning its command catalog.")
+    finally:
+        try:
+            if posix:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
         finally:
             transport.close()
-            await process.wait()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=CLEANUP_SECONDS)
+            except TimeoutError as exc:
+                raise DiscoveryError("Could not confirm that the Pi catalog process stopped.") from exc
 
 
 def read_skills(project: Path, names: set[str]) -> tuple[list[SkillEntry], bool]:
@@ -79,5 +95,4 @@ def read_skills(project: Path, names: set[str]) -> tuple[list[SkillEntry], bool]
         if not isinstance(path, str) or not Path(path).is_absolute():
             raise DiscoveryError("Pi did not return an absolute path for a selected Skill.")
         entries.append(SkillEntry(name=name, path=path, scope="project", enabled=True))
-    # Pi's RPC reports active commands, not all loader errors or shadowed copies.
     return entries, False

@@ -3798,7 +3798,7 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     doctor.add_argument("--skill", action="append", choices=skill_names, help="Limit checks to one skill; repeatable")
     project_probe = doctor.add_mutually_exclusive_group()
     project_probe.add_argument("--codex-project", type=Path, help="Explicit Codex project directory for live Skill discovery")
-    project_probe.add_argument("--harness-project", nargs=2, metavar=("HARNESS", "ABSOLUTE_PROJECT"),
+    project_probe.add_argument("--harness-project", action="append", nargs=2, metavar=("HARNESS", "ABSOLUTE_PROJECT"),
                                help="Query a native Skill catalog (codex or pi)")
     doctor.add_argument("--trust-harness-project", action="store_true",
                         help="Allow Pi to read this trusted project's catalog for this run only")
@@ -3872,7 +3872,8 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
         except ImportError:
             import azhou_integrations
         return azhou_integrations.main(argv[1:], hub_root=root)
-    args = build_parser(root).parse_args(argv)
+    parser = build_parser(root)
+    args = parser.parse_args(argv)
     if args.command == "install":
         return install_components(args, root=root)
     skills = args.skill if getattr(args, "skill", None) else canonical_skills(root)
@@ -3903,6 +3904,11 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
         return 0
 
     if args.command == "doctor":
+        if args.harness_project and len(args.harness_project) != 1:
+            parser.error("--harness-project may be specified at most once")
+        if args.trust_harness_project and not args.harness_project:
+            parser.error("--trust-harness-project requires --harness-project")
+        native_project = args.harness_project[0] if args.harness_project else None
         payload = run_doctor(
             root=root,
             target=args.target,
@@ -3911,7 +3917,7 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
             treehouse_root=args.treehouse_root,
             host_root=args.host_root,
             codex_project=args.codex_project,
-            harness_project=(args.harness_project[0], Path(args.harness_project[1])) if args.harness_project else None,
+            harness_project=(native_project[0], Path(native_project[1])) if native_project else None,
             trust_harness_project=args.trust_harness_project,
         )
         if args.json:

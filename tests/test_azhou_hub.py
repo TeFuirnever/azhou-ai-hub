@@ -760,6 +760,21 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertFalse(payload["pi_discovery"]["catalog_read"])
             self.assertIn("--trust-harness-project", payload["checks"][-1]["details"])
 
+    def test_doctor_rejects_a_second_harness_project_before_approval(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, _ = self._fixture_repo(directory)
+            other = root.parent / "other"
+            other.mkdir()
+            with mock.patch("pi_skill_discovery.read_skills", return_value=([], False)) as read, redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as exit:
+                    azhou_hub.main([
+                        "doctor", "--harness-project", "pi", str(root),
+                        "--trust-harness-project", "--harness-project", "pi", str(other),
+                    ], root=root)
+            read.assert_not_called()
+            self.assertEqual(2, exit.exception.code)
+            self.assertIn("at most once", stderr.getvalue())
+
     def test_pi_catalog_requires_host_reported_absolute_project_skill_path(self) -> None:
         from pi_skill_discovery import DiscoveryError, read_skills
 
