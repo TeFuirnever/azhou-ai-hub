@@ -78,3 +78,29 @@ test("required styles and copy modules cannot disappear from one page", async t 
     await assert.rejects(checkBuiltSite({ root }), /Required RSS (stylesheet|copy module):/);
   }
 });
+
+test("each homepage distinguishes the two optional plugins by task, host and availability", async () => {
+  for (const [file, workbench, kit, standaloneLabel] of [
+    ["index.html", "See turn duration and output speed in Codex and ZCode", "Engineering and code review tools for Claude Code and Codex (candidate)", "Standalone pstack (including ZCode)"],
+    ["zh/index.html", "在 Codex 和 ZCode 查看单轮耗时和生成速度", "在 Claude Code 和 Codex 使用工程与代码审查工具（候选版）", "独立版 pstack（含 ZCode）"],
+  ]) {
+    const { document } = parseHTML(await readFile(join(built, file), "utf8"));
+    const rows = [...document.querySelectorAll(".capability-link")];
+    const byName = name => rows.filter(row => row.querySelector("strong").textContent === name);
+    const workbenchLinks = byName("Super Workbench");
+    const kitLinks = byName("Super Engineering Kit");
+    assert.equal(workbenchLinks.length, 1, file + " must use the plugin manager’s Workbench name once");
+    assert.equal(kitLinks.length, 1, file + " must offer one consolidated engineering entry");
+    const [workbenchLink] = workbenchLinks;
+    const [kitLink] = kitLinks;
+    assert.equal(workbenchLink.querySelector("small").textContent, workbench);
+    assert.equal(kitLink.querySelector("small").textContent, kit);
+    const alternates = kitLink.parentElement.querySelectorAll("a.capability-alternate");
+    assert.equal(alternates.length, 1, "standalone pstack must remain a single secondary entry");
+    assert.equal(alternates[0].textContent, standaloneLabel);
+    assert.equal(alternates[0].getAttribute("href"), site.blobBase + "/packages/pstack-agent-harness/README.md");
+    assert.equal(workbenchLink.getAttribute("href"), site.blobBase + "/packages/azhou-agent-inspector/README.md");
+    assert.equal(kitLink.getAttribute("href"), site.blobBase + "/docs/super-engineering-kit.md");
+    assert.equal(byName("pstack").length, 0, "standalone internals should not compete with the combined entry");
+  }
+});
