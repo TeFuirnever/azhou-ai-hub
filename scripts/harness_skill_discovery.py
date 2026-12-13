@@ -35,6 +35,7 @@ class CatalogAdapter(NamedTuple):
 ADAPTERS = {
     "codex": CatalogAdapter("Codex", "codex_skill_discovery"),
     "pi": CatalogAdapter("Pi", "pi_skill_discovery", needs_trust=True),
+    "dsh": CatalogAdapter("DeepSeek Harness", "dsh_skill_discovery", needs_trust=True),
 }
 
 
