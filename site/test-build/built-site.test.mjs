@@ -78,3 +78,24 @@ test("required styles and copy modules cannot disappear from one page", async t 
     await assert.rejects(checkBuiltSite({ root }), /Required RSS (stylesheet|copy module):/);
   }
 });
+
+test("each homepage distinguishes the two optional plugins by task, host and availability", async () => {
+  for (const [file, workbench, kit, candidate] of [
+    ["index.html", /Codex and ZCode/, /Claude Code and Codex/, /candidate/i],
+    ["zh/index.html", /Codex 和 ZCode/, /Claude Code 和 Codex/, /候选/],
+  ]) {
+    const { document } = parseHTML(await readFile(join(built, file), "utf8"));
+    const rows = [...document.querySelectorAll(".capability-link")];
+    const byName = name => rows.find(row => row.querySelector("strong").textContent === name);
+    const workbenchLink = byName("Super Workbench");
+    const kitLink = byName("Super Engineering Kit");
+    assert.ok(workbenchLink, file + " must use the plugin manager’s Workbench name");
+    assert.ok(kitLink, file + " must offer the consolidated engineering entry");
+    assert.match(workbenchLink.querySelector("small").textContent, workbench);
+    assert.match(kitLink.querySelector("small").textContent, kit);
+    assert.match(kitLink.querySelector("small").textContent, candidate);
+    assert.equal(workbenchLink.getAttribute("href"), site.blobBase + "/packages/azhou-agent-inspector/README.md");
+    assert.equal(kitLink.getAttribute("href"), site.blobBase + "/docs/super-engineering-kit.md");
+    assert.equal(byName("pstack"), undefined, "standalone internals should not compete with the combined entry");
+  }
+});

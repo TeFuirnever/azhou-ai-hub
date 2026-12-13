@@ -70,8 +70,8 @@ layout: base.njk
         {{ capability("Hub Skills", "找一个可以装进 Agent 的技能" if zh else "Find a skill to add to your agent", site.routes[lang].skills | url) }}
         {{ capability("Agent Rules Books", "把工程书里的方法用到代码和评审中" if zh else "Apply lessons from engineering books to code and reviews", site.routes[lang].books | url) }}
         {{ capability("安装 Ask Azhou" if zh else "Install Ask Azhou", "让阿舟按任务推荐技能" if zh else "Get skill recommendations for your task", "#install") }}
-        {{ capability("阿舟 Agent 工作台" if zh else "Azhou Agent Workbench", "在 Codex 或 ZCode 的插件管理器里安装，查看对话耗时和速度" if zh else "Install through the Codex or ZCode plugin manager to see turn duration and speed", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true) }}
-        {{ capability("pstack", "通过候选版工程工作流推进实现与审查" if zh else "Use candidate engineering workflows for implementation and review", site.blobBase ~ "/packages/pstack-agent-harness/README.md", true) }}
+        {{ capability("Super Workbench", "在 Codex 和 ZCode 查看会话耗时和生成速度" if zh else "See turn duration and output speed in Codex and ZCode", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true) }}
+        {{ capability("Super Engineering Kit", "在 Claude Code 和 Codex 使用工程与代码审查工具（候选版）" if zh else "Engineering and code review tools for Claude Code and Codex (candidate)", site.blobBase ~ "/docs/super-engineering-kit.md", true) }}
       </ul>
     </div>
   </section>
