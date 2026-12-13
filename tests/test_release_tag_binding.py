@@ -35,6 +35,21 @@ class DraftReleaseTest(unittest.TestCase):
             destination = self.checkout / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, destination)
+        (self.checkout / "scripts/integration_engineering_kit.py").write_text(
+            textwrap.dedent("""\
+                from types import SimpleNamespace
+
+                COMPONENT = "super-engineering-kit"
+                HOST_MANIFESTS = ("codex", "claude-code")
+                common = SimpleNamespace(IntegrationError=RuntimeError)
+
+                def plan(host, root):
+                    return {"component": COMPONENT, "host": host, "version": "0.1.0",
+                            "components": {"pstack": {"version": "0.15.51", "source_commit": "1" * 40}},
+                            "fingerprint": "a" * 64}
+                """),
+            encoding="utf-8",
+        )
         local_git = ["git", "-C", str(self.checkout), "-c", "user.name=Fixture",
                      "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"]
         subprocess.run([*local_git, "add", "."], check=True)
@@ -44,7 +59,11 @@ class DraftReleaseTest(unittest.TestCase):
         ).strip()
         subprocess.run([*local_git, "update-ref", "HEAD", self.expected], check=True)
         subprocess.run(["git", "clone", "-q", "--bare", str(self.checkout), str(self.remote)], check=True)
-        self.other = self.git("commit-tree", tree, "-m", "other candidate")
+        self.other = subprocess.check_output(
+            [*local_git, "commit-tree", tree, "-m", "other candidate"], text=True, encoding="utf-8",
+        ).strip()
+        subprocess.run([*local_git, "push", str(self.remote), self.other + ":refs/heads/other"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         gh = bin_dir / "gh"
@@ -105,6 +124,12 @@ class DraftReleaseTest(unittest.TestCase):
 
     def args(self):
         return [json.loads(line) for line in self.record.read_text().splitlines()] if self.record.exists() else []
+
+    def test_release_cannot_read_kit_plans_from_another_checkout(self):
+        result = self.run_workflow(GITHUB_SHA=self.other)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("clean Kit inputs at the exact commit", result.stderr)
+        self.assertEqual(self.args(), [])
 
     def test_missing_tag_uses_verified_commit_and_stays_draft(self):
         result = self.run_workflow()

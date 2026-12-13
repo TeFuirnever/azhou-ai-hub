@@ -12,6 +12,12 @@ from pathlib import Path
 from typing import Any
 
 
+try:
+    from . import integration_engineering_kit as kit
+except ImportError:
+    import integration_engineering_kit as kit
+
+
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 WORKBENCH = "packages/azhou-agent-inspector"
@@ -81,8 +87,32 @@ def synchronized_files(read_file: Callable[[str], bytes], version: str) -> dict[
     return updates
 
 
+def kit_release_record(plans: list[dict[str, Any]]) -> dict[str, Any]:
+    if len(plans) != len(kit.HOST_MANIFESTS) or {plan["host"] for plan in plans} != set(kit.HOST_MANIFESTS):
+        raise ValueError("Expected exactly one Engineering Kit plan per build host")
+
+    def identity(plan: dict[str, Any]) -> tuple[str, dict[str, dict[str, str]]]:
+        sources = {
+            name: {"version": package_version(source["version"], name),
+                   "source_commit": source["source_commit"]}
+            for name, source in plan["components"].items()
+        }
+        return package_version(plan["version"], kit.COMPONENT), sources
+
+    version, sources = identity(plans[0])
+    builds = {}
+    for plan in plans:
+        if plan["component"] != kit.COMPONENT or identity(plan) != (version, sources):
+            raise ValueError("Engineering Kit host plans disagree on component identity")
+        digest = plan["fingerprint"]
+        if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise ValueError("Engineering Kit plan requires a full input fingerprint")
+        builds[plan["host"]] = {"input_sha256": digest}
+    return {"version": version, "status": "build-candidate", "sources": sources, "builds": builds}
+
+
 def build_manifest(
-    tag: str, commit: str, read_file: Callable[[str], bytes]
+    tag: str, commit: str, read_file: Callable[[str], bytes], kit_plans: list[dict[str, Any]],
 ) -> dict[str, Any]:
     version = package_version(read_file("VERSION").decode().strip(), "VERSION")
     if tag != f"v{version}":
@@ -112,6 +142,7 @@ def build_manifest(
                 "upstream_commit": pstack["commit"],
             },
             "cursor_pendant": {"version": version, "build": cursor_build},
+            "super_engineering_kit": kit_release_record(kit_plans),
             "site": {"version": version},
             "source_library": {"version": version},
         },
@@ -138,11 +169,24 @@ def main() -> None:
             ["git", "-C", str(ROOT), "rev-parse", "--verify", "--end-of-options", f"{args.commit}^{{commit}}"],
             text=True, encoding="utf-8",
         ).strip()
+        checkout = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True, encoding="utf-8",
+        ).strip()
+        if checkout != commit or subprocess.check_output(
+            ["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--",
+             "packages/pstack-agent-harness", "packages/cursor-toolkit", "packages/agent-compatibility",
+             "docs/super-engineering-kit.md", "LICENSE", "scripts/integration_engineering_kit.py",
+             "scripts/integration_common.py", "scripts/integration_cursor_toolkit.py",
+             "scripts/integration_agent_compatibility.py", "scripts/azhou_runtime_state.py"],
+        ):
+            raise ValueError("Release manifest requires clean Kit inputs at the exact commit")
         manifest = build_manifest(
             args.tag, commit,
             lambda path: subprocess.check_output(["git", "-C", str(ROOT), "show", f"{commit}:{path}"]),
+            [kit.plan(host, ROOT) for host in kit.HOST_MANIFESTS],
         )
-    except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError) as error:
+    except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError,
+            kit.common.IntegrationError) as error:
         parser.error(str(error))
     print(json.dumps(manifest, indent=2))
 
