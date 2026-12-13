@@ -32,7 +32,7 @@ python scripts/azhou_hub.py verify
 
 ### Codex Skill discovery
 
-Use `doctor --codex-project <absolute-project-path> --skill <canonical-name>` to query Codex's live Skill catalog. The installed `codex` CLI must support App Server `skills/list`. Run the check from the environment and profile used for the project.
+Use `doctor --codex-project <absolute-project-path> --skill <canonical-name>` to query Codex's live Skill catalog. The installed `codex` CLI must support App Server `skills/list`. Run the check from the environment and profile used for the project. For Pi 1.10.0 on macOS, use `doctor --harness-project pi <absolute-project-path> --trust-harness-project --skill <canonical-name>`. Only opt in for a project you trust. This runs an offline catalog probe with a temporary Pi profile; it does not invoke a model, verify user-level Skills or prove invocation. Codex can also use `--harness-project codex <absolute-project-path>`; the existing Codex flag still works.
 
 When requested, JSON includes a `codex_discovery` object with the project path, `catalog_read`, `catalog_complete`, and matching entries with their names, paths, scopes, and enabled states. A missing or disabled Skill fails its check. Multiple enabled entries returned by Codex produce a warning. A missing CLI or timeout has a separate failure. When Codex reports catalog errors, Doctor retains the entries Codex returned and marks absent entries as unverified. Discovery does not start a model turn or establish invocation in an existing chat. The independent `--target` check can still verify installed bytes.
 

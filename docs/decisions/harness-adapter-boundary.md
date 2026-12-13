@@ -16,6 +16,12 @@ Use narrow contracts per capability. A Skill-only host does not implement placeh
 | Super Workbench | Existing shared presentation and metric definitions | Transform public turn/session events into comparable counters and timing, then expose them in the same session through a native host surface. Missing is not zero; no private storage scraping. |
 | Hooks and MCP | Opt-in capability policy, ownership and rollback evidence | Translate only the needed registrations, preserve scope, and remove only the entries this installation owns. An MCP tool and an MCP panel are distinct capabilities. |
 
+## State and actions
+
+In Cast and Workbench, subscriptions live in the adapter; the shared reducer accepts only events for the active request or session. A stale generation does not replace a newer one. Close an adapter by releasing its subscriptions. Do not introduce a global event bus.
+
+Foundation and Kit follow Command / Plan-Apply: validate the reviewed inputs at apply, and use receipts to constrain reversal. Reuse the same lifecycle instead of giving each harness its own installer.
+
 ## Landing order
 
 1. Extract the smallest contract from the real Skills discovery behavior. Run the same contract cases for Pi and DSH: all selected exact project paths, denied project trust when the host exposes it, duplicate/shadowed entry diagnostics, receipt-owned uninstall, and unrelated Skill preservation. Keep existing Hub lifecycle logic unchanged.

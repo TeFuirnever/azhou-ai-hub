@@ -723,6 +723,65 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertEqual({"project": str(project), "catalog_read": True, "catalog_complete": complete, "entries": entries},
                                      payload["codex_discovery"])
 
+    def test_doctor_harness_selection_shares_discovery_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, _ = self._fixture_repo(directory)
+            project = root.resolve()
+            for host, adapter, label in (
+                ("codex", "codex_skill_discovery", "Codex"),
+                ("pi", "pi_skill_discovery", "Pi"),
+            ):
+                entry = {"name": "sample", "path": str(source.resolve() / "SKILL.md"),
+                         "scope": "project", "enabled": True}
+                for entries, status in (([entry], "pass"), ([], "fail")):
+                    with self.subTest(host=host, status=status), mock.patch(
+                        f"{adapter}.read_skills", return_value=(entries, True),
+                    ) as read:
+                        exit_code, payload = self._json_main(
+                            ["doctor", "--harness-project", host, str(project),
+                             "--skill", "sample", "--json", "--trust-harness-project"], root=root,
+                        )
+                        read.assert_called_once_with(project, {"sample"})
+                        self.assertEqual(int(status == "fail"), exit_code)
+                        check = next(row for row in payload["checks"] if row["name"] == f"{host}:sample")
+                        self.assertEqual(status, check["status"])
+                        self.assertIn(label, check["details"])
+                        self.assertEqual(entries, payload[f"{host}_discovery"]["entries"])
+
+    def test_doctor_pi_probe_requires_explicit_project_trust(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, _ = self._fixture_repo(directory)
+            with mock.patch("pi_skill_discovery.read_skills") as read:
+                exit_code, payload = self._json_main(
+                    ["doctor", "--harness-project", "pi", str(root.resolve()), "--json"], root=root,
+                )
+            read.assert_not_called()
+            self.assertEqual(1, exit_code)
+            self.assertFalse(payload["pi_discovery"]["catalog_read"])
+            self.assertIn("--trust-harness-project", payload["checks"][-1]["details"])
+
+    def test_pi_catalog_requires_host_reported_absolute_project_skill_path(self) -> None:
+        from pi_skill_discovery import DiscoveryError, read_skills
+
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory).resolve()
+            path = str(project / ".agents" / "skills" / "sample" / "SKILL.md")
+            info = {"scope": "project", "path": path}
+            row = {"name": "skill:sample", "source": "skill", "sourceInfo": info}
+            for paths, expected in (
+                ([row, {"name": "sample", "source": "extension"}], path),
+                ([{**row, "sourceInfo": {**info, "path": "relative/SKILL.md"}}], None),
+                ([{**row, "sourceInfo": {**info, "scope": "user"}}], None),
+            ):
+                with self.subTest(paths=paths), mock.patch("pi_skill_discovery._catalog", return_value=paths):
+                    if expected is None:
+                        with self.assertRaises(DiscoveryError):
+                            read_skills(project, {"sample"})
+                    else:
+                        entries, complete = read_skills(project, {"sample"})
+                        self.assertEqual([{"name": "sample", "path": path, "scope": "project", "enabled": True}], entries)
+                        self.assertFalse(complete)
+
     def test_doctor_distinguishes_codex_probe_error_from_missing_skill(self) -> None:
         from codex_skill_discovery import DiscoveryError
 
