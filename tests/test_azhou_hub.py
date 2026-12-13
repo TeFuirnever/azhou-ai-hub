@@ -1085,7 +1085,7 @@ class AzhouHubCliTest(unittest.TestCase):
         )
         return root, host
 
-    def test_doctor_reports_stale_host_hooks_and_residual_installs(self) -> None:
+    def test_doctor_reports_missing_host_hook_directories_and_old_name_matches(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, host = self._stale_host_fixture(Path(directory))
             before = self._host_tree_snapshot(host)
@@ -1094,9 +1094,9 @@ class AzhouHubCliTest(unittest.TestCase):
 
             check = next(item for item in report["checks"] if item["name"] == "host_migration")
             self.assertEqual("fail", check["status"])
-            self.assertIn("residual install: llm-wiki (directory copy)", check["details"])
+            self.assertIn("old-name match: llm-wiki (directory copy; ownership not verified)", check["details"])
             self.assertIn("foreign skill: wiki (symlink -> ", check["details"])
-            self.assertIn("stale hook path: settings.json: skills/llm-wiki/", check["details"])
+            self.assertIn("non-canonical skill reference with an existing target: settings.json: skills/llm-wiki/", check["details"])
             self.assertIn("stale hook path: config.toml: skills/llm-wiki/", check["details"])
             self.assertNotIn("skills/sample/", check["details"])
             self.assertFalse(report["valid"])
@@ -1127,6 +1127,40 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertIn("foreign skill: tdd", check["details"])
             self.assertTrue(report["valid"])
             self.assertEqual(before, self._host_tree_snapshot(host), "host migration probe must not mutate the host")
+
+    def test_doctor_shared_skill_root_does_not_treat_lock_inventory_or_a_name_as_proof(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, _ = self._fixture_repo(directory)
+            host = Path(directory) / "host"
+            namesake = host / "skills" / "gh-axi"
+            namesake.mkdir(parents=True)
+            (namesake / "SKILL.md").write_text("independent package", encoding="utf-8")
+            (host / "skills" / "other-tool").mkdir()
+            (host / ".skill-lock.json").write_text(
+                json.dumps({"inventory": "skills/simplify/SKILL.md"}), encoding="utf-8",
+            )
+            (host / "settings.json").write_text(
+                json.dumps({"hooks": {"SessionStart": [{"command": "open skills/gh-axi/SKILL.md"}]}}),
+                encoding="utf-8",
+            )
+            before = self._host_tree_snapshot(host)
+            status, details = azhou_hub._doctor_host_migration(root, host)
+            self.assertEqual("pass", status, details)
+            self.assertNotIn(".skill-lock.json", details)
+            self.assertIn("old-name match: gh-axi", details)
+            self.assertIn("ownership not verified", details)
+            self.assertIn("foreign skill: other-tool", details)
+            self.assertNotIn("residual install:", details)
+            self.assertEqual(before, self._host_tree_snapshot(host))
+
+            missing = Path(directory) / "separate" / "skills" / "gh-axi" / "SKILL.md"
+            (host / "settings.json").write_text(
+                json.dumps({"hooks": {"SessionStart": [{"command": f'open "{missing.as_posix()}"'}]}}),
+                encoding="utf-8",
+            )
+            status, details = azhou_hub._doctor_host_migration(root, host)
+            self.assertEqual("fail", status)
+            self.assertIn("stale hook path: settings.json: skills/gh-axi/", details)
 
     def test_doctor_host_migration_judges_absolute_references_by_their_target(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1204,7 +1238,7 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(1, result)
             check = next(item for item in payload["checks"] if item["name"] == "host_migration")
             self.assertEqual("fail", check["status"])
-            self.assertIn("stale hook path: settings.json: skills/llm-wiki/", check["details"])
+            self.assertIn("non-canonical skill reference with an existing target: settings.json: skills/llm-wiki/", check["details"])
 
     def test_doctor_host_migration_passes_on_clean_host(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1221,7 +1255,7 @@ class AzhouHubCliTest(unittest.TestCase):
 
             check = next(item for item in report["checks"] if item["name"] == "host_migration")
             self.assertEqual("pass", check["status"])
-            self.assertIn("no stale hook paths or residual installs", check["details"])
+            self.assertIn("no missing non-canonical skill directories referenced", check["details"])
             self.assertTrue(report["valid"])
 
     def test_doctor_host_migration_edge_cases(self) -> None:
@@ -1239,8 +1273,8 @@ class AzhouHubCliTest(unittest.TestCase):
             (residual_only / "skills" / "llm-wiki").mkdir()
             report = azhou_hub.run_doctor(root=root, target=None, skills=[], run_verification=False, host_root=residual_only)
             check = next(item for item in report["checks"] if item["name"] == "host_migration")
-            self.assertEqual("warn", check["status"])
-            self.assertIn("residual install: llm-wiki (directory copy)", check["details"])
+            self.assertEqual("pass", check["status"])
+            self.assertIn("old-name match: llm-wiki (directory copy; ownership not verified)", check["details"])
             self.assertTrue(report["valid"])
 
             not_a_directory = Path(directory) / "blocked"

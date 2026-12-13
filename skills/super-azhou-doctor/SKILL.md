@@ -32,7 +32,7 @@ In a Markdown chat host, wrap each brand broadcast as `> <emoji> **<label>**<pro
    - `--skill <canonical-name>` for each requested package.
    - `--codex-project <absolute-project-path>` to check which requested Skill entries Codex discovers and enables for that project. Report discovery and invocation separately.
    - `--treehouse-root <pool-root>` for the explicit Treehouse boundary.
-   - `--host-root <host-root>` for the read-only stale-install migration probe (residual installs and stale hook paths left behind by a canonical rename).
+   - `--host-root <host-root>` for the read-only migration probe. A matching old name does not identify the installer; do not suggest removal or rewriting without verifying ownership.
    - `--verify` only when the user requests the complete repository gate or the claim requires it.
 3. Preserve the CLI distinction between `healthy`, `degraded`, and failed diagnostics. A warning is not a deterministic failure.
 4. Report findings and recommended next actions without applying them. End with a receipt containing `schema`, `status`, `mode`, `scope`, `command`, `changes`, `verification`, `holds`, and `next_action`. When the Treehouse probe ran, describe its snapshot boundary and report any observed changes.

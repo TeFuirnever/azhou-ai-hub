@@ -2788,9 +2788,8 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
     Scans the explicit host root's skills directory and its depth-1
     ``*.json``/``*.toml`` config files, compares every observed skill name
     against the canonical list, and reports findings without mutating any
-    host file. Returns a doctor ``(status, details)`` pair: a stale hook
-    path fails (the recorded failure mode is a startup hook error), residual
-    installs alone warn, and a clean host passes.
+    host file. A missing reference can fail; an old name is not proof that
+    an installed entry belongs to Hub.
     """
     canonical = set(canonical_skills(root))
     findings: list[str] = []
@@ -2799,7 +2798,7 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
     skills_dir = host_root / "skills"
     scanned_skills = False
     if not skills_dir.exists():
-        notes.append(f"host skills directory not found: {skills_dir}")
+        notes.append(f"host skills directory not found: {skills_dir}; --host-root expects the directory containing skills/, not skills/ itself")
     elif not skills_dir.is_dir():
         notes.append(f"host skills path is not a directory: {skills_dir}")
     else:
@@ -2819,12 +2818,14 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
             else:
                 kind = "file"
             if name in KNOWN_RENAMES:
-                findings.append(f"residual install: {name} ({kind})")
+                notes.append(f"old-name match: {name} ({kind}; ownership not verified)")
             else:
                 notes.append(f"foreign skill: {name} ({kind})")
 
     scanned_configs = 0
     for config in sorted(host_root.iterdir(), key=lambda item: item.name):
+        if config.name == ".skill-lock.json":
+            continue
         if config.suffix not in HOST_CONFIG_SUFFIXES or config.is_symlink() or not config.is_file():
             continue
         try:
@@ -2837,21 +2838,18 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
             name = match.group(1)
             if name in canonical:
                 continue
-            if name in KNOWN_RENAMES:
-                findings.append(f"stale hook path: {config.name}: {match.group(0)}")
-                continue
             referenced = _referenced_skill_directory(text, match)
-            if (referenced is not None and referenced.is_dir()) or (host_root / "skills" / name).is_dir():
+            directory = referenced if referenced is not None else skills_dir / name
+            if directory.is_dir():
                 notes.append(f"non-canonical skill reference with an existing target: {config.name}: {match.group(0)}")
             else:
                 findings.append(f"stale hook path: {config.name}: {match.group(0)}")
 
     if findings:
-        status = "fail" if any(item.startswith("stale hook path:") for item in findings) else "warn"
-        return status, "; ".join(findings + notes)
+        return "fail", "; ".join(findings + notes)
     if not scanned_skills and scanned_configs == 0:
         return "warn", "nothing scanned: " + "; ".join(notes)
-    details = f"no stale hook paths or residual installs under {host_root}"
+    details = f"no missing non-canonical skill directories referenced under {host_root}"
     if notes:
         details += "; " + "; ".join(notes)
     return "pass", details
@@ -3750,7 +3748,7 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     doctor.add_argument("--codex-project", type=Path, help="Explicit Codex project directory for live Skill discovery")
     doctor.add_argument("--verify", action="store_true", help="Run the complete repository verification gate")
     doctor.add_argument("--treehouse-root", type=Path, help="Explicit Treehouse pool root for read-only lease diagnostics")
-    doctor.add_argument("--host-root", type=Path, help="Explicit host harness root for read-only stale-install migration diagnostics")
+    doctor.add_argument("--host-root", type=Path, help="Host harness root (parent of skills/) for read-only migration diagnostics")
     doctor.add_argument("--json", action="store_true", help="Emit stable JSON")
 
     setup = subcommands.add_parser("setup", help="Plan or apply an explicit skill installation")

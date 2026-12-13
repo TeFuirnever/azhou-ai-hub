@@ -10,21 +10,21 @@ Canonical renames move a package under its new `skills/<canonical-name>/` direct
 python scripts/azhou_hub.py doctor --host-root <host-root> --json
 ~~~
 
-The probe scans:
+Pass the directory that contains `skills/` to `--host-root`. If you are also checking a specific installation directory, pass that directory to `--target` instead.
 
-- entries under `<host-root>/skills/` whose directory name is a recorded old name in the rename map below - reported as residual installs, with the entry kind (symlink plus resolved target, directory copy, or file). A foreign name with no rename record is somebody else's skill, not residue: it is surfaced as an informational `foreign skill` note and never degrades the check;
-- every depth-1 `*.json` and `*.toml` config file directly under `<host-root>/` for `skills/<name>/` references whose `<name>` is not canonical. A reference is a stale hook path when `<name>` is a recorded old name, or when the referenced `<host-root>/skills/<name>/` directory does not exist (a dead reference); a non-canonical reference whose target exists is an informational note only.
+The probe reports:
 
-Status semantics follow the doctor contract: a stale hook path fails the check (the recorded failure mode is a startup hook error), residual installs alone degrade it to a warning, a clean host passes, and a host root that exposes neither a skills directory nor a config file warns that nothing was scanned. Informational notes never change the status. The probe is harness-neutral: it does not infer which harness owns the host root, so the path must be supplied explicitly.
+- An entry with a name in the rename map is an informational old-name match. Neither a name nor the presence of the canonical replacement proves this entry is owned by Hub. Other non-canonical entries are informational foreign skills.
+- References to non-canonical skill directories in depth-1 JSON and TOML configuration files are checked as paths. The package manager’s `.skill-lock.json` is inventory, not hook configuration, and is skipped. An absolute reference is checked at its own location; a relative reference is checked under the specified host root. An existing directory is informational, not proof that a particular hook command works.
 
-The host-migration scan is read-only. Removing residual installs and rewriting hook paths are operator actions and are never performed by the skill. The [Skill workflow](../SKILL.md) describes the separate optional Treehouse snapshot probe.
+A missing referenced directory fails the migration check; an unscanned root warns. Neither result grants permission to remove or change anything.
 
 ## Migration steps (operator actions)
 
-1. Run the probe against the explicit host root and keep its findings list as the migration inventory.
-2. For each stale hook path, edit the named host config and replace `skills/<old-name>/` with `skills/<new-name>/`, preserving unrelated hooks and entries. Restart the harness and confirm the startup hook error is gone.
-3. For each residual install, confirm it is residue - its canonical replacement is installed and current - then remove the old-named entry. If the canonical skill is missing from the host, install it from the checkout (for example with `super-azhou-setup`, or `npx skills add TeFuirnever/azhou-ai-hub --skill <canonical-name>`).
-4. Re-run the probe. The migration is closed only when the `host_migration` check reports pass with no findings.
+1. Run the read-only probe against the explicit host root. For a missing reference, first verify whether it is an active hook and who owns it.
+2. Change a Hub hook only after confirming it points to a retired Hub package. Keep unrelated hooks unchanged. Start a fresh session and check that the hook actually runs.
+3. Leave old-name matches alone unless a matching install record or independently verified package provenance identifies the old Hub copy. Its name, the rename table, or a current replacement alone is not enough.
+4. Re-run the probe. Informational entries need not be removed to pass.
 
 ## Known rename map
 
@@ -51,6 +51,6 @@ Canonical renames recorded in `CHANGELOG.md` (#178-#183, the #326 brand-prefix p
 | gh-axi | super-gh-axi |
 | session-insights | super-session-insights |
 
-`super-ci-test-reliability`, `super-prose-standard`, `super-llm-wiki` and `super-autoresearch` (the latter retired with #333) are maintainer retirements recorded in `CHANGELOG.md`: no canonical replacement exists, so the reinstall clause of migration step 3 does not apply to them — confirm and remove the residue, and record the removal. For these retired targets a stale hook entry is removed outright once confirmed unused rather than rewritten per step 2: no canonical replacement exists to install, and rewriting to the retired name only leaves a dead reference that keeps the check failing.
+`super-ci-test-reliability`, `super-prose-standard`, `super-llm-wiki` and `super-autoresearch` (the latter retired with #333) are maintainer retirements recorded in `CHANGELOG.md`: no canonical replacement exists, so the reinstall clause of migration step 3 does not apply to them — verify the package provenance before removing a confirmed residual copy, and record the removal. For these retired targets a stale hook entry is removed outright once confirmed unused rather than rewritten per step 2: no canonical replacement exists to install, and rewriting to the retired name only leaves a dead reference that keeps the check failing.
 
 A future canonical rename lands its host-side migration guidance in the same commit as the rename; this page is the runbook step those commits update.
