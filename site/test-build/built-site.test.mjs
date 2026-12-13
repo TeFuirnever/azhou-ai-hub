@@ -104,3 +104,33 @@ test("each homepage distinguishes the two optional plugins by task, host and ava
     assert.equal(byName("pstack").length, 0, "standalone internals should not compete with the combined entry");
   }
 });
+
+test("common skill recovery entry points offer the same localized, non-mutating first step", async () => {
+  for (const lang of ["en", "zh"]) {
+    const base = lang === "zh" ? "zh/" : "";
+    const page = async (path) => parseHTML(await readFile(join(built, base, path), "utf8")).document;
+    const support = await page("support/index.html");
+    const start = site.pathPrefix + site.routes[lang].support.slice(1);
+    const missing = "#skill-not-found";
+    const change = "#update-or-uninstall-skill";
+    const first = support.querySelector(missing);
+    const update = support.querySelector(change);
+    assert.ok(first, lang + " support must expose a local discovery step");
+    assert.ok(update, lang + " support must expose an ownership check");
+    assert.match(first.parentElement.querySelector("p").textContent, lang === "zh" ? /同一项目/ : /same project/);
+    assert.match(update.parentElement.querySelector("p").textContent, lang === "zh" ? /先不要改动/ : /make no changes/);
+    for (const [section, fragment] of [[first, "check-that-your-host-finds-the-skill"], [update, "upgrade-or-uninstall"]]) {
+      const detail = section.parentElement.querySelector("a");
+      assert.equal(detail.getAttribute("href"), site.blobBase + "/docs/installation.md#" + fragment);
+      assert.equal(detail.getAttribute("hreflang"), "en");
+    }
+    for (const path of ["index.html", "docs/index.html"]) {
+      const document = await page(path);
+      assert.ok(document.querySelector(`main a[href="${start + change}"]`), path);
+    }
+    for (const path of ["index.html", "docs/index.html", "skills/index.html"]) {
+      const document = await page(path);
+      assert.ok(document.querySelector(`main a[href="${start + missing}"]`), path);
+    }
+  }
+});

@@ -23,6 +23,6 @@
       <pre class="wrap-text"><code id="{{ commandId }}">{{ site.install.command(skillName) }}</code></pre>
       <p>{{ (('安装器会询问是否为所有项目添加第三方 <code>find-skills</code> 技能，不需要就选 <strong>No</strong>。') if zh else ('The installer asks whether to add the third-party <code>find-skills</code> skill to all your projects; choose <strong>No</strong> unless you want it.')) | safe }}</p>
     {% endif %}
-    <p><a href="{{ installGuide }}#check-that-your-host-finds-the-skill" hreflang="en">{{ 'Agent 找不到已安装的技能（英文）' if zh else 'Your agent cannot find an installed skill' }}</a></p>
+    <p><a href="{{ site.routes["zh" if zh else "en"].support | url }}#skill-not-found">{{ 'Agent 找不到已安装的技能' if zh else 'Your agent cannot find an installed skill' }}</a></p>
   </details>
 {% endmacro %}
