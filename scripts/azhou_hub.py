@@ -2885,8 +2885,13 @@ def _referenced_skill_directories(text: str, match: re.Match) -> tuple[Path, ...
     """Return candidate absolute directories without guessing how shell quoting is interpreted."""
     before = text[:match.start()]
     quoted = re.search(r'''(?:^|[\s=(,;|&])["']((?:[A-Za-z]:/|/)[^"']*)$''', before)
+    if quoted:
+        prefix = quoted.group(1)
+        inner = re.search(r"\s((?:[A-Za-z]:/|/)[\s\S]*)$", prefix)
+        prefixes = (prefix, inner.group(1)) if inner else (prefix,)
+        return tuple(Path(part + match.group(0)) for part in prefixes)
     unquoted = re.search(r'''(?:^|[\s"'=(,;|&])((?:[A-Za-z]:/|/)[^\s"'=,;|&)}]*)$''', before)
-    return tuple(dict.fromkeys(Path(prefix.group(1) + match.group(0)) for prefix in (quoted, unquoted) if prefix))
+    return (Path(unquoted.group(1) + match.group(0)),) if unquoted else ()
 
 def _doctor_verify(root: Path) -> tuple[str, str]:
     command = [sys.executable, "-u", "scripts/verify.py"]

@@ -1184,6 +1184,16 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertIn("ambiguous skill directory reference: settings.json", details)
                     self.assertNotIn("missing skill directory reference", details)
 
+    def test_doctor_distinguishes_quoted_path_punctuation_from_nested_programs(self) -> None:
+        for text, expected in (
+            ('sh -c "/bin/cat /srv/a,b/skills/tdd/run"', ("/bin/cat /srv/a,b/skills/tdd", "/srv/a,b/skills/tdd")),
+            ('cat "/srv/a=/b/skills/tdd/run"', ("/srv/a=/b/skills/tdd",)),
+        ):
+            with self.subTest(text=text):
+                match = azhou_hub.HOST_SKILL_PATH_PATTERN.search(text)
+                self.assertIsNotNone(match)
+                self.assertEqual(tuple(map(Path, expected)), azhou_hub._referenced_skill_directories(text, match))
+
     def test_doctor_skill_path_respects_shell_command_separators(self) -> None:
         for separator in (";", "&&", "|"):
             with self.subTest(separator=separator):
