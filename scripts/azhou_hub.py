@@ -2847,12 +2847,12 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
                 name = match.group(1)
                 if name in canonical:
                     continue
-                candidates = _referenced_skill_directories(command_text, match)
-                if len(candidates) > 1:
+                referenced, ambiguous = _referenced_skill_directory(command_text, match)
+                if ambiguous:
                     ambiguous_reference = True
                     notes.append(f"ambiguous skill directory reference: {config.name}: {match.group(0)}; target not verified")
                     continue
-                directory = candidates[0] if candidates else skills_dir / name
+                directory = referenced if referenced is not None else skills_dir / name
                 if directory.is_dir():
                     notes.append(f"non-canonical skill reference with an existing target: {config.name}: {match.group(0)}")
                 else:
@@ -2881,17 +2881,19 @@ def _host_config_strings(data: Any) -> Iterable[str]:
             yield value
 
 
-def _referenced_skill_directories(text: str, match: re.Match) -> tuple[Path, ...]:
-    """Return candidate absolute directories without guessing how shell quoting is interpreted."""
+def _referenced_skill_directory(text: str, match: re.Match) -> tuple[Path | None, bool]:
+    """Return an absolute directory, and whether the reference was ambiguous."""
     before = text[:match.start()]
-    quoted = re.search(r'''(?:^|[\s=(,;|&])["']((?:[A-Za-z]:/|/)[^"']*)$''', before)
+    quoted = re.search(r'''(?:^|[\s=(,;|&])["']([^"']*)$''', before)
     if quoted:
         prefix = quoted.group(1)
-        inner = re.search(r"\s((?:[A-Za-z]:/|/)[\s\S]*)$", prefix)
-        prefixes = (prefix, inner.group(1)) if inner else (prefix,)
-        return tuple(Path(part + match.group(0)) for part in prefixes)
-    unquoted = re.search(r'''(?:^|[\s"'=(,;|&])((?:[A-Za-z]:/|/)[^\s"'=,;|&)}]*)$''', before)
-    return (Path(unquoted.group(1) + match.group(0)),) if unquoted else ()
+        if re.search(r"\s(?:[A-Za-z]:/|/)", prefix):
+            return None, True
+        if re.match(r"(?:[A-Za-z]:/|/)", prefix):
+            return Path(prefix + match.group(0)), False
+        return None, prefix not in ("", "./")
+    unquoted = re.search(r'''(?:^|[\s"'=(,;|&])((?:[A-Za-z]:/|/)[^\s"';|&)}]*)$''', before)
+    return (Path(unquoted.group(1) + match.group(0)) if unquoted else None), False
 
 def _doctor_verify(root: Path) -> tuple[str, str]:
     command = [sys.executable, "-u", "scripts/verify.py"]

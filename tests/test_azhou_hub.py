@@ -1186,13 +1186,15 @@ class AzhouHubCliTest(unittest.TestCase):
 
     def test_doctor_distinguishes_quoted_path_punctuation_from_nested_programs(self) -> None:
         for text, expected in (
-            ('sh -c "/bin/cat /srv/a,b/skills/tdd/run"', ("/bin/cat /srv/a,b/skills/tdd", "/srv/a,b/skills/tdd")),
-            ('cat "/srv/a=/b/skills/tdd/run"', ("/srv/a=/b/skills/tdd",)),
+            ('sh -c "/bin/cat /srv/a,b/skills/tdd/run"', (None, True)),
+            ('sh -c "cat /srv/a,b/skills/tdd/run"', (None, True)),
+            ('cat "/srv/a=/b/skills/tdd/run"', (Path("/srv/a=/b/skills/tdd"), False)),
+            ('cat /srv/a,b/skills/tdd/run', (Path("/srv/a,b/skills/tdd"), False)),
         ):
             with self.subTest(text=text):
                 match = azhou_hub.HOST_SKILL_PATH_PATTERN.search(text)
                 self.assertIsNotNone(match)
-                self.assertEqual(tuple(map(Path, expected)), azhou_hub._referenced_skill_directories(text, match))
+                self.assertEqual(expected, azhou_hub._referenced_skill_directory(text, match))
 
     def test_doctor_skill_path_respects_shell_command_separators(self) -> None:
         for separator in (";", "&&", "|"):
@@ -1200,7 +1202,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 text = f"cd /tmp{separator}/srv/skills/tdd/run"
                 match = azhou_hub.HOST_SKILL_PATH_PATTERN.search(text)
                 self.assertIsNotNone(match)
-                self.assertEqual((Path("/srv/skills/tdd"),), azhou_hub._referenced_skill_directories(text, match))
+                self.assertEqual((Path("/srv/skills/tdd"), False), azhou_hub._referenced_skill_directory(text, match))
 
     def test_doctor_host_migration_judges_absolute_references_by_their_target(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
