@@ -2,13 +2,101 @@
 
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
 from scripts import check_repository
 from scripts import integration_agent_compatibility as adapter
 from scripts import integration_common as common
+from scripts import integration_cursor_toolkit as toolkit
+
+
+class HostLayoutParityTests(unittest.TestCase):
+    paths = {
+        "claude-code": (".claude-plugin/plugin.json", ".claude/skills", ".claude/agents"),
+        "codex": (".codex-plugin/plugin.json", ".agents/skills", ".codex/agents"),
+        "antigravity": ("plugin.json", ".agents/skills", ".agents/agents"),
+        "zcode": (".zcode-plugin/plugin.json", ".agents/skills", ".zcode/agents"),
+    }
+
+    def test_shipping_layouts_keep_role_permissions_and_do_not_register_services(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for host, (manifest, skills, roles) in self.paths.items():
+                for source, count in ((adapter, 4), (toolkit, 2)):
+                    layouts = ["project"]
+                    if source is adapter or host != "codex":
+                        layouts.append("native")
+                    if source is adapter and host != "antigravity":
+                        layouts.append("marketplace")
+                    for layout in layouts:
+                        with self.subTest(component=source.COMPONENT, host=host, layout=layout):
+                            output = Path(tmp) / f"{source.COMPONENT}-{host}-{layout}"
+                            with patch.object(source, "plugin_host", wraps=source.plugin_host) as resolve:
+                                result = source.build(host, layout, output, common.ROOT)
+                                resolve.assert_called_once_with(source.COMPONENT, host, layout)
+                            self.assertEqual(result, {**source.plan(host, layout, common.ROOT), "output": str(output)})
+                            plugin = output / source.COMPONENT if layout == "marketplace" else output
+                            self.assertTrue((plugin / (skills if layout == "project" else "skills")).is_dir())
+                            self.assertEqual((plugin / manifest).exists(), layout != "project")
+                            if layout != "project":
+                                metadata = json.loads((plugin / manifest).read_bytes())
+                                self.assertFalse({"hooks", "mcpServers"} & metadata.keys())
+                                self.assertEqual("agents" in metadata, host == "zcode")
+                            self.assertEqual((plugin / ".codex/config.toml").exists(),
+                                             host == "codex" and layout == "project")
+                            forbidden = {"hooks.json", ".mcp.json", "mcp.json", "mcp_config.json"}
+                            self.assertFalse([p for p in output.rglob("*") if p.name.lower() in forbidden])
+                            role_files = list((plugin / (roles if layout == "project" else "agents")).iterdir())
+                            self.assertEqual(len(role_files), count)
+                            for role in role_files:
+                                text = role.read_text(encoding="utf-8")
+                                if host == "codex":
+                                    self.assertEqual(role.suffix, ".toml")
+                                    self.assertEqual(set(tomllib.loads(text)), {"name", "description", "developer_instructions"})
+                                else:
+                                    expected = {
+                                        "claude-code": ["model: inherit", "tools: Read, Grep, Glob, Bash"],
+                                        "zcode": ["tools: [Read, Grep, Glob, Bash]"],
+                                        "antigravity": ["model: inherit", "mainAgent: false", "subagent: true",
+                                                        "commandExecutionPolicy: sandbox", "tools: [read_file, run_command]"],
+                                    }
+                                    self.assertEqual(text.split("\n---\n", 1)[0].splitlines()[3:], expected[host])
+
+    def test_api_rejects_unsupported_routes_before_creating_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for source, host, layout in (
+                (adapter, "pi", "project"), (adapter, "dsh", "project"), (adapter, "codex", "bogus"),
+                (adapter, "antigravity", "marketplace"), (toolkit, "codex", "native"),
+                (toolkit, "dsh", "project"), (toolkit, "claude-code", "marketplace"),
+            ):
+                with self.subTest(component=source.COMPONENT, host=host, layout=layout):
+                    output = Path(tmp) / f"{source.COMPONENT}-{host}-{layout}"
+                    with self.assertRaises(common.IntegrationError):
+                        source.plan(host, layout, common.ROOT)
+                    with self.assertRaises(common.IntegrationError):
+                        source.build(host, layout, output, common.ROOT)
+                    self.assertFalse(output.exists())
+
+    def test_cli_rejects_unsupported_routes_before_creating_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "no bundle"
+            for source, host, layout, code in (
+                (adapter, "pi", "project", 2), (toolkit, "dsh", "project", 2),
+                (adapter, "antigravity", "marketplace", 1), (toolkit, "codex", "native", 1),
+                (toolkit, "claude-code", "marketplace", 2), (adapter, "codex", "bogus", 2),
+            ):
+                with self.subTest(component=source.COMPONENT, host=host, layout=layout):
+                    result = subprocess.run(
+                        [sys.executable, "scripts/azhou_hub.py", "integrations", source.COMPONENT, "build",
+                         "--host", host, "--layout", layout, "--output", str(output)],
+                        cwd=common.ROOT, capture_output=True,
+                    )
+                    self.assertEqual(result.returncode, code)
+                    self.assertFalse(output.exists())
 
 
 class AgentCompatibilityTests(unittest.TestCase):
