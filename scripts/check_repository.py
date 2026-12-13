@@ -1041,6 +1041,13 @@ PLATFORM_VIEW_MAP_HEADER = ("Skill", "Governing support-matrix rows")
 PLATFORM_VIEW_STATUS_VOCABULARY = frozenset(
     {"supported", "host-dependent", "not claimed", "unsupported"}
 )
+DSH_MATRIX_CAPABILITIES = frozenset({
+    "Load canonical SKILL.md package",
+    "Foundation info / version / doctor / setup / public verify CLI",
+    "Live Skill discovery via Foundation Doctor",
+    "Managed checkout repair / same-target migrate / uninstall",
+})
+HOST_SCOPED_PLATFORM_VIEW = ("Pi", "DeepSeek Harness")
 PLATFORM_VIEW_FRAGMENT_SEPARATOR = "<br>"
 PLATFORM_VIEW_SHARED_OS_ROWS = (
     "Repository gate scripts/verify.py",
@@ -1108,19 +1115,29 @@ def check_skill_platform_view(root: Path) -> list[str]:
     for row in capability_rows[1:]:
         if len(row) != len(SUPPORT_MATRIX_MAIN_HEADER):
             errors.append(f"support matrix row width invalid: {row[0] if row else '<empty>'}")
-        elif any(row[SUPPORT_MATRIX_MAIN_HEADER.index(host)] != "unsupported" for host in (
-            "MiMo Code", "DeepSeek Harness", "Other harnesses (unsupported)"
-        )):
-            errors.append(f"unsupported harness claim in support matrix: {row[0]}")
+        else:
+            dsh_claim = row[SUPPORT_MATRIX_MAIN_HEADER.index("DeepSeek Harness")]
+            unsupported = any(row[SUPPORT_MATRIX_MAIN_HEADER.index(host)] != "unsupported" for host in (
+                "MiMo Code", "Other harnesses (unsupported)"
+            ))
+            invalid_dsh = dsh_claim != "unsupported" and (
+                _normalize_claim(row[0]) not in DSH_MATRIX_CAPABILITIES
+                or "DSH Web 0.2.2-rc.5 on macOS" not in dsh_claim
+            )
+            if unsupported or invalid_dsh:
+                errors.append(f"unsupported harness claim in support matrix: {row[0]}")
     capability_by_title = {
         _normalize_claim(row[0]): _normalize_claim(" | ".join(row))
         for row in capability_rows[1:]
         if len(row) >= 2
     }
-    pi_capability_by_title = {
-        _normalize_claim(row[0]): _normalize_claim(row[SUPPORT_MATRIX_MAIN_HEADER.index("Pi")])
-        for row in capability_rows[1:]
-        if len(row) == len(SUPPORT_MATRIX_MAIN_HEADER)
+    scoped_capability_by_title = {
+        host: {
+            _normalize_claim(row[0]): _normalize_claim(row[SUPPORT_MATRIX_MAIN_HEADER.index(host)])
+            for row in capability_rows[1:]
+            if len(row) == len(SUPPORT_MATRIX_MAIN_HEADER)
+        }
+        for host in HOST_SCOPED_PLATFORM_VIEW
     }
     os_row_text: dict[str, str] = {}
     for row in os_rows[1:]:
@@ -1174,7 +1191,7 @@ def check_skill_platform_view(root: Path) -> list[str]:
     for name, cells in view_rows.items():
         if len(cells) == len(PLATFORM_VIEW_MAIN_HEADER) and any(
             cells[PLATFORM_VIEW_MAIN_HEADER.index(host)] != "unsupported"
-            for host in ("MiMo Code", "DeepSeek Harness", "Other harnesses (unsupported)")
+            for host in ("MiMo Code", "Other harnesses (unsupported)")
         ):
             errors.append(f"unsupported harness claim in skill platform view: {name}")
 
@@ -1203,9 +1220,10 @@ def check_skill_platform_view(root: Path) -> list[str]:
                 governing_titles.append(fragment)
         allowed_capability_text = " ".join(capability_by_title[title] for title in governing_titles)
 
-        allowed_pi_text = " ".join(
-            pi_capability_by_title.get(title, "") for title in governing_titles
-        )
+        scoped_allowed_text = {
+            host: " ".join(claims.get(title, "") for title in governing_titles)
+            for host, claims in scoped_capability_by_title.items()
+        }
 
         os_allowed = [
             os_row_text[title]
@@ -1220,18 +1238,17 @@ def check_skill_platform_view(root: Path) -> list[str]:
         for column, cell in enumerate(view_rows[name][1:], start=1):
             is_os_column = column > len(PLATFORM_VIEW_MAIN_HEADER) - 4
             allowed_text = os_allowed_text if is_os_column else allowed_capability_text
-            is_pi_column = PLATFORM_VIEW_MAIN_HEADER[column] == "Pi"
-            if is_pi_column:
-                allowed_text = allowed_pi_text
+            host = PLATFORM_VIEW_MAIN_HEADER[column]
+            if host in scoped_allowed_text:
+                allowed_text = scoped_allowed_text[host]
             for fragment in cell.split(PLATFORM_VIEW_FRAGMENT_SEPARATOR):
                 fragment = _normalize_claim(fragment)
                 if not fragment:
                     continue
-                if fragment.lower() in PLATFORM_VIEW_STATUS_VOCABULARY and not (
-                    is_pi_column and fragment.lower() == "supported"
-                ):
+                generic_scoped_support = host in scoped_allowed_text and fragment.lower() == "supported"
+                if fragment.lower() in PLATFORM_VIEW_STATUS_VOCABULARY and not generic_scoped_support:
                     continue
-                if fragment not in allowed_text:
+                if generic_scoped_support or fragment not in allowed_text:
                     errors.append(
                         "skill platform view claim not derived from its governing rows: "
                         f"{name}: {fragment} (column: {PLATFORM_VIEW_MAIN_HEADER[column]})"

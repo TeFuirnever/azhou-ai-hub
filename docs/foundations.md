@@ -46,6 +46,18 @@ python scripts/azhou_hub.py doctor --harness-project pi <absolute-project-path> 
 
 Opt in only for a project you trust. Doctor starts an offline catalog probe with a temporary Pi profile. It does not start a model turn, check user-level Skills, or change the project's trust settings. JSON includes `pi_discovery` with matching project paths. Pi exposes active commands, not a complete loader-error catalog; an absent result does not prove the Skill is not installed. Run `doctor --target` separately to check installed files.
 
+### DeepSeek Harness Web project Skill discovery
+
+On macOS with the official DSH CLI `0.2.2-rc.5` already available as `dsh`, run this from a Hub checkout:
+
+~~~sh
+python scripts/azhou_hub.py doctor --harness-project dsh <absolute-project-root> --trust-harness-project --skill <canonical-name>
+~~~
+
+Opt in only for a project you trust, using its root directory. This is a preview for the pinned release candidate. Doctor starts its own temporary, authenticated Web runtime on the loopback address; it does not open a browser, prompt a model, or read your daily DSH profile. The blank session and runtime data stay in a temporary directory. The probe checks the CLI version, uses a startup timeout and socket inactivity timeouts, then stops its subprocess group.
+
+JSON includes `dsh_discovery` with the actual project `SKILL.md` paths selected by the native catalog. Doctor checks project packages under `.agents/skills/` and `.dsh/skills/`; when a name is missing, discovery is unverified rather than proof of absence. To check the installed bytes and receipt, pass `--target <absolute-skill-root>` separately. If both project roots hold a same-named copy, use the reported winning path to identify which copy the host exposes.
+
 ### Experimental change scope
 
 For planning or review with an explicit baseline, inspect the four Git layers:

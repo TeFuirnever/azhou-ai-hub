@@ -1,0 +1,13 @@
+# DeepSeek Harness Web project Skills and Foundation check: macOS, 2026-12-13
+
+Hub baseline: `a368b41ac45856e9a954e75c218185f669a30b10`. The 24 canonical Skill entry files also byte-match `62d8588ac723f40f0363ea3e59823236919384fd`. Host: official npm `@deepseek-ai/dsh@0.2.2-rc.5` (prerelease), Node 24.15.0, macOS arm64. Verified the npm tarball against its registry SHA-512. The disposable prefix used a fresh npm cache with lifecycle scripts disabled. No account, provider credential, model request, or daily installation was used.
+
+| Check | Observed result |
+|---|---|
+| Native catalog and project boundary | Authenticating against the runtime's own local launch grant allowed native `skills/list`; the unauthenticated request returned HTTP 401. Of 29 rows in the canonical project, 24 were the expected Hub entries with exact absolute project paths, and five were native entries. In another project none of the Hub Skills appeared. A separate synthetic Skill appeared only in its own project. |
+| Doctor | The user-facing command returned all 24 exact paths in the selected project and marked the unrelated project's 24 Skill checks unverified. The probe did not alter bytes or entries in the tested project, including invalid project Cordis patch and MCP config canaries. |
+| Managed setup and uninstall | Reviewed setup and verification succeeded separately for 24 receipt-owned copies in a disposable project. Uninstall preview made no change. Apply removed only Super Agent Cast, and fresh native discovery found the other 23. The unrelated fixture Skill and project canaries remained unchanged. |
+
+Replay using the pinned official CLI already available on PATH and a disposable Git project. Preview setup in copy mode before each single-Skill managed apply. After reviewing the plan, run `doctor --target <project-root>/.agents/skills --harness-project dsh <project-root> --trust-harness-project --json`, and compare the expected names and exact paths. Repeat discovery in an unrelated project as the negative control. The catalog adapter creates a blank session on its own loopback runtime, uses the documented launch authorization, and sends only `session/create` and `skills/list`. It does not scrape session logs or disclose the launch credential. See [native catalog contract](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/api/session-controller/src/skill-catalog.ts#L35-L87).
+
+Not claimed: model invocation, existing interactive sessions, user-level discovery, repair, migration, native role dispatch, Super Engineering Kit, Super Workbench, Hooks, MCP, Desktop, Windows, or Linux.

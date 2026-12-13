@@ -136,7 +136,7 @@ class SkillPlatformViewTest(unittest.TestCase):
             )
 
     def test_unsupported_harness_claim_fails_the_gate(self) -> None:
-        for column in (3, 5, 7):
+        for column in (3, 7):
             with self.subTest(column=column), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 rows = self.real_view().splitlines()
@@ -204,19 +204,34 @@ class SkillPlatformViewTest(unittest.TestCase):
                 errors,
             )
 
-    def test_pi_cannot_inherit_another_hosts_evidence(self) -> None:
+    def test_limited_hosts_cannot_inherit_another_hosts_evidence(self) -> None:
+        for column, host in ((6, "DeepSeek Harness"), (7, "Pi")):
+            for claim in ("supported", "codex-evidence"):
+                with self.subTest(host=host, claim=claim), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    rows = self.real_view().splitlines()
+                    index = next(i for i, row in enumerate(rows) if row.startswith("| super-agent-cast |"))
+                    cells = rows[index].split("|")
+                    cells[column] = cells[2] if claim == "codex-evidence" else " supported "
+                    rows[index] = "|".join(cells)
+                    self.write_fixture(root, "\n".join(rows) + "\n")
+                    self.assertTrue(
+                        any("claim not derived" in issue and host in issue for issue in check_skill_platform_view(root))
+                    )
+
+    def test_dsh_cannot_turn_a_discovery_receipt_into_dispatch_support(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            rows = self.real_view().splitlines()
-            index = next(i for i, row in enumerate(rows) if row.startswith("| super-agent-cast |"))
+            self.write_fixture(root, self.real_view())
+            matrix = root / "docs" / "support-matrix.md"
+            rows = matrix.read_text(encoding="utf-8").splitlines()
+            index = next(i for i, row in enumerate(rows) if row.startswith("| Super Agent Cast named review"))
             cells = rows[index].split("|")
-            cells[7] = cells[2]
+            cells[6] = " DSH Web 0.2.2-rc.5 on macOS: native role dispatch "
             rows[index] = "|".join(cells)
-            self.write_fixture(root, "\n".join(rows) + "\n")
-            self.assertTrue(
-                any("claim not derived" in issue and "Pi" in issue
-                    for issue in check_skill_platform_view(root))
-            )
+            matrix.write_text("\n".join(rows) + "\n", encoding="utf-8")
+            errors = check_skill_platform_view(root)
+            self.assertTrue(any("unsupported harness claim" in error and "Super Agent Cast" in error for error in errors))
 
     def test_skill_set_drift_fails_the_gate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
