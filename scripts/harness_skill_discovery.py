@@ -28,7 +28,8 @@ class CatalogAdapter(NamedTuple):
     needs_trust: bool = False
 
     def reader(self) -> SkillCatalogReader:
-        return import_module(self.module).read_skills
+        prefix = f"{__package__}." if __package__ else ""
+        return import_module(prefix + self.module).read_skills
 
 
 ADAPTERS = {

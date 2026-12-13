@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 import signal
 import tempfile
@@ -12,6 +15,17 @@ import unittest
 from unittest import mock
 
 from scripts import pi_skill_discovery as discovery
+
+
+class StandaloneFactoryTest(unittest.TestCase):
+    def test_packaged_factory_loads_both_adapters_without_scripts_on_sys_path(self) -> None:
+        checkout = Path(__file__).resolve().parents[1]
+        subprocess.run(
+            [sys.executable, "-E", "-S", "-B", "-c",
+             "from scripts.harness_skill_discovery import catalog_adapter; "
+             "assert all(callable(catalog_adapter(host).reader()) for host in ('codex', 'pi'))"],
+            cwd=checkout, check=True, capture_output=True, timeout=10,
+        )
 
 
 class PiCatalogTest(unittest.IsolatedAsyncioTestCase):
@@ -39,7 +53,6 @@ class PiCatalogTest(unittest.IsolatedAsyncioTestCase):
                 spawn = mock.AsyncMock(return_value=(transport, object()))
                 loop = asyncio.get_running_loop()
                 with (
-                    mock.patch.object(discovery.os, "name", "posix"),
                     mock.patch.object(discovery.os, "killpg", create=True) as kill_group,
                     mock.patch.object(loop, "subprocess_exec", spawn),
                     mock.patch.object(discovery.asyncio.subprocess, "Process", return_value=process),
@@ -55,10 +68,13 @@ class PiCatalogTest(unittest.IsolatedAsyncioTestCase):
                     else:
                         self.assertEqual([], await discovery._catalog(project, "/temporary-profile"))
                 self.assertEqual(project, spawn.await_args.kwargs["cwd"])
-                self.assertTrue(spawn.await_args.kwargs["start_new_session"])
+                self.assertEqual(os.name == "posix", spawn.await_args.kwargs["start_new_session"])
                 self.assertIn("--offline", spawn.await_args.args)
                 self.assertIn("--no-mcp", spawn.await_args.args)
                 self.assertIn("--no-extensions", spawn.await_args.args)
                 self.assertEqual("get_commands", json.loads(process.stdin.write.call_args.args[0])["type"])
-                kill_group.assert_called_once_with(process.pid, signal.SIGKILL)
+                if os.name == "posix":
+                    kill_group.assert_called_once_with(process.pid, signal.SIGKILL)
+                else:
+                    kill_group.assert_not_called()
                 transport.close.assert_called_once_with()
