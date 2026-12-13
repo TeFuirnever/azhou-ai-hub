@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, chdir, nullcontext, redirect_stderr, redirect_stdout
 import ctypes
 from ctypes import wintypes
 import errno
@@ -1424,12 +1424,16 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertFalse((target / "sample").exists())
 
     def test_managed_setup_reports_failed_operation_and_full_path(self) -> None:
-        for step in ("copy into staging file", "publish staged skill", "publish managed receipt"):
-            with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
-                root, _, target = self._fixture_repo(directory)
+        for step in ("create staging subdirectory", "copy into staging file", "publish staged skill", "publish managed receipt"):
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as directory, chdir(directory):
+                root, source, target = self._fixture_repo(directory)
+                (source / "nested").mkdir()
+                (source / "nested" / "notes.md").write_text("notes\n", encoding="utf-8")
                 target = target / "shared harness with spaces"
                 receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
                 argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--managed"]
+                if step == "publish managed receipt":
+                    argv += ["--receipt", str(receipt.relative_to(directory))]
                 _, preview = self._json_main([*argv, "--json"], root=root)
                 apply = [*argv, "--apply", "--plan-id", preview["planId"]]
                 seen = []
@@ -1439,10 +1443,20 @@ class AzhouHubCliTest(unittest.TestCase):
                     raise PermissionError(errno.EACCES, "Access is denied")
 
                 def deny_receipt(path, _receipt):
-                    deny(path)
+                    seen.append(preview["planned_receipt"])
+                    raise PermissionError(errno.EACCES, "Access is denied")
+
+                actual_mkdir = Path.mkdir
+
+                def maybe_deny_mkdir(path, *args, **kwargs):
+                    if path.name == "nested" and path.parent.name.startswith(".sample.stage-"):
+                        deny(path)
+                    return actual_mkdir(path, *args, **kwargs)
 
                 with ExitStack() as stack:
-                    if step == "copy into staging file":
+                    if step == "create staging subdirectory":
+                        stack.enter_context(mock.patch.object(Path, "mkdir", autospec=True, side_effect=maybe_deny_mkdir))
+                    elif step == "copy into staging file":
                         stack.enter_context(mock.patch.object(shutil, "copy2", side_effect=deny))
                     elif step == "publish staged skill":
                         stack.enter_context(mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=deny))

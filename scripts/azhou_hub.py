@@ -1662,8 +1662,9 @@ def _copy_package(source: Path, destination: Path) -> None:
         for path in _package_files(source):
             relative = path.relative_to(source)
             target = stage / relative
-            operation = f"copy into staging file {target}"
+            operation = f"create staging subdirectory {target.parent}"
             target.parent.mkdir(parents=True, exist_ok=True)
+            operation = f"copy into staging file {target} from {path}"
             shutil.copy2(path, target, follow_symlinks=False)
         operation = f"publish staged skill from {stage} to {destination}"
         _publish_exclusively(stage, destination)
@@ -1978,9 +1979,9 @@ def setup_skills(
                 if state != "current":
                     raise PackageError(f"installed artifact verification failed: {details}")
                 item["installed_digest"] = item["source_digest"] if mode == "link" else package_digest(Path(item["destination"]))
-            receipt_failure = f"cannot publish managed receipt at {receipt_path}"
+            receipt_failure = f"cannot publish managed receipt at {plan['receipt']}"
             leftover = _write_receipt(receipt_path, receipt)
-            payload["receipt"] = str(receipt_path.expanduser().resolve())
+            payload["receipt"] = plan["receipt"]
             if leftover:
                 payload["warning"] = leftover
         except (OSError, PackageError) as exc:
