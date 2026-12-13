@@ -2824,6 +2824,7 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
                 notes.append(f"foreign skill: {name} ({kind})")
 
     scanned_configs = 0
+    ambiguous_reference = False
     for config in sorted(host_root.iterdir(), key=lambda item: item.name):
         if config.name == ".skill-lock.json":
             continue
@@ -2846,8 +2847,12 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
                 name = match.group(1)
                 if name in canonical:
                     continue
-                referenced = _referenced_skill_directory(command_text, match)
-                directory = referenced if referenced is not None else skills_dir / name
+                candidates = _referenced_skill_directories(command_text, match)
+                if len(candidates) > 1:
+                    ambiguous_reference = True
+                    notes.append(f"ambiguous skill directory reference: {config.name}: {match.group(0)}; target not verified")
+                    continue
+                directory = candidates[0] if candidates else skills_dir / name
                 if directory.is_dir():
                     notes.append(f"non-canonical skill reference with an existing target: {config.name}: {match.group(0)}")
                 else:
@@ -2856,6 +2861,8 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
         return "fail", "; ".join(findings + notes)
     if not scanned_skills and scanned_configs == 0:
         return "warn", "nothing scanned: " + "; ".join(notes)
+    if ambiguous_reference:
+        return "warn", "; ".join(notes)
     details = f"no missing non-canonical skill directories referenced under {host_root}"
     if notes:
         details += "; " + "; ".join(notes)
@@ -2874,12 +2881,12 @@ def _host_config_strings(data: Any) -> Iterable[str]:
             yield value
 
 
-def _referenced_skill_directory(text: str, match: re.Match) -> Path | None:
-    """Find the absolute path prefix immediately before this skill reference."""
+def _referenced_skill_directories(text: str, match: re.Match) -> tuple[Path, ...]:
+    """Return candidate absolute directories without guessing how shell quoting is interpreted."""
     before = text[:match.start()]
     quoted = re.search(r'''(?:^|[\s=(,;|&])["']((?:[A-Za-z]:/|/)[^"']*)$''', before)
-    prefix = quoted or re.search(r'''(?:^|[\s"'=(,;|&])((?:[A-Za-z]:/|/)[^\s"'=,;|&)}]*)$''', before)
-    return Path(prefix.group(1) + match.group(0)) if prefix else None
+    unquoted = re.search(r'''(?:^|[\s"'=(,;|&])((?:[A-Za-z]:/|/)[^\s"'=,;|&)}]*)$''', before)
+    return tuple(dict.fromkeys(Path(prefix.group(1) + match.group(0)) for prefix in (quoted, unquoted) if prefix))
 
 def _doctor_verify(root: Path) -> tuple[str, str]:
     command = [sys.executable, "-u", "scripts/verify.py"]

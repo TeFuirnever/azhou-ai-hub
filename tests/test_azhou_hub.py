@@ -1164,13 +1164,33 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("fail", status)
             self.assertIn(f"missing skill directory reference: settings.json: {missing.parent}", details)
 
+    def test_doctor_does_not_guess_the_target_inside_a_quoted_shell_program(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, _ = self._fixture_repo(directory)
+            host = Path(directory) / "host"
+            (host / "skills").mkdir(parents=True)
+            skill_dir = Path(directory) / "external" / "skills" / "tdd"
+            skill_dir.mkdir(parents=True)
+            command = f'sh -c "/bin/cat {skill_dir / "SKILL.md"}"'
+            (host / "settings.json").write_text(
+                json.dumps({"hooks": {"SessionStart": [{"command": command}]}}), encoding="utf-8",
+            )
+            for exists in (True, False):
+                with self.subTest(exists=exists):
+                    if not exists:
+                        skill_dir.rmdir()
+                    status, details = azhou_hub._doctor_host_migration(root, host)
+                    self.assertEqual("warn", status, details)
+                    self.assertIn("ambiguous skill directory reference: settings.json", details)
+                    self.assertNotIn("missing skill directory reference", details)
+
     def test_doctor_skill_path_respects_shell_command_separators(self) -> None:
         for separator in (";", "&&", "|"):
             with self.subTest(separator=separator):
                 text = f"cd /tmp{separator}/srv/skills/tdd/run"
                 match = azhou_hub.HOST_SKILL_PATH_PATTERN.search(text)
                 self.assertIsNotNone(match)
-                self.assertEqual(Path("/srv/skills/tdd"), azhou_hub._referenced_skill_directory(text, match))
+                self.assertEqual((Path("/srv/skills/tdd"),), azhou_hub._referenced_skill_directories(text, match))
 
     def test_doctor_host_migration_judges_absolute_references_by_their_target(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
