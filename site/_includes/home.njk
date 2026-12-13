@@ -152,10 +152,9 @@ layout: base.njk
           </details>
           <details>
             <summary>{{ '更新、卸载或批量安装' if zh else 'Update, uninstall, or install multiple skills' }}</summary>
-            {%- if zh %}<p>以下指南为英文。</p>{% endif %}
             <ul>
-              <li><a href="{{ installGuide }}#upgrade-or-uninstall" hreflang="en">{{ '更新或卸载技能' if zh else 'Update or uninstall a skill' }}</a></li>
-              <li><a href="{{ installGuide }}#install-hub-components-in-codex" hreflang="en">{{ 'Codex 统一安装器' if zh else 'Unified installer for Codex' }}</a></li>
+              <li><a href="{{ site.routes[lang].support | url }}#update-or-uninstall-skill">{{ '更新或卸载技能' if zh else 'Update or uninstall a skill' }}</a></li>
+              <li><a href="{{ installGuide }}#install-hub-components-in-codex" hreflang="en">{{ 'Codex 统一安装器（英文）' if zh else 'Unified installer for Codex' }}</a></li>
             </ul>
           </details>
         </div>

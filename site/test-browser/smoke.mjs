@@ -224,7 +224,13 @@ try {
       const support = site.pathPrefix + site.routes[lang].support.slice(1);
       const getHelp = `main a[href="${support}#get-help"]`;
       const discovery = `${site.blobBase}/docs/installation.md#check-that-your-host-finds-the-skill`;
+      const localDiscovery = `main a[href="${support}#skill-not-found"]`;
+      await page.click(localDiscovery);
+      await until(() => page.evaluate(`document.readyState === "complete" &&
+        location.pathname === ${JSON.stringify(support)} && location.hash === "#skill-not-found"`),
+        "Discovery opens the same-language first step");
       assert.equal((await page.attributes(`main a[href="${discovery}"]`)).hreflang, "en");
+      await page.navigate(server.url(site.routes[lang].docs));
       await page.click(getHelp);
       await until(() => page.evaluate(`document.readyState === "complete" &&
         location.pathname === ${JSON.stringify(support)} && location.hash === "#get-help"`),

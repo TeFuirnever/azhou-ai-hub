@@ -7,8 +7,17 @@ layout: base.njk
 <article class="doc-card">
   <h1>{{ title }}</h1>
   <h2 id="get-help">{{ '获取帮助' if zh else 'Get help' }}</h2>
+  <section aria-labelledby="skill-not-found">
+    <h3 id="skill-not-found">{{ 'Agent 找不到已安装的技能' if zh else 'Your agent cannot find an installed skill' }}</h3>
+    <p>{{ '先在同一项目打开新的 Agent 会话，用技能列表查安装时的包名。找不到时，先确认打开的是原项目，不要重复安装。' if zh else 'Start a new agent session in the same project and look for the installed package name in its skill list. If it is missing, check the project before reinstalling.' }}</p>
+    <p><a href="{{ site.blobBase }}/docs/installation.md#check-that-your-host-finds-the-skill" hreflang="en">{{ '查看各 Agent 的排查步骤（英文）' if zh else 'See the discovery checks for your agent' }}</a></p>
+  </section>
+  <section aria-labelledby="update-or-uninstall-skill">
+    <h3 id="update-or-uninstall-skill">{{ '更新或卸载技能' if zh else 'Update or uninstall a skill' }}</h3>
+    <p>{{ '先确认这份技能的安装方式、路径和范围（当前项目或本机用户）。无法确认时先不要改动；确认后用原安装方式处理。' if zh else 'Check how and where this copy was installed and whether it is for this project or your local user account. If any of those are unclear, make no changes. Follow the steps for the confirmed installation method and scope.' }}</p>
+    <p><a href="{{ site.blobBase }}/docs/installation.md#upgrade-or-uninstall" hreflang="en">{{ '按安装方式更新或卸载（英文）' if zh else 'See the steps for your installation method' }}</a></p>
+  </section>
   <ul class="doclist">
-    <li><a href="{{ site.blobBase }}/docs/installation.md#check-that-your-host-finds-the-skill" hreflang="en"><span class="doc-link-text">{{ 'Agent 找不到已安装的技能' if zh else 'Your agent cannot find an installed skill' }}</span>{% if zh %}<span class="doc-link-note">（英文）</span>{% endif %}<span class="doc-ext-arrow" aria-hidden="true">↗</span></a></li>
     <li><a href="{{ site.githubUrl }}/discussions">{{ '提问或讨论' if zh else 'Ask a question or start a discussion' }} <span class="doc-ext-arrow" aria-hidden="true">↗</span></a></li>
     <li><a href="{{ site.githubUrl }}/issues/new?template=bug.yml">{{ '报告故障' if zh else 'Report a bug' }} <span class="doc-ext-arrow" aria-hidden="true">↗</span></a></li>
     <li><a href="{{ site.githubUrl }}/security/advisories/new">{{ '私下报告安全或隐私问题' if zh else 'Report a security or privacy issue privately' }} <span class="doc-ext-arrow" aria-hidden="true">↗</span></a></li>
