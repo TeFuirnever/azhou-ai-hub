@@ -1,6 +1,11 @@
-from pathlib import Path
+from contextlib import redirect_stderr, redirect_stdout
+import hashlib
+import io
 import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -11,6 +16,55 @@ from scripts import integration_engineering_kit as kit
 
 
 class EngineeringKitTest(unittest.TestCase):
+    def test_cli_build_matches_plan_and_native_layout_without_registration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for host, activation, native, explicit in (
+                ("claude-code", "native", 10, 0), ("codex", "explicit", 4, 6),
+            ):
+                with self.subTest(host=host):
+                    output = Path(tmp) / host
+                    cmd = [sys.executable, "scripts/azhou_hub.py", "integrations", kit.COMPONENT]
+
+                    def run(*args):
+                        return json.loads(subprocess.check_output(
+                            [*cmd, *args, "--host", host], cwd=common.ROOT, text=True, encoding="utf-8",
+                        ))
+
+                    plan = run("plan")
+                    self.assertFalse(output.exists())
+                    self.assertEqual(run("build", "--output", str(output.absolute())),
+                                     {**plan, "output": str(output.absolute())})
+                    self.assertEqual(json.loads((output / "components.json").read_bytes()), plan)
+                    self.assertEqual(plan["host"], host)
+                    self.assertEqual(plan["activation"], {"hooks": False, "mcp": False, "project_roles": activation})
+                    self.assertEqual(plan["adapter_sha256"], hashlib.sha256(Path(kit.__file__).read_bytes()).hexdigest())
+                    inputs = {k: v for k, v in plan.items() if k not in {"status", "fingerprint"}}
+                    self.assertEqual(plan["fingerprint"], common.plan_digest(inputs))
+                    self.assertEqual(len(list((output / "agents").glob("*.md"))), native)
+                    self.assertEqual(len(list((output / "project-roles/agents").glob("*.toml"))), explicit)
+                    registrations = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "config.toml"}
+                    self.assertFalse([p for p in output.rglob("*") if p.name.lower() in registrations])
+
+    def test_role_preview_is_only_for_supported_project_roles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            for host in ("claude-code", "dsh", "pi", "zcode", "antigravity"):
+                with self.subTest(host=host), self.assertRaises(SystemExit) as rejected, redirect_stderr(io.StringIO()):
+                    kit.main(["roles", "--host", host, "--project", str(project)])
+                self.assertEqual(rejected.exception.code, 2)
+                self.assertEqual(list(project.iterdir()), [])
+
+    def test_each_command_selects_one_adapter_including_role_preview_and_drift_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            for host, action in (("claude-code", "build"), ("codex", "build"), ("codex", "roles")):
+                args = ["--project", str(project)] if action == "roles" else ["--output", str(project / host)]
+                with self.subTest(host=host, action=action), redirect_stdout(io.StringIO()):
+                    with patch.object(kit, "kit_adapter", wraps=kit.kit_adapter) as select:
+                        self.assertEqual(kit.main([action, "--host", host, *args]), 0)
+                        select.assert_called_once_with(host)
+            self.assertFalse((project / ".codex").exists())
+
     def test_build_uses_one_manifest_and_keeps_both_reviewer_families(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "kit"
@@ -134,7 +188,7 @@ class EngineeringKitTest(unittest.TestCase):
     def test_source_drift_cleans_only_the_owned_new_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "kit"
-            with patch.object(kit, "plan", side_effect=[{"fingerprint": "old"}, {"fingerprint": "new"}]):
+            with patch.object(kit, "_plan", side_effect=[{"fingerprint": "old"}, {"fingerprint": "new"}]):
                 with self.assertRaisesRegex(common.IntegrationError, "changed"):
                     kit.build("claude-code", output, common.ROOT)
             self.assertFalse(output.exists())
