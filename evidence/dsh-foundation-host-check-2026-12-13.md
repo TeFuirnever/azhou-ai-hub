@@ -4,7 +4,7 @@ Hub baseline: `a368b41ac45856e9a954e75c218185f669a30b10`. The 24 canonical Skill
 
 | Check | Observed result |
 |---|---|
-| Native catalog and project boundary | Authenticating against the runtime's own local launch grant allowed native `skills/list`; the unauthenticated request returned HTTP 401. Of 29 rows in the canonical project, 24 were the expected Hub entries with exact absolute project paths, and five were native entries. In another project none of the Hub Skills appeared. A separate synthetic Skill appeared only in its own project. |
+| Native catalog and project boundary | Authenticating against the runtime's own local launch grant allowed native `skills/list`; the unauthenticated request returned HTTP 401. Of 29 rows in the canonical project, 24 were the expected Hub entries with exact absolute project paths, and five were native entries. In another project none of the Hub Skills appeared. A separate synthetic Skill appeared only in its own project. A linked Skill resolving outside the selected project was rejected as unverified scope, not reported missing. |
 | Doctor | The user-facing command returned all 24 exact paths in the selected project and marked the unrelated project's 24 Skill checks unverified. The probe did not alter bytes or entries in the tested project, including invalid project Cordis patch and MCP config canaries. |
 | Managed setup and uninstall | Reviewed setup and verification succeeded separately for 24 receipt-owned copies in a disposable project. Uninstall preview made no change. Apply removed only Super Agent Cast, and fresh native discovery found the other 23. The unrelated fixture Skill and project canaries remained unchanged. |
 

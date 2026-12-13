@@ -48,15 +48,26 @@ Opt in only for a project you trust. Doctor starts an offline catalog probe with
 
 ### DeepSeek Harness Web project Skill discovery
 
-On macOS with the official DSH CLI `0.2.2-rc.5` already available as `dsh`, run this from a Hub checkout:
+On macOS with the official DSH CLI `0.2.2-rc.5` already available as `dsh`, use a project copy. From a Hub checkout, set the project root and preview the install:
 
 ~~~sh
-python scripts/azhou_hub.py doctor --harness-project dsh <absolute-project-root> --trust-harness-project --skill <canonical-name>
+PROJECT=/absolute/path/to/your/project
+SKILL=super-agent-cast
+python scripts/azhou_hub.py setup --target "$PROJECT/.agents/skills" --skill "$SKILL" --managed --mode copy --json
 ~~~
+
+Review the destination. If the preview plans a new install, replace `<reviewed-planId>` with its `planId`, then apply it and check the native catalog:
+
+~~~sh
+python scripts/azhou_hub.py setup --target "$PROJECT/.agents/skills" --skill "$SKILL" --managed --mode copy --apply --plan-id '<reviewed-planId>'
+python scripts/azhou_hub.py doctor --target "$PROJECT/.agents/skills" --harness-project dsh "$PROJECT" --trust-harness-project --skill "$SKILL"
+~~~
+
+If Setup reports an existing unowned copy or link, do not replace it. Inspect it with the original installation tool.
 
 Opt in only for a project you trust, using its root directory. This is a preview for the pinned release candidate. Doctor starts its own temporary, authenticated Web runtime on the loopback address; it does not open a browser, prompt a model, or read your daily DSH profile. The blank session and runtime data stay in a temporary directory. The probe checks the CLI version, uses a startup timeout and socket inactivity timeouts, then stops its subprocess group.
 
-JSON includes `dsh_discovery` with the actual project `SKILL.md` paths selected by the native catalog. Doctor checks project packages under `.agents/skills/` and `.dsh/skills/`; when a name is missing, discovery is unverified rather than proof of absence. To check the installed bytes and receipt, pass `--target <absolute-skill-root>` separately. If both project roots hold a same-named copy, use the reported winning path to identify which copy the host exposes.
+JSON includes `dsh_discovery` with the actual project `SKILL.md` paths selected by the native catalog. Doctor checks project copies under `.agents/skills/` and `.dsh/skills/`. DSH resolves linked Skill paths: if the resolved path is outside the project, Doctor reports that it could not prove project scope. This does not mean the Skill is missing. To check the installed bytes and receipt, pass `--target <absolute-skill-root>` separately. If both project roots hold a same-named copy, use the reported winning path to identify which copy the host exposes.
 
 ### Experimental change scope
 
