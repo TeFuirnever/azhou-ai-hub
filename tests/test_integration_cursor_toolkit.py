@@ -232,7 +232,7 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
     def test_changed_inputs_remove_partial_output(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "bundle"
-            with patch.object(adapter, "plan", side_effect=[{"fingerprint": "before"}, {"fingerprint": "after"}]):
+            with patch.object(adapter, "_plan", side_effect=[{"fingerprint": "before"}, {"fingerprint": "after"}]):
                 with self.assertRaisesRegex(common.IntegrationError, "inputs changed"):
                     adapter.build("codex", "project", output, common.ROOT)
             self.assertFalse(output.exists())

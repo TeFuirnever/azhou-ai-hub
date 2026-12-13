@@ -10,10 +10,10 @@ import shutil
 
 try:
     from . import integration_common as common
-    from .integration_agent_compatibility import HOSTS, git_tree_id, role_definition
+    from .integration_agent_compatibility import HOSTS, LAYOUTS, PluginHost, git_tree_id, plugin_host
 except ImportError:
     import integration_common as common
-    from integration_agent_compatibility import HOSTS, git_tree_id, role_definition
+    from integration_agent_compatibility import HOSTS, LAYOUTS, PluginHost, git_tree_id, plugin_host
 
 COMPONENT = "cursor-toolkit"
 SELECTION = {
@@ -98,10 +98,10 @@ def adapt_review_canvas(skill: Path) -> None:
 
 
 def plan(host: str, layout: str, hub_root: Path) -> dict:
-    if host not in HOSTS or layout not in ("project", "native"):
-        raise common.IntegrationError("unknown host or layout")
-    if host == "codex" and layout == "native":
-        raise common.IntegrationError("build Codex's project layout for the Skill and roles")
+    return _plan(plugin_host(COMPONENT, host, layout), layout, hub_root)
+
+
+def _plan(profile: PluginHost, layout: str, hub_root: Path) -> dict:
     lock = common.load_lock(COMPONENT, hub_root=hub_root)
     package = common.package_root(COMPONENT, hub_root=hub_root)
     metadata = json.loads((package / "hub-package.json").read_text(encoding="utf-8"))
@@ -115,7 +115,7 @@ def plan(host: str, layout: str, hub_root: Path) -> dict:
         "package": common.plan_digest(lock),
         "adapter": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "role_adapter": hashlib.sha256(Path(__file__).with_name("integration_agent_compatibility.py").read_bytes()).hexdigest(),
-        "host": host,
+        "host": profile.name,
         "layout": layout,
     }
     return {"status": "ready", **inputs, "source_commit": lock["commit"],
@@ -123,15 +123,15 @@ def plan(host: str, layout: str, hub_root: Path) -> dict:
 
 
 def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
-    receipt = plan(host, layout, hub_root)
+    profile = plugin_host(COMPONENT, host, layout)
+    receipt = _plan(profile, layout, hub_root)
     upstream = common.package_root(COMPONENT, hub_root=hub_root) / "upstream"
-    manifest_path, project_skills, project_agents = HOSTS[host]
     try:
         output.mkdir()
     except FileExistsError as exc:
         raise common.IntegrationError("build output must be a new directory") from exc
     try:
-        skills_path, agents_path = (project_skills, project_agents) if layout == "project" else ("skills", "agents")
+        skills_path, agents_path = profile.directories(layout)
         skills = output / skills_path
         skills.mkdir(parents=True)
         for component, names in SELECTION.items():
@@ -161,7 +161,7 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
             "If either reviewer cannot run, report the missing review. "
             "Do not publish comments or merge without the user's authorization.\n"
         )
-        if host == "claude-code" and layout == "native":
+        if profile.qualify_roles and layout == "native":
             guidance += (
                 "Use the plugin-qualified reviewer types "
                 "`cursor-toolkit:thermo-nuclear-review-subagent` and "
@@ -172,7 +172,7 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
         if text.count(end) != 1:
             raise common.IntegrationError("Thermos synthesis changed; review delivery adapter")
         workflow = text.split(end)[0].replace(marker, marker + guidance, 1)
-        if host == "claude-code":
+        if profile.foreground_reviews:
             workflow = workflow.replace("async background subagents", "foreground subagents").replace(
                 "run_in_background: true", "run_in_background: false"
             )
@@ -198,7 +198,7 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
   The rendered Markdown is the complete final message. Stop at the last pipe character.
 """
         renderer = (upstream.parent / "render_cases.py").read_text(encoding="utf-8")
-        if host == "zcode":
+        if profile.literal_report:
             contract += """
 ### ZCode 数值报告交付校验
 
@@ -220,25 +220,20 @@ report 字符串的内容。禁止本地化字段、润色、添加代码围栏�
         agents = output / agents_path
         agents.mkdir(parents=True)
         for original in sorted((upstream / "thermos" / "agents").glob("*.md")):
-            filename, role = role_definition(original, host)
+            filename, role = profile.role_definition(original)
             (agents / filename).write_text(role, encoding="utf-8")
-        if host == "codex":
-            (output / ".codex" / "config.toml").write_text("[features]\nmulti_agent_v2 = true\n", encoding="utf-8")
+        profile.configure(output, layout)
         if layout == "native":
             manifest = {"name": COMPONENT, "version": "1.0.0",
                         "description": "Cursor engineering verification and review workflows"}
-            if host == "antigravity":
-                manifest.update({"$schema": "https://antigravity.google/schemas/v1/plugin.json",
-                                 "displayName": "Cursor Engineering Toolkit"})
-            elif host == "zcode":
-                manifest.update({"skills": "./skills/", "agents": "./agents/"})
+            manifest.update(profile.manifest_fields("Cursor Engineering Toolkit", {}))
             manifest["license"] = "MIT"
-            path = output / manifest_path
+            path = output / profile.paths[0]
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             shutil.copyfile(upstream / "thermos" / "LICENSE", output / "LICENSE")
             shutil.copyfile(common.package_root(COMPONENT, hub_root=hub_root) / "README.md", output / "README.md")
-        if plan(host, layout, hub_root)["fingerprint"] != receipt["fingerprint"]:
+        if _plan(profile, layout, hub_root)["fingerprint"] != receipt["fingerprint"]:
             raise common.IntegrationError("inputs changed while building; discard the output and retry")
         return {**receipt, "output": str(output)}
     except BaseException:
@@ -250,7 +245,7 @@ def main(argv: list[str], *, hub_root: Path = common.ROOT) -> int:
     parser = argparse.ArgumentParser(prog="azhou-ai-hub integrations cursor-toolkit")
     parser.add_argument("action", choices=("plan", "build"))
     parser.add_argument("--host", choices=HOSTS, required=True)
-    parser.add_argument("--layout", choices=("project", "native"), default="project")
+    parser.add_argument("--layout", choices=LAYOUTS[COMPONENT], default="project")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     if (args.action == "build") != (args.output is not None):

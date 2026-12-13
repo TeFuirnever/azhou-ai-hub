@@ -23,7 +23,7 @@ import time
 import tomllib
 import uuid
 from contextlib import ExitStack, nullcontext, suppress
-from typing import Any, Iterable
+from typing import Any, Iterable, NamedTuple
 
 SCRIPT_DIRECTORY = Path(__file__).resolve().parent
 if str(SCRIPT_DIRECTORY) not in sys.path:
@@ -2015,6 +2015,19 @@ def setup_skills(
     return payload
 
 
+class InstallHost(NamedTuple):
+    label: str
+    session_kind: str
+    supports_pstack: bool = False
+    experimental: bool = False
+
+
+INSTALL_HOSTS = {
+    "codex": InstallHost("Codex", "chat", supports_pstack=True),
+    "antigravity-desktop": InstallHost("Antigravity Desktop", "conversation", experimental=True),
+}
+
+
 def install_components(args: argparse.Namespace, *, root: Path) -> int:
     """Review component plans, then apply them to one project."""
     import integration_common
@@ -2030,13 +2043,16 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
             raise PackageError(f"project skill directory uses a symlink: {target}")
 
     try:
-        if args.host == "antigravity-desktop":
-            if "pstack" in selected or args.codex_bin or args.codex_home:
-                raise PackageError(
-                    "Antigravity Desktop does not support pstack or Codex-only options; "
-                    "select only hub-skills and/or agent-rules-books and omit Codex-only options"
-                )
-            print("Target host: Antigravity Desktop (experimental)")
+        host = INSTALL_HOSTS.get(args.host)
+        if host is None:
+            raise PackageError(f"unsupported install host: {args.host!r}")
+        if not host.supports_pstack and ("pstack" in selected or args.codex_bin or args.codex_home):
+            raise PackageError(
+                f"{host.label} does not support pstack or Codex-only options; "
+                "select only hub-skills and/or agent-rules-books and omit Codex-only options"
+            )
+        if host.experimental:
+            print(f"Target host: {host.label} (experimental)")
         workspace = args.workspace.expanduser().resolve()
         target = workspace / ".agents" / "skills"
         if not workspace.is_dir():
@@ -2111,8 +2127,7 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
             print(f"Open a Codex session with pstack using:\n  {shlex.join(launch)}")
         print("Selected components are installed.")
         if completed_skills and pstack_plan is None:
-            host = "Antigravity Desktop conversation" if args.host == "antigravity-desktop" else "Codex chat"
-            print(f"Open a new {host} in the project to use the installed skills.")
+            print(f"Open a new {host.label} {host.session_kind} in the project to use the installed skills.")
         return 0
     except (PackageError, integration_common.IntegrationError, OSError, UnicodeError) as exc:
         sys.stdout.flush()
@@ -3821,7 +3836,7 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     selection = install.add_mutually_exclusive_group(required=True)
     selection.add_argument("--all", action="store_true", help="Select Hub Skills, pstack, and Agent Rules Books (Codex only)")
     selection.add_argument("--component", nargs="+", choices=INSTALL_COMPONENTS, help="Select one or more components")
-    install.add_argument("--host", choices=("codex", "antigravity-desktop"), default="codex", help="Target host (default: codex; Antigravity Desktop is experimental and excludes pstack)")
+    install.add_argument("--host", choices=tuple(INSTALL_HOSTS), default="codex", help="Target host (default: codex; Antigravity Desktop is experimental and excludes pstack)")
     install.add_argument("--workspace", type=Path, default=Path.cwd(), help="Target project (defaults to the current directory)")
     install.add_argument("--codex-bin", type=Path, help="Absolute Codex executable path for pstack (defaults to codex on PATH)")
     install.add_argument("--codex-home", type=Path, help="Absolute path to a dedicated Codex home for pstack")

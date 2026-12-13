@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import subprocess
 import sys
 import tempfile
@@ -7,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from native_codex_fixture import install_fake_codex
+from scripts import azhou_hub
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,11 +117,55 @@ class ComponentInstallCliTest(unittest.TestCase):
                 self.assertIn("select only hub-skills and/or agent-rules-books", report)
                 self.assertEqual([], list(self.project.iterdir()))
 
-    def test_antigravity_conflict_preserves_existing_skill_and_blocks_other_copies(self) -> None:
+    def test_only_project_install_hosts_are_accepted(self) -> None:
+        for host in ("claude", "zcode", "pi", "dsh", "unknown"):
+            with self.subTest(host=host):
+                report = self.cli("--host", host, "--component", "hub-skills", expected=2)
+                self.assertIn("--host", report)
+                self.assertEqual([], list(self.project.iterdir()))
+
+    def test_install_command_rejects_an_unregistered_host_even_after_parsing(self) -> None:
+        args = azhou_hub.build_parser().parse_args([
+            "install", "--workspace", str(self.project), "--component", "agent-rules-books", "--dry-run",
+        ])
+        args.host = "pi"
+        report = io.StringIO()
+        with redirect_stdout(report), redirect_stderr(report):
+            status = azhou_hub.install_components(args, root=ROOT)
+        self.assertEqual(1, status, report.getvalue())
+        self.assertIn("unsupported install host: 'pi'", report.getvalue())
+        self.assertNotIn("Project skill directory:", report.getvalue())
+        self.assertEqual([], list(self.project.iterdir()))
+
+    def test_project_host_defaults_and_explicit_workspace(self) -> None:
+        args = ("--component", "agent-rules-books")
+        self.assertEqual(self.cli(*args, "--dry-run"), self.cli(*args, "--host", "codex", "--dry-run"))
+        for host, session in (("codex", "Codex chat"), ("antigravity-desktop", "Antigravity Desktop conversation")):
+            with self.subTest(host=host):
+                workspace = self.project.parent / f"other project {host}"
+                workspace.mkdir()
+                report = self.cli(*args, "--host", host, "--workspace", str(workspace))
+                self.assertIn(f"Open a new {session}", report)
+                self.assertTrue((workspace / ".agents" / "skills" / self.books[0] / "SKILL.md").is_file())
+                self.assertEqual([], list(self.project.iterdir()))
+
+    def test_project_hosts_reject_symlinked_agent_directory(self) -> None:
+        outside = self.project.parent / "outside"
+        outside.mkdir()
+        (self.project / ".agents").symlink_to(outside, target_is_directory=True)
+        for host in ("codex", "antigravity-desktop"):
+            with self.subTest(host=host):
+                report = self.cli("--host", host, "--component", "hub-skills", expected=1)
+                self.assertIn("symlink", report)
+                self.assertEqual([], list(outside.iterdir()))
+
+    def test_project_host_conflict_preserves_existing_skill_and_blocks_other_copies(self) -> None:
         foreign = self.target / "super-ask-azhou"
         foreign.mkdir(parents=True)
         (foreign / "SKILL.md").write_text("foreign skill\n", encoding="utf-8")
-        report = self.cli("--host", "antigravity-desktop", "--component", "hub-skills", expected=1)
-        self.assertIn("conflict", report)
-        self.assertEqual("foreign skill\n", (foreign / "SKILL.md").read_text(encoding="utf-8"))
-        self.assertEqual({"super-ask-azhou"}, {path.name for path in self.target.iterdir()})
+        for host in ("codex", "antigravity-desktop"):
+            with self.subTest(host=host):
+                report = self.cli("--host", host, "--component", "hub-skills", expected=1)
+                self.assertIn("conflict", report)
+                self.assertEqual("foreign skill\n", (foreign / "SKILL.md").read_text(encoding="utf-8"))
+                self.assertEqual({"super-ask-azhou"}, {path.name for path in self.target.iterdir()})
