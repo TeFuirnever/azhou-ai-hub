@@ -3925,6 +3925,28 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertTrue(payload.get("_uninstall_record_unverifiable"))
             self.assertNotEqual("uninstalled", payload.get("lifecycle_state"))
 
+    def test_doctor_does_not_treat_matching_skill_bytes_as_install_ownership(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            unmanaged = target.parent / "copied"
+            shutil.copytree(target / "sample", unmanaged / "sample")
+
+            def check_row(install_target: Path) -> dict:
+                result, report = self._json_main(
+                    ["doctor", "--skill", "sample", "--target", str(install_target.resolve()), "--json"], root=root
+                )
+                self.assertEqual(0, result, report)
+                return next(row for row in report["checks"] if row["name"] == "target:sample")
+
+            unowned_row = check_row(unmanaged)
+            self.assertEqual("pass", unowned_row["status"])
+            self.assertIn("matches canonical package digest", unowned_row["details"])
+            self.assertIn("installation owner was not verified", unowned_row["details"])
+            self.assertIn("confirm the original installation method and scope", unowned_row["details"])
+            self.assertNotIn("installation owner was not verified", check_row(target)["details"])
+            self.assertTrue(receipt.is_file())
+            self.assertEqual(["sample"], sorted(path.name for path in unmanaged.iterdir()))
+
     def test_doctor_receipt_rows_name_the_entry_and_the_next_step(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _target, _receipt = self._managed_fixture(directory, mode="copy")
