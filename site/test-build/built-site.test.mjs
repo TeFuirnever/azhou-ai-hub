@@ -81,26 +81,26 @@ test("required styles and copy modules cannot disappear from one page", async t 
 
 test("each homepage distinguishes the two optional plugins by task, host and availability", async () => {
   for (const [file, workbench, kit, standaloneLabel] of [
-    ["index.html", /turn duration and output speed in Codex and ZCode/, /Engineering and code review tools for Claude Code and Codex \(candidate\)/, /Standalone pstack \(including ZCode\)/],
-    ["zh/index.html", /在 Codex 和 ZCode 查看单轮耗时和生成速度/, /在 Claude Code 和 Codex 使用工程与代码审查工具（候选版）/, /独立版 pstack（含 ZCode）/],
+    ["index.html", "See turn duration and output speed in Codex and ZCode", "Engineering and code review tools for Claude Code and Codex (candidate)", "Standalone pstack (including ZCode)"],
+    ["zh/index.html", "在 Codex 和 ZCode 查看单轮耗时和生成速度", "在 Claude Code 和 Codex 使用工程与代码审查工具（候选版）", "独立版 pstack（含 ZCode）"],
   ]) {
     const { document } = parseHTML(await readFile(join(built, file), "utf8"));
     const rows = [...document.querySelectorAll(".capability-link")];
-    const byName = name => rows.find(row => row.querySelector("strong").textContent === name);
-    const workbenchLink = byName("Super Workbench");
-    const kitLink = byName("Super Engineering Kit");
-    assert.ok(workbenchLink, file + " must use the plugin manager’s Workbench name");
-    assert.ok(kitLink, file + " must offer the consolidated engineering entry");
-    assert.match(workbenchLink.querySelector("small").textContent, workbench);
-    assert.match(kitLink.querySelector("small").textContent, kit);
-    assert.doesNotMatch(workbenchLink.querySelector("small").textContent, /candidate|experimental|候选|实验/i);
-    assert.doesNotMatch(kitLink.querySelector("small").textContent, /ZCode|Antigravity|\bPi\b/i);
-    const standalone = kitLink.parentElement.querySelector("a:not(.capability-link)");
-    assert.ok(standalone, "standalone pstack must remain discoverable beside the Kit");
-    assert.match(standalone.textContent, standaloneLabel);
-    assert.equal(standalone.getAttribute("href"), site.blobBase + "/packages/pstack-agent-harness/README.md");
+    const byName = name => rows.filter(row => row.querySelector("strong").textContent === name);
+    const workbenchLinks = byName("Super Workbench");
+    const kitLinks = byName("Super Engineering Kit");
+    assert.equal(workbenchLinks.length, 1, file + " must use the plugin manager’s Workbench name once");
+    assert.equal(kitLinks.length, 1, file + " must offer one consolidated engineering entry");
+    const [workbenchLink] = workbenchLinks;
+    const [kitLink] = kitLinks;
+    assert.equal(workbenchLink.querySelector("small").textContent, workbench);
+    assert.equal(kitLink.querySelector("small").textContent, kit);
+    const alternates = kitLink.parentElement.querySelectorAll("a.capability-alternate");
+    assert.equal(alternates.length, 1, "standalone pstack must remain a single secondary entry");
+    assert.equal(alternates[0].textContent, standaloneLabel);
+    assert.equal(alternates[0].getAttribute("href"), site.blobBase + "/packages/pstack-agent-harness/README.md");
     assert.equal(workbenchLink.getAttribute("href"), site.blobBase + "/packages/azhou-agent-inspector/README.md");
     assert.equal(kitLink.getAttribute("href"), site.blobBase + "/docs/super-engineering-kit.md");
-    assert.equal(byName("pstack"), undefined, "standalone internals should not compete with the combined entry");
+    assert.equal(byName("pstack").length, 0, "standalone internals should not compete with the combined entry");
   }
 });
