@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import uuid
 from contextlib import ExitStack, nullcontext, suppress
 from typing import Any, Iterable
@@ -46,7 +47,7 @@ LINK_SUPPORTS_DIR_FD = (
 )
 IGNORED_PACKAGE_PARTS = {".git", ".omc", ".omx", ".venv", "__pycache__", "node_modules"}
 HOST_CONFIG_SUFFIXES = {".json", ".toml"}
-HOST_SKILL_PATH_PATTERN = re.compile(r"skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/")
+HOST_SKILL_PATH_PATTERN = re.compile(r"(?<![\w.-])skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/")
 RESIDUE_NAME = re.compile(r"^\.(.+)\.(?:stage-[0-9a-f]{32}|previous-[0-9a-f]{32}|[a-z0-9_]{8})$")
 CHECKOUT_RECEIPT_NAME = re.compile(r"[^.].*\.json\Z")
 KNOWN_RENAMES = {
@@ -2788,9 +2789,8 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
     Scans the explicit host root's skills directory and its depth-1
     ``*.json``/``*.toml`` config files, compares every observed skill name
     against the canonical list, and reports findings without mutating any
-    host file. Returns a doctor ``(status, details)`` pair: a stale hook
-    path fails (the recorded failure mode is a startup hook error), residual
-    installs alone warn, and a clean host passes.
+    host file. A missing reference can fail; an old name is not proof that
+    an installed entry belongs to Hub.
     """
     canonical = set(canonical_skills(root))
     findings: list[str] = []
@@ -2799,7 +2799,7 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
     skills_dir = host_root / "skills"
     scanned_skills = False
     if not skills_dir.exists():
-        notes.append(f"host skills directory not found: {skills_dir}")
+        notes.append(f"host skills directory not found: {skills_dir}; --host-root expects the directory containing skills/, not skills/ itself")
     elif not skills_dir.is_dir():
         notes.append(f"host skills path is not a directory: {skills_dir}")
     else:
@@ -2819,12 +2819,15 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
             else:
                 kind = "file"
             if name in KNOWN_RENAMES:
-                findings.append(f"residual install: {name} ({kind})")
+                notes.append(f"old-name match: {name} ({kind}; ownership not verified)")
             else:
                 notes.append(f"foreign skill: {name} ({kind})")
 
     scanned_configs = 0
+    ambiguous_reference = False
     for config in sorted(host_root.iterdir(), key=lambda item: item.name):
+        if config.name == ".skill-lock.json":
+            continue
         if config.suffix not in HOST_CONFIG_SUFFIXES or config.is_symlink() or not config.is_file():
             continue
         try:
@@ -2832,43 +2835,65 @@ def _doctor_host_migration(root: Path, host_root: Path) -> tuple[str, str]:
         except (OSError, UnicodeDecodeError):
             notes.append(f"cannot read host config: {config.name}")
             continue
+        try:
+            config_data = json.loads(text) if config.suffix == ".json" else tomllib.loads(text)
+        except (ValueError, RecursionError):
+            notes.append(f"cannot parse host config: {config.name}")
+            continue
         scanned_configs += 1
-        for match in HOST_SKILL_PATH_PATTERN.finditer(text):
-            name = match.group(1)
-            if name in canonical:
-                continue
-            if name in KNOWN_RENAMES:
-                findings.append(f"stale hook path: {config.name}: {match.group(0)}")
-                continue
-            referenced = _referenced_skill_directory(text, match)
-            if (referenced is not None and referenced.is_dir()) or (host_root / "skills" / name).is_dir():
-                notes.append(f"non-canonical skill reference with an existing target: {config.name}: {match.group(0)}")
-            else:
-                findings.append(f"stale hook path: {config.name}: {match.group(0)}")
-
+        for value in _host_config_strings(config_data):
+            command_text = value.replace("\\", "/") if os.name == "nt" else value
+            for match in HOST_SKILL_PATH_PATTERN.finditer(command_text):
+                name = match.group(1)
+                if name in canonical:
+                    continue
+                referenced, ambiguous = _referenced_skill_directory(command_text, match)
+                if ambiguous:
+                    ambiguous_reference = True
+                    notes.append(f"ambiguous skill directory reference: {config.name}: {match.group(0)}; target not verified")
+                    continue
+                directory = referenced if referenced is not None else skills_dir / name
+                if directory.is_dir():
+                    notes.append(f"non-canonical skill reference with an existing target: {config.name}: {match.group(0)}")
+                else:
+                    findings.append(f"missing skill directory reference: {config.name}: {directory}")
     if findings:
-        status = "fail" if any(item.startswith("stale hook path:") for item in findings) else "warn"
-        return status, "; ".join(findings + notes)
+        return "fail", "; ".join(findings + notes)
     if not scanned_skills and scanned_configs == 0:
         return "warn", "nothing scanned: " + "; ".join(notes)
-    details = f"no stale hook paths or residual installs under {host_root}"
+    if ambiguous_reference:
+        return "warn", "; ".join(notes)
+    details = f"no missing non-canonical skill directories referenced under {host_root}"
     if notes:
         details += "; " + "; ".join(notes)
     return "pass", details
 
 
-def _referenced_skill_directory(text: str, match: re.Match) -> Path | None:
-    """Best-effort absolute path for one matched ``skills/<name>/`` reference.
+def _host_config_strings(data: Any) -> Iterable[str]:
+    pending = [data]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(reversed(value.values()))
+        elif isinstance(value, list):
+            pending.extend(reversed(value))
+        elif isinstance(value, str):
+            yield value
 
-    Takes the path-like run that ends directly at the match (POSIX or Windows
-    form), so multiple absolute paths in one config each bind to their own
-    reference instead of the first path anywhere in the file, and a config
-    pointing outside the host root is judged by its own target."""
-    prefix = re.search(r"(?:[A-Za-z]:[\\/]|/)[^\s\"';=,)}]*$", text[: match.start()])
-    if prefix is None:
-        return None
-    return Path(prefix.group(0) + match.group(0))
 
+def _referenced_skill_directory(text: str, match: re.Match) -> tuple[Path | None, bool]:
+    """Return an absolute directory, and whether the reference was ambiguous."""
+    before = text[:match.start()]
+    quoted = re.search(r'''(?:^|[\s=(,;|&])["']([^"']*)$''', before)
+    if quoted:
+        prefix = quoted.group(1)
+        if re.search(r"\s(?:[A-Za-z]:/|/)", prefix):
+            return None, True
+        if re.match(r"(?:[A-Za-z]:/|/)", prefix):
+            return Path(prefix + match.group(0)), False
+        return None, prefix not in ("", "./")
+    unquoted = re.search(r'''(?:^|[\s"'=(,;|&])((?:[A-Za-z]:/|/)[^\s"';|&)}]*)$''', before)
+    return (Path(unquoted.group(1) + match.group(0)) if unquoted else None), False
 
 def _doctor_verify(root: Path) -> tuple[str, str]:
     command = [sys.executable, "-u", "scripts/verify.py"]
@@ -3750,7 +3775,7 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     doctor.add_argument("--codex-project", type=Path, help="Explicit Codex project directory for live Skill discovery")
     doctor.add_argument("--verify", action="store_true", help="Run the complete repository verification gate")
     doctor.add_argument("--treehouse-root", type=Path, help="Explicit Treehouse pool root for read-only lease diagnostics")
-    doctor.add_argument("--host-root", type=Path, help="Explicit host harness root for read-only stale-install migration diagnostics")
+    doctor.add_argument("--host-root", type=Path, help="Host harness root (parent of skills/) for read-only migration diagnostics")
     doctor.add_argument("--json", action="store_true", help="Emit stable JSON")
 
     setup = subcommands.add_parser("setup", help="Plan or apply an explicit skill installation")
