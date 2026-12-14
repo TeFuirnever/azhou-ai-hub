@@ -129,6 +129,15 @@ class SkillPlatformViewTest(unittest.TestCase):
             intro = (ROOT / file).read_text(encoding="utf-8").split("\n## ")[0]
             self.assertTrue(all(host in intro for host in hosts), file)
 
+    def test_pi_samples_disclose_the_limits_of_the_observed_turns(self) -> None:
+        rows = check_repository._markdown_table_rows(self.real_view())
+        column = rows[0].index("Pi")
+        for name, limit in (("super-margin-sieve", "no edit"), ("super-sounding-line", "no benchmark")):
+            with self.subTest(skill=name):
+                cell = next(row[column] for row in rows if row[0] == name)
+                self.assertIn("pi-foundation-host-check-2026-12-13.md", cell)
+                self.assertIn(limit, cell)
+
     def test_unsupported_or_misnamed_column_fails_the_gate(self) -> None:
         for file in ("support-matrix.md", "skill-platform-view.md"):
             with self.subTest(file=file), tempfile.TemporaryDirectory() as directory:
