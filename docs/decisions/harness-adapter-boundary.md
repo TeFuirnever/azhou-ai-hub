@@ -1,6 +1,6 @@
 # Harness adapters: one core, one selection point per runtime
 
-Status: accepted direction; Pi and DeepSeek Harness are implementation targets, not a full support claim.
+Status: accepted direction; Pi is an implementation target, not a full support claim.
 
 ## Decision
 
@@ -24,7 +24,7 @@ Foundation and Kit follow Command / Plan-Apply: validate the reviewed inputs at 
 
 ## Landing order
 
-1. Extract the smallest contract from the real Skills discovery behavior. Run the same contract cases for Pi and DSH: all selected exact project paths, denied project trust when the host exposes it, duplicate/shadowed entry diagnostics, receipt-owned uninstall, and unrelated Skill preservation. Keep existing Hub lifecycle logic unchanged.
+1. Extract the smallest contract from the real Skills discovery behavior. Run the same contract cases for Pi: all selected exact project paths, denied project trust when the host exposes it, duplicate/shadowed entry diagnostics, receipt-owned uninstall, and unrelated Skill preservation. Keep existing Hub lifecycle logic unchanged.
 2. Wire one named read-only reviewer per host, then the Kit's explicitly enabled roles. Test wrong receiver, no result and stale receipt. Keep absent or denied routes explicit.
 3. Wire Workbench to native events and the native session surface. Compare a real completed turn, a missing metric, and A → B → A switching before claiming support. Turn off listeners when the adapter unloads.
 4. Migrate an existing host only when changing that capability, with old/new contract parity. Do not rewrite working adapters to make every directory match this design.
@@ -34,4 +34,3 @@ This direction does not change default host permissions, formally release a pack
 ## Evidence or gaps
 
 - Pi 1.10.0 on macOS: [canonical discovery, three invocations and a managed uninstall](../../evidence/pi-foundation-host-check-2026-12-13.md). Native named review, Kit roles, Workbench metrics and UI, Hooks/MCP, Windows and Linux are not yet validated.
-- DSH Web 0.2.2-rc.5 on macOS: [24 canonical project paths, managed copy setup and one receipt-owned uninstall](../../evidence/dsh-foundation-host-check-2026-12-13.md). The official [0.3.0-rc.1 release](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) is a separate prerelease. Its named reviewer allowlist, session events and client slots are source-verified candidates, not Hub integration receipts. Invocation, role dispatch, Kit, Workbench, Hooks/MCP and Desktop/Windows still need native evidence.

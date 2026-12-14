@@ -26,6 +26,42 @@ class RetiredSurfaceReverseScanTest(unittest.TestCase):
     def test_repository_scans_clean_after_the_cut(self) -> None:
         self.assertEqual([], run_checks(ROOT))
 
+    def test_retired_harness_paths_and_live_directions_cannot_return(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapter = write(root, "scripts/dsh_skill_discovery.py", "")
+            preview = write(root, "packages/azhou-agent-inspector/examples/dsh/index.mjs", "")
+            guide = write(root, "docs/install.md", "doctor --harness-project dsh .\nUse ~/.dsh/sessions/\n")
+            provider = write(root, "docs/providers.md", "Use a DeepSeek model.\n")
+            history = write(root, "evidence/old.md", "doctor --harness-project dsh .\n")
+            self.assertEqual(
+                [
+                    "retired surface resurrected: scripts/dsh_skill_discovery.py",
+                    "retired surface resurrected: packages/azhou-agent-inspector/examples/dsh/index.mjs",
+                    "retired-surface reference: docs/install.md:1: DSH",
+                    "retired-surface reference: docs/install.md:2: DSH",
+                ],
+                check_retired_surface_references([adapter, preview, guide, provider, history], root),
+            )
+
+    def test_retired_harness_guidance_is_distinct_from_history_and_models(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for text in (
+                'doctor --harness-project "dsh" .',
+                "Use dsh --profile web",
+                "DeepSeek Harness Web 0.2.2-rc.5 is supported.",
+                "[DSH preview](dsh/README.md)",
+                "[project discovery](docs/foundations.md#deepseek-harness-web-project-skill-discovery)",
+                "Query a native Skill catalog (codex, pi, or dsh)",
+            ):
+                with self.subTest(text=text):
+                    guide = write(root, "docs/new.md", text)
+                    self.assertTrue(check_retired_surface_references([guide], root))
+            notice = write(root, "docs/exit.md", "DeepSeek Harness is retired. Uninstall the old DSH plugin. "
+                           "DeepSeek models remain available. DSH Web is not supported.")
+            self.assertEqual([], check_retired_surface_references([notice], root))
+
     def test_retired_grill_me_package_and_catalog_cannot_return(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

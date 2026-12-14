@@ -12,14 +12,13 @@ These routes install individual Hub Skills. Claude Code and ZCode use a local cl
 
 | Host | Where to start |
 |---|---|
-| Codex | Follow [the first-install walkthrough](#first-install-in-codex). |
 | Claude Code | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.claude/skills/` root. |
+| ChatGPT Desktop | Follow [the Codex engine walkthrough](#first-install-in-codex) in the same project. Confirm discovery in Desktop; a CLI check alone is not enough. |
 | ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-12-08.md) (and historical [2026-09-02 receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md)) for the tested versions, package coverage, and limits. |
-| Pi 1.10.0 | [Check project Skill discovery with Doctor](foundations.md#pi-project-skill-discovery) on macOS; [try Super Agent Cast handoff](#use-pi-for-super-agent-cast). |
-| DeepSeek Harness Web 0.2.2-rc.5 | On macOS, [copy a Skill into the project and check native discovery](foundations.md#deepseek-harness-web-project-skill-discovery). Use `--mode copy` for this verified route. This is a pinned release-candidate check, not a Desktop installation route. |
 | Antigravity Desktop | [Try the candidate project route](#try-antigravity-desktop). This host is still under evaluation and is not a supported production route. |
+| Pi | Limited to Pi 1.10.0 on macOS. [Check project Skill discovery with Doctor](foundations.md#pi-project-skill-discovery); [try Super Agent Cast handoff](#use-pi-for-super-agent-cast). |
 
-See the [support matrix](support-matrix.md) for the evidence and limits of each route. Host support is limited to the documented routes. The unified component installer has a [Codex route](#install-hub-components-in-codex) and an experimental Antigravity Desktop route below.
+See the [support matrix](support-matrix.md) for the evidence and limits of each route. Host support is limited to the documented routes. The unified component installer has a [Codex engine route](#install-hub-components-in-codex) and an experimental Antigravity Desktop route below.
 
 ## Use Pi for Super Agent Cast
 

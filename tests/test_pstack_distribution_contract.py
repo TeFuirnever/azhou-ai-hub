@@ -252,7 +252,7 @@ class PstackDistributionContractTest(unittest.TestCase):
 
     def test_public_pstack_readmes_cover_maintained_harnesses(self) -> None:
         matrix = (ROOT / "docs/support-matrix.md").read_text(encoding="utf-8")
-        self.assertIn("**Codex, Claude Code, and ZCode**", matrix)
+        self.assertIn("| Capability | Claude Code | ChatGPT Desktop | ZCode | Antigravity Desktop | Pi |", matrix)
         for name in ("README.md", "README.zh-CN.md"):
             content = (ROOT / name).read_text(encoding="utf-8")
             with self.subTest(readme=name):

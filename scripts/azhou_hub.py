@@ -3814,9 +3814,9 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     project_probe = doctor.add_mutually_exclusive_group()
     project_probe.add_argument("--codex-project", type=Path, help="Explicit Codex project directory for live Skill discovery")
     project_probe.add_argument("--harness-project", action="append", nargs=2, metavar=("HARNESS", "ABSOLUTE_PROJECT"),
-                               help="Query a native Skill catalog (codex, pi, or dsh)")
+                               help="Query a native Skill catalog (codex or pi)")
     doctor.add_argument("--trust-harness-project", action="store_true",
-                        help="Allow Pi or DeepSeek Harness to read this trusted project's catalog for this run only")
+                        help="Allow Pi to read this trusted project's catalog for this run only")
     doctor.add_argument("--verify", action="store_true", help="Run the complete repository verification gate")
     doctor.add_argument("--treehouse-root", type=Path, help="Explicit Treehouse pool root for read-only lease diagnostics")
     doctor.add_argument("--host-root", type=Path, help="Host harness root (parent of skills/) for read-only migration diagnostics")

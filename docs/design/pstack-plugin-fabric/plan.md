@@ -1,5 +1,7 @@
 # pstack-azhouzhou plugin-fabric plan
 
+> Historical plan. The AZ4 probe closed without a plugin. As of 2026-12-14 the Hub has retired all DeepSeek Harness routes; do not run the old installation or verification steps. See the [current support matrix](../../support-matrix.md).
+
 Four harnesses get a native plugin distribution named `pstack-azhouzhou`, across Claude Code, the ChatGPT desktop Codex engine, ZCode desktop, and DeepSeek Harness. The Hub repository stays the single source and the skills-root tree stays the payload base. Every install still named `pstack` retires. The PRs run AZ1 through AZ5 in that order.
 
 ## How to read this

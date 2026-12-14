@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Retire DeepSeek Harness support. Doctor no longer accepts the `dsh` catalog, and the Workbench Web preview and pstack host mappings are removed. Existing installations are unchanged.
+
 - Re-pin pstack to Cursor source 0.15.51, retaining the Hub patch queue and host adapters. Generated distributions carry 70 Skills. Existing host installations are unchanged.
 
 - Keep explicit Brainstorming browser selections in the feedback stream, alongside ordinary clicks.

@@ -72,8 +72,8 @@ layout: base.njk
         {{ capability("Hub Skills", "找一个可以装进 Agent 的技能" if zh else "Find a skill to add to your agent", site.routes[lang].skills | url) }}
         {{ capability("Agent Rules Books", "把工程书里的方法用到代码和评审中" if zh else "Apply lessons from engineering books to code and reviews", site.routes[lang].books | url) }}
         {{ capability("安装 Ask Azhou" if zh else "Install Ask Azhou", "让阿舟按任务推荐技能" if zh else "Get skill recommendations for your task", "#install") }}
-        {{ capability("Super Workbench", "在 Codex 和 ZCode 查看单轮耗时和生成速度" if zh else "See turn duration and output speed in Codex and ZCode", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true) }}
-        {{ capability("Super Engineering Kit", "在 Claude Code 和 Codex 使用工程与代码审查工具（候选版）" if zh else "Engineering and code review tools for Claude Code and Codex (candidate)", site.blobBase ~ "/docs/super-engineering-kit.md", true, site.blobBase ~ "/packages/pstack-agent-harness/README.md", "独立版 pstack（含 ZCode）" if zh else "Standalone pstack (including ZCode)") }}
+        {{ capability("Super Workbench", "在 ChatGPT Desktop 和 ZCode 查看单轮耗时和生成速度" if zh else "See turn duration and output speed in ChatGPT Desktop and ZCode", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true) }}
+        {{ capability("Super Engineering Kit", "在 Claude Code 和 Codex 引擎中使用工程与代码审查工具（候选版）" if zh else "Engineering and code review tools for Claude Code and the Codex engine (candidate)", site.blobBase ~ "/docs/super-engineering-kit.md", true, site.blobBase ~ "/packages/pstack-agent-harness/README.md", "独立版 pstack（含 ZCode）" if zh else "Standalone pstack (including ZCode)") }}
       </ul>
     </div>
   </section>
@@ -143,10 +143,11 @@ layout: base.njk
       <div class="grid-cell grid-pad">
         <div class="home-setup-copy">
           {% set installGuide = site.blobBase ~ '/docs/installation.md' %}
+          <p id="host-coverage">{{ 'Hub 面向 Claude Code、ChatGPT Desktop、ZCode、Antigravity Desktop（实验性）和 Pi（有限支持）。' if zh else 'The Hub targets Claude Code, ChatGPT Desktop, ZCode, Antigravity Desktop (experimental), and Pi (limited).' }}</p>
           {{ installActions("super-ask-azhou", zh, installGuide, site) }}
           <details>
             <summary>{{ '安装后试一下' if zh else 'Try it after installing' }}</summary>
-            <p>{{ (('还没安装时，先<a href="' ~ installGuide ~ '#choose-your-agent-host" hreflang="en">按 Agent 工具选择安装方式（英文）</a>装好 Ask Azhou，并确认当前宿主能找到它。然后在同一项目的 Codex、Claude Code 或 ZCode 里打开新会话，粘贴下面的问题。Ask Azhou 应推荐 Archify（super-archify）。') if zh else ('If Ask Azhou is not installed yet, install it <a href="' ~ installGuide ~ '#choose-your-agent-host" hreflang="en">by the route for your host</a> and check that the host finds it. Then open a new chat in the same project in Codex, Claude Code or ZCode and paste the question. Ask Azhou should recommend Archify (super-archify).')) | safe }}</p>
+            <p>{{ (('还没安装时，先<a href="' ~ installGuide ~ '#choose-your-agent-host" hreflang="en">按 Agent 工具选择安装方式（英文）</a>装好 Ask Azhou，并确认当前宿主能找到它。在同一项目打开新会话，粘贴下方问题自测，看看 Ask Azhou 是否推荐 Archify（super-archify）。') if zh else ('If Ask Azhou is not installed yet, install it <a href="' ~ installGuide ~ '#choose-your-agent-host" hreflang="en">by the route for your host</a> and check that the host finds it. For a self-check, paste the question into a new chat in the same project. Does Ask Azhou recommend Archify (super-archify)?')) | safe }}</p>
             {{ termBlock("try-prompt", '复制试用问题' if zh else 'Copy example question', '我有一段 Mermaid，想把它做成可以交互查看的架构图。该用哪个 Hub 技能？请用 Ask Azhou 来推荐。' if zh else 'I have a Mermaid diagram and want to turn it into an interactive architecture diagram. Which Hub Skill should I use? Use Ask Azhou to recommend one.') }}
             <p><a href="{{ site.routes[lang].skills | url }}#super-archify">{{ '查看 Archify 安装方式' if zh else 'See how to install Archify' }}</a></p>
           </details>
