@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { performance as calculate } from "../shared/workbench-performance.mjs";
-import { finishTurn, startTurn } from "./turn-evidence.mjs";
+import { finishTurn, matchesTurn, startTurn } from "./turn-evidence.mjs";
 
 const widget = "azhou-workbench";
 const title = "Super Workbench";
@@ -45,17 +45,19 @@ export default function activate(pi: ExtensionAPI): void {
   });
 
   pi.on("turn_end", (event, ctx) => {
-    if (!turn) return;
-    const facts = finishTurn(turn, ctx.sessionManager.getSessionId(), event.turnIndex, performance.now(), turn.reported);
-    if (!facts) return;
+    const id = ctx.sessionManager.getSessionId();
+    if (!turn || !matchesTurn(turn, id, event.turnIndex)) return;
+    const accepted = turn;
     turn = undefined;
     if (event.outcome !== "completed" || event.message.role !== "assistant") return;
-    const output = facts.output === event.message.usage?.output ? facts.output : undefined;
-    const turn_ms = facts.turn_ms;
-    const metrics = calculate({ output, turn_ms });
+    const count = accepted.reported === event.message.usage?.output ? accepted.reported : undefined;
+    const facts = finishTurn(accepted, id, event.turnIndex, performance.now(), count);
+    if (!facts) return;
+    const { output, turn_ms } = facts;
+    const metrics = calculate(facts);
     const summary = [title, (turn_ms / 1000).toFixed(2) + " s"];
     if (output !== undefined) summary.push(output + " output tokens");
-    if (metrics.effectiveTps != null) summary.push(metrics.effectiveTps + " tok/s (whole turn)");
+    if (Number.isFinite(metrics.effectiveTps)) summary.push(metrics.effectiveTps + " tok/s (whole turn)");
     ctx.ui.setWidget(widget, [summary.join(" · ")], { placement: "belowEditor" });
   });
 }

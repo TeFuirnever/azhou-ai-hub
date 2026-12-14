@@ -134,3 +134,31 @@ test("Pi consumes only the matched turn and corroborates only the final request 
   assert.equal(widget.length, 1);
   assert.match(widget[0].lines[0], /6 output tokens/);
 });
+
+test("Pi consumes a terminal event even when the clock regresses", t => {
+  let now = 2;
+  t.mock.method(performance, "now", () => now);
+  const { emit, widget } = host();
+  emit("session_start", "a");
+  emit("turn_start", "a", { turnIndex: 0 });
+  const end = () => emit("turn_end", "a", {
+    turnIndex: 0, outcome: "completed", message: { role: "assistant", usage: { output: 0 } },
+  });
+  now = 1;
+  end();
+  now = 3;
+  end();
+  assert.equal(widget.length, 0);
+});
+
+test("Pi suppresses non-finite throughput but retains corroborated counts", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const { emit, widget } = host();
+  emit("session_start", "a");
+  emit("turn_start", "a", { turnIndex: 0 });
+  emit("provider_stream_event", "a", { api: "openai-completions", data: { usage: { completion_tokens: 7 } } });
+  now = Number.MIN_VALUE;
+  emit("turn_end", "a", { turnIndex: 0, outcome: "completed", message: { role: "assistant", usage: { output: 7 } } });
+  assert.equal(widget[0].lines[0], "Super Workbench · 0.00 s · 7 output tokens");
+});

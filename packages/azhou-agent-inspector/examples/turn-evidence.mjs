@@ -11,8 +11,12 @@ export function startTurn(sessionId, index, started) {
   return { sessionId, index, started };
 }
 
+export function matchesTurn(turn, sessionId, index) {
+  return validIdentity(sessionId, index) && sessionId === turn?.sessionId && index === turn.index;
+}
+
 export function finishTurn(turn, sessionId, index, ended, output) {
-  if (!turn || !validIdentity(sessionId, index) || sessionId !== turn.sessionId || index !== turn.index) return;
+  if (!matchesTurn(turn, sessionId, index)) return;
   if (!validTime(turn.started) || !validTime(ended) || ended < turn.started) return;
   const turn_ms = ended - turn.started;
   return Number.isSafeInteger(output) && output >= 0 ? { turn_ms, output } : { turn_ms };
