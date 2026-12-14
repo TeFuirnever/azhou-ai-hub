@@ -37,6 +37,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 RETIRED_PACKAGE_ROOTS = (
+    "packages/azhou-agent-inspector/examples/dsh/",
     "packages/agent-orchestration-kit/",
     "packages/codex-startup-animation/",
     "packages/agent-skin/",
@@ -44,7 +45,8 @@ RETIRED_PACKAGE_ROOTS = (
     "skills/super-grill-me/",
 )
 
-RETIRED_AGENT_SKIN_FILES = (
+RETIRED_FILES = (
+    "scripts/dsh_skill_discovery.py",
     "scripts/integration_startup_animation.py",
     "packages/agent-skin/Native/ZCodeSkinDriver.swift",
     "packages/agent-skin/Native/ZCodeSkinRuntime.swift",
@@ -65,6 +67,7 @@ RETIRED_AGENT_SKIN_FILES = (
 )
 
 RETIRED_REFERENCE_TOKENS = (
+    ("DSH", re.compile(r"(?:--harness-project[= ]+dsh\b|\.dsh[/\\]|@deepseek-ai/dsh\b|\bdsh_skill_discovery\b)", re.IGNORECASE)),
     ("super-grill-me", re.compile(r"(?<![\w-])super[- _]grill[- _]me(?![\w-])", re.IGNORECASE)),
     ("super-pdf", re.compile(r"(?<![\w-])super[- _]pdf(?![\w-])", re.IGNORECASE)),
     ("Codex Pet tooling", re.compile(r"(?<![\w-])(?:manage|import|test|test-import)-codex-pet(?![\w-])")),
@@ -217,7 +220,7 @@ def check_retired_surface_references(files: list[Path], root: Path) -> list[str]
     errors: list[str] = []
     for path in files:
         relative = path.relative_to(root).as_posix()
-        if relative.startswith(RETIRED_PACKAGE_ROOTS) or relative in RETIRED_AGENT_SKIN_FILES:
+        if relative.startswith(RETIRED_PACKAGE_ROOTS) or relative in RETIRED_FILES:
             errors.append(f"retired surface resurrected: {relative}")
             continue
         if _exempt(relative):

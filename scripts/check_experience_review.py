@@ -34,7 +34,6 @@ PUBLIC_CLI_ENTRYPOINTS = {
     'scripts/codex_skill_discovery.py',
     'scripts/harness_skill_discovery.py',
     'scripts/pi_skill_discovery.py',
-    'scripts/dsh_skill_discovery.py',
     'scripts/integration_common.py',
     'scripts/integration_pstack.py',
     'scripts/integration_agent_compatibility.py',

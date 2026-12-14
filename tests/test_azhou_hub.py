@@ -748,6 +748,20 @@ class AzhouHubCliTest(unittest.TestCase):
                         self.assertIn(label, check["details"])
                         self.assertEqual(entries, payload[f"{host}_discovery"]["entries"])
 
+    def test_doctor_rejects_retired_harness_before_loading_a_reader(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, _ = self._fixture_repo(directory)
+            with mock.patch("harness_skill_discovery.CatalogAdapter.reader") as reader:
+                reader.return_value.return_value = ([], False)
+                exit_code, payload = self._json_main(
+                    ["doctor", "--harness-project", "dsh", str(root.resolve()),
+                     "--trust-harness-project", "--json"], root=root,
+                )
+            reader.assert_not_called()
+            self.assertEqual(1, exit_code)
+            self.assertFalse(payload["dsh_discovery"]["catalog_read"])
+            self.assertIn("No native Skill catalog adapter", payload["checks"][-1]["details"])
+
     def test_doctor_pi_probe_requires_explicit_project_trust(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _, _ = self._fixture_repo(directory)

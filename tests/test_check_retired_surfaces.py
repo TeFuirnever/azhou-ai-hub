@@ -26,6 +26,24 @@ class RetiredSurfaceReverseScanTest(unittest.TestCase):
     def test_repository_scans_clean_after_the_cut(self) -> None:
         self.assertEqual([], run_checks(ROOT))
 
+    def test_retired_harness_paths_and_live_directions_cannot_return(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapter = write(root, "scripts/dsh_skill_discovery.py", "")
+            preview = write(root, "packages/azhou-agent-inspector/examples/dsh/index.mjs", "")
+            guide = write(root, "docs/install.md", "doctor --harness-project dsh .\nUse ~/.dsh/sessions/\n")
+            provider = write(root, "docs/providers.md", "Use a DeepSeek model.\n")
+            history = write(root, "evidence/old.md", "doctor --harness-project dsh .\n")
+            self.assertEqual(
+                [
+                    "retired surface resurrected: scripts/dsh_skill_discovery.py",
+                    "retired surface resurrected: packages/azhou-agent-inspector/examples/dsh/index.mjs",
+                    "retired-surface reference: docs/install.md:1: DSH",
+                    "retired-surface reference: docs/install.md:2: DSH",
+                ],
+                check_retired_surface_references([adapter, preview, guide, provider, history], root),
+            )
+
     def test_retired_grill_me_package_and_catalog_cannot_return(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

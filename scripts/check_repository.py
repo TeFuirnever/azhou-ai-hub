@@ -1019,7 +1019,6 @@ SUPPORT_MATRIX_MAIN_HEADER = (
     "Claude Code",
     "MiMo Code",
     "zcode",
-    "DeepSeek Harness",
     "Pi",
     "Other harnesses (unsupported)",
 )
@@ -1030,7 +1029,6 @@ PLATFORM_VIEW_MAIN_HEADER = (
     "Claude Code",
     "MiMo Code",
     "zcode",
-    "DeepSeek Harness",
     "Pi",
     "Other harnesses (unsupported)",
     "Linux",
@@ -1041,13 +1039,7 @@ PLATFORM_VIEW_MAP_HEADER = ("Skill", "Governing support-matrix rows")
 PLATFORM_VIEW_STATUS_VOCABULARY = frozenset(
     {"supported", "host-dependent", "not claimed", "unsupported"}
 )
-DSH_MATRIX_CAPABILITIES = frozenset({
-    "Load canonical SKILL.md package",
-    "Foundation info / version / doctor / setup / public verify CLI",
-    "Live Skill discovery via Foundation Doctor",
-    "Managed checkout repair / same-target migrate / uninstall",
-})
-HOST_SCOPED_PLATFORM_VIEW = ("Pi", "DeepSeek Harness")
+HOST_SCOPED_PLATFORM_VIEW = ("Pi",)
 PLATFORM_VIEW_FRAGMENT_SEPARATOR = "<br>"
 PLATFORM_VIEW_SHARED_OS_ROWS = (
     "Repository gate scripts/verify.py",
@@ -1116,15 +1108,10 @@ def check_skill_platform_view(root: Path) -> list[str]:
         if len(row) != len(SUPPORT_MATRIX_MAIN_HEADER):
             errors.append(f"support matrix row width invalid: {row[0] if row else '<empty>'}")
         else:
-            dsh_claim = row[SUPPORT_MATRIX_MAIN_HEADER.index("DeepSeek Harness")]
             unsupported = any(row[SUPPORT_MATRIX_MAIN_HEADER.index(host)] != "unsupported" for host in (
                 "MiMo Code", "Other harnesses (unsupported)"
             ))
-            invalid_dsh = dsh_claim != "unsupported" and (
-                _normalize_claim(row[0]) not in DSH_MATRIX_CAPABILITIES
-                or "DSH Web 0.2.2-rc.5 on macOS" not in dsh_claim
-            )
-            if unsupported or invalid_dsh:
+            if unsupported:
                 errors.append(f"unsupported harness claim in support matrix: {row[0]}")
     capability_by_title = {
         _normalize_claim(row[0]): _normalize_claim(" | ".join(row))
