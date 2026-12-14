@@ -1,23 +1,21 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { performance as calculate } from "../shared/workbench-performance.mjs";
+import { finishTurn, startTurn } from "./turn-evidence.mjs";
 
 const widget = "azhou-workbench";
 const title = "Super Workbench";
 
 type UsageChunk = { usage?: { completion_tokens?: unknown } | null };
-
-type Turn = {
-  index: number;
-  started: number;
-  reported?: number;
-};
+type Turn = NonNullable<ReturnType<typeof startTurn>> & { reported?: number };
 
 export default function activate(pi: ExtensionAPI): void {
   let session: string | undefined;
   let turn: Turn | undefined;
 
   pi.on("session_start", (_event, ctx) => {
-    session = ctx.sessionManager.getSessionId();
+    const next = ctx.sessionManager.getSessionId();
+    if (session !== undefined && session !== next) ctx.ui.setWidget(widget, undefined);
+    session = next;
     turn = undefined;
   });
 
@@ -30,7 +28,7 @@ export default function activate(pi: ExtensionAPI): void {
 
   pi.on("turn_start", (event, ctx) => {
     if (ctx.sessionManager.getSessionId() !== session) return;
-    turn = { index: event.turnIndex, started: performance.now() };
+    turn = startTurn(session, event.turnIndex, performance.now());
   });
 
   pi.on("before_provider_request", (_event, ctx) => {
@@ -43,16 +41,17 @@ export default function activate(pi: ExtensionAPI): void {
     const usage = chunk?.usage ?? chunk?.choices?.[0]?.usage;
     if (!usage) return;
     const count = usage.completion_tokens;
-    turn.reported = typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+    turn.reported = typeof count === "number" ? count : undefined;
   });
 
   pi.on("turn_end", (event, ctx) => {
-    if (ctx.sessionManager.getSessionId() !== session || !turn || event.turnIndex !== turn.index) return;
-    const accepted = turn;
+    if (!turn) return;
+    const facts = finishTurn(turn, ctx.sessionManager.getSessionId(), event.turnIndex, performance.now(), turn.reported);
+    if (!facts) return;
     turn = undefined;
     if (event.outcome !== "completed" || event.message.role !== "assistant") return;
-    const output = accepted.reported === event.message.usage.output ? accepted.reported : undefined;
-    const turn_ms = performance.now() - accepted.started;
+    const output = facts.output === event.message.usage?.output ? facts.output : undefined;
+    const turn_ms = facts.turn_ms;
     const metrics = calculate({ output, turn_ms });
     const summary = [title, (turn_ms / 1000).toFixed(2) + " s"];
     if (output !== undefined) summary.push(output + " output tokens");
