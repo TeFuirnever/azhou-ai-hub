@@ -4,6 +4,8 @@
 
 [English](README.md) · [找技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/) · [安装 Ask Azhou](#安装-ask-azhou) · [打开来源库](https://tefuirnever.github.io/azhou-ai-hub/zh/library/)
 
+[按宿主选择安装方式](docs/installation.md#choose-your-agent-host)：Claude Code、ChatGPT Desktop、ZCode、Antigravity Desktop（实验性）和 Pi（有限支持）。ChatGPT Desktop 使用 Codex 引擎，CLI 检查不能代替桌面端验证。
+
 官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
 
 macOS 和 Windows 的 CLI、CI 与桌面宿主验证范围见[操作系统支持矩阵](docs/support-matrix.md#operating-system-support-deterministic-gate)。 托管卸载只完成部分操作时，参阅[卸载记录与恢复说明](docs/foundations.md#managed-checkout-lifecycle-explicit-opt-in)。 Session Insights 的 Windows 发布条件见[私有输出说明](skills/super-session-insights/references/reflection-contract.md#output-security-by-platform)。
@@ -113,8 +115,8 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 
 ## 集成
 
-- [Super Workbench](packages/azhou-agent-inspector/README.md)在 Codex 和 ZCode 显示对话耗时和速度。
-- [Super Engineering Kit](docs/super-engineering-kit.md)将三个工程组件组成一个 Claude Code 或 Codex 候选插件，保留现有独立安装。
+- [Super Workbench](packages/azhou-agent-inspector/README.md)在 ChatGPT Desktop 和 ZCode 显示对话耗时和速度。
+- [Super Engineering Kit](docs/super-engineering-kit.md)将三个工程组件组成一个 Claude Code 或 Codex 引擎的候选插件，保留现有独立安装。
 - [阿舟鼠标指针](assets/cursors/azhou-double-hug/README.md)是独立的 macOS Mousecape 主题，悬停在链接上时显示手形指针。
 - [阿舟跟随挂件](packages/azhou-cursor-pendant/README.md)在 macOS 上跨应用跟随鼠标。鼠标停稳后偶尔眨眼，松开拖拽时抱一下尾巴。可从仓库本地构建体验。
 
@@ -126,7 +128,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 | `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex 会话侧栏和 ZCode 输入框入口。ZCode 会话历史在同一面板展开，完整仪表盘另有独立入口。3.0.0 与实验性 Antigravity 适配共用面板和指标代码。三端均已通过原生插件管理器在现有 macOS 用户环境安装 3.0.0，运行文件与此前桌面面板实测的一致。[各版本验收记录](docs/support-matrix.md#azhou-agent-workbench)。 |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **候选版**：Codex 和 Claude Code 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
 | `agent-compatibility` | [Agent Compatibility 试点](packages/agent-compatibility/README.md) | 固定上游与扫描器，提供四项仓库检查。可为 ZCode、Codex、Claude Code 和实验性的 Antigravity 生成项目包与用户级原生插件；Codex 个人角色需单独安装。 |
-| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | 将三个上游组件组装成一个 Claude Code 或 Codex 候选插件，默认不注册 Hook 或 MCP。 |
+| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | 将三个上游组件组装成一个 Claude Code 或 Codex 引擎的候选插件，默认不注册 Hook 或 MCP。 |
 | `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | 固定上游的 Thermos、CLI 设计指导及选定的 Team Kit 验证流程。宿主安装包为候选版；请查看 [ZCode 只读审查的记忆边界](packages/cursor-toolkit/README.md#zcode-read-only-reviews)。 [四宿主浏览器实测](evidence/cursor-toolkit-followup-2026-12-12.md)覆盖 PR 差异画布。 |
 
 </details>

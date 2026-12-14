@@ -81,8 +81,8 @@ test("required styles and copy modules cannot disappear from one page", async t 
 
 test("each homepage distinguishes the two optional plugins by task, host and availability", async () => {
   for (const [file, workbench, kit, standaloneLabel] of [
-    ["index.html", "See turn duration and output speed in Codex and ZCode", "Engineering and code review tools for Claude Code and Codex (candidate)", "Standalone pstack (including ZCode)"],
-    ["zh/index.html", "在 Codex 和 ZCode 查看单轮耗时和生成速度", "在 Claude Code 和 Codex 使用工程与代码审查工具（候选版）", "独立版 pstack（含 ZCode）"],
+    ["index.html", "See turn duration and output speed in ChatGPT Desktop and ZCode", "Engineering and code review tools for Claude Code and the Codex engine (candidate)", "Standalone pstack (including ZCode)"],
+    ["zh/index.html", "在 ChatGPT Desktop 和 ZCode 查看单轮耗时和生成速度", "在 Claude Code 和 Codex 引擎中使用工程与代码审查工具（候选版）", "独立版 pstack（含 ZCode）"],
   ]) {
     const { document } = parseHTML(await readFile(join(built, file), "utf8"));
     const rows = [...document.querySelectorAll(".capability-link")];
@@ -102,6 +102,16 @@ test("each homepage distinguishes the two optional plugins by task, host and ava
     assert.equal(workbenchLink.getAttribute("href"), site.blobBase + "/packages/azhou-agent-inspector/README.md");
     assert.equal(kitLink.getAttribute("href"), site.blobBase + "/docs/super-engineering-kit.md");
     assert.equal(byName("pstack").length, 0, "standalone internals should not compete with the combined entry");
+  }
+});
+
+test("support pages distinguish experimental and limited host coverage", async () => {
+  for (const file of ["support/index.html", "zh/support/index.html"]) {
+    const { document } = parseHTML(await readFile(join(built, file), "utf8"));
+    const copy = document.querySelector("#host-coverage").textContent;
+    assert.match(copy, /Claude Code.*ChatGPT Desktop.*ZCode.*Antigravity Desktop.*Pi/);
+    assert.match(copy, /experimental|实验性/);
+    assert.match(copy, /limited|有限/);
   }
 });
 

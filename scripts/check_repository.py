@@ -1013,33 +1013,14 @@ def check_router_generated_index(root: Path) -> list[str]:
     return []
 SUPPORT_MATRIX_RELATIVE = "docs/support-matrix.md"
 SKILL_PLATFORM_VIEW_RELATIVE = "docs/skill-platform-view.md"
-SUPPORT_MATRIX_MAIN_HEADER = (
-    "Capability",
-    "Codex",
-    "Claude Code",
-    "MiMo Code",
-    "zcode",
-    "Pi",
-    "Other harnesses (unsupported)",
-)
+MATRIX_HOSTS = ("Claude Code", "ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi")
+SUPPORT_MATRIX_MAIN_HEADER = ("Capability", *MATRIX_HOSTS)
 SUPPORT_MATRIX_OS_HEADING = "## Operating system support"
-PLATFORM_VIEW_MAIN_HEADER = (
-    "Skill",
-    "Codex",
-    "Claude Code",
-    "MiMo Code",
-    "zcode",
-    "Pi",
-    "Other harnesses (unsupported)",
-    "Linux",
-    "macOS",
-    "Windows",
-)
+PLATFORM_VIEW_MAIN_HEADER = ("Skill", *MATRIX_HOSTS, "Linux", "macOS", "Windows")
 PLATFORM_VIEW_MAP_HEADER = ("Skill", "Governing support-matrix rows")
 PLATFORM_VIEW_STATUS_VOCABULARY = frozenset(
     {"supported", "host-dependent", "not claimed", "unsupported"}
 )
-HOST_SCOPED_PLATFORM_VIEW = ("Pi",)
 PLATFORM_VIEW_FRAGMENT_SEPARATOR = "<br>"
 PLATFORM_VIEW_SHARED_OS_ROWS = (
     "Repository gate scripts/verify.py",
@@ -1107,25 +1088,15 @@ def check_skill_platform_view(root: Path) -> list[str]:
     for row in capability_rows[1:]:
         if len(row) != len(SUPPORT_MATRIX_MAIN_HEADER):
             errors.append(f"support matrix row width invalid: {row[0] if row else '<empty>'}")
-        else:
-            unsupported = any(row[SUPPORT_MATRIX_MAIN_HEADER.index(host)] != "unsupported" for host in (
-                "MiMo Code", "Other harnesses (unsupported)"
-            ))
-            if unsupported:
-                errors.append(f"unsupported harness claim in support matrix: {row[0]}")
-    capability_by_title = {
-        _normalize_claim(row[0]): _normalize_claim(" | ".join(row))
-        for row in capability_rows[1:]
-        if len(row) >= 2
-    }
     scoped_capability_by_title = {
         host: {
             _normalize_claim(row[0]): _normalize_claim(row[SUPPORT_MATRIX_MAIN_HEADER.index(host)])
             for row in capability_rows[1:]
             if len(row) == len(SUPPORT_MATRIX_MAIN_HEADER)
         }
-        for host in HOST_SCOPED_PLATFORM_VIEW
+        for host in MATRIX_HOSTS
     }
+    capability_titles = {_normalize_claim(row[0]) for row in capability_rows[1:] if row}
     os_row_text: dict[str, str] = {}
     for row in os_rows[1:]:
         if len(row) < 2:
@@ -1175,12 +1146,6 @@ def check_skill_platform_view(root: Path) -> list[str]:
         errors.append(f"skill platform view row missing: {name}")
     for name in sorted(set(view_rows) - canonical_skills):
         errors.append(f"skill platform view row unexpected: {name}")
-    for name, cells in view_rows.items():
-        if len(cells) == len(PLATFORM_VIEW_MAIN_HEADER) and any(
-            cells[PLATFORM_VIEW_MAIN_HEADER.index(host)] != "unsupported"
-            for host in ("MiMo Code", "Other harnesses (unsupported)")
-        ):
-            errors.append(f"unsupported harness claim in skill platform view: {name}")
 
     map_rows: dict[str, list[str]] = {}
     for cells in map_table[1:]:
@@ -1199,13 +1164,12 @@ def check_skill_platform_view(root: Path) -> list[str]:
             fragment = _normalize_claim(fragment)
             if not fragment:
                 continue
-            if fragment not in capability_by_title:
+            if fragment not in capability_titles:
                 errors.append(
                     f"skill platform view map row not found in support matrix: {name}: {fragment}"
                 )
             else:
                 governing_titles.append(fragment)
-        allowed_capability_text = " ".join(capability_by_title[title] for title in governing_titles)
 
         scoped_allowed_text = {
             host: " ".join(claims.get(title, "") for title in governing_titles)
@@ -1223,11 +1187,8 @@ def check_skill_platform_view(root: Path) -> list[str]:
         os_allowed_text = " ".join(os_allowed)
 
         for column, cell in enumerate(view_rows[name][1:], start=1):
-            is_os_column = column > len(PLATFORM_VIEW_MAIN_HEADER) - 4
-            allowed_text = os_allowed_text if is_os_column else allowed_capability_text
             host = PLATFORM_VIEW_MAIN_HEADER[column]
-            if host in scoped_allowed_text:
-                allowed_text = scoped_allowed_text[host]
+            allowed_text = scoped_allowed_text.get(host, os_allowed_text)
             for fragment in cell.split(PLATFORM_VIEW_FRAGMENT_SEPARATOR):
                 fragment = _normalize_claim(fragment)
                 if not fragment:

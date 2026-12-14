@@ -387,7 +387,7 @@ test("the try-it note on the home page sends each host to its install route firs
       .find(details => details.firstElementChild?.textContent.trim() === (zh ? "安装后试一下" : "Try it after installing"));
     assert.ok(note, `${page || "/"}: the home page must keep the try-it note`);
     const text = note.textContent;
-    for (const host of ["Codex", "Claude Code", "ZCode"]) {
+    for (const host of ["Claude Code", "ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi"]) {
       assert.ok(text.includes(host), `${page || "/"}: the try-it note must still name ${host}`);
     }
     assert.ok(note.querySelector('a[href$="docs/installation.md#choose-your-agent-host"]'),

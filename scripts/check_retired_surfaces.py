@@ -67,7 +67,13 @@ RETIRED_FILES = (
 )
 
 RETIRED_REFERENCE_TOKENS = (
-    ("DSH", re.compile(r"(?:--harness-project[= ]+dsh\b|\.dsh[/\\]|@deepseek-ai/dsh\b|\bdsh_skill_discovery\b)", re.IGNORECASE)),
+    ("DSH", re.compile(
+        r"""(?:--harness-project(?:\s+|=)["']?dsh\b|\bdsh\s+--profile(?:\s+|=)["']?(?:web|desktop)\b"""
+        r"|\.dsh[/\\]|@deepseek-ai/dsh\b|\bdsh_skill_discovery\b|#deepseek-harness-web-project-skill-discovery\b"
+        r"|(?:examples/|\]\((?:\./)?)dsh/README\.md\b|native Skill catalog \([^)]*\bdsh\b"
+        r"|(?:DeepSeek Harness|DSH)(?: (?:Web|Desktop|CLI))?(?: v?\d+(?:\.\d+)*(?:-rc\.\d+)?)? is supported\b)",
+        re.IGNORECASE,
+    )),
     ("super-grill-me", re.compile(r"(?<![\w-])super[- _]grill[- _]me(?![\w-])", re.IGNORECASE)),
     ("super-pdf", re.compile(r"(?<![\w-])super[- _]pdf(?![\w-])", re.IGNORECASE)),
     ("Codex Pet tooling", re.compile(r"(?<![\w-])(?:manage|import|test|test-import)-codex-pet(?![\w-])")),

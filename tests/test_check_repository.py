@@ -118,60 +118,28 @@ class SkillPlatformViewTest(unittest.TestCase):
     def test_view_is_derived_from_the_support_matrix(self) -> None:
         self.assertEqual([], check_skill_platform_view(ROOT))
 
-    def test_support_set_header_drift_fails_the_gate(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.write_fixture(root, self.real_view())
-            matrix = root / "docs" / "support-matrix.md"
-            original = matrix.read_text(encoding="utf-8")
-            mutated = original.replace(
-                "| Codex | Claude Code | MiMo Code | zcode | Pi | Other harnesses (unsupported) |",
-                "| Codex | Claude Code | Kimi Code | zcode | Pi | Other harnesses (unsupported) |",
-                1,
-            )
-            self.assertNotEqual(original, mutated)
-            matrix.write_text(mutated, encoding="utf-8")
-            self.assertTrue(
-                any("support matrix header invalid" in error for error in check_skill_platform_view(root))
-            )
+    def test_current_host_names_match_across_public_entries(self) -> None:
+        hosts = ("Claude Code", "ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi")
+        self.assertEqual(check_repository.SUPPORT_MATRIX_MAIN_HEADER, ("Capability", *hosts))
+        self.assertEqual(check_repository.PLATFORM_VIEW_MAIN_HEADER, ("Skill", *hosts, "Linux", "macOS", "Windows"))
+        guide = (ROOT / "docs/installation.md").read_text(encoding="utf-8").split("## Choose your agent host")[1]
+        table = check_repository._markdown_table_rows(guide.split("\n## ")[0])
+        self.assertEqual([row[0] for row in table[1:]], list(hosts))
+        for file in ("README.md", "README.zh-CN.md"):
+            intro = (ROOT / file).read_text(encoding="utf-8").split("\n## ")[0]
+            self.assertTrue(all(host in intro for host in hosts), file)
 
-    def test_unsupported_harness_claim_fails_the_gate(self) -> None:
-        for column in (3, 6):
-            with self.subTest(column=column), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                rows = self.real_view().splitlines()
-                for index, row in enumerate(rows):
-                    if row.startswith("| super-ask-azhou |"):
-                        cells = row.split("|")
-                        self.assertEqual(cells[column + 1].strip(), "unsupported")
-                        cells[column + 1] = " supported "
-                        rows[index] = "|".join(cells)
-                        break
-                view = "\n".join(rows) + "\n"
-                self.assertNotEqual(self.real_view(), view)
-                self.write_fixture(root, view)
-                self.assertIn(
-                    "unsupported harness claim in skill platform view: super-ask-azhou",
-                    check_skill_platform_view(root),
-                )
-
-    def test_unsupported_harness_claim_in_matrix_fails_the_gate(self) -> None:
-        for column in (3, 6):
-            with self.subTest(column=column), tempfile.TemporaryDirectory() as directory:
+    def test_unsupported_or_misnamed_column_fails_the_gate(self) -> None:
+        for file in ("support-matrix.md", "skill-platform-view.md"):
+            with self.subTest(file=file), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 self.write_fixture(root, self.real_view())
-                matrix = root / "docs" / "support-matrix.md"
-                rows = matrix.read_text(encoding="utf-8").splitlines()
-                for index, row in enumerate(rows):
-                    if row.startswith("| Neutral package availability"):
-                        cells = row.split("|")
-                        self.assertEqual(cells[column + 1].strip(), "unsupported")
-                        cells[column + 1] = " supported "
-                        rows[index] = "|".join(cells)
-                        break
-                matrix.write_text("\n".join(rows) + "\n", encoding="utf-8")
-                self.assertTrue(any("unsupported harness claim in support matrix" in error
-                                    for error in check_skill_platform_view(root)))
+                path = root / "docs" / file
+                original = path.read_text(encoding="utf-8")
+                mutated = original.replace("| ChatGPT Desktop |", "| Kimi Code |", 1)
+                self.assertNotEqual(original, mutated)
+                path.write_text(mutated, encoding="utf-8")
+                self.assertTrue(any("header invalid" in error for error in check_skill_platform_view(root)))
 
     def write_fixture(self, root: Path, view_text: str) -> None:
         docs = root / "docs"
@@ -204,19 +172,20 @@ class SkillPlatformViewTest(unittest.TestCase):
                 errors,
             )
 
-    def test_pi_cannot_inherit_another_hosts_evidence(self) -> None:
-        for claim in ("supported", "codex-evidence"):
-            with self.subTest(claim=claim), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                rows = self.real_view().splitlines()
-                index = next(i for i, row in enumerate(rows) if row.startswith("| super-agent-cast |"))
-                cells = rows[index].split("|")
-                cells[6] = cells[2] if claim == "codex-evidence" else " supported "
-                rows[index] = "|".join(cells)
-                self.write_fixture(root, "\n".join(rows) + "\n")
-                self.assertTrue(
-                    any("claim not derived" in issue and "Pi" in issue for issue in check_skill_platform_view(root))
-                )
+    def test_host_cannot_inherit_another_hosts_evidence(self) -> None:
+        for column, host in enumerate(check_repository.SUPPORT_MATRIX_MAIN_HEADER[1:], start=2):
+            for claim in ("supported", "other host"):
+                with self.subTest(host=host, claim=claim), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    rows = self.real_view().splitlines()
+                    index = next(i for i, row in enumerate(rows) if row.startswith("| super-agent-cast |"))
+                    cells = rows[index].split("|")
+                    cells[column] = cells[3 if column == 2 else 2] if claim == "other host" else " supported "
+                    rows[index] = "|".join(cells)
+                    self.write_fixture(root, "\n".join(rows) + "\n")
+                    self.assertTrue(
+                        any("claim not derived" in issue and host in issue for issue in check_skill_platform_view(root))
+                    )
 
     def test_skill_set_drift_fails_the_gate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

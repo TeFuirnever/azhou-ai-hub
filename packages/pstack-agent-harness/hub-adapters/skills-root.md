@@ -1,6 +1,6 @@
 # pstack in skills-root hosts
 
-pstack skills use Cursor names. This tree installs into an explicit skills root that several hosts read as-is: Codex, zcode, and MiMo Code today, plus candidates under receipt. Read this file once per session, then map each Cursor name with the tables below. `<pstack>` means the folder that holds `skills/` and `docs/`. If a Cursor field has no row, drop it and say so. Never pass a field or value the tool schema rejects. No single host owns this contract, so each row names the capability and the session supplies the tool. For a host-specific tool-name mapping, read `codex.md` or `zcode.md` beside this file. A skills-only install adds no native agents, hooks, or tool mappings.
+pstack skills use Cursor names. This tree installs into an explicit skills root that several hosts read as-is: the Codex engine in ChatGPT Desktop and ZCode, plus candidates under receipt. Read this file once per session, then map each Cursor name with the tables below. `<pstack>` means the folder that holds `skills/` and `docs/`. If a Cursor field has no row, drop it and say so. Never pass a field or value the tool schema rejects. No single host owns this contract, so each row names the capability and the session supplies the tool. For a host-specific tool-name mapping, read `codex.md` or `zcode.md` beside this file. A skills-only install adds no native agents, hooks, or tool mappings.
 
 ## Tools
 

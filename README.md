@@ -6,6 +6,8 @@ Give your agent a skill to draw diagrams, explain complex ideas, or review code.
 
 [简体中文](README.zh-CN.md) · [Find skills](https://tefuirnever.github.io/azhou-ai-hub/skills/) · [Install Ask Azhou](#install-ask-azhou) · [Browse the Source Library](https://tefuirnever.github.io/azhou-ai-hub/library/)
 
+[Choose your host](docs/installation.md#choose-your-agent-host): Claude Code, ChatGPT Desktop, ZCode, Antigravity Desktop (experimental), and Pi (limited). ChatGPT Desktop uses the Codex engine; CLI checks alone do not verify its UI.
+
 Official website support is limited to Google Chrome and Safari on desktop. See [website compatibility](docs/support-matrix.md#website).
 
 For macOS and Windows CLI, CI, and desktop-host coverage, see the [operating system support matrix](docs/support-matrix.md#operating-system-support-deterministic-gate). The [managed checkout lifecycle](docs/foundations.md#managed-checkout-lifecycle-explicit-opt-in) documents receipt recovery for partial uninstalls. Session Insights lists its [Windows private output requirements](skills/super-session-insights/references/reflection-contract.md#output-security-by-platform).
@@ -113,8 +115,8 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 
 ## Integrations
 
-- [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn duration and speed in Codex and ZCode.
-- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one native build candidate for Claude Code or Codex. Existing standalone installs stay unchanged.
+- [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn duration and speed in ChatGPT Desktop and ZCode.
+- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one native build candidate for Claude Code or the Codex engine. Existing standalone installs stay unchanged.
 - [Azhou mouse cursors](assets/cursors/azhou-double-hug/README.md) are a standalone Mousecape theme for macOS with a hand-shaped link cursor.
 - [Azhou Cursor Pendant](packages/azhou-cursor-pendant/README.md) follows the mouse across macOS apps. It blinks when the mouse rests and hugs its tail when you release a drag. Build the experimental app locally from the repository.
 
@@ -126,7 +128,7 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 | `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer. ZCode shows session history in the same panel; the full dashboard is a separate, optional entry. Version 3.0.0 shares panel and metric code with the experimental Antigravity adapter. The native managers installed 3.0.0 in existing macOS user profiles for all three hosts, with the same runtime files used in the earlier native panel checks. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **candidate**: native Codex and Claude Code plugins and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
 | `agent-compatibility` | [Agent Compatibility pilot](packages/agent-compatibility/README.md) | Pinned upstream scanner and four-role repository checks. Project and user-scoped native plugin layouts for ZCode, Codex, Claude Code and experimental Antigravity; Codex personal roles are installed separately. |
-| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | One native build candidate for Claude Code or Codex containing the three upstream-derived components. No default Hooks or MCP. |
+| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | One native build candidate for Claude Code or the Codex engine containing the three upstream-derived components. No default Hooks or MCP. |
 | `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | Pinned Thermos, CLI design guidance and selected Team Kit verification workflows. Host packages are a candidate; see the [ZCode read-only memory boundary](packages/cursor-toolkit/README.md#zcode-read-only-reviews). [Browser checks](evidence/cursor-toolkit-followup-2026-12-12.md) cover PR diffs on four hosts. |
 
 </details>
