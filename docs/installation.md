@@ -65,6 +65,8 @@ Review the destinations and remove `--dry-run` to apply. The installer asks for 
 
 Use this procedure to install one named Hub Skill in the project the user has open.
 
+If you need a managed receipt, use [checkout-assisted setup](#checkout-assisted-setup) instead of the package manager. Run `setup --managed` with exactly one `--skill` per plan. Preview, review and apply each plan separately. There is no bulk managed install: `install --component hub-skills` makes unmanaged project copies.
+
 1. Identify the active agent host and project directory. If either is unclear, ask before changing files. If you cannot inspect or write to the project, give the user the relevant steps from the host guide.
 2. Check whether the host already discovers the requested Skill and whether the project's skill directory already holds a same-named copy. If either is true, do not install: report the installation scope, the copy's path and how it differs from the published package, and leave it intact. Reuse that copy only after confirming that the host loads it.
 3. If the Skill is missing and step 2 found no copy, use the matching [host route](#choose-your-agent-host). Install only the requested Skill from [Azhou AI Hub](https://github.com/TeFuirnever/azhou-ai-hub) in this project. In Codex, run this non-interactive form from the project directory. Without `-y`, the command asks for the installation scope on the terminal and, when there is no terminal, exits with status 0 without installing. The exception is a session that Skills CLI detects as an agent session: there it skips every prompt and installs, with or without `-y`.
@@ -317,9 +319,11 @@ Use the [Windows full-flow workflow](../.github/workflows/windows-full-flow.yml)
 For one canonical name, choose exactly one ownership mode and target root. Do not mix modes in one target root:
 
 1. package-manager install;
-2. checkout-managed install (the Foundation CLI and optional receipt);
+2. checkout install (use `setup --managed` for one Skill per plan and keep its receipt);
 3. manual copy;
 4. development symlink.
+
+Choose before installing: `install --component hub-skills` copies the catalog without managed receipts. You cannot use `setup --managed` to claim those copies later. For receipt-based repair, migration or uninstall, [preview and apply one plan per Skill](#checkout-assisted-setup) from the start.
 
 Multiple copies cause stale selection, ambiguous provenance and updates landing in the wrong package.
 

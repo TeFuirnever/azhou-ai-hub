@@ -1769,6 +1769,29 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(saved, receipt.read_bytes())
             self.assertTrue((target / "second" / "SKILL.md").is_file())
 
+    def test_setup_help_distinguishes_managed_plans_from_bulk_copies(self) -> None:
+        output = io.StringIO()
+        with mock.patch.dict(os.environ, COLUMNS="80"), redirect_stdout(output), self.assertRaises(SystemExit) as stopped:
+            azhou_hub.main(["setup", "--help"])
+        self.assertEqual(0, stopped.exception.code)
+        help_text = " ".join(output.getvalue().split())
+        self.assertIn("repeat only without --managed", help_text)
+        self.assertIn("exactly one --skill per plan", help_text)
+        self.assertIn("unmanaged copies", help_text)
+        self.assertIn("install --component hub-skills", help_text)
+
+    def test_managed_setup_rejects_multiple_skills_without_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve() / "skills"
+            code, plan = self._json_main([
+                "setup", "--target", str(target), "--mode", "copy", "--managed",
+                "--skill", "super-arch-doc", "--skill", "super-archify", "--json",
+            ])
+            self.assertEqual(1, code)
+            self.assertIn("separate plan", plan["error"])
+            self.assertFalse(plan["applied"])
+            self.assertFalse(target.exists())
+
     def test_setup_text_only_prompts_to_apply_when_there_is_work(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _, target = self._fixture_repo(directory)
