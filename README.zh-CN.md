@@ -125,7 +125,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 
 | 项目 | 包 | 当前支持范围 |
 |---|---|---|
-| `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex 会话侧栏和 ZCode 输入框入口。ZCode 会话历史在同一面板展开，完整仪表盘另有独立入口。3.0.0 与实验性 Antigravity 适配共用面板和指标代码。三端均已通过原生插件管理器在现有 macOS 用户环境安装 3.0.0，运行文件与此前桌面面板实测的一致。[各版本验收记录](docs/support-matrix.md#azhou-agent-workbench)。 |
+| `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex 会话侧栏和 ZCode 输入框入口。ZCode 会话历史在同一面板展开，完整仪表盘另有独立入口。与实验性 Antigravity 适配共用面板和指标代码。ZCode 的新历史入口已通过模拟浏览器验证，早先在 macOS 安装 3.0.0 的实机记录不覆盖这项改动。[各版本验收记录](docs/support-matrix.md#azhou-agent-workbench)。 |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **候选版**：Codex 和 Claude Code 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
 | `agent-compatibility` | [Agent Compatibility 试点](packages/agent-compatibility/README.md) | 固定上游与扫描器，提供四项仓库检查。可为 ZCode、Codex、Claude Code 和实验性的 Antigravity 生成项目包与用户级原生插件；Codex 个人角色需单独安装。 |
 | `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | 将三个上游组件组装成一个 Claude Code 或 Codex 引擎的候选插件，默认不注册 Hook 或 MCP。 |
