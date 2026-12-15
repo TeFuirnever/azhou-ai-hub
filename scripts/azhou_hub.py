@@ -3824,13 +3824,17 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
 
     setup = subcommands.add_parser("setup", help="Plan or apply an explicit skill installation")
     setup.add_argument("--target", type=Path, required=True, help="Explicit harness skill root")
-    setup.add_argument("--skill", action="append", choices=skill_names, help="Install one skill; repeatable")
+    setup.add_argument("--skill", action="append", choices=skill_names, help="Select a skill; repeat only without --managed")
     setup.add_argument("--mode", choices=["link", "copy"], default="link", help="Installation mode")
     setup.add_argument("--apply", action="store_true", help="Apply the plan; default is read-only dry-run")
     setup.add_argument("--plan-id", help="Reviewed planId emitted by setup dry-run (required with --apply)")
     setup.add_argument("--receipt", type=Path, help="Override the managed receipt path (default: TARGET/.azhou/hub/receipts/SKILL.json)")
-    setup.add_argument("--managed", action="store_true", help="Opt into receipt-owned lifecycle management")
-    setup.add_argument("--json", action="store_true", help="Emit stable JSON receipt")
+    setup.add_argument(
+        "--managed", action="store_true",
+        help="Create a receipt on apply for exactly one --skill per plan. "
+             "For unmanaged copies of the full catalog, use install --component hub-skills.",
+    )
+    setup.add_argument("--json", action="store_true", help="Print the setup result as JSON")
 
     install = subcommands.add_parser("install", help="Preview and confirm installing project components")
     selection = install.add_mutually_exclusive_group(required=True)
@@ -3965,7 +3969,10 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
                 _print_setup(payload)
             return 1
         if args.managed and len(skills) != 1:
-            payload = _setup_failure(args.target.expanduser().resolve(), args.mode, "--managed supports exactly one skill")
+            payload = _setup_failure(
+                args.target.expanduser().resolve(), args.mode,
+                "--managed supports exactly one skill; preview and apply a separate plan for each --skill",
+            )
             if args.json:
                 print(json.dumps(payload, ensure_ascii=False, indent=2))
             else:
