@@ -1252,6 +1252,64 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("fail", status)
             self.assertIn(f"missing skill directory reference: settings.json: {missing.parent}", details)
 
+    def test_doctor_shared_root_with_full_managed_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            host = Path(directory).resolve() / "shared host"
+            target = host / "skills"
+            foreign = ["agent-browser", *(f"other-{i}" for i in range(82))]
+            for name in [*foreign, "gh-axi"]:
+                path = target / name
+                path.mkdir(parents=True)
+                (path / "SKILL.md").write_text(f"Independent {name}\n", encoding="utf-8")
+            (host / ".skill-lock.json").write_text(
+                json.dumps({"inventory": ["skills/simplify/", "skills/agent-browser/"]}), encoding="utf-8",
+            )
+            catalog = azhou_hub.canonical_skills()
+            self.assertIn("super-gh-axi", catalog)
+            for name in catalog:
+                code, result = self._json_main([
+                    "setup", "--target", str(target), "--skill", name, "--mode", "copy", "--managed", "--apply", "--json",
+                ])
+                self.assertEqual(0, code, result)
+                self.assertTrue(result["applied"], name)
+
+            def doctor(root: Path | None, status: str, migration: str) -> str:
+                args = ["doctor", "--target", str(target), "--json"]
+                if root is not None:
+                    args.extend(["--host-root", str(root)])
+                before = self._host_tree_snapshot(host)
+                code, report = self._json_main(args)
+                self.assertTrue(before == self._host_tree_snapshot(host), "Doctor changed the shared root")
+                self.assertEqual(int(status == "unhealthy"), code, report)
+                self.assertEqual(status, report["status"], report)
+                checks = {item["name"]: item for item in report["checks"]}
+                receipts = checks["target:hub-receipts"]
+                self.assertEqual("pass", receipts["status"], receipts)
+                self.assertIn(f"{len(catalog)} checkout-managed receipt(s) verified", receipts["details"])
+                for skill in catalog:
+                    self.assertEqual("pass", checks[f"target:{skill}"]["status"], skill)
+                self.assertEqual(migration, checks["host_migration"]["status"])
+                return checks["host_migration"]["details"]
+
+            details = doctor(host, "healthy", "pass")
+            self.assertEqual(len(foreign), details.count("foreign skill:"))
+            self.assertIn("old-name match: gh-axi", details)
+            self.assertIn("ownership not verified", details)
+            self.assertNotIn("residual install:", details)
+            self.assertNotIn(".skill-lock.json", details)
+            self.assertIn("directory containing skills/", doctor(target, "degraded", "warn"))
+            doctor(None, "healthy", "skip")
+
+            missing = host.parent / "another root" / "skills" / "gh-axi"
+            (host / "settings.json").write_text(
+                json.dumps({"hooks": {"SessionStart": [{"command": f'open "{missing / "SKILL.md"}"'}]}}),
+                encoding="utf-8",
+            )
+            self.assertIn(f"missing skill directory reference: settings.json: {missing}", doctor(host, "unhealthy", "fail"))
+            missing.mkdir(parents=True)
+            (missing / "SKILL.md").write_text("Independent gh-axi\n", encoding="utf-8")
+            doctor(host, "healthy", "pass")
+
     def test_doctor_does_not_guess_the_target_inside_a_quoted_shell_program(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _, _ = self._fixture_repo(directory)
