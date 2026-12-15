@@ -210,6 +210,15 @@ python scripts/azhou_hub.py doctor --skill "$SKILL" --target "$SKILLS_HOME" --js
 
 For a managed receipt, `doctor` fails closed when the source, target or installed content has drifted. If it reports no checkout-managed receipts, a matching installed skill alone does not establish managed ownership. The receipt integrity digest detects accidental corruption, not malicious rewriting. To create a managed receipt during installation, follow [checkout-assisted setup](#checkout-assisted-setup).
 
+To check a shared Skill directory and scan host configuration for missing Skill paths in one read-only pass, give `--target` the `skills/` directory itself and `--host-root` its parent:
+
+~~~bash
+HOST_ROOT=/absolute/path/to/harness
+python scripts/azhou_hub.py doctor --target "$HOST_ROOT/skills" --host-root "$HOST_ROOT" --json
+~~~
+
+Other vendors' Skills and old-name matches are informational. A name alone does not prove Hub ownership.
+
 The four Foundation Skills are portable UX wrappers around a local checkout. They do not bundle the repository CLI or infer a harness home. Invoke them while working in an Azhou AI Hub checkout or provide that checkout path explicitly; the Skill then runs the checkout's `scripts/azhou_hub.py`.
 
 ## Check Codex discovery
