@@ -1,6 +1,6 @@
 # Support matrix
 
-The Hub targets **Claude Code, ChatGPT Desktop, ZCode, Antigravity Desktop, and Pi**. Antigravity Desktop is experimental. Pi has limited project support on macOS. Unlisted hosts are unsupported.
+The Hub targets **Claude Code, ChatGPT Desktop, ZCode, Antigravity Desktop, and Pi**. Antigravity Desktop is experimental. Pi has limited project support on macOS. Unlisted hosts are unsupported. Use the latest official stable release on your channel. The versions in the evidence below identify the builds tested, not a frozen installation requirement or a guarantee for a newer build.
 
 The ChatGPT Desktop column covers the Codex engine. A Codex CLI or App Server result does not prove the feature works in the Desktop UI. Package availability is not evidence of host integration. Read the discovery/invocation results separately: finding a Skill does not mean it ran, and installing it does not enable hooks or tools.
 
