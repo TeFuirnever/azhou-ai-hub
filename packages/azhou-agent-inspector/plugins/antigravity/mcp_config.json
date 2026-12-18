@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "wb": {
+    "workbench": {
       "command": "python3",
       "args": ["${PLUGIN_ROOT}/server.py"]
     }
