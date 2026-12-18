@@ -53,7 +53,7 @@ class AntigravityPluginDefaultsTest(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, "-B", *entry],
             input="".join(json.dumps(request) + chr(10) for request in requests),
-            text=True, capture_output=True, check=True, timeout=10,
+            text=True, encoding="utf-8", capture_output=True, check=True, timeout=10,
         )
         tool_response, resource_response = map(json.loads, result.stdout.splitlines())
         tools = {tool["name"]: tool for tool in tool_response["result"]["tools"]}
