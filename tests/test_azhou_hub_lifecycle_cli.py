@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from scripts import azhou_hub
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = "super-azhou-info"
@@ -195,6 +197,39 @@ class ManagedLifecycleCliTest(unittest.TestCase):
         self.assertTrue(os.path.samefile(records[0], self.receipt))
         doctor = self.cli("doctor", "--target", self.target, "--skill", SKILL)
         self.assertEqual("pass", next(c for c in doctor["checks"] if c["name"] == "target:hub-receipts")["status"])
+
+    def test_device_only_receipt_drift_keeps_the_managed_lifecycle_usable(self) -> None:
+        self.install()
+        package_bytes = {path.relative_to(self.installed): path.read_bytes() for path in self.installed.rglob("*") if path.is_file()}
+        receipt = json.loads(self.receipt.read_text(encoding="utf-8"))
+        identity = receipt["skills"][0]["installed_identity"]
+        self.assertEqual(self.installed.stat().st_dev, identity["device"])
+        receipt["skills"][0]["installed_identity"]["device"] = identity["device"] + 1
+        receipt["integrity_digest"] = azhou_hub._receipt_digest(receipt)
+        self.receipt.write_text(json.dumps(receipt), encoding="utf-8")
+        drifted = self.receipt.read_bytes()
+
+        doctor = self.cli("doctor", "--target", self.target, "--skill", SKILL)
+        checks = {check["name"]: check for check in doctor["checks"]}
+        self.assertEqual("healthy", doctor["status"])
+        self.assertEqual("pass", checks[f"target:{SKILL}"]["status"])
+        self.assertEqual("pass", checks["target:hub-receipts"]["status"])
+        self.assertEqual("current", self.cli(*self.setup_args)["skills"][0]["status"])
+        repair = self.cli("repair", "--receipt", self.receipt, "--target", self.target)
+        self.assertEqual("current", repair["skills"][0]["status"])
+        migrate = self.cli("migrate", "--receipt", self.receipt, "--target", self.target, "--mode", "link")
+        self.assertEqual("planned", migrate["skills"][0]["status"])
+        preview = self.cli("uninstall", "--receipt", self.receipt, "--target", self.target)
+        self.assertEqual("current", preview["skills"][0]["status"])
+        self.assertEqual(drifted, self.receipt.read_bytes())
+        self.assertEqual(package_bytes, {path.relative_to(self.installed): path.read_bytes() for path in self.installed.rglob("*") if path.is_file()})
+
+        removed = self.cli("uninstall", "--receipt", self.receipt, "--target", self.target, "--apply")
+        self.assertEqual("removed", removed["skills"][0]["status"])
+        self.assertFalse(self.installed.exists())
+        self.assertEqual(1, len(list((self.target / ".azhou" / "hub" / "uninstalled").iterdir())))
+        after = self.cli("doctor", "--target", self.target, "--skill", SKILL)
+        self.assertEqual("pass", next(c for c in after["checks"] if c["name"] == "target:hub-receipts")["status"])
 
 
 if __name__ == "__main__":

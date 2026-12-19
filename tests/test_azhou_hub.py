@@ -3229,6 +3229,204 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("partial", payload["status"])
             self.assertTrue((installed / "SKILL.md").is_file())
 
+    def _simulated_reboot(self, installed: Path, *, device_delta: int = 1, inode_delta: int = 0):
+        real_identity = azhou_hub._path_identity
+        changed_path = installed.resolve()
+
+        def observe(path: Path):
+            observed = real_identity(path)
+            if observed is not None and path.resolve() == changed_path:
+                return observed[0] + device_delta, observed[1] + inode_delta, observed[2]
+            return observed
+
+        return observe
+
+    def test_doctor_accepts_a_device_only_change_after_reboot(self) -> None:
+        for mode in ("link", "copy"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root, target, receipt = self._managed_fixture(directory, mode=mode)
+                installed = target / "sample"
+                with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot(installed)):
+                    result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                self.assertEqual(0, result, report)
+                self.assertTrue(report["valid"], report)
+                checks = {check["name"]: check for check in report["checks"]}
+                self.assertEqual("pass", checks["target:hub-receipts"]["status"])
+                self.assertEqual("pass", checks["target:sample"]["status"])
+                self.assertIn("1 checkout-managed receipt(s) verified", checks["target:hub-receipts"]["details"])
+
+    def test_lifecycle_previews_accept_a_device_only_change_after_reboot(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            installed = target / "sample"
+            rebooted = self._simulated_reboot(installed)
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=rebooted):
+                result, repair = self._json_main(["repair", "--receipt", str(receipt), "--target", str(target), "--json"], root=root)
+                self.assertEqual(0, result, repair)
+                self.assertEqual(("dry_run", "current"), (repair["status"], repair["skills"][0]["status"]))
+                result, uninstall = self._json_main(["uninstall", "--receipt", str(receipt), "--target", str(target), "--json"], root=root)
+                self.assertEqual(0, result, uninstall)
+                self.assertEqual(("dry_run", "current"), (uninstall["status"], uninstall["skills"][0]["status"]))
+                result, same_mode = self._json_main(
+                    ["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "copy", "--json"], root=root,
+                )
+                self.assertEqual(0, result, same_mode)
+                self.assertEqual(("dry_run", "current"), (same_mode["status"], same_mode["skills"][0]["status"]))
+                result, switch = self._json_main(
+                    ["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "link", "--json"], root=root,
+                )
+                self.assertEqual(0, result, switch)
+                self.assertEqual(("dry_run", "planned"), (switch["status"], switch["skills"][0]["status"]))
+            self.assertTrue((installed / "SKILL.md").is_file())
+            self.assertEqual("copy", json.loads(receipt.read_text(encoding="utf-8"))["mode"])
+
+    def test_repair_and_migrate_apply_succeed_after_a_device_only_change(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            installed = target / "sample"
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot(installed)):
+                result, payload = self._json_main(
+                    ["repair", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+                self.assertEqual(0, result, payload)
+                self.assertEqual("pass", payload["status"])
+                self.assertEqual("current", payload["skills"][0]["status"])
+                self.assertTrue((installed / "SKILL.md").is_file())
+                result, payload = self._json_main(
+                    ["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "link", "--apply", "--json"], root=root,
+                )
+                self.assertEqual(0, result, payload)
+                self.assertEqual("pass", payload["status"])
+                self.assertTrue(installed.is_symlink())
+                self.assertEqual("link", json.loads(receipt.read_text(encoding="utf-8"))["mode"])
+
+    def test_uninstall_apply_succeeds_after_a_device_only_change(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            installed = target / "sample"
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot(installed)):
+                result, payload = self._json_main(
+                    ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+            self.assertEqual(0, result, payload)
+            self.assertEqual("pass", payload["status"])
+            self.assertEqual("removed", payload["skills"][0]["status"])
+            self.assertFalse(installed.exists())
+            records = list((target / ".azhou" / "hub" / "uninstalled").iterdir())
+            self.assertEqual(1, len(records))
+            self.assertTrue(os.path.samefile(records[0], receipt))
+
+    def test_an_inode_difference_still_conflicts_after_a_device_change(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            installed = target / "sample"
+            rebooted = self._simulated_reboot(installed, inode_delta=1)
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=rebooted):
+                result, payload = self._json_main(
+                    ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+            self.assertEqual(1, result, payload)
+            self.assertEqual("fail", payload["status"])
+            self.assertFalse(payload["applied"])
+            self.assertEqual("conflict", payload["skills"][0]["status"])
+            self.assertIn("managed artifact identity differs from receipt", payload["skills"][0]["details"])
+            self.assertTrue((installed / "SKILL.md").is_file())
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits")
+    def test_a_mode_difference_still_conflicts_after_a_device_change(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            installed = target / "sample"
+            recorded_mode = json.loads(receipt.read_text(encoding="utf-8"))["skills"][0]["installed_identity"]["mode"]
+            installed.chmod(recorded_mode ^ 0o200)
+            self.assertNotEqual(recorded_mode, azhou_hub._path_identity(installed)[2])
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot(installed)):
+                result, payload = self._json_main(
+                    ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+            self.assertEqual(1, result, payload)
+            self.assertEqual("fail", payload["status"])
+            self.assertEqual("conflict", payload["skills"][0]["status"])
+            self.assertIn("managed artifact identity differs from receipt", payload["skills"][0]["details"])
+            self.assertTrue((installed / "SKILL.md").is_file())
+
+    def test_byte_drift_still_conflicts_after_a_device_change(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            installed = target / "sample"
+            content = installed / "SKILL.md"
+            changed = content.read_bytes() + b"\nuser change\n"
+            content.write_bytes(changed)
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot(installed)):
+                result, payload = self._json_main(
+                    ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+            self.assertEqual(1, result, payload)
+            self.assertEqual("fail", payload["status"])
+            self.assertEqual("conflict", payload["skills"][0]["status"])
+            self.assertIn("managed copy digest differs", payload["skills"][0]["details"])
+            self.assertEqual(changed, content.read_bytes())
+
+    def test_new_receipts_keep_recording_the_live_identity_after_reboot(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _source, target = self._fixture_repo(directory)
+            receipt = target / ".azhou" / "hub" / "receipts" / "sample.json"
+            installed = target / "sample"
+            argv = [
+                "setup", "--managed", "--receipt", str(receipt), "--skill", "sample",
+                "--target", str(target), "--mode", "copy", "--apply", "--json",
+            ]
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot(installed)):
+                result, payload = self._json_main(argv, root=root)
+                live = azhou_hub._identity_payload(azhou_hub._path_identity(installed))
+            self.assertEqual(0, result, payload)
+            self.assertEqual("pass", payload["status"])
+            self.assertIsNotNone(live)
+            recorded = json.loads(receipt.read_text(encoding="utf-8"))["skills"][0]["installed_identity"]
+            self.assertEqual(live, recorded)
+
+    def test_namespace_migration_accepts_a_device_only_change_after_reboot(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, current_receipt = self._managed_fixture(directory, mode="copy")
+            legacy_receipt = target / ".azhou-ai-hub" / "receipts" / "sample.json"
+            legacy_receipt.parent.mkdir(parents=True)
+            shutil.copy2(current_receipt, legacy_receipt)
+            shutil.rmtree(target / ".azhou")
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot(target / "sample")):
+                result, planned = self._json_main(["migrate-receipts", "--target", str(target), "--json"], root=root)
+                self.assertEqual(0, result, planned)
+                self.assertEqual("planned", planned["status"])
+                result, migrated = self._json_main(
+                    ["migrate-receipts", "--target", str(target), "--apply", "--plan-id", planned["planId"], "--json"], root=root,
+                )
+            self.assertEqual(0, result, migrated)
+            self.assertEqual("migrated", migrated["status"])
+            self.assertTrue(legacy_receipt.is_file())
+            self.assertTrue(current_receipt.is_file())
+            self.assertTrue((target / "sample" / "SKILL.md").is_file())
+
+    @unittest.skipUnless(shutil.which("git"), "git is unavailable")
+    def test_doctor_keeps_the_moved_on_route_after_a_device_only_change(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, _target = self._git_fixture_repo(directory)
+            target = _target.resolve()
+            result, installed = self._json_main(
+                ["setup", "--managed", "--skill", "sample", "--target", str(target), "--mode", "copy", "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, installed)
+            self._move_fixture_checkout_on(root, source)
+
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot(target / "sample")):
+                result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+
+            self.assertEqual(1, result, report)
+            self.assertEqual("unhealthy", report["status"])
+            checks = {check["name"]: check for check in report["checks"]}
+            self.assertEqual("pass", checks["target:sample"]["status"], checks)
+            self.assertIn("matches its receipt; the checkout has moved on since install", checks["target:sample"]["details"])
+            self.assertEqual("fail", checks["target:hub-receipts"]["status"])
+            self.assertIn("source digest or path no longer matches receipt", checks["target:hub-receipts"]["details"])
+
     def test_migrate_same_target_dry_run_and_success(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, target, receipt = self._managed_fixture(directory, mode="link")
