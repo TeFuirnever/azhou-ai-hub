@@ -147,6 +147,7 @@ def summarize_turns(events, performance):
     responses = set()
     last_completed = None
     cumulative_tokens = turn_context = None
+    foreign_counts = set()
     result = {"state": "empty"}
     for item in events:
         p = item.get("payload")
@@ -154,8 +155,6 @@ def summarize_turns(events, performance):
             continue
         kind, event, turn = item.get("type"), p.get("type"), p.get("turn_id")
         if kind == "event_msg" and event == "token_count":
-            if turn is not None and (current is None or turn != current):
-                continue
             info = p.get("info")
             if not isinstance(info, dict):
                 continue
@@ -163,12 +162,19 @@ def summarize_turns(events, performance):
             if not isinstance(total, dict) or not isinstance(last, dict):
                 continue
             cumulative = nonnegative(total.get("total_tokens"))
-            if cumulative is None or cumulative == cumulative_tokens:
+            if cumulative is None:
+                continue
+            used = nonnegative(last.get("total_tokens"))
+            window = nonnegative(info.get("model_context_window"))
+            reading = (cumulative, used, window)
+            if turn is not None and (current is None or turn != current):
+                if result["state"] == "running":
+                    foreign_counts.add(reading)
+                continue
+            if (turn is None and reading in foreign_counts) or cumulative == cumulative_tokens:
                 continue
             cumulative_tokens = cumulative
             if result["state"] == "running":
-                used = nonnegative(last.get("total_tokens"))
-                window = nonnegative(info.get("model_context_window"))
                 turn_context = performance(context_used=used, context_window=window)["contextUsagePercent"]
             continue
         if not isinstance(turn, str) or not turn:
@@ -176,6 +182,7 @@ def summarize_turns(events, performance):
         if kind == "event_msg" and event == "task_started":
             current, totals, responses = turn, {}, set()
             turn_context = None
+            foreign_counts.clear()
             result = {"state": "running"}
         elif turn == current:
             if kind == "token_usage_record":

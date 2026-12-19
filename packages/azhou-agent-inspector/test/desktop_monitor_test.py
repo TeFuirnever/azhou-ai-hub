@@ -189,15 +189,25 @@ class PanelTests(unittest.TestCase):
                 count("a", 300, 70),
                 count("b", 300, 30),
                 count("a", 400, 90),
+                count(None, 400, 90),
                 event("token_usage_record", turn_id="b", turn_token_usage={"output_tokens": 10}),
                 event("event_msg", type="task_complete", turn_id="b", duration_ms=2000),
             ]
-            rollout.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf-8")
             call = {"name": monitor.TOOL, "_meta": {"threadId": sid}}
-            result = monitor.dispatch("tools/call", call, home)["structuredContent"]
-            self.assertEqual("complete", result["state"])
-            self.assertEqual(5, result["effectiveTps"])
-            self.assertEqual(30, result["contextUsagePercent"])
+            cases = [
+                ("duplicate without turn id", [], 30),
+                ("distinct count without turn id", [count(None, 500, 40)], 40),
+                ("same counter with current turn id", [count("b", 400, 90)], 90),
+            ]
+            for name, extra, expected in cases:
+                with self.subTest(name=name):
+                    playback = records[:-2] + extra + records[-2:]
+                    rollout.write_text("".join(json.dumps(row) + "\n" for row in playback), encoding="utf-8")
+                    result = monitor.dispatch("tools/call", call, home)["structuredContent"]
+                    self.assertEqual("complete", result["state"])
+                    self.assertEqual(5, result["effectiveTps"])
+                    self.assertEqual(expected, result["contextUsagePercent"])
+
 
     def test_legacy_replay_preserves_same_id_retries_and_metric_backfill(self):
         with tempfile.TemporaryDirectory() as folder:
