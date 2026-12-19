@@ -162,6 +162,73 @@ class PanelTests(unittest.TestCase):
             self.assertEqual("unbound",read({"threadId":a,"x-codex-turn-metadata":{"thread_id":b}})["state"])
             self.assertEqual("unavailable",read({"threadId":str(uuid4())})["state"])
 
+    def test_tagged_counts_from_another_turn_do_not_change_current_context(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            directory = home / "sessions"
+            directory.mkdir()
+            sid = str(uuid4())
+            rollout = directory / f"rollout-fixture-{sid}.jsonl"
+
+            def event(kind, **payload):
+                return {"type": kind, "payload": payload}
+
+            def count(turn, cumulative, used):
+                return event("event_msg", type="token_count", turn_id=turn, info={
+                    "total_token_usage": {"total_tokens": cumulative},
+                    "last_token_usage": {"total_tokens": used},
+                    "model_context_window": 100,
+                })
+
+            records = [
+                event("session_meta", id=sid),
+                event("event_msg", type="task_started", turn_id="a"),
+                event("event_msg", type="task_complete", turn_id="a", duration_ms=100),
+                event("event_msg", type="task_started", turn_id="b"),
+                count("b", 200, 20),
+                count("a", 300, 70),
+                count("b", 300, 30),
+                count("a", 400, 90),
+                event("token_usage_record", turn_id="b", turn_token_usage={"output_tokens": 10}),
+                event("event_msg", type="task_complete", turn_id="b", duration_ms=2000),
+            ]
+            rollout.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf-8")
+            call = {"name": monitor.TOOL, "_meta": {"threadId": sid}}
+            result = monitor.dispatch("tools/call", call, home)["structuredContent"]
+            self.assertEqual("complete", result["state"])
+            self.assertEqual(5, result["effectiveTps"])
+            self.assertEqual(30, result["contextUsagePercent"])
+
+    def test_legacy_replay_preserves_same_id_retries_and_metric_backfill(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            directory = home / "sessions"
+            directory.mkdir()
+            sid = str(uuid4())
+            rollout = directory / f"rollout-fixture-{sid}.jsonl"
+
+            def emit(kind, **payload):
+                with rollout.open("a", encoding="utf-8", newline="\n") as writer:
+                    writer.write(json.dumps({"type": kind, "payload": payload}) + "\n")
+
+            def turn(event, **fields):
+                emit("event_msg", type=event, turn_id="a", **fields)
+
+            def read():
+                call = {"name": monitor.TOOL, "_meta": {"threadId": sid}}
+                return monitor.dispatch("tools/call", call, home)["structuredContent"]
+
+            emit("session_meta", id=sid)
+            turn("task_started")
+            turn("turn_aborted")
+            self.assertEqual("interrupted", read()["state"])
+            turn("task_started")
+            turn("task_complete", duration_ms=2000)
+            self.assertIsNone(read()["effectiveTps"])
+            emit("token_usage_record", turn_id="a", turn_token_usage={"output_tokens": 10})
+            turn("task_complete", duration_ms=2000)
+            self.assertEqual(5, read()["effectiveTps"])
+
     def test_duplicate_rollouts_require_host_index_and_matching_header(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()
