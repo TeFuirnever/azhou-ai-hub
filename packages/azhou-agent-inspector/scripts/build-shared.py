@@ -1,34 +1,57 @@
 import argparse
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = ROOT / "shared"
 PLUGINS = ROOT / "plugins"
-PYTHON_HOSTS = ("azhou-agent-inspector", "antigravity")
+ART_FILES = ("azhou.webp", "wallpaper.webp")
+
+
+class Projection(NamedTuple):
+    loader: str
+    panel: str
+    include_mcp: bool = False
+    history: str | None = None
+    embedded_art: bool = True
+    art_source: str | None = None
+
+
+PROJECTIONS = {
+    "azhou-agent-inspector": Projection("workbench_performance.py", "panel.html", include_mcp=True),
+    "antigravity": Projection(
+        "workbench_performance.py", "panel.html", include_mcp=True, art_source="azhou-agent-inspector",
+    ),
+    "zcode": Projection(
+        "workbench-performance.mjs", "dashboard/performance.html",
+        history="dashboard/session-history.html", embedded_art=False,
+    ),
+}
 
 
 def artifacts():
-    for host in (*PYTHON_HOSTS, "zcode"):
-        loader = "workbench-performance.mjs" if host == "zcode" else "workbench_performance.py"
-        for name in ("performance.sql", loader):
-            yield PLUGINS / host / name, (SHARED / name).read_bytes()
-    panel = (SHARED / "panel.html").read_text(encoding="utf-8")
+    for plugin, projection in PROJECTIONS.items():
+        for name in ("performance.sql", projection.loader):
+            yield PLUGINS / plugin / name, (SHARED / name).read_bytes()
+
+    template = (SHARED / "panel.html").read_text(encoding="utf-8")
     mcp = (SHARED / "panel-mcp.js").read_text(encoding="utf-8").rstrip() + "\n\n"
-    for host in (*PYTHON_HOSTS, "zcode"):
-        root = PLUGINS / host
+    for plugin, projection in PROJECTIONS.items():
+        root = PLUGINS / plugin
         bridge = (root / "panel-bridge.js").read_text(encoding="utf-8")
-        html = panel.replace("__WORKBENCH_MCP__\n", mcp if host in PYTHON_HOSTS else "")
+        history = (root / projection.history).read_text(encoding="utf-8") if projection.history else ""
+        html = template.replace("__WORKBENCH_MCP__\n", mcp if projection.include_mcp else "")
         html = html.replace("__WORKBENCH_BRIDGE__", bridge.rstrip())
-        history = (root / "dashboard" / "session-history.html").read_text(encoding="utf-8") if host == "zcode" else ""
         html = html.replace("__WORKBENCH_HISTORY__", history)
-        if host == "zcode":
+        if not projection.embedded_art:
             html = html.replace('src="data:image/webp;base64,__ART__"', "")
             html = html.replace('url("data:image/webp;base64,__WALLPAPER__")', "none")
-            yield root / "dashboard" / "performance.html", html.encode()
-        else:
-            yield root / "panel.html", html.encode()
-    for name in ("azhou.webp", "wallpaper.webp"):
-        yield PLUGINS / "antigravity" / name, (PLUGINS / "azhou-agent-inspector" / name).read_bytes()
+        yield root / projection.panel, html.encode()
+
+    for plugin, projection in PROJECTIONS.items():
+        if projection.art_source:
+            for name in ART_FILES:
+                yield PLUGINS / plugin / name, (PLUGINS / projection.art_source / name).read_bytes()
 
 
 def main():
