@@ -215,13 +215,23 @@ class SkillPackageTest(unittest.TestCase):
         excalidraw = "SKILLS_DOWNLOAD_MAX_BYTES=40000000 SKILLS_EXTRACT_MAX_BYTES=40000000 "
         repo_examples = {
             "docs/installation.md": [
-                ("", "<package-name>", " -y"), ("", "super-ask-azhou", ""), ("", "refactoring", ""),
+                ("", "super-ask-azhou", ""), ("", "refactoring", ""),
                 ("", "super-archify", ""), (excalidraw, "super-excalidraw-diagram", ""),
             ],
             "README.md": [("", "super-ask-azhou", ""), ("", "refactoring", "")],
             "README.zh-CN.md": [("", "super-ask-azhou", ""), ("", "refactoring", "")],
             "skills/super-azhou-setup/references/setup.md": [("", "super-ask-azhou", "")],
         }
+        install_guide = (ROOT / "docs/installation.md").read_text(encoding="utf-8")
+        agent_examples = re.findall(r"^[ \t]*npx skills@[^\n]+$", install_guide, re.MULTILINE)
+        self.assertEqual(
+            [
+                "npx skills@1.11.0 add "
+                "https://tefuirnever.github.io/azhou-ai-hub/downloads/<package-name>.tgz "
+                "--agent codex --project --no-gitignore -y"
+            ],
+            [line.strip() for line in agent_examples],
+        )
         other_source = re.compile(
             r"^[ \t]*(?:SKILLS_[A-Z_]+=\d+ )*npx skills add (?!https://tefuirnever\.github\.io/azhou-ai-hub/downloads/)",
             re.MULTILINE,

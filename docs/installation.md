@@ -475,7 +475,7 @@ Add `--apply` only after reviewing the JSON plan. There is no force overwrite, c
 
 ### Checkout upgrade: exclusive publication
 
-Before upgrading from v3.0.0 to v4.0.0, remove checkout-managed Super Grill Me using the original v3 checkout and receipt. Preview the uninstall, verify the Skill and target, then apply and archive the receipt before switching versions. If you already switched, restore the exact v3 source at the checkout path recorded in the receipt before previewing removal. A separate clone of the same tag does not satisfy the receipt. Leave unmanaged copies alone.
+Before upgrading, check the [release notes](../CHANGELOG.md) for retired Skills. Remove any checkout-managed installation of a retired Skill using the original checkout and receipt. Preview the uninstall, verify the Skill and target, then apply and archive the receipt before switching versions. If you already switched, restore the exact old source at the checkout path recorded in the receipt before previewing removal. A separate clone of the same tag does not satisfy the receipt. Leave unmanaged copies alone.
 
 Hub <code>v3.0.0</code> changed checkout Setup, copy repair and managed migration relative to checkout `36234bb5f60ecb444121579d668178f581db0234`. Earlier code used a replace operation; <code>v3.0.0</code> requires an atomic no-replace rename. On a platform or filesystem without it, these operations can fail even if they previously succeeded.
 
