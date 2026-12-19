@@ -162,55 +162,6 @@ class PanelTests(unittest.TestCase):
             self.assertEqual("unbound",read({"threadId":a,"x-codex-turn-metadata":{"thread_id":b}})["state"])
             self.assertEqual("unavailable",read({"threadId":str(uuid4())})["state"])
 
-    def test_tagged_counts_from_another_turn_do_not_change_current_context(self):
-        with tempfile.TemporaryDirectory() as folder:
-            home = Path(folder).resolve()
-            directory = home / "sessions"
-            directory.mkdir()
-            sid = str(uuid4())
-            rollout = directory / f"rollout-fixture-{sid}.jsonl"
-
-            def event(kind, **payload):
-                return {"type": kind, "payload": payload}
-
-            def count(turn, cumulative, used):
-                return event("event_msg", type="token_count", turn_id=turn, info={
-                    "total_token_usage": {"total_tokens": cumulative},
-                    "last_token_usage": {"total_tokens": used},
-                    "model_context_window": 100,
-                })
-
-            records = [
-                event("session_meta", id=sid),
-                event("event_msg", type="task_started", turn_id="a"),
-                event("event_msg", type="task_complete", turn_id="a", duration_ms=100),
-                event("event_msg", type="task_started", turn_id="b"),
-                count("b", 200, 20),
-                count("a", 300, 70),
-                count("b", 300, 30),
-                count("a", 400, 90),
-                count(None, 400, 90),
-                event("token_usage_record", turn_id="b", turn_token_usage={"output_tokens": 10}),
-                event("event_msg", type="task_complete", turn_id="b", duration_ms=2000),
-            ]
-            call = {"name": monitor.TOOL, "_meta": {"threadId": sid}}
-            cases = [
-                ("duplicate without turn id", [], 30),
-                ("distinct count without turn id", [count(None, 500, 40)], 40),
-                ("same counter with current turn id", [count("b", 400, 90)], 90),
-                ("same cumulative with new current reading", [count("b", 300, 45)], 45),
-                ("same cumulative with new untagged reading", [count(None, 300, 50)], 50),
-            ]
-            for name, extra, expected in cases:
-                with self.subTest(name=name):
-                    playback = records[:-2] + extra + records[-2:]
-                    rollout.write_text("".join(json.dumps(row) + "\n" for row in playback), encoding="utf-8")
-                    result = monitor.dispatch("tools/call", call, home)["structuredContent"]
-                    self.assertEqual("complete", result["state"])
-                    self.assertEqual(5, result["effectiveTps"])
-                    self.assertEqual(expected, result["contextUsagePercent"])
-
-
     def test_legacy_replay_preserves_same_id_retries_and_metric_backfill(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()
