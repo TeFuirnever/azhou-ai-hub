@@ -35,6 +35,8 @@ Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installati
 
 ### 在 Codex 里首次安装
 
+如果让 Agent 代装，请用[仅安装到当前项目的步骤（英文）](docs/installation.md#install-with-an-agent)，不会改动 `.gitignore`。
+
 登录 Codex，在项目目录用 Node.js 22.20 或更新版本运行下面的命令，按提示确认安装到当前项目：安装范围保持 **Project**，确认时选 **Yes**。安装器随后会询问是否为所有项目添加第三方 `find-skills` 技能，不需要就选 **No**。
 
 ~~~bash

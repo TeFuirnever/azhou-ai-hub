@@ -19,6 +19,7 @@ const { archives, manifest, packages } = downloads.catalog();
 const PUBLIC_SITE = "https://tefuirnever.github.io/azhou-ai-hub";
 const { SKILLS_CLI } = downloads;
 const COMMAND = /^((?:SKILLS_[A-Z_]+=\d+ )*)npx skills add (\S+) --agent codex( -y)?$/;
+const DOCUMENTED_INSTALL = /((?:SKILLS_[A-Z_]+=\d+ )*)npx skills(?:@1\.11\.0)? add (\S+) --agent codex((?: --project)?(?: --no-gitignore)? -y)?/g;
 const ANY_COMMAND = /^((?:SKILLS_[A-Z_]+=\d+ )*)npx skills (add|check|update|remove|list)\b(.*)$/;
 const PIN_COMMAND = /npx skills add TeFuirnever\/azhou-ai-hub@<full-commit-hash> --skill [a-z0-9-]+ --agent codex/;
 const THIRD_PARTY_OFFER = "find-skills";
@@ -71,7 +72,9 @@ function packageName(url) {
 }
 
 function shownCommand(name, url = `${site.siteUrl}${archives[name]}`, yes = false) {
-  return downloads.commandFor(downloads.overridesFor(name, measured[name]), url, { yes });
+  const command = downloads.commandFor(downloads.overridesFor(name, measured[name]), url, { yes });
+  return yes ? command.replace("npx skills add ", "npx skills@1.11.0 add ")
+    .replace(" --agent codex -y", " --agent codex --project --no-gitignore -y") : command;
 }
 
 async function measureSizes(from) {
@@ -217,7 +220,7 @@ test("a package prints the same install command in the docs, the router and on t
   const router = "skills/super-ask-azhou/SKILL.md";
   for (const relative of DOCUMENTS) {
     const text = await readFile(join(root, relative), "utf8");
-    for (const [printed, , url, yes] of text.matchAll(/((?:SKILLS_[A-Z_]+=\d+ )*)npx skills add (\S+) --agent codex( -y)?/g)) {
+    for (const [printed, , url, yes] of text.matchAll(DOCUMENTED_INSTALL)) {
       if (url.includes("<")) continue;
       const name = packageName(url);
       assert.ok(name, `${relative} prints an install command outside the download catalog: ${url}`);
@@ -353,9 +356,11 @@ test("the guide and the router guard the non-interactive install command with a 
   for (const relative of DOCUMENTS) {
     const lines = (await readFile(join(root, relative), "utf8")).split("\n");
     for (const [index, line] of lines.entries()) {
-      for (const [, url, yes] of line.matchAll(/npx skills add (\S+) --agent codex( -y)?/g)) {
+      for (const [printed, , url, yes] of line.matchAll(DOCUMENTED_INSTALL)) {
         if (!yes) continue;
         guarded.add(relative);
+        assert.ok(printed.includes("npx skills@1.11.0 add ") && printed.endsWith(" --project --no-gitignore -y"),
+          `${relative}:${index + 1}: the non-interactive command must pin the CLI and preserve project scope and .gitignore`);
         const context = nearby(lines, index);
         assert.match(context, /real path/i,
           `${relative}:${index + 1}: the non-interactive command for ${url} needs its real-path check within ${NEARBY_LINES} lines`);
