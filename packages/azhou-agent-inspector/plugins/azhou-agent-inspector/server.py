@@ -146,7 +146,7 @@ def summarize_turns(events, performance):
     totals = {}
     responses = set()
     last_completed = None
-    cumulative_tokens = turn_context = None
+    last_count = turn_context = None
     foreign_counts = set()
     result = {"state": "empty"}
     for item in events:
@@ -171,9 +171,9 @@ def summarize_turns(events, performance):
                 if result["state"] == "running":
                     foreign_counts.add(reading)
                 continue
-            if (turn is None and reading in foreign_counts) or cumulative == cumulative_tokens:
+            if (turn is None and reading in foreign_counts) or reading == last_count:
                 continue
-            cumulative_tokens = cumulative
+            last_count = reading
             if result["state"] == "running":
                 turn_context = performance(context_used=used, context_window=window)["contextUsagePercent"]
             continue

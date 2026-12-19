@@ -198,6 +198,8 @@ class PanelTests(unittest.TestCase):
                 ("duplicate without turn id", [], 30),
                 ("distinct count without turn id", [count(None, 500, 40)], 40),
                 ("same counter with current turn id", [count("b", 400, 90)], 90),
+                ("same cumulative with new current reading", [count("b", 300, 45)], 45),
+                ("same cumulative with new untagged reading", [count(None, 300, 50)], 50),
             ]
             for name, extra, expected in cases:
                 with self.subTest(name=name):
