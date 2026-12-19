@@ -149,6 +149,24 @@ class ComponentInstallCliTest(unittest.TestCase):
                 self.assertTrue((workspace / ".agents" / "skills" / self.books[0] / "SKILL.md").is_file())
                 self.assertEqual([], list(self.project.iterdir()))
 
+    def test_install_uses_registered_skill_directory_without_changing_shared_flow(self) -> None:
+        from unittest.mock import patch
+
+        default = azhou_hub.INSTALL_HOSTS["codex"]
+        custom = default._replace(skill_directory=Path(".example") / "skills")
+        args = azhou_hub.build_parser().parse_args([
+            "install", "--workspace", str(self.project), "--component", "agent-rules-books",
+        ])
+        report = io.StringIO()
+        with patch.dict(azhou_hub.INSTALL_HOSTS, {"example": custom}), patch("builtins.input", return_value="yes"):
+            args.host = "example"
+            with redirect_stdout(report), redirect_stderr(report):
+                self.assertEqual(0, azhou_hub.install_components(args, root=ROOT), report.getvalue())
+
+        self.assertTrue((self.project / custom.skill_directory / self.books[0] / "SKILL.md").is_file())
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.home.exists())
+
     def test_project_hosts_reject_symlinked_agent_directory(self) -> None:
         outside = self.project.parent / "outside"
         outside.mkdir()

@@ -2015,16 +2015,57 @@ def setup_skills(
     return payload
 
 
+class CodexPstackInstall:
+    @staticmethod
+    def plan(args: argparse.Namespace, *, workspace: Path, root: Path) -> dict[str, Any]:
+        import integration_pstack
+
+        executable = args.codex_bin or shutil.which("codex")
+        if not executable:
+            raise PackageError("pstack requires Codex CLI; pass its executable with --codex-bin")
+        home = args.codex_home or workspace / ".azhou" / "hub" / "targets" / "pstack"
+        plan = integration_pstack.make_plan(
+            source=None, workspace=workspace, codex_home=home, codex_bin=Path(executable),
+            coexistence=True, hub_root=root,
+        )
+        print(f"pstack Codex home: {plan['codex_home']}")
+        print(f"pstack source: {plan['source']['source']}")
+        print(f"Codex executable: {plan['codex_bin']}")
+        print("pstack will be available on demand with SessionStart auto-routing off.")
+        return plan
+
+    @staticmethod
+    def apply(plan: dict[str, Any], *, workspace: Path, root: Path) -> None:
+        import integration_pstack
+
+        result = integration_pstack.apply_plan(plan, plan_id=plan["plan_id"], hub_root=root)
+        if result["status"] != "installation-verified":
+            raise PackageError(f"pstack verification returned {result['status']}")
+        launch = ["env", f"CODEX_HOME={plan['codex_home']}", plan["codex_bin"], "-C", str(workspace)]
+        print(f"Open a Codex session with pstack using:\n  {shlex.join(launch)}")
+
+
 class InstallHost(NamedTuple):
     label: str
     session_kind: str
-    supports_pstack: bool = False
+    skill_directory: Path
+    pstack: CodexPstackInstall | None = None
     experimental: bool = False
 
+    def validate_options(self, args: argparse.Namespace, selected: set[str]) -> None:
+        if self.pstack is None and ("pstack" in selected or args.codex_bin or args.codex_home):
+            raise PackageError(
+                f"{self.label} does not support pstack or Codex-only options; "
+                "select only hub-skills and/or agent-rules-books and omit Codex-only options"
+            )
 
+
+PROJECT_SKILL_DIRECTORY = Path(".agents") / "skills"
 INSTALL_HOSTS = {
-    "codex": InstallHost("Codex", "chat", supports_pstack=True),
-    "antigravity-desktop": InstallHost("Antigravity Desktop", "conversation", experimental=True),
+    "codex": InstallHost("Codex", "chat", PROJECT_SKILL_DIRECTORY, pstack=CodexPstackInstall()),
+    "antigravity-desktop": InstallHost(
+        "Antigravity Desktop", "conversation", PROJECT_SKILL_DIRECTORY, experimental=True,
+    ),
 }
 
 
@@ -2046,15 +2087,11 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
         host = INSTALL_HOSTS.get(args.host)
         if host is None:
             raise PackageError(f"unsupported install host: {args.host!r}")
-        if not host.supports_pstack and ("pstack" in selected or args.codex_bin or args.codex_home):
-            raise PackageError(
-                f"{host.label} does not support pstack or Codex-only options; "
-                "select only hub-skills and/or agent-rules-books and omit Codex-only options"
-            )
+        host.validate_options(args, selected)
         if host.experimental:
             print(f"Target host: {host.label} (experimental)")
         workspace = args.workspace.expanduser().resolve()
-        target = workspace / ".agents" / "skills"
+        target = workspace / host.skill_directory
         if not workspace.is_dir():
             raise PackageError(f"workspace must be an existing project directory: {workspace}")
         names = set(canonical_skills(root)) if "hub-skills" in selected else set()
@@ -2082,21 +2119,9 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
                     "row, then run this command again"
                 )
             copies_needed = any(row["status"] == "planned" for row in skill_plan["skills"])
-        if "pstack" in selected:
-            import integration_pstack
-
-            executable = args.codex_bin or shutil.which("codex")
-            if not executable:
-                raise PackageError("pstack requires Codex CLI; pass its executable with --codex-bin")
-            home = args.codex_home or workspace / ".azhou" / "hub" / "targets" / "pstack"
-            pstack_plan = integration_pstack.make_plan(
-                source=None, workspace=workspace, codex_home=home, codex_bin=Path(executable),
-                coexistence=True, hub_root=root,
-            )
-            print(f"pstack Codex home: {pstack_plan['codex_home']}")
-            print(f"pstack source: {pstack_plan['source']['source']}")
-            print(f"Codex executable: {pstack_plan['codex_bin']}")
-            print("pstack will be available on demand with SessionStart auto-routing off.")
+        pstack = host.pstack if "pstack" in selected else None
+        if pstack is not None:
+            pstack_plan = pstack.plan(args, workspace=workspace, root=root)
         if args.dry_run:
             print("No files changed.")
             return 0
@@ -2119,12 +2144,8 @@ def install_components(args: argparse.Namespace, *, root: Path) -> int:
                 _print_setup(installed)
                 return 1
             completed_skills = True
-        if pstack_plan:
-            result = integration_pstack.apply_plan(pstack_plan, plan_id=pstack_plan["plan_id"], hub_root=root)
-            if result["status"] != "installation-verified":
-                raise PackageError(f"pstack verification returned {result['status']}")
-            launch = ["env", f"CODEX_HOME={pstack_plan['codex_home']}", pstack_plan["codex_bin"], "-C", str(workspace)]
-            print(f"Open a Codex session with pstack using:\n  {shlex.join(launch)}")
+        if pstack is not None and pstack_plan is not None:
+            pstack.apply(pstack_plan, workspace=workspace, root=root)
         print("Selected components are installed.")
         if completed_skills and pstack_plan is None:
             print(f"Open a new {host.label} {host.session_kind} in the project to use the installed skills.")
