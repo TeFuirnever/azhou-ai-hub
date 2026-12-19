@@ -35,6 +35,8 @@ Check the [Excalidraw runtime requirements](skills/super-excalidraw-diagram/refe
 
 ### First install in Codex
 
+If an agent is installing the Skill for you, use the [project-only agent instructions](docs/installation.md#install-with-an-agent). They keep the install in the current project and leave `.gitignore` unchanged.
+
 Sign in to Codex. Run this from your project with Node.js 22.20 or later, then confirm the project install when prompted: keep **Project** as the scope and answer **Yes**. The installer then asks whether to add the third-party `find-skills` skill to all your projects; choose **No** unless you want it.
 
 ~~~bash
