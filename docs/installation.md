@@ -8,7 +8,7 @@ Use the [Ask Azhou install prompt](../README.md#let-your-agent-install) to let y
 
 ## Choose your agent host
 
-These routes install individual Hub Skills. Claude Code and ZCode use a local clone of Azhou AI Hub for the routes shown here. Use the skill directory your agent host scans and check discovery after installation.
+Start with the latest official stable release of your host. The support matrix records what was verified on each version; updating the host does not expand that coverage. These routes install individual Hub Skills. Claude Code and ZCode use a local clone of Azhou AI Hub for the routes shown here. Use the skill directory your agent host scans and check discovery after installation.
 
 | Host | Where to start |
 |---|---|
@@ -16,13 +16,13 @@ These routes install individual Hub Skills. Claude Code and ZCode use a local cl
 | ChatGPT Desktop | Follow [the Codex engine walkthrough](#first-install-in-codex) in the same project. Confirm discovery in Desktop; a CLI check alone is not enough. |
 | ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-12-08.md) (and historical [2026-09-02 receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md)) for the tested versions, package coverage, and limits. |
 | Antigravity Desktop | [Try the candidate project route](#try-antigravity-desktop). This host is still under evaluation and is not a supported production route. |
-| Pi | Limited to Pi 1.10.0 on macOS. [Check project Skill discovery with Doctor](foundations.md#pi-project-skill-discovery); [try Super Agent Cast handoff](#use-pi-for-super-agent-cast). |
+| Pi | Limited project support on macOS. [Check project Skill discovery with Doctor](foundations.md#pi-project-skill-discovery); [try Super Agent Cast handoff](#use-pi-for-super-agent-cast). |
 
 See the [support matrix](support-matrix.md) for the evidence and limits of each route. Host support is limited to the documented routes. The unified component installer has a [Codex engine route](#install-hub-components-in-codex) and an experimental Antigravity Desktop route below.
 
 ## Use Pi for Super Agent Cast
 
-On Pi 1.10.0 for macOS, use the Hub [checkout installer](#checkout-assisted-setup) to copy only `super-agent-cast` into the destination project's `.agents/skills`. Start Pi in that project and review the trust prompt. With trust declined, Pi does not expose the project Skill.
+On macOS, use the Hub [checkout installer](#checkout-assisted-setup) to copy only `super-agent-cast` into the destination project's `.agents/skills`. Start Pi in that project and review the trust prompt. With trust declined, Pi does not expose the project Skill.
 
 Ask for a second opinion with `/skill:super-agent-cast` and name the reviewer. Use only approved material. Without an authorized named route, the result is a brief you can hand off, not a completed dispatch. The Hub does not install a Pi delegation extension, MCP server, provider, or credential.
 

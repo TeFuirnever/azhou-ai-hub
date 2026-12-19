@@ -16,13 +16,17 @@ Antigravity 的实验性插件入口位于 `plugins/antigravity/`。计时 Hook 
 从本包目录可先核对插件，再由原生管理器安装：
 
 ```sh
-agy plugin validate --strict plugins/antigravity
+agy plugin validate --json plugins/antigravity
 agy plugin install plugins/antigravity
 ```
 
-若从旧版升级，旧服务名下的 MCP 授权不会被本项目自动迁移。若宿主提示授权，请只确认新的 `azhou-agent-workbench_wb/session_performance` 调用；不要放宽全局权限。
+Antigravity 按「服务器 + 工具」识别已保存的侧栏。工作台沿用 v3.0.0 的 `azhou-agent-workbench_workbench/session_performance`，避免升级后旧面板找不到服务器。原生校验会提示：这个服务器下超过 28 个字符的工具名不会加载。工作台最长工具名为 19 个字符，仓库会检查实际列出的每个工具名。若有其他警告或错误，先排查再安装。
 
-在 Antigravity 的 Customizations → Installed → Super Workbench → Hooks 中，可关闭计时组 `azhou-workbench-timing`。如需统计 Token，请保持计时组开启，并启用默认关闭的 `azhou-workbench-token-usage`。在 Antigravity 的侧栏插件菜单手动打开时，工作台可能没有当前对话的绑定。若宿主向手动打开的侧栏提供 MCP Apps `message` 能力，未绑定面板会显示「绑定当前会话」按钮；否则请在当前对话输入 `/azhou-workbench` 或请求「打开 Super Workbench」（也可以直接用 `/azhou-workbench` 作为输入框快捷入口）。工具结果会更新侧栏并启用「刷新」。回合结束后点「刷新」查看本轮指标。宿主要求确认 MCP 访问时，请按提示处理。更新后如果仍出现旧面板，可在 Customizations → Installed → Super Workbench → MCP 的 wb 菜单中使用 Restart。2026-12-02 在现有 macOS 用户配置中实测了早期 0.12.14 修订版的调用、刷新及会话切换。 [Antigravity 侧栏入口文档](https://antigravity.google/docs/mcp-apps#entrypoints) · [版本验收记录](../../docs/support-matrix.md#azhou-agent-workbench)
+从曾使用 `wb` 服务名的预览版升级时，请从当前侧栏菜单重新打开工作台；旧预览面板的绑定和授权不会自动迁移。若宿主要求授权，请只确认所需的工作台调用，不要放宽全局权限。
+
+Antigravity identifies saved panels by server and tool. Workbench keeps the v3.0.0 route, `azhou-agent-workbench_workbench/session_performance`. The validator may warn about tool names longer than 28 characters on this server; the longest shipped name is 19, and the repository tests the actual tool list. Investigate any other warning or error before installing. If you tried a preview that used `wb`, reopen Workbench from the sidebar menu; old preview bindings and permissions are not migrated.
+
+在 Antigravity 的 Customizations → Installed → Super Workbench → Hooks 中，可关闭计时组 `azhou-workbench-timing`。如需统计 Token，请保持计时组开启，并启用默认关闭的 `azhou-workbench-token-usage`。在 Antigravity 的侧栏插件菜单手动打开时，工作台可能没有当前对话的绑定。若宿主向手动打开的侧栏提供 MCP Apps `message` 能力，未绑定面板会显示「绑定当前会话」按钮；否则请在当前对话输入 `/azhou-workbench` 或请求「打开 Super Workbench」（也可以直接用 `/azhou-workbench` 作为输入框快捷入口）。工具结果会更新侧栏并启用「刷新」。回合结束后点「刷新」查看本轮指标。宿主要求确认 MCP 访问时，请按提示处理。更新后如果仍出现旧面板，可在 Customizations → Installed → Super Workbench → MCP 的 workbench 菜单中使用 Restart。2026-12-02 在现有 macOS 用户配置中实测了早期 0.12.14 修订版的调用、刷新及会话切换。 [Antigravity 侧栏入口文档](https://antigravity.google/docs/mcp-apps#entrypoints) · [版本验收记录](../../docs/support-matrix.md#azhou-agent-workbench)
 
 3.0.0 的 Codex、ZCode 和实验性 Antigravity 会话面板使用同一份模板和计算公式。主指标区显示整轮耗时和输出吞吐，吞吐按整轮耗时计算，包含工具等待。Codex 采用宿主记录的轮次耗时，ZCode 需要已核对的提交到 Stop 计时，Antigravity 的计时范围见上文。展开「性能详情」可查看宿主提供的首字延迟、速率、Token、缓存或 Context。缺少测量值时，主指标显示 `—`，对应详情项省略。
 

@@ -41,17 +41,38 @@ class AntigravityPluginDefaultsTest(unittest.TestCase):
         manifest = json.loads((PLUGIN / "plugin.json").read_text("utf8"))
         self.assertEqual(manifest["version"], server.dispatch("initialize", {})["serverInfo"]["version"])
 
-    def test_distributed_skill_can_address_the_strict_compatible_mcp_server(self):
+    def test_packaged_server_preserves_the_saved_panel_route_and_tool_name_budget(self):
         manifest = json.loads((PLUGIN / "plugin.json").read_text("utf8"))
         servers = json.loads((PLUGIN / "mcp_config.json").read_text("utf8"))["mcpServers"]
-        self.assertEqual({"wb"}, set(servers))
-        actual = {tool["name"] for tool in server.dispatch("tools/list", {})["tools"]}
-        self.assertEqual({"session_performance", "refresh_session"}, actual)
-        for name in actual:
-            self.assertLessEqual(len(f"mcp_{manifest['name']}_wb_{name}"), 64)
+        self.assertEqual({"workbench"}, set(servers), "v3 saved panels resolve the exact server ID")
+        config = servers["workbench"]
+        self.assertEqual("python3", config["command"])
+        entry = [arg.replace("${PLUGIN_ROOT}", str(PLUGIN)) for arg in config["args"]]
+        requests = [{"jsonrpc": "2.0", "id": i, "method": method}
+                    for i, method in enumerate(("tools/list", "resources/list"))]
+        result = subprocess.run(
+            [sys.executable, "-B", *entry],
+            input="".join(json.dumps(request) + chr(10) for request in requests),
+            text=True, encoding="utf-8", capture_output=True, check=True, timeout=10,
+        )
+        tool_response, resource_response = map(json.loads, result.stdout.splitlines())
+        tools = {tool["name"]: tool for tool in tool_response["result"]["tools"]}
+        registered_server = f"{manifest['name']}_{next(iter(servers))}"
+        prefix = f"mcp_{registered_server}_"
+        self.assertEqual(36, len(prefix))
+        for name in tools:
+            self.assertLessEqual(len(prefix + name), 64, f"Antigravity cannot load {prefix + name}")
+        self.assertEqual({"session_performance", "refresh_session"}, set(tools))
+        panel_tool = tools["session_performance"]
+        self.assertEqual(("azhou-agent-workbench_workbench", "session_performance"),
+                         (registered_server, panel_tool["name"]))
+        self.assertEqual("ui://azhou/antigravity.html", panel_tool["_meta"]["ui"]["resourceUri"])
+        self.assertIn("aux_pane", {item["type"] for item in
+                                  panel_tool["_meta"]["com.google.antigravity/ui"]["entrypoints"]})
+        self.assertIn("ui://azhou/antigravity.html",
+                      {item["uri"] for item in resource_response["result"]["resources"]})
         skill = (PLUGIN / "skills" / "azhou-workbench" / "SKILL.md").read_text("utf8")
-        self.assertIn("`azhou-agent-workbench_wb`", skill)
-        self.assertNotIn("`azhou-agent-workbench_workbench`", skill)
+        self.assertIn("`azhou-agent-workbench_workbench` MCP tool `session_performance`", skill)
 
     def test_timing_hook_is_enabled_for_new_installations(self):
         default_events = {event for hook in HOOKS.values() if hook["enabled"]
