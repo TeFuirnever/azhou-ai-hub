@@ -752,7 +752,7 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     toggle.focus();
     toggle.click();
     await until(() => select("#history-tokens").textContent === "1,234 tok", "History did not render inline");
-    if (select("#history-trend").hidden || select("#history-trend polyline").points.numberOfItems !== 2) {
+    if (!select("#history-trend").getClientRects().length || select("#history-trend polyline").points.numberOfItems !== 2) {
       throw Error("History did not retain the measured generation trend in the same view");
     }
     if (frame.contentDocument !== sameDocument || sameDocument.activeElement !== toggle || !details.open) {
@@ -787,7 +787,7 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     fixture.switchSession("short", "en-US");
     await until(() => select("#history-tokens").textContent === "7 tok", "Unrated requests did not show history totals");
     if (select("#history-requests").textContent !== "1" || !select("#history-average").parentElement.hidden ||
-        !select("#history-peak").parentElement.hidden || !select("#history-status").hidden) {
+        !select("#history-peak").parentElement.hidden || !select("#history-status").hidden || select("#history-trend").getClientRects().length) {
       throw Error("Unavailable rate readings should be hidden without replacing the totals");
     }
     fixture.switchSession("A");

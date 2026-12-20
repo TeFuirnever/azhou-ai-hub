@@ -96,7 +96,7 @@
       historyStatus.hidden = !status;
       historyData.hidden = !historyReading;
       const rates = historyReading?.rates ?? [];
-      historyTrend.hidden = rates.length < 2;
+      historyTrend.toggleAttribute("hidden", rates.length < 2);
       historyTrend.setAttribute("aria-label", copy.trend);
       const highest = Math.max(1, ...rates);
       historyTrend.querySelector("polyline").setAttribute("points",
