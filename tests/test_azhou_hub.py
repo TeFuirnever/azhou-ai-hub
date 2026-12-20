@@ -748,6 +748,39 @@ class AzhouHubCliTest(unittest.TestCase):
                         self.assertIn(label, check["details"])
                         self.assertEqual(entries, payload[f"{host}_discovery"]["entries"])
 
+    def test_doctor_only_harness_is_not_an_install_host(self) -> None:
+        from harness_skill_discovery import ADAPTERS, CatalogAdapter
+
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, target = self._fixture_repo(directory)
+            project = root.resolve()
+            host = "catalog-only-fixture"
+            module = "catalog_only_fixture"
+            entry = {"name": "sample", "path": str(source.resolve() / "SKILL.md"),
+                     "scope": "project", "enabled": True}
+            native = types.ModuleType(module)
+            native.read_skills = mock.Mock(return_value=([entry], True))
+            probe = ["doctor", "--harness-project", host, str(project), "--skill", "sample", "--json"]
+
+            with mock.patch.dict(ADAPTERS, {host: CatalogAdapter("Catalog fixture", module, needs_trust=True)}), \
+                    mock.patch.dict(sys.modules, {module: native}):
+                blocked, payload = self._json_main(probe, root=root)
+                self.assertEqual(1, blocked)
+                self.assertFalse(payload[f"{host}_discovery"]["catalog_read"])
+                native.read_skills.assert_not_called()
+
+                allowed, payload = self._json_main([*probe, "--trust-harness-project"], root=root)
+                self.assertEqual(0, allowed)
+                self.assertEqual([entry], payload[f"{host}_discovery"]["entries"])
+
+                with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as exit:
+                    azhou_hub.main(["install", "--host", host, "--component", "pstack",
+                                    "--workspace", str(target), "--dry-run"], root=root)
+                self.assertEqual(2, exit.exception.code)
+                self.assertIn("argument --host: invalid choice", stderr.getvalue())
+                native.read_skills.assert_called_once_with(project, {"sample"})
+                self.assertFalse(target.exists())
+
     def test_doctor_rejects_retired_harness_before_loading_a_reader(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _, _ = self._fixture_repo(directory)
