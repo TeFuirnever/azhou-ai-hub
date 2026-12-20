@@ -452,6 +452,7 @@ export function verifyStopTiming(sessionId, stop) {
 }
 
 function queryTurn(sessionId, opts = {}) {
+  if (opts.workbench && (typeof sessionId !== "string" || !sessionId)) return { turn: null };
   const db = openDb();
   try {
     db.exec("BEGIN");
