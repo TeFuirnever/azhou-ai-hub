@@ -1599,6 +1599,10 @@ def _receipt_identity(value: object) -> tuple[int, int, int] | None:
     return device, inode, mode
 
 
+def _identity_matches_beyond_device(observed: tuple[int, int, int] | None, recorded: tuple[int, int, int]) -> bool:
+    return observed is not None and observed[1] == recorded[1] and observed[2] == recorded[2]
+
+
 def _remove_exact_installation(
     source: Path,
     destination: Path,
@@ -1607,12 +1611,12 @@ def _remove_exact_installation(
 ) -> bool:
     """Remove only an artifact that still exactly matches the canonical source."""
     try:
-        if expected_identity is not None and _path_identity(destination) != expected_identity:
+        if expected_identity is not None and not _identity_matches_beyond_device(_path_identity(destination), expected_identity):
             return False
         status, _ = inspect_installation(source, destination, mode)
         if status != "current":
             return False
-        if expected_identity is not None and _path_identity(destination) != expected_identity:
+        if expected_identity is not None and not _identity_matches_beyond_device(_path_identity(destination), expected_identity):
             return False
         if destination.is_symlink() or destination.is_file():
             destination.unlink()
@@ -2221,7 +2225,7 @@ def _installed_object_state(
     installed_identity = _receipt_identity(item.get("installed_identity"))
     if installed_identity is None and not legacy_receipt:
         return "conflict", "receipt lacks installed object identity; run repair --apply to upgrade it"
-    if installed_identity is not None and _path_identity(raw) != installed_identity:
+    if installed_identity is not None and not _identity_matches_beyond_device(_path_identity(raw), installed_identity):
         return "conflict", "managed artifact identity differs from receipt"
     if mode == "link":
         return ("current", "exact managed symlink") if raw.is_symlink() and _same_resolved_path(source, raw) else ("conflict", "destination is not the exact managed symlink")

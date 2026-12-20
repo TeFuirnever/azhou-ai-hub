@@ -135,7 +135,7 @@ python scripts/azhou_hub.py setup \
   --json
 ~~~
 
-The v2 receipt records the canonical source, source digest, explicit target, recomputed destination, repository revision, and the installed filesystem object's device, inode, and mode. Package digests include file bytes plus the normalized executable bit. Its integrity digest detects accidental corruption; it is not a signature and does not authenticate an untrusted file. Every later mutation also requires `--target` and independently revalidates the current canonical skill, source digest, destination boundary, executable intent, and installed object identity.
+The v2 receipt records the canonical source, source digest, explicit target, recomputed destination, repository revision, and the installed filesystem object's device, inode, and mode. Package digests include file bytes plus the normalized executable bit. Its integrity digest detects accidental corruption; it is not a signature and does not authenticate an untrusted file. Every later mutation also requires `--target` and independently revalidates the current canonical skill, source digest, destination boundary, executable intent, and installed object identity. A difference confined to the device number is not a different object: macOS can give the same volume a new device number after a reboot, so an installed object whose inode and mode still match the receipt and whose package still passes digest verification stays current and keeps its lifecycle commands. Inode, mode and digest differences still fail closed. The device number stays in the receipt and Doctor does not rewrite it.
 
 Receipts from the prior metadata root are compatibility sources only. Move validated receipts into the hub namespace with a reviewed plan id:
 
