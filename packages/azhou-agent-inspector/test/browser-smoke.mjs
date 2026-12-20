@@ -120,11 +120,12 @@ const codexPage = `<!doctype html><body>${harness}<script>
     }
     legacy.remove();
     await until(() => text("[data-metric=cacheHitPercent]") === "75%", "Codex did not render cache hit rate");
+    if (!panel(".summary [data-metric=cacheHitPercent]")?.getClientRects().length) throw Error("Codex kept cache hit rate behind a disclosure");
     const performance = panel("#performance");
-    for (const expected of ["首个 token 等待 0.2 秒", "缓存命中 75%", "Context 占用 40.5%", "模型响应数 2"]) {
+    for (const expected of ["首个 token 等待 0.2 秒", "Context 占用 40.5%", "模型响应数 2"]) {
       if (!performance.title.includes(expected)) throw new Error("Codex performance hover omitted " + expected);
     }
-    if (performance.title.includes("Memory") || performance.title.includes("42.5 tok/s")) {
+    if (performance.title.includes("Memory") || performance.title.includes("42.5 tok/s") || performance.title.includes("75%")) {
       throw new Error("Codex repeated or invented metrics in its performance details");
     }
     performance.click();
@@ -604,6 +605,9 @@ const performanceHost = `<script>
   let failPerformance = false;
   let running = false;
   let historyReads = 0;
+  let resourceReads = 0;
+  let failResources = false;
+  let cacheRate = 0;
   let failHistory = false;
   let releaseHistory;
   let holdHistory = false;
@@ -617,10 +621,15 @@ const performanceHost = `<script>
         wallpaper: "data:image/webp;base64,${wallpaper}",
       }};
       if (name === "open_dashboard") throw Error("New view forbidden from the session panel");
+      if (name === "system_resources") {
+        resourceReads++;
+        if (failResources) throw Error("resources unavailable");
+        return { structuredContent: { cpuPercent: 0, cpuCores: 8, memUsedMB: 4096, memTotalMB: 8192, hostUptimeHours: 2 } };
+      }
       if (name === "session_history") {
         historyReads++;
-        const result = session === "A" ? { state: "complete", requests: 3, tokens: 1234, avg: 82, max: 100 }
-          : session === "short" ? { state: "complete", requests: 1, tokens: 7, avg: null, max: null } : { state: "empty" };
+        const result = session === "A" ? { state: "complete", requests: 3, tokens: 1234, avg: 82, max: 100, rates: [64, 100] }
+          : session === "short" ? { state: "complete", requests: 1, tokens: 7, avg: null, max: null, rates: [] } : { state: "empty" };
         if (holdHistory) {
           holdHistory = false;
           await new Promise(resolve => { releaseHistory = resolve; });
@@ -630,7 +639,7 @@ const performanceHost = `<script>
       }
       reads++;
       if (failPerformance) throw Error("session database unavailable");
-      const completed = { state: "complete", durationMs: 2000, effectiveTps: 42.5, generationTps: 100, inputTokens: 0, requests: 3 };
+      const completed = { state: "complete", durationMs: 2000, effectiveTps: 42.5, generationTps: 100, inputTokens: 120, cacheHitPercent: cacheRate, requests: 3 };
       const snapshot = session !== "A" ? { state: "empty" }
         : running ? { state: "running", lastCompleted: completed } : completed;
       if (delayNext) {
@@ -657,6 +666,9 @@ const performanceHost = `<script>
       finishOld = undefined;
     },
     historyReads: () => historyReads,
+    resourceReads: () => resourceReads,
+    failResources: value => { failResources = value; },
+    cacheRate: value => { cacheRate = value; },
     failHistory: value => { failHistory = value; },
     holdHistory: () => { holdHistory = true; },
     historyPending: () => Boolean(releaseHistory),
@@ -670,11 +682,41 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
   checkUi(async () => {
     await until(() => select(".rate")?.textContent === "42.5 tok/s", "ZCode did not render the shared metrics");
     await until(() => select(".brand img")?.naturalWidth > 0, "ZCode did not render the shared artwork");
-    if (select('[data-metric="inputTokens"]').textContent !== "0" ||
+    if (select('[data-metric="inputTokens"]').textContent !== "120" ||
         !select('[data-metric="cacheReadTokens"]').parentElement.hidden) {
       throw Error("The shared panel did not distinguish zero from unavailable");
     }
     const fixture = frame.contentWindow.fixture;
+    const cache = select('.summary [data-metric="cacheHitPercent"]');
+    if (cache?.textContent !== "0%" || !cache.getClientRects().length) {
+      throw Error("A measured zero cache hit rate must be visible without expanding details");
+    }
+    fixture.cacheRate(undefined);
+    select("#refresh").click();
+    await until(() => cache.parentElement.hidden, "Missing cache usage was displayed as a measurement");
+    fixture.cacheRate(25);
+    select("#refresh").click();
+    await until(() => cache.textContent === "25%" && cache.getClientRects().length, "Measured cache hit rate did not become visible");
+    const resources = select("#local-resources");
+    if (!resources || resources.hidden || resources.open || fixture.resourceReads()) {
+      throw Error("Local resources must be available here, with no background sampling before expansion");
+    }
+    const resourceDocument = frame.contentDocument;
+    resources.querySelector("summary").click();
+    await until(() => select("#resource-cpu").textContent === "0%", "CPU 0% did not render inline");
+    if (select("#resource-memory").textContent !== "4.0 / 8.0 GB" || frame.contentDocument !== resourceDocument) {
+      throw Error("Reading host resources moved the user off the dashboard");
+    }
+    fixture.failResources(true);
+    select("#refresh").click();
+    await until(() => select("#resource-feedback").textContent.includes("上次"), "Failed read did not identify stale data");
+    fixture.failResources(false);
+    resources.querySelector("summary").click();
+    await until(() => !resources.open, "Resources did not close");
+    const collapsedReads = fixture.resourceReads();
+    select("#refresh").click();
+    if (fixture.resourceReads() !== collapsedReads) throw Error("Collapsed resources were sampled");
+
     const requestCount = select('[data-metric="requests"]');
     const responseRow = select('[data-metric="responses"]').parentElement;
     const generationRate = select('[data-metric="generationTps"]');
@@ -710,6 +752,9 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     toggle.focus();
     toggle.click();
     await until(() => select("#history-tokens").textContent === "1,234 tok", "History did not render inline");
+    if (select("#history-trend").hidden || select("#history-trend polyline").points.numberOfItems !== 2) {
+      throw Error("History did not retain the measured generation trend in the same view");
+    }
     if (frame.contentDocument !== sameDocument || sameDocument.activeElement !== toggle || !details.open) {
       throw Error("Showing history moved the user away from their work");
     }

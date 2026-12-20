@@ -159,7 +159,7 @@ On 2026-12-19, a maintainer workspace project held all 14 books byte-identical t
 
 ## Azhou Agent Workbench
 
-The current ZCode source opens session history in the existing composer panel rather than opening a second view. The full dashboard remains an explicit command. Browser verification uses a simulated bridge; older installed Desktop evidence below does not cover the new in-panel history.
+The current ZCode source opens one Workbench panel from the composer. Session history and system resources expand in that panel. The summary shows cache hit rate only when measured. The older browser and overlay utilities remain available to maintainers, but are not Workbench menu or slash-command destinations. Browser verification uses a simulated bridge; older installed Desktop evidence below does not cover this layout.
 
 On 2026-12-19, the three existing macOS user profiles carried Workbench 4.0.0 from the archived `81b6bdc2` release: ZCode and the Codex engine of ChatGPT Desktop through `azhou-agent-inspector@azhou-agent-tools`, Antigravity Desktop through `azhou-agent-workbench`. The installed directories matched the archived package trees, and the ZCode and Codex marketplace entries point to a durable local archive of the package. A ZCode Desktop 4.2.1 session exposed the 4.0.0 bundled Skill and MCP tools; no panel or dashboard check was run after the update. [Installation record](../evidence/maintainer-host-v4-installation-2026-12-19.md) and [installation provenance](integration-provenance.md#azhou-agent-workbench).
 

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { snapshot } from "./scripts/lib/collect-core.mjs";
+import { systemMetrics } from "./scripts/lib/collect-core.mjs";
 import { readTurnState, timingWindows, turnCutoff, verifiedSubmitAt } from "./scripts/lib/session.mjs";
 import { performance } from "./workbench-performance.mjs";
 
@@ -325,61 +325,43 @@ export async function activate(ctx) {
           const sessionId = view?.sessionId;
           if (typeof sessionId !== "string" || !sessionId) return { state: "unbound" };
           const { query } = await import("./scripts/token-rate.mjs");
-          const { session } = query(sessionId, { includeUnrated: true });
+          const { session, history } = query(sessionId, { includeUnrated: true });
           return session ? {
             state: "complete", requests: session.requests, tokens: session.totalOutput + session.totalReasoning,
             avg: session.avg, max: session.max,
+            rates: history.map(item => item.tokPerSec).filter(Number.isFinite),
           } : { state: "empty" };
         },
       },
-    },
-  });
-  ctx.views.register("dashboard", {
-    entry: "./dashboard/index.html",
-    tools: {
       sessions: {
         async run(_input, { view }) {
+          const sessionId = view?.sessionId;
+          if (typeof sessionId !== "string" || !sessionId) return { focusedSession: null };
           const { querySessions, queryTurn, queryObservedTerminal } = await import("./scripts/token-rate.mjs");
-          const focusedSessionId = view.sessionId;
-          const data = querySessions({ focusedSessionId });
-          const detailSessionId = focusedSessionId ?? data.sessions[0]?.sessionId;
-          const detailSummary = detailSessionId ? readSummary(queryTurn, queryObservedTerminal, detailSessionId) : null;
-          const withLiveRate = (session) => {
-            const saved = session.sessionId === detailSessionId ? detailSummary : summaries.get(session.sessionId);
-            const estimate = saved?.current === false ? null : estimates.get(session.sessionId)?.rate;
-            const requestRate = estimate ?? completed.get(session.sessionId)?.rate;
-            const turn = saved ? saved.turn : session.turn;
-            return { ...session, turn, turnCurrent: saved?.current,
-              requestRate, requestRateEstimated: estimate != null };
-          };
-          const focused = data.focusedSession ?? (focusedSessionId && detailSummary?.turn && {
-            sessionId: focusedSessionId, label: focusedSessionId.slice(0, 13), status: "idle",
-          });
-          const focusedSession = focused ? withLiveRate(focused) : null;
-          const contextUsagePercent = focusedSession ? contextFor(focusedSessionId) : undefined;
-          if (contextUsagePercent !== undefined) focusedSession.contextUsagePercent = contextUsagePercent;
-          return {
-            ...data,
-            sessions: data.sessions.map(withLiveRate),
-            focusedSessionId,
-            focusedSession,
-          };
+          const { focusedSession: fallback } = querySessions({ focusedSessionId: sessionId, laneMax: 0 });
+          const saved = readSummary(queryTurn, queryObservedTerminal, sessionId);
+          if (!fallback && !saved.turn) return { focusedSession: null };
+          const estimate = saved.current ? estimates.get(sessionId)?.rate : null;
+          return { focusedSession: {
+            ...fallback,
+            sessionId,
+            turn: saved.turn,
+            turnCurrent: saved.current,
+            requestRate: estimate ?? completed.get(sessionId)?.rate,
+            requestRateEstimated: estimate != null,
+            contextUsagePercent: contextFor(sessionId),
+          } };
         },
       },
-      metrics: { run: () => snapshot({}) },
-      artwork: { run: readArtwork },
+      system_resources: { run: systemMetrics },
     },
   });
-  function openDashboard({ scope }) {
+  ctx.commands.register("open-workbench", ({ scope }) => {
     const target = scope.kind === "session" ? { sessionId: scope.sessionId }
       : scope.kind === "workspace" ? { workspace: scope.workspace }
         : "app";
-    return ctx.views.open("dashboard", target);
-  }
-  ctx.commands.register("open-dashboard", openDashboard);
-  ctx.commands.register("open-workbench", input =>
-    input.scope.kind === "session"
-      ? ctx.views.open("session-performance", { sessionId: input.scope.sessionId }) : openDashboard(input));
+    return ctx.views.open("session-performance", target);
+  });
   ctx.workbench.onDidChange(({ sessions }) => {
     contextReadings.clear();
     return restoreVisible(sessions);

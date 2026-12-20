@@ -119,7 +119,13 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.doesNotMatch(current.tooltips.get("app"), /Cache hit|Context|Memory/);
   assert.match(current.tooltips.get("app"), /Open Super Workbench$/);
   current.setLocale("zh-TW");
-  const dashboard = current.views.get("dashboard");
+  assert.deepEqual([...current.views.keys()], ["session-performance"]);
+  assert.deepEqual([...current.commands.keys()], ["open-workbench"]);
+  const dashboard = current.views.get("session-performance");
+  assert.deepEqual(await dashboard.tools.sessions.run({ sessionId: "sess-a" }, { view: {} }), { focusedSession: null });
+  const focusedOnly = await dashboard.tools.sessions.run({}, { view: { sessionId: "sess-a" } });
+  assert.deepEqual(Object.keys(focusedOnly), ["focusedSession"]);
+  assert.equal(focusedOnly.focusedSession.sessionId, "sess-a");
   const firstContext = {
     sessionId: "sess-a", phase: "request", providerContextTokens: 13_160,
     model: { contextWindow: 80_000 }, categories: [{ id: "meta_user_context" }],
@@ -135,7 +141,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     onDidChange(listener) { changeContext = listener; },
   };
   const withContext = await load("4.0.0", "sess-a", "en-US", context);
-  const dashboardRead = withContext.views.get("dashboard").tools.sessions.run;
+  const dashboardRead = withContext.views.get("session-performance").tools.sessions.run;
   const focused = async (sessionId = "sess-a") => (await dashboardRead({ sessionId: "wrong" }, {
     view: { sessionId },
   })).focusedSession;
@@ -173,27 +179,24 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal((await focused()).categories, undefined);
   assert.equal((await dashboard.tools.sessions.run({}, { view: { sessionId: "sess-a" } }))
     .focusedSession.contextUsagePercent, undefined);
-  assert.equal(dashboard.entry, "./dashboard/index.html");
+  assert.equal(dashboard.entry, "./dashboard/performance.html");
   const { portrait, wallpaper } = await dashboard.tools.artwork.run();
   for (const [data, filename] of [[portrait, "azhou.webp"], [wallpaper, "wallpaper.webp"]]) {
     const image = readFileSync(new URL("../plugins/zcode/dashboard/" + filename, import.meta.url), "base64");
     assert.equal(data, "data:image/webp;base64," + image);
   }
-  await current.commands.get("open-dashboard")({ scope: { kind: "session", sessionId: "sess-a" } });
-  assert.deepEqual(current.opened, [{ id: "dashboard", scope: { sessionId: "sess-a" } }]);
   const manifest = JSON.parse(readFileSync(new URL("../plugins/zcode/.zcode-plugin/plugin.json", import.meta.url)));
+  assert.deepEqual(manifest.extension.contributes.commands.map(item => item.id), ["open-workbench"]);
+  assert.deepEqual(manifest.extension.contributes.views.map(item => item.id), ["session-performance"]);
   const statusCommand = manifest.slots["composer.status"][0].target.command;
-  const scope = { kind: "session", sessionId: "sess-a" };
-  await current.commands.get(statusCommand)({ scope });
-  assert.deepEqual(current.opened.at(-1), { id: "session-performance", scope: { sessionId: "sess-a" } });
-  for (const otherScope of [{ kind: "app" }, { kind: "workspace", workspace: "/workspace" }]) {
-    const destination = { id: "dashboard", scope: otherScope.workspace ? { workspace: otherScope.workspace } : "app" };
-    const opened = current.opened.length;
-    await current.commands.get(statusCommand)({ scope: otherScope });
-    assert.deepEqual(current.opened.slice(opened), [destination]);
-    await current.commands.get("open-dashboard")({ scope: otherScope });
-    assert.deepEqual(current.opened.slice(opened), [destination, destination]);
+  for (const scope of [{ kind: "session", sessionId: "sess-a" }, { kind: "app" }, { kind: "workspace", workspace: "/workspace" }]) {
+    await current.commands.get(statusCommand)({ scope });
+    const target = scope.kind === "session" ? { sessionId: scope.sessionId } : scope.workspace ? { workspace: scope.workspace } : "app";
+    assert.deepEqual(current.opened.at(-1), { id: "session-performance", scope: target });
   }
+  const resources = await dashboard.tools.system_resources.run();
+  assert.ok(resources.cpuCores >= 1 && resources.memTotalMB > 0);
+  assert.ok(!("mode" in resources));
   const panel = current.views.get("session-performance");
   assert.equal(panel.entry, "./dashboard/performance.html");
   const { queryTurn } = await import("../plugins/zcode/scripts/token-rate.mjs");
@@ -244,14 +247,15 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addRequest.run("sess-no-rate", 5, now - 1000, now - 1000, 200, "turn-short");
   db.prepare("UPDATE model_usage SET reasoning_tokens = 2 WHERE session_id = ?").run("sess-no-rate");
   assert.deepEqual(await readHistory("sess-no-rate"), {
-    state: "complete", requests: 1, tokens: 7, avg: null, max: null,
+    state: "complete", requests: 1, tokens: 7, avg: null, max: null, rates: [],
   });
   const history = await readHistory("sess-a");
   assert.ok(history.requests > 0);
   assert.ok(history.avg > 0);
   assert.ok(Number.isFinite(history.tokens) && history.tokens > 0);
   assert.ok(Number.isFinite(history.max) && history.max >= history.avg);
-  assert.deepEqual(Object.keys(history).sort(), ["avg", "max", "requests", "state", "tokens"]);
+  assert.ok(history.rates.length && history.rates.every(rate => Number.isFinite(rate) && rate > 0));
+  assert.deepEqual(Object.keys(history).sort(), ["avg", "max", "rates", "requests", "state", "tokens"]);
   assert.equal(current.opened.length, openedBeforeHistory);
   const stateFile = join(root, "sessions", "sess-a.json");
   const promptTs = now - 1800;
@@ -353,7 +357,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(startupReading.outputTokens, 80);
   assert.equal(startupReading.durationMs, null);
   assert.equal(startupReading.effectiveTps, null);
-  const startupTurn = (await startup.views.get("dashboard").tools.sessions.run({}, {
+  const startupTurn = (await startup.views.get("session-performance").tools.sessions.run({}, {
     view: { sessionId: "sess-a" },
   })).focusedSession.turn;
   assert.equal(startupTurn.totalOutput, 80);

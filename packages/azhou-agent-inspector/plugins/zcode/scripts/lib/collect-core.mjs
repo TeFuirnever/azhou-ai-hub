@@ -86,7 +86,7 @@ export async function sampleCpuPercent(intervalMs = 250) {
   return r1(clamp((1 - dIdle / dTotal) * 100, 0, 100));
 }
 
-async function systemMetrics() {
+export async function systemMetrics() {
   const cpus = os.cpus().length;
   const cpuPercent = await sampleCpuPercent();
   const totalMB = os.totalmem() / 1048576;

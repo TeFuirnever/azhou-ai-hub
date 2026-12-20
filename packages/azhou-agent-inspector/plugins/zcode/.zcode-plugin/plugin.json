@@ -35,26 +35,11 @@
             "zh-CN": "打开Super Workbench",
             "en-US": "Open Super Workbench"
           }
-        },
-        {
-          "id": "open-dashboard",
-          "title": {
-            "zh-CN": "打开 TPS 监控面板",
-            "en-US": "Open TPS dashboard"
-          }
         }
       ],
       "views": [
         {
           "id": "session-performance",
-          "title": {
-            "zh-CN": "Super Workbench",
-            "en-US": "Super Workbench"
-          },
-          "icon": "activity"
-        },
-        {
-          "id": "dashboard",
           "title": {
             "zh-CN": "Super Workbench",
             "en-US": "Super Workbench"
