@@ -261,6 +261,92 @@ def _observe_usage(descriptor, directory, name, payload, session, previous, invo
     return current
 
 
+def _transition(previous, event, invocation, workspace_hash, now, boot, termination_reason, observe):
+    opening = event == "PreInvocation" and invocation == 0
+    active = previous.get("state") in {"running", "ambiguous"}
+    previous_boot = previous.get("boot")
+    known_previous_boot = isinstance(previous_boot, str) and BOOT_MARKER.fullmatch(previous_boot)
+    same_boot = known_previous_boot and previous_boot == boot
+    same_workspace = previous.get("workspace") == workspace_hash
+    if active and boot is not None and known_previous_boot and not same_boot:
+        if not opening:
+            return
+        active = False
+    finished = previous.get("finished_mono_ns")
+    has_terminal_fence = known_previous_boot and type(finished) is int
+    if has_terminal_fence and (same_boot or boot is None) and now <= finished:
+        return
+    started = previous.get("started_mono_ns")
+    ordered = active and same_boot and type(started) is int
+    invocation_start = previous.get("invocation_started_ns")
+    if active and known_previous_boot and (same_boot or boot is None) and any(
+            type(value) is int and now < value for value in (started, invocation_start)):
+        return
+    if opening:
+        result = {"state": "ambiguous", "workspace": workspace_hash}
+        if boot is not None:
+            result.update(boot=boot, started_mono_ns=now)
+            if not active:
+                result.update(state="running", invocation=0, invocation_started_ns=now)
+        elif known_previous_boot:
+            if has_terminal_fence:
+                result.update(boot=previous_boot, finished_mono_ns=finished)
+            if same_workspace and (active or has_terminal_fence):
+                result.update(boot=previous_boot, started_mono_ns=now)
+    elif not active or not (same_workspace or (
+            event == "Stop" and previous.get("state") == "ambiguous" and previous.get("workspace") is None)):
+        return
+    elif event in {"PreInvocation", "PostInvocation"}:
+        if not ordered or previous.get("state") != "running":
+            return
+        result = previous
+        if event == "PreInvocation":
+            if result.get("invocation") == invocation - 1:
+                result["invocation"] = invocation
+                result["invocation_started_ns"] = now
+            else:
+                result.pop("invocation", None)
+        else:
+            result = observe(previous, invocation, now)
+            if result is None:
+                return
+            previous = result
+    else:
+        elapsed = now - started if ordered else None
+        if not same_workspace or elapsed is None or previous.get("state") == "ambiguous":
+            result = {"state": "unavailable", "workspace": workspace_hash}
+        elif termination_reason != "NO_TOOL_CALL":
+            result = {"state": "interrupted", "workspace": workspace_hash}
+        elif elapsed > MAX_DURATION_NS:
+            result = {"state": "unavailable", "workspace": workspace_hash}
+        else:
+            result = {"state": "complete", "workspace": workspace_hash,
+                      "durationMs": round(elapsed / 1_000_000)}
+            data = previous.get("usage")
+            invocation = previous.get("invocation")
+            if (type(invocation) is int and invocation >= 0 and isinstance(data, dict)
+                    and data.get("completed") == invocation + 1 and type(data.get("model_ns")) is int
+                    and 0 < data["model_ns"] <= MAX_DURATION_NS
+                    and all(type(data.get(k)) is int and 0 <= data[k] <= usage.MAX_TOKENS
+                            for k in USAGE_FIELDS)):
+                result.update({"inputTokens": data["input_tokens"], "outputTokens": data["output_tokens"],
+                               "cacheReadTokens": data["cache_read_tokens"],
+                               "outputTokensPerSecond": performance(
+                                   output=data["output_tokens"], model_ns=data["model_ns"]
+                               )["outputTokensPerSecond"]})
+        if boot is not None:
+            result.update(boot=boot, finished_mono_ns=now)
+        elif same_workspace and known_previous_boot:
+            fence = max(now, finished) if type(finished) is int else now
+            result.update(boot=previous_boot, finished_mono_ns=fence)
+    if (result is not previous and result["state"] != "complete"
+            and same_workspace):
+        prior = _completed(previous if previous.get("state") == "complete" else previous.get("lastCompleted"))
+        if prior is not None:
+            result["lastCompleted"] = prior
+    return result
+
+
 def record(payload: object, *, home: Path | None = None, observe_usage: bool = False) -> None:
     identity = event_identity(payload)
     if identity is None:
@@ -287,87 +373,13 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
             if not opening:
                 raise
             previous = {}
-        active = previous.get("state") in {"running", "ambiguous"}
-        previous_boot = previous.get("boot")
-        known_previous_boot = isinstance(previous_boot, str) and BOOT_MARKER.fullmatch(previous_boot)
-        same_boot = known_previous_boot and previous_boot == boot
-        same_workspace = previous.get("workspace") == workspace_hash
-        if active and boot is not None and known_previous_boot and not same_boot:
-            if not opening:
-                return
-            active = False
-        finished = previous.get("finished_mono_ns")
-        has_terminal_fence = known_previous_boot and type(finished) is int
-        if has_terminal_fence and (same_boot or boot is None) and now <= finished:
+        def observe(state, number, sampled_at):
+            return _observe_usage(descriptor, directory, name, payload, session, state, number, sampled_at)
+
+        result = _transition(previous, event, invocation, workspace_hash, now, boot,
+                             payload.get("terminationReason"), observe)
+        if result is None:
             return
-        started = previous.get("started_mono_ns")
-        ordered = active and same_boot and type(started) is int
-        invocation_start = previous.get("invocation_started_ns")
-        if active and known_previous_boot and (same_boot or boot is None) and any(
-                type(value) is int and now < value for value in (started, invocation_start)):
-            return
-        if opening:
-            result = {"state": "ambiguous", "workspace": workspace_hash}
-            if boot is not None:
-                result.update(boot=boot, started_mono_ns=now)
-                if not active:
-                    result.update(state="running", invocation=0, invocation_started_ns=now)
-            elif known_previous_boot:
-                if has_terminal_fence:
-                    result.update(boot=previous_boot, finished_mono_ns=finished)
-                if same_workspace and (active or has_terminal_fence):
-                    result.update(boot=previous_boot, started_mono_ns=now)
-        elif not active or not (same_workspace or (
-                event == "Stop" and previous.get("state") == "ambiguous" and previous.get("workspace") is None)):
-            return
-        elif event in {"PreInvocation", "PostInvocation"}:
-            if not ordered or previous.get("state") != "running":
-                return
-            result = previous
-            if event == "PreInvocation":
-                if result.get("invocation") == invocation - 1:
-                    result["invocation"] = invocation
-                    result["invocation_started_ns"] = now
-                else:
-                    result.pop("invocation", None)
-            else:
-                result = _observe_usage(descriptor, directory, name, payload, session, previous, invocation, now)
-                if result is None:
-                    return
-                previous = result
-        else:
-            elapsed = now - started if ordered else None
-            if not same_workspace or elapsed is None or previous.get("state") == "ambiguous":
-                result = {"state": "unavailable", "workspace": workspace_hash}
-            elif payload.get("terminationReason") != "NO_TOOL_CALL":
-                result = {"state": "interrupted", "workspace": workspace_hash}
-            elif elapsed > MAX_DURATION_NS:
-                result = {"state": "unavailable", "workspace": workspace_hash}
-            else:
-                result = {"state": "complete", "workspace": workspace_hash,
-                          "durationMs": round(elapsed / 1_000_000)}
-                data = previous.get("usage")
-                invocation = previous.get("invocation")
-                if (type(invocation) is int and invocation >= 0 and isinstance(data, dict)
-                        and data.get("completed") == invocation + 1 and type(data.get("model_ns")) is int
-                        and 0 < data["model_ns"] <= MAX_DURATION_NS
-                        and all(type(data.get(k)) is int and 0 <= data[k] <= usage.MAX_TOKENS
-                                for k in USAGE_FIELDS)):
-                    result.update({"inputTokens": data["input_tokens"], "outputTokens": data["output_tokens"],
-                                   "cacheReadTokens": data["cache_read_tokens"],
-                                   "outputTokensPerSecond": performance(
-                                       output=data["output_tokens"], model_ns=data["model_ns"]
-                                   )["outputTokensPerSecond"]})
-            if boot is not None:
-                result.update(boot=boot, finished_mono_ns=now)
-            elif same_workspace and known_previous_boot:
-                fence = max(now, finished) if type(finished) is int else now
-                result.update(boot=previous_boot, finished_mono_ns=fence)
-        if (result is not previous and result["state"] != "complete"
-                and same_workspace):
-            prior = _completed(previous if previous.get("state") == "complete" else previous.get("lastCompleted"))
-            if prior is not None:
-                result["lastCompleted"] = prior
         encoded = json.dumps(result, separators=(",", ":")).encode("utf-8")
         _write_atomic(directory, name, encoded)
     except (OSError, ValueError, TypeError, NotImplementedError, RecursionError):
