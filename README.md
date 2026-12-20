@@ -10,7 +10,7 @@ Give your agent a skill to draw diagrams, explain complex ideas, or review code.
 
 Official website support is limited to Google Chrome and Safari on desktop. See [website compatibility](docs/support-matrix.md#website).
 
-For macOS and Windows CLI, CI, and desktop-host coverage, see the [operating system support matrix](docs/support-matrix.md#operating-system-support-deterministic-gate). The [managed checkout lifecycle](docs/foundations.md#managed-checkout-lifecycle-explicit-opt-in) documents receipt recovery for partial uninstalls. Session Insights lists its [Windows private output requirements](skills/super-session-insights/references/reflection-contract.md#output-security-by-platform).
+For macOS and Windows CLI, CI, and desktop-host coverage, see the [operating system support matrix](docs/support-matrix.md#operating-system-support-deterministic-gate). The [managed checkout lifecycle](docs/foundations.md#managed-checkout-lifecycle-explicit-opt-in) documents receipt recovery for partial uninstalls. On macOS a reboot can change a volume's device number. A managed receipt stays valid when the installed object's inode, mode and package digest still match it, while an uninstall record kept from before the reboot is still reported as differently named. Session Insights lists its [Windows private output requirements](skills/super-session-insights/references/reflection-contract.md#output-security-by-platform).
 
 https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
