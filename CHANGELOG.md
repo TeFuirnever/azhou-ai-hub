@@ -6,7 +6,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Fixed
 
-- Managed receipts survive a macOS reboot. The v2 receipt records the installed object's device number, inode and mode, and macOS can give the same volume a new device number after a reboot. `doctor` then reported `managed artifact identity differs from receipt` for every unchanged managed copy, and `repair`, `uninstall` and `migrate` refused to run. A difference confined to the device number is now treated as the same object when inode and mode are unchanged; content, inode and mode drift still fail closed. Existing receipts need no migration. Retained uninstall records created before a reboot are still reported as differently named; that part of [#803](https://github.com/TeFuirnever/azhou-ai-hub/issues/803) remains open.
+- Managed receipts survive a macOS reboot. The v2 receipt records the installed object's device number, inode and mode, and macOS can give the same volume a new device number after a reboot. `doctor` then reported `managed artifact identity differs from receipt` for every unchanged managed copy, and `repair`, `uninstall` and `migrate` refused to run. A difference confined to the device number is now treated as the same object when inode and mode are unchanged; content, inode and mode drift still fail closed. Existing receipts need no migration. An uninstall record kept across a reboot is still recognised as well, so `doctor` keeps passing for a Skill root that holds one. This resolves both halves of [#803](https://github.com/TeFuirnever/azhou-ai-hub/issues/803).
 
 ### 4.0.0 candidate: upgrade from v3.0.0
 

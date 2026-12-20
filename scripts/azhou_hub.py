@@ -882,8 +882,10 @@ def _load_receipt(path: Path) -> tuple[dict[str, Any] | None, str | None]:
 
 def _uninstall_marker(path: Path, receipt: dict[str, Any]) -> Path:
     identity = _path_identity(path)
-    if identity is None:
+    recorded = _receipt_identity(receipt["skills"][0].get("installed_identity"))
+    if identity is None or recorded is None:
         raise PackageError("receipt identity cannot be proven")
+    identity = (recorded[0], identity[1], identity[2])
     name = hashlib.sha256(_canonical_json([path.name, identity, receipt["integrity_digest"]])).hexdigest()
     try:
         return azhou_runtime_state.state_path(Path(receipt["target"]), "hub", "uninstalled", name)
