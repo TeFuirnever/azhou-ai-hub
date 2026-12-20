@@ -34,3 +34,11 @@ This direction does not change default host permissions, formally release a pack
 ## Evidence or gaps
 
 - Pi 1.10.0 on macOS: [canonical discovery, three invocations and a managed uninstall](../../evidence/pi-foundation-host-check-2026-12-13.md). Native named review, Kit roles, Workbench metrics and UI, Hooks/MCP, Windows and Linux are not yet validated.
+
+### ChatGPT Desktop Workbench source migration
+
+- Current compatibility adapter: the bound thread is resolved against local rollout files and may consult the desktop SQLite index. Neither format is treated as a public contract. That lookup stays outside turn summarization; this iteration does not replace or broaden it.
+- This change preserves legacy readings exactly. A synthetic replay reproduced a late tagged count overwriting the running turn. Do not change attribution or deduplication until the source contract distinguishes active-turn readings, retries and duplicates; skipping foreign readings alone regressed legacy untagged replay across turn boundaries.
+- The [Codex App Server](https://learn.chatgpt.com/docs/app-server) documents turn and token-usage events for its clients. The [MCP panel entrypoint](https://developers.openai.com/plugins/build/extensions) documents how a thread panel opens, not access from that panel to the desktop-owned App Server event stream. An App Server owned by a different client does not establish access to the active Desktop thread.
+- The [hooks contract](https://learn.chatgpt.com/docs/hooks#common-input-fields) explicitly calls its transcript format unstable. A host-supplied transcript path alone therefore is not a stable replacement. The documented `PostModelRequest` hook is an opt-in candidate for per-attempt token counts; it does not establish whole-turn elapsed time, first-token latency, or native delivery on the supported Desktop build.
+- Replace the compatibility adapter only after proving a documented active-thread binding and observing which fields the host supplies. Scope the replacement to that thread without enabling hooks implicitly, launching a second session, or falling back when the replacement cannot supply a capability. Test A → B → A, old terminal events, and unknown versus zero before declaring parity.

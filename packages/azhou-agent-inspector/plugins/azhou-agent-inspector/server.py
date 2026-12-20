@@ -128,70 +128,78 @@ def snapshot(home, sid):
     path = rollout_path(home, sid)
     if path is None:
         return {"state": "unavailable"}
+    with path.open("rb") as events, calculator() as performance:
+        if not matching_header(events, sid):
+            return {"state": "unavailable"}
+        return summarize_turns(complete_events(events), performance)
+
+
+def complete_events(events):
+    for line in events:
+        if not line.endswith(b"\n"):
+            break
+        yield read_event(line)
+
+
+def summarize_turns(events, performance):
     current = None
     totals = {}
     responses = set()
     last_completed = None
     cumulative_tokens = turn_context = None
     result = {"state": "empty"}
-    with path.open("rb") as events, calculator() as performance:
-        if not matching_header(events, sid):
-            return {"state": "unavailable"}
-        for line in events:
-            if not line.endswith(b"\n"):
-                break
-            item = read_event(line)
-            p = item.get("payload")
-            if not isinstance(p, dict):
+    for item in events:
+        p = item.get("payload")
+        if not isinstance(p, dict):
+            continue
+        kind, event, turn = item.get("type"), p.get("type"), p.get("turn_id")
+        if kind == "event_msg" and event == "token_count":
+            info = p.get("info")
+            if not isinstance(info, dict):
                 continue
-            kind, event, turn = item.get("type"), p.get("type"), p.get("turn_id")
-            if kind == "event_msg" and event == "token_count":
-                info = p.get("info")
-                if not isinstance(info, dict):
-                    continue
-                total, last = info.get("total_token_usage"), info.get("last_token_usage")
-                if not isinstance(total, dict) or not isinstance(last, dict):
-                    continue
-                cumulative = nonnegative(total.get("total_tokens"))
-                if cumulative is None or cumulative == cumulative_tokens:
-                    continue
-                cumulative_tokens = cumulative
-                if result["state"] == "running":
-                    used = nonnegative(last.get("total_tokens"))
-                    window = nonnegative(info.get("model_context_window"))
-                    turn_context = performance(context_used=used, context_window=window)["contextUsagePercent"]
+            total, last = info.get("total_token_usage"), info.get("last_token_usage")
+            if not isinstance(total, dict) or not isinstance(last, dict):
                 continue
-            if not isinstance(turn, str) or not turn:
+            cumulative = nonnegative(total.get("total_tokens"))
+            if cumulative is None or cumulative == cumulative_tokens:
                 continue
-            if kind == "event_msg" and event == "task_started":
-                current, totals, responses = turn, {}, set()
-                turn_context = None
-                result = {"state": "running"}
-            elif turn == current:
-                if kind == "token_usage_record":
-                    if isinstance(p.get("turn_token_usage"), dict):
-                        totals = p["turn_token_usage"]
-                    if p.get("response_id"):
-                        responses.add(p["response_id"])
-                elif kind == "event_msg" and event == "task_complete":
-                    duration = nonnegative(p.get("duration_ms"))
-                    output = nonnegative(totals.get("output_tokens"))
-                    input_tokens = nonnegative(totals.get("input_tokens"))
-                    cached = nonnegative(totals.get("cached_input_tokens"))
-                    readings = performance(output=output, turn_ms=duration, input=input_tokens, cached=cached)
-                    result = {"state": "complete", "cacheHitPercent": readings["cacheHitPercent"], "durationMs": duration,
-                              "ttftMs": nonnegative(p.get("time_to_first_token_ms")),
-                              "outputTokens": output, "responses": len(responses) or None,
-                              "effectiveTps": readings["effectiveTps"]}
-                    if input_tokens is not None:
-                        result["inputTokens"] = input_tokens
-                    if cached is not None:
-                        result["cacheReadTokens"] = cached
-                    if totals and turn_context is not None:
-                        result["contextUsagePercent"] = turn_context
-                    last_completed = result
-                elif kind == "event_msg" and event == "turn_aborted":
-                    result = {"state": "interrupted"}
+            cumulative_tokens = cumulative
+            if result["state"] == "running":
+                used = nonnegative(last.get("total_tokens"))
+                window = nonnegative(info.get("model_context_window"))
+                turn_context = performance(context_used=used, context_window=window)["contextUsagePercent"]
+            continue
+        if not isinstance(turn, str) or not turn:
+            continue
+        if kind == "event_msg" and event == "task_started":
+            current, totals, responses = turn, {}, set()
+            turn_context = None
+            result = {"state": "running"}
+        elif turn == current:
+            if kind == "token_usage_record":
+                if isinstance(p.get("turn_token_usage"), dict):
+                    totals = p["turn_token_usage"]
+                if p.get("response_id"):
+                    responses.add(p["response_id"])
+            elif kind == "event_msg" and event == "task_complete":
+                duration = nonnegative(p.get("duration_ms"))
+                output = nonnegative(totals.get("output_tokens"))
+                input_tokens = nonnegative(totals.get("input_tokens"))
+                cached = nonnegative(totals.get("cached_input_tokens"))
+                readings = performance(output=output, turn_ms=duration, input=input_tokens, cached=cached)
+                result = {"state": "complete", "cacheHitPercent": readings["cacheHitPercent"], "durationMs": duration,
+                          "ttftMs": nonnegative(p.get("time_to_first_token_ms")),
+                          "outputTokens": output, "responses": len(responses) or None,
+                          "effectiveTps": readings["effectiveTps"]}
+                if input_tokens is not None:
+                    result["inputTokens"] = input_tokens
+                if cached is not None:
+                    result["cacheReadTokens"] = cached
+                if totals and turn_context is not None:
+                    result["contextUsagePercent"] = turn_context
+                last_completed = result
+            elif kind == "event_msg" and event == "turn_aborted":
+                result = {"state": "interrupted"}
     if last_completed and result is not last_completed:
         result["lastCompleted"] = last_completed
     return result
