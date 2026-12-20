@@ -197,6 +197,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const panel = current.views.get("session-performance");
   assert.equal(panel.entry, "./dashboard/performance.html");
   const { queryTurn } = await import("../plugins/zcode/scripts/token-rate.mjs");
+  assert.equal(queryTurn(undefined).sessionId, "sess-a");
+  for (const unbound of [undefined, null, ""]) {
+    assert.deepEqual(queryTurn(unbound, { workbench: {} }), { turn: null });
+  }
+  assert.equal(queryTurn("sess-a", { workbench: {} }).turn.id, "turn-1");
   const payload = { sessionId: "wrong" };
   const panelRead = (sessionId) => panel.tools.session_performance.run(payload, { view: { sessionId } });
   assert.deepEqual(await panelRead(), { state: "unbound" });
