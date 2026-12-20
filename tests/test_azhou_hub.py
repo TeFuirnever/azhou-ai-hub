@@ -3418,6 +3418,42 @@ class AzhouHubCliTest(unittest.TestCase):
             recorded = json.loads(receipt.read_text(encoding="utf-8"))["skills"][0]["installed_identity"]
             self.assertEqual(live, recorded)
 
+    def _simulated_reboot_of(self, *paths: Path):
+        real_identity = azhou_hub._path_identity
+        renumbered = {path.resolve() for path in paths}
+
+        def observe(path: Path):
+            observed = real_identity(path)
+            if observed is not None and path.resolve() in renumbered:
+                return observed[0] + 1, observed[1], observed[2]
+            return observed
+
+        return observe
+
+    def test_uninstall_record_survives_a_device_only_change_after_reboot(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory, mode="copy")
+            result, payload = self._json_main(
+                ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+            )
+            self.assertEqual(0, result, payload)
+            records = list((target / ".azhou" / "hub" / "uninstalled").iterdir())
+            self.assertEqual(1, len(records))
+            with mock.patch("scripts.azhou_hub._path_identity", side_effect=self._simulated_reboot_of(receipt, *records)):
+                result, report = self._json_main(["doctor", "--skill", "sample", "--target", str(target), "--json"], root=root)
+                self.assertEqual(0, result, report)
+                self.assertEqual("pass", self._receipt_row(report)["status"], report)
+                result, payload = self._json_main(
+                    ["setup", "--skill", "sample", "--target", str(target), "--mode", "copy", "--json"], root=root, auto_plan=False,
+                )
+                self.assertEqual(1, result, payload)
+                self.assertIn("archive the uninstalled receipt", payload["skills"][0]["details"])
+                result, payload = self._json_main(
+                    ["uninstall", "--receipt", str(receipt), "--target", str(target), "--apply", "--json"], root=root,
+                )
+            self.assertEqual(0, result, payload)
+            self.assertEqual("already_absent", payload["skills"][0]["status"])
+
     def test_namespace_migration_accepts_a_device_only_change_after_reboot(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, target, current_receipt = self._managed_fixture(directory, mode="copy")
