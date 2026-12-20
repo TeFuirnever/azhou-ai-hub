@@ -204,6 +204,23 @@ const codexPage = `<!doctype html><body>${harness}<script>
     await until(() => text(".rate") === "287 tok/s" && !panel("#refresh").hasAttribute("aria-disabled"),
       "The latest refresh did not complete");
 
+    const cancelTool = () => send({
+      method: "ui/notifications/tool-cancelled", params: { reason: "Fixture cancelled" },
+    });
+    cancelTool();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    if (text(".rate") !== "287 tok/s") throw Error("An unmatched cancellation discarded the current snapshot");
+    send({ method: "ui/notifications/tool-input", params: { arguments: {} } });
+    await until(() => panel("#refresh").disabled && panel("#snapshot").hidden,
+      "Codex did not enter the waiting state");
+    cancelTool();
+    await until(() => !panel("#refresh").disabled && panel("#state").dataset.state === "interrupted",
+      "A cancelled Codex tool call left Refresh disabled");
+    if (!panel("#snapshot").hidden) throw Error("Cancellation restored a different session snapshot");
+    refreshMode = "interrupted";
+    panel("#refresh").click();
+    await until(() => text(".rate") === "182 tok/s", "Codex could not refresh after cancellation");
+
     push({ state: "running", lastCompleted: { ...usage(12345.6), durationMs: 9725112,
       outputTokens: 123456789012, ttftMs: null, cacheHitPercent: 0 } });
     await until(() => text(".rate") === "12,345.6 tok/s" && !panel("#snapshot").hidden,

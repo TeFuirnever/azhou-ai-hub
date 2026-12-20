@@ -21,6 +21,11 @@
         acceptSnapshot(null);
         syncRefreshAvailability();
       }
+      if (message.method === "ui/notifications/tool-cancelled" && waitingForTool) {
+        waitingForTool = false;
+        acceptSnapshot({ state: "interrupted" });
+        syncRefreshAvailability();
+      }
       if (message.method === "ui/notifications/tool-result") {
         if (!acceptSnapshot(message.params?.structuredContent) && waitingForTool) {
           acceptSnapshot({ state: "unavailable" });
