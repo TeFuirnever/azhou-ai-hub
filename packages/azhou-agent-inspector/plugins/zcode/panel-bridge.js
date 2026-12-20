@@ -48,6 +48,7 @@
       }
     };
     onRefresh = () => {
+      void readResources();
       if (history.open) {
         if (historyRequest) historyRefreshQueued = true;
         else void readHistory();
@@ -66,17 +67,18 @@
     const historyData = history.querySelector("dl");
     const historyStatus = history.querySelector("[role=status]");
     const historySummary = history.querySelector("summary");
+    const historyTrend = history.querySelector("svg");
     const historyTerms = history.querySelectorAll("dt");
     const historyValues = history.querySelectorAll("dd");
     const historyCopy = {
       "zh-CN": {
         labels: ["会话历史", "累计生成 Token", "已完成模型请求", "近期生成均速", "近期生成峰值"],
-        loading: "正在读取会话历史…", empty: "此会话暂无可用的历史数据。",
+        trend: "近期生成速率趋势", loading: "正在读取会话历史…", empty: "此会话暂无可用的历史数据。",
         failure: "无法读取会话历史，请刷新重试。", stale: "读取历史失败，仍显示上次数据。",
       },
       "en-US": {
         labels: ["Session history", "Total generated tokens", "Completed model requests", "Recent average generation rate", "Recent peak generation rate"],
-        loading: "Reading session history…", empty: "No history available for this session.",
+        trend: "Recent generation rate trend", loading: "Reading session history…", empty: "No history available for this session.",
         failure: "Could not read session history. Try refreshing.", stale: "History refresh failed. Showing the last reading.",
       },
     };
@@ -93,6 +95,13 @@
       if (historyStatus.textContent !== status) historyStatus.textContent = status;
       historyStatus.hidden = !status;
       historyData.hidden = !historyReading;
+      const rates = historyReading?.rates ?? [];
+      historyTrend.toggleAttribute("hidden", rates.length < 2);
+      historyTrend.setAttribute("aria-label", copy.trend);
+      const highest = Math.max(1, ...rates);
+      historyTrend.querySelector("polyline").setAttribute("points",
+        rates.length < 2 ? "" : rates.map((rate, index) => `${2 + index * 116 / (rates.length - 1)},${38 - rate * 36 / highest}`).join(" "));
+
       const values = historyReading
         ? [formats.outputTokens(historyReading.tokens) + " tok", formats.requests(historyReading.requests),
           ...[historyReading.avg, historyReading.max].map(rate => rate === null ? "" : formats.generationTps(rate))]
@@ -120,7 +129,8 @@
         const nonNegative = value => Number.isFinite(value) && value >= 0;
         if (result?.isError || !["complete", "empty", "unbound"].includes(data?.state) ||
             (data.state === "complete" && (!nonNegative(data.tokens) || !nonNegative(data.requests) ||
-              ![data.avg, data.max].every(rate => rate === null || nonNegative(rate))))) {
+              ![data.avg, data.max].every(rate => rate === null || nonNegative(rate)) ||
+              !Array.isArray(data.rates) || data.rates.length > 200 || !data.rates.every(nonNegative)))) {
           throw Error("history unavailable");
         }
         historyReading = data.state === "complete" ? data : null;
@@ -156,6 +166,73 @@
       if (history.open) void readHistory();
     }
     renderHistory();
+    const resources = document.querySelector("#local-resources");
+    const resourceFeedback = resources.querySelector("[role=status]");
+    const resourceData = resources.querySelector("dl");
+    const resourceCopy = {
+      "zh-CN": {
+        labels: ["本机资源", "CPU", "内存", "运行时长", "CPU 核心"],
+        loading: "正在读取本机资源…", failure: "暂时无法读取本机资源。", stale: "读取失败，仍显示上次数据。",
+      },
+      "en-US": {
+        labels: ["System resources", "CPU", "Memory", "Uptime", "CPU cores"],
+        loading: "Reading system resources…", failure: "System resources are unavailable.", stale: "Read failed. Showing the last reading.",
+      },
+    };
+    let resourceReading;
+    let resourceState;
+    let resourceRequest;
+    const measured = value => Number.isFinite(value) && value >= 0;
+    function renderResources() {
+      const copy = resourceCopy[language];
+      resources.querySelectorAll("summary, dt").forEach((node, index) => { node.textContent = copy.labels[index]; });
+      resourceFeedback.textContent = copy[resourceState] ?? "";
+      resourceFeedback.hidden = !resourceFeedback.textContent;
+      resourceData.hidden = !resourceReading;
+      if (!resourceReading) return;
+      const { cpuPercent, memUsedMB, memTotalMB, hostUptimeHours, cpuCores } = resourceReading;
+      const decimal = new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      const values = [
+        measured(cpuPercent) && cpuPercent <= 100 ? formats.cacheHitPercent(cpuPercent) : "—",
+        measured(memUsedMB) && measured(memTotalMB) && memTotalMB > 0 && memUsedMB <= memTotalMB
+          ? decimal.format(memUsedMB / 1024) + " / " + decimal.format(memTotalMB / 1024) + " GB" : "—",
+        measured(hostUptimeHours) ? decimal.format(hostUptimeHours) + (language === "en-US" ? " h" : " 小时") : "—",
+        measured(cpuCores) && cpuCores > 0 ? formats.requests(cpuCores) : "—",
+      ];
+      resourceData.querySelectorAll("dd").forEach((node, i) => { node.textContent = values[i]; });
+    }
+    async function readResources() {
+      if (!ready || !resources.open || resourceRequest) return;
+      const request = {};
+      resourceRequest = request;
+      resourceState = "loading";
+      renderResources();
+      let timer;
+      try {
+        const result = await Promise.race([
+          host.callTool("system_resources", {}),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(Error("timeout")), 8000); }),
+        ]);
+        if (resourceRequest !== request || !resources.open) return;
+        const data = result?.structuredContent;
+        if (result?.isError || !data || ![data.cpuPercent, data.memTotalMB, data.cpuCores].some(measured)) throw Error("resources unavailable");
+        resourceReading = data;
+        resourceState = "";
+      } catch {
+        if (resourceRequest === request && resources.open) resourceState = resourceReading ? "stale" : "failure";
+      } finally {
+        clearTimeout(timer);
+        if (resourceRequest === request) {
+          resourceRequest = undefined;
+          renderResources();
+        }
+      }
+    }
+    resources.addEventListener("toggle", () => {
+      if (resources.open) void readResources();
+      else resourceRequest = undefined;
+    });
+    renderResources();
     function scheduleRead() {
       clearTimeout(readTimer);
       if (!document.hidden && !nativePending) readTimer = setTimeout(read, 1000);
@@ -179,10 +256,14 @@
         renderHistory();
         refresh.hidden = false;
         history.hidden = false;
+        resources.hidden = false;
         host.subscribe?.(() => {
           const localeChanged = syncHostLanguage();
           resetHistory(localeChanged);
-          if (localeChanged) return;
+          if (localeChanged) {
+            renderResources();
+            return;
+          }
           manualQueued = false;
           acceptSnapshot(null);
           refresh.disabled = nativePending;

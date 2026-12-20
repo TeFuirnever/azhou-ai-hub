@@ -36,9 +36,9 @@ Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0
 
 在独立悬浮窗中，暂停自动刷新之后仍可点「立即刷新一次」。再次点暂停按钮会恢复自动刷新。卡片模式可展开或收起速率曲线。
 
-ZCode 的独立历史仪表盘显示会话统计和生成速率曲线。只看当前会话时，在输入框打开工作台并展开「会话历史」，不另开页签。需要趋势曲线或本机资源时，可从 ZCode 命令入口打开「TPS 监控面板」，也可用 `/dashboard` 明确在浏览器打开。完整工作目录显示在仪表盘的会话标题下。窄栏中，工作目录和主指标标签可换行，深浅色切换按钮留在页头内。输入框提示和历史仪表盘可以显示中断轮次已记录的请求区段。如果中断轮次没有请求记录，两处可回看中断前同一会话已有宿主汇总的已完成轮次，并标明来源。仪表盘用 `≈` 标记从请求记录估算的耗时。已安装旧版独立 ZCode TPS 插件的用户可先在插件管理器停用它，避免重复状态项。
+在 ZCode，点击输入框底部的生成速度打开 Super Workbench。有宿主实测数据时，整轮指标区直接显示缓存命中率。需要更多信息时，在同一看板展开「会话历史」或「本机资源」，无需另开页签。
 
-In ZCode, select the generation rate below the composer and expand **Session history** in the same panel. Use **Open TPS dashboard** or `/dashboard` only if you need the trend chart and local diagnostics.
+In ZCode, select the generation rate below the composer to open Super Workbench. The summary shows cache hit rate when measured. Expand **Session history** or **System resources** in the same panel when needed.
 
 From this package directory:
 

@@ -7,4 +7,18 @@
         <div><dt>近期生成均速</dt><dd id="history-average"></dd></div>
         <div><dt>近期生成峰值</dt><dd id="history-peak"></dd></div>
       </dl>
+      <svg id="history-trend" role="img" width="100%" height="40" viewBox="0 0 120 40"
+           preserveAspectRatio="none" aria-label="近期生成速率趋势" hidden>
+        <polyline fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
+      </svg>
+    </details>
+    <details id="local-resources" class="performance" hidden>
+      <summary>本机资源</summary>
+      <p id="resource-feedback" class="round" role="status" hidden></p>
+      <dl class="details" hidden>
+        <div><dt>CPU</dt><dd id="resource-cpu"></dd></div>
+        <div><dt>内存</dt><dd id="resource-memory"></dd></div>
+        <div><dt>运行时长</dt><dd id="resource-uptime"></dd></div>
+        <div><dt>CPU 核心</dt><dd id="resource-cores"></dd></div>
+      </dl>
     </details>

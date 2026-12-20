@@ -161,6 +161,7 @@
       <dl class="summary">
         <div><dt id="duration-label" data-copy="duration">整轮耗时（含工具）</dt><dd data-metric="durationMs"></dd></div>
         <div><dt id="throughput-label" data-copy="throughput">整轮输出吞吐</dt><dd class="rate" data-metric="effectiveTps"></dd></div>
+        <div id="cache-hit" hidden><dt data-copy="cacheHitPercent">缓存命中率</dt><dd data-metric="cacheHitPercent"></dd></div>
       </dl>
       <details class="performance" hidden>
         <summary id="performance" data-copy="details">性能详情</summary>
@@ -170,7 +171,6 @@
           <div><dt data-copy="generationTps">生成区段均速</dt><dd data-metric="generationTps"></dd></div>
           <div><dt data-copy="inputTokens">输入 Token（宿主记录）</dt><dd data-metric="inputTokens"></dd></div>
           <div><dt data-copy="cacheReadTokens">缓存读取 Token</dt><dd data-metric="cacheReadTokens"></dd></div>
-          <div><dt data-copy="cacheHitPercent">缓存命中</dt><dd data-metric="cacheHitPercent"></dd></div>
           <div><dt data-copy="contextUsagePercent">Context 占用</dt><dd data-metric="contextUsagePercent"></dd></div>
           <div><dt data-copy="outputTokens">输出 tokens</dt><dd data-metric="outputTokens"></dd></div>
           <div><dt data-copy="responses">模型响应数</dt><dd data-metric="responses"></dd></div>
@@ -342,6 +342,7 @@
       if (state.textContent !== notice) state.textContent = notice;
       snapshot.hidden = !sample;
       round.hidden = status === "complete";
+      document.querySelector("#cache-hit").hidden = !Number.isFinite(sample?.cacheHitPercent) || sample.cacheHitPercent < 0 || sample.cacheHitPercent > 100;
       for (const metric of metrics) {
         const key = metric.dataset.metric;
         const value = sample?.[key];
