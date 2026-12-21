@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maker’s Mark design review</title>
+<style> :root {color-scheme:light dark; --bg:#f6f8fa; --paper:#fff; --ink:#1f2328; --muted:#475467; --rule:#d0d7de; --brand:#a33e15; --brand-soft:#fff1e9}
+ @media(prefers-color-scheme:dark){:root{--bg:#0d1117;--paper:#151b23;--ink:#e6edf3;--muted:#a4b1bf;--rule:#3d4651;--brand:#fbb489;--brand-soft:#43271e}}
+ *{box-sizing:border-box}
+ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+ main{max-width:760px;margin:auto;padding:24px 16px}
+ h1{font-size:23px;margin:0 0 3px}
+ header p,.sample{color:var(--muted);margin:0}
+ article{margin-top:16px;background:var(--paper);border:1px solid var(--rule);border-radius:6px;}
+ .sample{padding:6px 16px;border-bottom:1px solid var(--rule);font-size:11px;letter-spacing:.035em}
+ .inside{padding:12px 16px 14px}
+ h2{margin:0 0 5px;font-size:16px}
+ .inside p{margin:0 0 6px}
+ .author{color:var(--muted);font-size:12px}
+ footer{margin-top:10px}
+ .mark{display:inline-flex;align-items:center;flex-wrap:wrap;vertical-align:middle;font-size:12px;line-height:1.2;row-gap:3px}
+ .mark img{margin-inline-end:5px;flex:none}
+ .flat .brand,.flat .credit{padding:3px 6px;color:white;font-weight:600}
+ .flat .brand{background:#41454e}.flat .credit{background:#a33e15}
+ .flat img{width:12px;height:12px;vertical-align:-2px}
+ .byline .mark{min-height:22px;color:var(--muted);font-weight:400}
+ .byline img{width:16px;height:16px;margin-inline-end:7px}
+ .byline .brand{font-weight:550;color:var(--ink)}
+ .byline .credit::before,.seal .credit::before{content:"·";padding:0 6px}
+ .seal .mark{background:var(--brand-soft);border:1px solid color-mix(in srgb,var(--brand) 50%,transparent);color:var(--brand);padding:2px 6px;border-radius:3px}
+ .seal img{width:14px;height:14px;vertical-align:-3px}
+ </style>
+<main><header><h1>Maker’s Mark: three footer treatments</h1><p>Adapted from public PR #810. Attribution is illustrative, not a record of who made the change.</p></header>
+<article class="flat"><div class="sample">A · Flat badge (previous version)</div><div class="inside"><h2>Restore refresh after a cancelled tool call</h2><p>Keep the Workbench panel usable after cancellation without showing stale readings.</p><p class="author">Author: Example Maintainer</p><footer><span class="mark" role="img" aria-label="Azhou AI Hub · AI assistance: Pi"><span class="brand"><img src="../../skills/super-makers-mark/assets/makers-mark.svg" alt="">Azhou AI Hub</span><span class="credit">AI assistance: Pi</span></span></footer></div></article>
+<article class="byline"><div class="sample">B · Editorial byline</div><div class="inside"><h2>Restore refresh after a cancelled tool call</h2><p>Keep the Workbench panel usable after cancellation without showing stale readings.</p><p class="author">Author: Example Maintainer</p><footer><span class="mark" role="img" aria-label="Azhou AI Hub · AI assistance: Pi"><img src="../../skills/super-makers-mark/assets/makers-mark.svg" alt=""><span class="brand">Azhou AI Hub</span><span class="credit">AI assistance: Pi</span></span></footer></div></article>
+<article class="seal"><div class="sample">C · Warm imprint</div><div class="inside"><h2>Restore refresh after a cancelled tool call</h2><p>Keep the Workbench panel usable after cancellation without showing stale readings.</p><p class="author">Author: Example Maintainer</p><footer><span class="mark" role="img" aria-label="Azhou AI Hub · AI assistance: Pi"><span class="brand"><img src="../../skills/super-makers-mark/assets/makers-mark.svg" alt="">Azhou AI Hub</span><span class="credit">AI assistance: Pi</span></span></footer></div></article></main></html>

@@ -93,6 +93,7 @@ INSTALLABLE_SKILL_PATHS = {
     "skills/super-imagegen/SKILL.md",
     "skills/super-lavish/SKILL.md",
     "skills/super-agent-cast/SKILL.md",
+    "skills/super-makers-mark/SKILL.md",
     "skills/super-sounding-line/SKILL.md",
     "skills/super-repo-pedant/SKILL.md",
     "skills/super-rederive/SKILL.md",
@@ -579,6 +580,12 @@ SKILL_BRAND_CONTRACTS = {
         "motto": "多一个视角，少一个盲点。",
         "startup": "🦊 阿舟 · Super Agent Cast 启动（mode=<plan|critique|implement|review|ask>, scope=<task>）",
         "brand_path": "skills/super-agent-cast/references/brand-layer.md",
+    },
+    "skills/super-makers-mark/SKILL.md": {
+        "display_name": "Super Maker's Mark",
+        "motto": "Credit the work, not the window.",
+        "startup": "🦊 阿舟 · Super Maker's Mark ready (mode=<preview|add|remove>)",
+        "brand_path": "skills/super-makers-mark/references/brand-layer.md",
     },
     "skills/super-sounding-line/SKILL.md": {
         "display_name": "Super Sounding Line",
@@ -1245,7 +1252,7 @@ EXTERNAL_SETUP_PACKAGES = frozenset({
     "super-arch-doc", "super-archify", "super-azhou-doctor", "super-azhou-info",
     "super-azhou-setup", "super-azhou-verify", "super-brainstorming", "super-diagram-design",
     "super-excalidraw-diagram", "super-gh-axi", "super-imagegen", "super-ink-scale", "super-lavish",
-    "super-rederive", "super-repo-pedant",
+    "super-makers-mark", "super-rederive", "super-repo-pedant",
 })
 SETUP_EXTERNAL_FLOOR = re.compile(
     r"(?i)\b(?:python|node(?:\.js)?|git|chromium|chrome|treehouse|gh-axi|lavish-axi|bun|npm)"

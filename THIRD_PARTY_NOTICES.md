@@ -221,3 +221,5 @@ Refresh these sources only in an isolated checkout or package workspace at an ap
 ## Contributor rule
 
 New vendored or adapted material requires a source URL, immutable version or commit, license identifier, retained notice and a reproducible update path. Public visibility without a license is not permission to copy, modify or redistribute.
+
+`assets/skills/super-makers-mark-effect.png` is the original Maker’s Mark catalog scene. The maintainer selected variant 2 on 2026-12-20. It was generated with the governed Azhou Scenes character-reference preflight and dispatch, then inspected at full size and 320px/120px. The approved source is 1672×941, SHA-256 `ec948f5798b312ddb3efe4a6239f4277c4740ff99694ebd1ece3593fb11f7c84`; the catalog copy keeps the original image stream and excludes generation metadata, SHA-256 `e6f71f38c567c21a95520bcbaac4c968c97c21a4c7b2386fdd811b7f7f707809`. The prompt, source references and working records are not distributed. No third-party logos were used. This is a maintainer visual approval and does not assert a formal machine colour grade or a separate rights review. See [provenance](skills/super-makers-mark/references/provenance.md).

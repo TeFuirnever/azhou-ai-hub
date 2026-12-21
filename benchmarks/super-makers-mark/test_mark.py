@@ -1,0 +1,75 @@
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+
+SCRIPT = Path(__file__).resolve().parents[2] / "skills/super-makers-mark/scripts/mark.py"
+spec = importlib.util.spec_from_file_location("mark", SCRIPT)
+mark = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mark)
+
+
+class MakerMarkTests(unittest.TestCase):
+    def test_current_host_is_not_an_origin(self):
+        env = dict(os.environ, CODEX_HOME="/unused", HOST="claude-code", ACTIVE_HOST="chatgpt-desktop")
+        out = subprocess.check_output([sys.executable, SCRIPT, "preview", "--hub-participated"], env=env)
+        self.assertEqual(out, b"Azhou AI Hub\n")
+
+    def test_declared_pi_not_current_claude(self):
+        self.assertEqual(mark.footer(True, "pi").decode(), "Azhou AI Hub · AI assistance: Pi")
+        self.assertEqual(mark.footer(False, "codex-cli"), b"AI assistance: Codex CLI")
+
+    def test_no_evidence_no_mark(self):
+        self.assertEqual(mark.footer(), b"")
+        self.assertEqual(mark.transform(b"# Draft", "add"), b"# Draft")
+
+    def test_roundtrip_and_repeat_preserve_manual_credit(self):
+        for source in (b"# PR\n\nCredit: author.\n\n", b"# Offline\r\nAuthor: human\r\n", b"Draft"):
+            line = mark.footer(True, "pi")
+            result = mark.transform(source, "add", line)
+            self.assertEqual(result.count(mark.OPEN), 1)
+            self.assertEqual(mark.transform(result, "add", line), result)
+            self.assertEqual(mark.transform(result, "remove"), source)
+
+    def test_tampered_duplicate_or_changed_provenance_is_not_rewritten(self):
+        original = mark.transform(b"# Draft\n", "add", mark.footer(True, "pi"))
+        for artifact in (original + mark.OPEN, original.replace(b"Pi", b"New Model"), original + b"Human edits\n"):
+            with self.assertRaises(ValueError):
+                mark.transform(artifact, "remove")
+        with self.assertRaises(ValueError):
+            mark.transform(original, "add", mark.footer(True, "claude-code"))
+
+    def test_svg_uses_the_same_label_and_no_external_resources(self):
+        for hub in (False, True):
+            for origin in (None, *mark.HOSTS):
+                line = mark.footer(hub, origin)
+                for theme in mark.PALETTE:
+                    image = mark.svg_badge(line, theme)
+                    if not line:
+                        self.assertEqual(image, b"")
+                        continue
+                    root = ET.fromstring(image)
+                    ns = "{http://www.w3.org/2000/svg}"
+                    self.assertEqual(root.find(f"{ns}title").text.encode(), line)
+                    self.assertEqual("".join(root.find(f"{ns}text").itertext()).encode(), line)
+                    self.assertFalse(any("href" in attr or attr.startswith("on") for e in root.iter() for attr in e.attrib))
+                    self.assertEqual(root.attrib["role"], "img")
+
+    def test_svg_is_preview_only(self):
+        p = subprocess.run([sys.executable, SCRIPT, "add", "--format", "svg", "--reviewed-markdown", "--hub-participated"],
+                           input=b"# Draft", capture_output=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, b"")
+
+    def test_unreviewed_file_no_stdout(self):
+        p = subprocess.run([sys.executable, SCRIPT, "add", "--hub-participated"],
+                           input=b'{"data": 1}', capture_output=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, b"")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -263,6 +263,10 @@ def benchmark_commands(python: str) -> list[tuple[str, list[str]]]:
             [python, "benchmarks/super-agent-cast/benchmark.py", "check"],
         ),
         (
+            "super-makers-mark benchmark wiring",
+            [python, "benchmarks/super-makers-mark/benchmark.py", "check"],
+        ),
+        (
             "super-sounding-line benchmark wiring",
             [python, "benchmarks/super-sounding-line/benchmark.py", "check"],
         ),

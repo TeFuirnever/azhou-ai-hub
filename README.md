@@ -61,7 +61,7 @@ Open a new chat in the same project. Ask your agent to use `super-ask-azhou` for
 Read a skill guide on the site and return to the same search, even after switching languages.
 
 <details>
-<summary>All 24 installable packages</summary>
+<summary>All 25 installable packages</summary>
 
 | Skill | What it helps you do |
 |---|---|
@@ -82,6 +82,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Super Margin Sieve](skills/super-margin-sieve/SKILL.md) | Audit source-code comments, preserve durable decisions in ADRs, and prevent comment debt with a ratchet. |
 | [Super Ink Scale](skills/super-ink-scale/SKILL.md) | Audit agent-facing instructions, enforce rules with code, and test which prose earns its context. |
 | [Super Agent Cast](skills/super-agent-cast/SKILL.md) | Ask a second agent for a plan, review or bounded task through an authorized host route. |
+| [Super Maker’s Mark](skills/super-makers-mark/SKILL.md) | Add an optional, reversible attribution footer to a Markdown document or PR draft. |
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | Rewrite a task around expert practice, primary evidence, concrete methods, and independent proof without growing the scope. |
 | [Rederive](skills/super-rederive/SKILL.md) | Understand a codebase by working through how its design could be derived. |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | Put the next action first and give ADHD readers fewer steps at once. [Optional Claude Code project startup](docs/demos/claude-adhd-session-start.md). |

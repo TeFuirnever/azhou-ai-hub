@@ -213,6 +213,7 @@ class AzhouHubCliTest(unittest.TestCase):
                 "super-imagegen",
                 "super-ink-scale",
                 "super-lavish",
+                "super-makers-mark",
                 "super-margin-sieve",
                 "super-rederive",
                 "super-repo-pedant",

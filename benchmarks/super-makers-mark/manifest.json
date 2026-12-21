@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "skill": "super-makers-mark",
+  "category": "scripted-core",
+  "wiring_only": true,
+  "note": "fixtures prove verifier wiring only",
+  "checks": ["explicit_provenance", "owned_footer_roundtrip", "offline_svg"]
+}
