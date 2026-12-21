@@ -26,7 +26,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
              session_id TEXT, status TEXT, query_source TEXT, model_id TEXT,
              output_tokens INTEGER, reasoning_tokens INTEGER, input_tokens INTEGER,
              cache_read_input_tokens INTEGER, first_token_at INTEGER, completed_at INTEGER,
-             time_to_first_token_ms INTEGER, turn_id TEXT, logical_request_id TEXT, id TEXT
+             time_to_first_token_ms INTEGER, turn_id TEXT, logical_request_id TEXT, id TEXT, raw_usage_json TEXT
            );
            CREATE TABLE turn_usage (
              session_id TEXT, turn_id TEXT, status TEXT, output_tokens INTEGER,
@@ -38,7 +38,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     addMessage.run("sess-a", JSON.stringify(data));
   }
   const addRequest = db.prepare(
-    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'fixture', ?, 0, 100, 0, ?, ?, ?, ?, NULL, NULL)"
+    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'fixture', ?, 0, 100, 0, ?, ?, ?, ?, NULL, NULL, NULL)"
   );
   const setLogicalId = db.prepare("UPDATE model_usage SET logical_request_id = ? WHERE session_id = ? AND completed_at = ?");
   const addTurnUsage = db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, 0, ?, NULL)");
@@ -1794,7 +1794,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   writeTurnState("sess-no-output", "stop", now - 2000);
   assert.deepEqual(await panelRead("sess-no-output"), {
     state: "complete", durationMs: 1800, effectiveTps: null, generationTps: 100, outputTokens: null,
-    inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: 0, ttftMs: 120, requests: 2,
+    inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: null, ttftMs: 120, requests: 2,
     contextUsagePercent: undefined,
   });
   const partialCounters = queryTurn("sess-no-output", { composer: true }).turn;
@@ -1817,6 +1817,26 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(legacyCounters.requests, 2);
   assert.equal(legacyCounters.totalMs, 1800);
   assert.equal(legacyCounters.totalMsEstimated, false);
+
+  for (const [label, raw, stored, expected] of [
+    ["missing", "{}", 0, null],
+    ["explicit-zero", '{"cacheReadTokens":0}', 0, 0],
+    ["positive", '{"cacheReadTokens":30}', 30, 25],
+    ["mismatch", '{"cacheReadTokens":30}', 0, null],
+    ["invalid", "{", 0, null],
+  ]) {
+    const sid = "cache-" + label;
+    addRequest.run(sid, 60, now - 700, now - 350, 120, "cache-turn");
+    setLogicalId.run("cache-request", sid, now - 350);
+    db.prepare("UPDATE model_usage SET input_tokens = 120, cache_read_input_tokens = ?, raw_usage_json = ? WHERE session_id = ?")
+      .run(stored, raw, sid);
+    addTurnUsage.run(sid, "cache-turn", 60, 120, stored, 120, 1, now - 250);
+    writeTurnState(sid, "stop");
+    assert.equal((await panelRead(sid)).cacheHitPercent, expected, label + ": panel");
+    assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, expected, label + ": history");
+    db.prepare("DELETE FROM turn_usage WHERE session_id = ?").run(sid);
+    assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, expected, label + ": request fallback");
+  }
 
   const sparseSid = "sess-sparse-legacy-rollup";
   addRequest.run(sparseSid, 40, now - 3000, now - 2600, 100, "legacy-sparse");
