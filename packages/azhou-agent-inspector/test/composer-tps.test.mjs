@@ -1796,7 +1796,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   writeTurnState("sess-no-output", "stop", now - 2000);
   assert.deepEqual(await panelRead("sess-no-output"), {
     state: "complete", durationMs: 1800, effectiveTps: null, generationTps: 100, outputTokens: null,
-    inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: null, ttftMs: 120, requests: 2,
+    inputTokens: 200, cacheReadTokens: null, cacheHitPercent: null, ttftMs: 120, requests: 2,
     contextUsagePercent: undefined,
   });
   const partialCounters = queryTurn("sess-no-output", { composer: true }).turn;
@@ -1834,10 +1834,26 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       .run(stored, raw, sid);
     addTurnUsage.run(sid, "cache-turn", 60, 120, stored, 120, 1, now - 250);
     writeTurnState(sid, "stop");
-    assert.equal((await panelRead(sid)).cacheHitPercent, expected, label + ": panel");
+    const reading = await panelRead(sid);
+    assert.equal(reading.cacheHitPercent, expected, label + ": panel");
+    assert.equal(reading.cacheReadTokens, expected === null ? null : stored, label + ": details");
+    assert.doesNotMatch(JSON.stringify(reading), /raw_usage_json|reported_cache_zero/);
     assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, expected, label + ": history");
     db.prepare("DELETE FROM turn_usage WHERE session_id = ?").run(sid);
     assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, expected, label + ": request fallback");
+  }
+
+  for (const stored of [0, 30]) {
+    const sid = "no-input-" + stored;
+    addRequest.run(sid, 60, now - 700, now - 350, 120, "no-input");
+    setLogicalId.run("request", sid, now - 350);
+    db.prepare("UPDATE model_usage SET input_tokens = NULL, cache_read_input_tokens = ?, raw_usage_json = ? WHERE session_id = ?")
+      .run(stored, JSON.stringify({ cacheReadTokens: stored }), sid);
+    addTurnUsage.run(sid, "no-input", 60, null, stored, 120, 1, now - 250);
+    writeTurnState(sid, "stop");
+    const reading = await panelRead(sid);
+    assert.equal(reading.cacheReadTokens, stored);
+    assert.equal(reading.cacheHitPercent, null);
   }
 
   const setCache = db.prepare("UPDATE model_usage SET input_tokens = 120, cache_read_input_tokens = ?," +
@@ -1857,6 +1873,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
       const history = queryTurn(sid, { composer: true }).turn;
       db.prepare("DELETE FROM turn_usage WHERE session_id = ?").run(sid);
       const fallback = queryTurn(sid, { composer: true }).turn;
+      assert.equal(panel.cacheReadTokens, 30);
       assert.deepEqual([panel.cacheHitPercent, history.cacheHitPercent, fallback.cacheHitPercent],
         [expected, expected, expected]);
     });
@@ -1875,7 +1892,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal((await panelRead(sid)).cacheHitPercent, null);
     assert.equal(history.cacheHitPercent, null);
 
-    db.prepare("UPDATE turn_usage SET cache_read_input_tokens = 30 WHERE session_id = ?").run(sid);
+    assert.equal((await panelRead(sid)).cacheReadTokens, null);
+    db.prepare("UPDATE turn_usage SET input_tokens = NULL WHERE session_id = ?").run(sid);
+    assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, null);
+    db.prepare("UPDATE turn_usage SET input_tokens = 240, cache_read_input_tokens = 30 WHERE session_id = ?").run(sid);
     assert.equal((await panelRead(sid)).cacheHitPercent, 12.5);
     assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, 12.5);
   });

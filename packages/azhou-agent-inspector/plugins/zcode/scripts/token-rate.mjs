@@ -428,12 +428,15 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, since, subm
     ? measuredTurnDuration(db, requestScope, rollup, rows, windows, matchedRequests) : null;
   const outputTokens = recordedTotal([rollup], "output_tokens");
   const startUpperBound = startedAt == null ? requestStartUpperBound(rows, rollup.completed_at) : null;
-  return { turn, startUpperBound, matchedRequests, reasoningTokens: recordedTotal([rollup], "reasoning_tokens"), performance: {
+  const nativeCacheRead = recordedTotal([rollup], "cache_read_input_tokens");
+  const verifiedZero = nativeCacheRead === 0 && matchedRequests &&
+    rows.every(row => row.cache_read_input_tokens === 0 && row.reported_cache_zero === 1);
+  return { turn, startUpperBound, matchedRequests, hasNativeCacheRead: nativeCacheRead != null, reasoningTokens: recordedTotal([rollup], "reasoning_tokens"), performance: {
     durationMs,
     effectiveTps: performance({ output: outputTokens, turn_ms: durationMs }).effectiveTps,
     generationTps: matchedRequests ? measuredGeneration(rows) : null,
     inputTokens: recordedTotal([rollup], "input_tokens"),
-    cacheReadTokens: recordedTotal([rollup], "cache_read_input_tokens"),
+    cacheReadTokens: nativeCacheRead === 0 && !verifiedZero ? null : nativeCacheRead,
     cacheHitPercent: turnCacheHit([rollup], matchedRequests ? rows : []),
     ttftMs: recordedTotal([rollup], "time_to_first_token_ms"),
     outputTokens,
@@ -586,7 +589,7 @@ function queryTurn(sessionId, opts = {}) {
       (composerTotals.requests == null || composerTotals.requests === items.length));
     const requestFallback = !composerTotals || legacyRequestStats;
     const requestCacheFallback = requestFallback && composerTotals?.inputTokens == null &&
-      composerTotals?.cacheReadTokens == null;
+      (!composerTotals || !completed.hasNativeCacheRead);
     const segmentStats = requestFallback || completed.matchedRequests;
     const rated = segmentStats ? items.filter((item, index) => item.tokPerSec != null &&
       (!composerTotals || hasGenerationTokens(turnRows[index]))) : [];
