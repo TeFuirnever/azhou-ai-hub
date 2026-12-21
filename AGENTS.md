@@ -29,6 +29,17 @@
 ## Code Quality
 
 - Read files in full before wide-ranging changes, before editing files you have not fully inspected, and when asked to investigate or audit. Do not rely on search snippets for broad changes.
+- Check external API usage against the dependency versions, host capabilities, and contracts of the affected component.
+- Diagnose failing checks before changing behavior. Never remove functionality, weaken assertions, or relax verification criteria just to make a check pass.
+- Edit the canonical source and regenerate derived files using the component's documented process. Review the generated diff and keep unrelated changes out of the patch.
+
+## Dependency and Install Security
+
+- Review dependency manifests and lockfiles together. Follow the component's version and installation policy. Inspect new or changed lifecycle scripts before running them.
+
+## Changelog
+
+- Add notable changes under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md). Read the section first and reuse existing subsections. Preserve published entries unless explicitly correcting the historical record.
 
 ## Change scope
 
@@ -98,6 +109,9 @@ When posting issue/PR comments:
 ## Verification
 
 - If you create or modify a test file, run it and iterate on test or implementation until it passes.
+- Run the applicable [component tests](CONTRIBUTING.md#component-tests) in addition to the repository gate. Follow the affected package's setup and verification instructions.
+- Use fixtures, temporary environments, or simulated adapters to keep automated tests isolated from live providers, paid APIs, personal credentials, and shared host configuration. Verify live hosts separately and record what you actually exercised.
+- For a reported regression, add a test that reproduces the failure before the fix and passes afterward. Reference the originating issue when one exists.
 
 Before merging or releasing a user-visible website, Skill, or CLI change to functionality, copy, or interaction, complete the [pre-release experience review](docs/principles.md#%E4%B8%8A%E7%BA%BF%E5%89%8D%E4%BD%93%E9%AA%8C%E5%A4%8D%E6%A0%B8) and record evidence for the final candidate.
 
