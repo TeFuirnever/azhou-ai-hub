@@ -16,6 +16,20 @@
 - Adapted or vendored material requires an immutable source, license, retained notice, local boundary and reproducible update path. Public code without a license is not reusable source.
 - Long-range plans and ticket drafts live under `.planning/`, which is git-ignored and therefore absent from Treehouse worktrees; read them from the maintainer checkout by absolute path whenever a task references them. Maintainer-requested, reviewed design references may be promoted to tracked package `docs/design/` directories. Mark proposals and unverified behavior explicitly. Keep raw transcripts, private inventories, installation receipts and lease state in ignored local evidence.
 
+## Conversational Style
+
+- Keep answers short and concise
+- No emojis in commits, issues, PR comments, or code
+- No fluff or cheerful filler text (e.g., "Thanks @user" not "Thanks so much @user!")
+- Use concise, clear, simple language. Define unavoidable jargon before using it.
+- Explain non-trivial designs and problems as: problem, concrete example or short trace, then solution. State why the solution is necessary and distinguish it from optional complexity.
+- Prefer concrete behavior and small illustrations over abstract summaries, dense terminology, or unexplained lists of changes.
+- When the user asks a question, answer it first before making edits or running implementation commands.
+
+## Code Quality
+
+- Read files in full before wide-ranging changes, before editing files you have not fully inspected, and when asked to investigate or audit. Do not rely on search snippets for broad changes.
+
 ## Change scope
 
 - Separate authorized change targets, mechanism references, protected objects and evaluation subjects before work; none grants authority over another. Follow [scope and attribution](docs/skill-standard.md#11-scope-and-attribution) and the [stable-source update rules](docs/skill-standard.md#12-stable-source-updates).
@@ -32,6 +46,36 @@ For change planning or review with an explicit base and head, use the experiment
 - Do not rewrite public default-branch history or let bots create statistics-only commits.
 - GitHub Actions use least privilege, full commit-SHA action pins, bounded timeouts and no untrusted `pull_request_target` checkout.
 - Keep versioned docs in the repository rather than a competing Wiki. Security reports use private advisories, never public issues.
+
+- Never commit unless the user asks.
+
+Committing:
+
+- Only commit files YOU changed in THIS session.
+- Stage explicit paths (`git add <path1> <path2>`); never `git add -A` / `git add .`.
+- Before committing, run `git status` and verify you are only staging your files.
+
+Never run (destroys other agents' work or bypasses checks):
+
+- `git reset --hard`, `git checkout .`, `git clean -fd`, `git stash`, `git add -A`, `git add .`, `git commit --no-verify`.
+
+If rebase conflicts occur:
+
+- Resolve conflicts only in files you modified.
+- If a conflict is in a file you did not modify, abort and ask the user.
+- Never force push.
+
+## Issues and PRs
+
+When reviewing PRs:
+
+- Do not run `gh pr checkout`, `git switch`, or otherwise move the worktree to the PR branch unless the user explicitly asks.
+- Use `gh pr view`, `gh pr diff`, `gh api`, and local `git show`/`git diff` against fetched refs to inspect PR metadata, commits, and patches without changing branches.
+- If you need PR file contents, fetch/read them into temporary files or use `git show <ref>:<path>` without switching branches.
+
+When posting issue/PR comments:
+
+- Keep comments concise, technical, in the user's tone.
 
 ## Treehouse worktrees
 
@@ -53,7 +97,9 @@ For change planning or review with an explicit base and head, use the experiment
 
 ## Verification
 
-Before merging or releasing a user-visible website, Skill, or CLI change to functionality, copy, or interaction, complete the [pre-release experience review](docs/principles.md#上线前体验复核) and record evidence for the final candidate.
+- If you create or modify a test file, run it and iterate on test or implementation until it passes.
+
+Before merging or releasing a user-visible website, Skill, or CLI change to functionality, copy, or interaction, complete the [pre-release experience review](docs/principles.md#%E4%B8%8A%E7%BA%BF%E5%89%8D%E4%BD%93%E9%AA%8C%E5%A4%8D%E6%A0%B8) and record evidence for the final candidate.
 
 Freeze writes during version-bound verification: capture HEAD, index, complete changed-file bytes, runtime and evaluator/input identities before and after. A concurrent edit, commit or rebase invalidates that version-bound verdict even if the command exits zero; preserve it and rerun on a stable isolated revision. Do not rerun an evaluator in its frozen evidence directory. See [worktree verification](docs/worktree-policy.md#single-writer-and-verification-freeze) and [evaluation rules](docs/skill-standard.md#41-evaluation-integrity).
 
