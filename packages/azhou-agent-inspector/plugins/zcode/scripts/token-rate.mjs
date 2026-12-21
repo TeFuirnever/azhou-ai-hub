@@ -143,7 +143,7 @@ function countSessionTurns(db, sid) {
   }
 }
 
-function turnCacheHit(rows, zeroEvidence = rows) {
+function turnCacheHit(rows, requests = rows) {
   let input = 0;
   let cached = 0;
   for (const row of rows) {
@@ -153,8 +153,9 @@ function turnCacheHit(rows, zeroEvidence = rows) {
     input += input_tokens;
     cached += cache_read_input_tokens;
   }
-  if (cached === 0 && (recordedTotal(zeroEvidence, "input_tokens") !== input ||
-      !zeroEvidence.every(row => row.cache_read_input_tokens === 0 && row.reported_cache_zero === 1))) return null;
+  if (requests.some(row => row.cache_read_input_tokens === 0 && row.reported_cache_zero !== 1)) return null;
+  if (cached === 0 && (recordedTotal(requests, "input_tokens") !== input ||
+      !requests.every(row => row.cache_read_input_tokens === 0))) return null;
   return performance({ input, cached }).cacheHitPercent;
 }
 
@@ -584,6 +585,8 @@ function queryTurn(sessionId, opts = {}) {
       turnRows.every(row => row.logical_request_id == null) &&
       (composerTotals.requests == null || composerTotals.requests === items.length));
     const requestFallback = !composerTotals || legacyRequestStats;
+    const requestCacheFallback = requestFallback && composerTotals?.inputTokens == null &&
+      composerTotals?.cacheReadTokens == null;
     const segmentStats = requestFallback || completed.matchedRequests;
     const rated = segmentStats ? items.filter((item, index) => item.tokPerSec != null &&
       (!composerTotals || hasGenerationTokens(turnRows[index]))) : [];
@@ -618,7 +621,7 @@ function queryTurn(sessionId, opts = {}) {
       spark: STATS_CFG.spark ? sparkBars(sparkRates) : "",
       ...(opts.composer ? {
         completedAt: composerTotals ? nativeTurn.completedAt : null,
-        cacheHitPercent: composerTotals?.cacheHitPercent ?? (requestFallback ? turnCacheHit(turnRows) : null),
+        cacheHitPercent: requestCacheFallback ? turnCacheHit(turnRows) : composerTotals.cacheHitPercent,
         ...(requestFallback ? { requestDerived: true } : {}),
       } : {}),
     };
