@@ -311,6 +311,12 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500,
       inputTokens:1024, cacheReadTokens:300, outputTokens:120, outputTokensPerSecond:42.5}, _meta:{'azhou/refresh_token':token}}});
     await wait(() => !details().hidden, 'final fixture usage');
+    const inputLabel = () => metric('inputTokens').previousElementSibling.textContent;
+    if (inputLabel() !== '未缓存输入 Token') throw Error('uncached input not labeled in Chinese');
+    await inEnglish(frame, () => {
+      if (inputLabel() !== 'Uncached input tokens') throw Error('uncached input not labeled in English');
+    });
+    if (inputLabel() !== '未缓存输入 Token') throw Error('uncached input label did not restore after locale switch');
     const manualBoundZh = layout(frame.contentDocument);
     const manualBoundEn = await inEnglish(frame, () => layout(frame.contentDocument));
     respond = 'expired';
