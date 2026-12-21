@@ -26,7 +26,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
              session_id TEXT, status TEXT, query_source TEXT, model_id TEXT,
              output_tokens INTEGER, reasoning_tokens INTEGER, input_tokens INTEGER,
              cache_read_input_tokens INTEGER, first_token_at INTEGER, completed_at INTEGER,
-             time_to_first_token_ms INTEGER, turn_id TEXT, logical_request_id TEXT, id TEXT
+             time_to_first_token_ms INTEGER, turn_id TEXT, logical_request_id TEXT, id TEXT, raw_usage_json TEXT
            );
            CREATE TABLE turn_usage (
              session_id TEXT, turn_id TEXT, status TEXT, output_tokens INTEGER,
@@ -38,7 +38,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     addMessage.run("sess-a", JSON.stringify(data));
   }
   const addRequest = db.prepare(
-    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'fixture', ?, 0, 100, 0, ?, ?, ?, ?, NULL, NULL)"
+    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'fixture', ?, 0, 100, 0, ?, ?, ?, ?, NULL, NULL, NULL)"
   );
   const setLogicalId = db.prepare("UPDATE model_usage SET logical_request_id = ? WHERE session_id = ? AND completed_at = ?");
   const addTurnUsage = db.prepare("INSERT INTO turn_usage VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, 0, ?, NULL)");
@@ -46,6 +46,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addRequest.run("sess-a", 83, now - 5400, now - 5368, 750, "turn-1");
   db.prepare("UPDATE model_usage SET cache_read_input_tokens = 50 WHERE session_id = ?").run("sess-a");
   addRequest.run("sess-a", 15, now - 5000, now - 4974, 350, "turn-1");
+  db.prepare("UPDATE model_usage SET raw_usage_json = ? WHERE session_id = ? AND completed_at = ?")
+    .run('{"cacheReadTokens":0}', "sess-a", now - 4974);
   setLogicalId.run("first-request", "sess-a", now - 5368);
   setLogicalId.run("second-request", "sess-a", now - 4974);
   addTurnUsage.run("sess-a", "turn-1", 98, 200, 50, 750, 2, now - 4900);
@@ -1794,7 +1796,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   writeTurnState("sess-no-output", "stop", now - 2000);
   assert.deepEqual(await panelRead("sess-no-output"), {
     state: "complete", durationMs: 1800, effectiveTps: null, generationTps: 100, outputTokens: null,
-    inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: 0, ttftMs: 120, requests: 2,
+    inputTokens: 200, cacheReadTokens: 0, cacheHitPercent: null, ttftMs: 120, requests: 2,
     contextUsagePercent: undefined,
   });
   const partialCounters = queryTurn("sess-no-output", { composer: true }).turn;
@@ -1818,9 +1820,71 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(legacyCounters.totalMs, 1800);
   assert.equal(legacyCounters.totalMsEstimated, false);
 
+  for (const [label, raw, stored, expected] of [
+    ["missing", "{}", 0, null],
+    ["explicit-zero", '{"cacheReadTokens":0}', 0, 0],
+    ["positive", '{"cacheReadTokens":30}', 30, 25],
+    ["mismatch", '{"cacheReadTokens":30}', 0, null],
+    ["invalid", "{", 0, null],
+  ]) {
+    const sid = "cache-" + label;
+    addRequest.run(sid, 60, now - 700, now - 350, 120, "cache-turn");
+    setLogicalId.run("cache-request", sid, now - 350);
+    db.prepare("UPDATE model_usage SET input_tokens = 120, cache_read_input_tokens = ?, raw_usage_json = ? WHERE session_id = ?")
+      .run(stored, raw, sid);
+    addTurnUsage.run(sid, "cache-turn", 60, 120, stored, 120, 1, now - 250);
+    writeTurnState(sid, "stop");
+    assert.equal((await panelRead(sid)).cacheHitPercent, expected, label + ": panel");
+    assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, expected, label + ": history");
+    db.prepare("DELETE FROM turn_usage WHERE session_id = ?").run(sid);
+    assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, expected, label + ": request fallback");
+  }
+
+  const setCache = db.prepare("UPDATE model_usage SET input_tokens = 120, cache_read_input_tokens = ?," +
+    " raw_usage_json = ? WHERE session_id = ? AND completed_at = ?");
+  for (const [label, raw, expected] of [["missing", "{}", null], ["explicit", '{"cacheReadTokens":0}', 12.5]]) {
+    await t.test("mixed cache counters: " + label, async () => {
+      const sid = "mixed-cache-" + label;
+      addRequest.run(sid, 60, now - 1500, now - 1100, 120, "mixed");
+      addRequest.run(sid, 60, now - 700, now - 300, 120, "mixed");
+      setLogicalId.run("A", sid, now - 1100);
+      setLogicalId.run("B", sid, now - 300);
+      setCache.run(30, '{"cacheReadTokens":30}', sid, now - 1100);
+      setCache.run(0, raw, sid, now - 300);
+      addTurnUsage.run(sid, "mixed", 120, 240, 30, 120, 2, now - 250);
+      writeTurnState(sid, "stop", now - 2000);
+      const panel = await panelRead(sid);
+      const history = queryTurn(sid, { composer: true }).turn;
+      db.prepare("DELETE FROM turn_usage WHERE session_id = ?").run(sid);
+      const fallback = queryTurn(sid, { composer: true }).turn;
+      assert.deepEqual([panel.cacheHitPercent, history.cacheHitPercent, fallback.cacheHitPercent],
+        [expected, expected, expected]);
+    });
+  }
+
+  await t.test("legacy request subset preserves native cache uncertainty", async () => {
+    const sid = "partial-cache";
+    addRequest.run(sid, 60, now - 700, now - 300, 120, "partial");
+    setCache.run(0, '{"cacheReadTokens":0}', sid, now - 300);
+    addTurnUsage.run(sid, "partial", 120, 240, 0, 120, null, now - 250);
+    writeTurnState(sid, "stop");
+    const history = queryTurn(sid, { composer: true }).turn;
+    assert.equal(history.rated, 1);
+    assert.equal(history.genMs, 400);
+    assert.equal(history.totalMsEstimated, true);
+    assert.equal((await panelRead(sid)).cacheHitPercent, null);
+    assert.equal(history.cacheHitPercent, null);
+
+    db.prepare("UPDATE turn_usage SET cache_read_input_tokens = 30 WHERE session_id = ?").run(sid);
+    assert.equal((await panelRead(sid)).cacheHitPercent, 12.5);
+    assert.equal(queryTurn(sid, { composer: true }).turn.cacheHitPercent, 12.5);
+  });
+
   const sparseSid = "sess-sparse-legacy-rollup";
   addRequest.run(sparseSid, 40, now - 3000, now - 2600, 100, "legacy-sparse");
   addRequest.run(sparseSid, 60, now - 2000, now - 1600, 100, "legacy-sparse");
+  db.prepare("UPDATE model_usage SET raw_usage_json = ? WHERE session_id = ? AND completed_at = ?")
+    .run('{"cacheReadTokens":0}', sparseSid, now - 1600);
   db.prepare("UPDATE model_usage SET cache_read_input_tokens = 50 WHERE session_id = ? AND completed_at = ?")
     .run(sparseSid, now - 2600);
   addTurnUsage.run(sparseSid, "legacy-sparse", null, null, null, null, null, now - 1500);

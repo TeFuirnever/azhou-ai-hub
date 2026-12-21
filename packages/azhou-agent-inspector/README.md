@@ -7,7 +7,7 @@ Azhou AI Hub 的会话性能面板。Codex 和 ZCode 的插件 ID 是 `azhou-age
 | 宿主 | 安装 | 使用 |
 |---|---|---|
 | Codex Desktop | `codex plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `codex plugin add azhou-agent-inspector@azhou-agent-tools` | 在会话中调用 `azhou-workbench` skill 或直接请求 Super Workbench 读取统计。若回复中出现可展开的面板卡片，可从卡片打开侧栏。需要 Python 3 和本地 rollout 记录。 |
-| ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 点击输入框底部的生成速率可打开会话面板，可在同一面板展开「会话历史」；也可通过 `azhou-workbench` skill 或 `/tps`、`/dashboard` 等辅助命令查看。需要 Node.js。 |
+| ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 点击输入框底部的生成速度打开 Super Workbench，在同一看板展开「会话历史」或「本机资源」。需要 Node.js。 |
 
 Antigravity 的实验性插件入口位于 `plugins/antigravity/`。计时 Hook 从首次模型调用计到本轮空闲结束，涵盖工具等待。计时 Hook 默认开启。启用独立的 Token 用量 Hook 后，工作台才会在每次模型调用结束时临时读取当前会话记录，提取输入、缓存和输出 Token 数。工作台只保存状态和指标。输出数可能包含思考。「模型调用均速」使用模型调用耗时计算，包含思考和等待。记录不可读、不完整、超过 8 MiB 或会话无法确定时，Token 和速率留空。会话或工作区不匹配、事件重叠或计时异常时，耗时也留空。费用和 Context 占用暂时不可用。
 
@@ -30,7 +30,7 @@ Antigravity identifies saved panels by server and tool. Workbench keeps the v3.0
 
 3.0.0 的 Codex、ZCode 和实验性 Antigravity 会话面板使用同一份模板和计算公式。主指标区显示整轮耗时和输出吞吐，吞吐按整轮耗时计算，包含工具等待。Codex 采用宿主记录的轮次耗时，ZCode 需要已核对的提交到 Stop 计时，Antigravity 的计时范围见上文。展开「性能详情」可查看宿主提供的首字延迟、速率、Token、缓存或 Context。缺少测量值时，主指标显示 `—`，对应详情项省略。
 
-Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0.0 的侧栏从扩展接口读取，与输入框圆环采用相同的实测用量。只有草稿预估时省略该项。ZCode 的缓存命中按本轮有效输入计算。ZCode 输入框在模型请求结束后移除等待提示，并短暂重查延迟写入的用量。刷新失败时面板保留最近一次读到的数据，由刷新反馈说明。
+Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0.0 的侧栏从扩展接口读取，与输入框圆环采用相同的实测用量。只有草稿预估时省略该项。ZCode 的缓存命中率以本轮输入 Token 为分母。只有逐请求记录明确上报零命中时才显示 0%，不把缺失值当作零。ZCode 输入框在模型请求结束后移除等待提示，并短暂重查延迟写入的用量。刷新失败时面板保留最近一次读到的数据，由刷新反馈说明。
 
 新一轮进行中或中断时，面板可显示同一会话的上一已完成轮读数，并标明来源。ZCode 会话面板的整轮用量来自宿主已完成的轮次汇总。生成区段与汇总核对后，面板才显示「生成区段均速」。
 

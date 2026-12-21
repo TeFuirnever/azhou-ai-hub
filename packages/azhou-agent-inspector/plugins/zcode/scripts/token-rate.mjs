@@ -143,7 +143,7 @@ function countSessionTurns(db, sid) {
   }
 }
 
-function turnCacheHit(rows) {
+function turnCacheHit(rows, requests = rows) {
   let input = 0;
   let cached = 0;
   for (const row of rows) {
@@ -153,6 +153,9 @@ function turnCacheHit(rows) {
     input += input_tokens;
     cached += cache_read_input_tokens;
   }
+  if (requests.some(row => row.cache_read_input_tokens === 0 && row.reported_cache_zero !== 1)) return null;
+  if (cached === 0 && (recordedTotal(requests, "input_tokens") !== input ||
+      !requests.every(row => row.cache_read_input_tokens === 0))) return null;
   return performance({ input, cached }).cacheHitPercent;
 }
 
@@ -211,6 +214,14 @@ function measuredGeneration(rows) {
 
 function optionalColumns(columns, names) {
   return names.map(name => columns.has(name) ? name : "NULL AS " + name).join(", ");
+}
+
+function cacheZeroProjection(columns) {
+  return columns.has("raw_usage_json")
+    ? ", CASE WHEN cache_read_input_tokens = 0 AND json_valid(raw_usage_json) THEN" +
+      " json_type(raw_usage_json, '$.cacheReadTokens') = 'integer'" +
+      " AND json_extract(raw_usage_json, '$.cacheReadTokens') = 0 END AS reported_cache_zero"
+    : ", NULL AS reported_cache_zero";
 }
 
 function measuredRequestStart(row) {
@@ -297,7 +308,8 @@ function attributedTurnStart(rollup, rowsForTurn, submittedAt) {
 function nativeRequestScope(db, sid, columns) {
   if (!["session_id", "turn_id", "status", "query_source", "model_id", "first_token_at", "completed_at",
     "time_to_first_token_ms", ...TURN_TOTALS].every(column => columns.has(column))) return null;
-  const scope = scopeFor(db, sid, ", turn_id, " + optionalColumns(columns, ["logical_request_id", "started_at"]));
+  const scope = scopeFor(db, sid, ", turn_id, " + optionalColumns(columns, ["logical_request_id", "started_at"]) +
+    cacheZeroProjection(columns));
   const query = db.prepare(scope.scopeSql + " AND turn_id = ? ORDER BY completed_at ASC");
   return { ...scope, rowsForTurn: id => query.all(...scope.args, id) };
 }
@@ -422,7 +434,7 @@ function queryWorkbenchTurn(db, sid, { windows = [], before, turnId, since, subm
     generationTps: matchedRequests ? measuredGeneration(rows) : null,
     inputTokens: recordedTotal([rollup], "input_tokens"),
     cacheReadTokens: recordedTotal([rollup], "cache_read_input_tokens"),
-    cacheHitPercent: turnCacheHit([rollup]),
+    cacheHitPercent: turnCacheHit([rollup], matchedRequests ? rows : []),
     ttftMs: recordedTotal([rollup], "time_to_first_token_ms"),
     outputTokens,
     requests: recordedTotal([rollup], "model_request_count"),
@@ -461,7 +473,8 @@ function queryTurn(sessionId, opts = {}) {
     if (opts.workbench) return queryWorkbenchTurn(db, sid, opts.workbench);
     const composer = opts.composer ? { sessionTurns: countSessionTurns(db, sid) } : {};
     const modelColumns = tableColumns(db, "model_usage");
-    const { scopeSql, fromSql, args } = scopeFor(db, sid, ", " + optionalColumns(modelColumns, ["started_at", "logical_request_id"]));
+    const { scopeSql, fromSql, args } = scopeFor(db, sid, ", " + optionalColumns(modelColumns, ["started_at", "logical_request_id"]) +
+      (opts.composer ? cacheZeroProjection(modelColumns) : ""));
     let session = null;
     if (!opts.composer) {
       const winRows = db.prepare(scopeSql + " ORDER BY completed_at DESC LIMIT ?").all(...args, N);
@@ -572,6 +585,8 @@ function queryTurn(sessionId, opts = {}) {
       turnRows.every(row => row.logical_request_id == null) &&
       (composerTotals.requests == null || composerTotals.requests === items.length));
     const requestFallback = !composerTotals || legacyRequestStats;
+    const requestCacheFallback = requestFallback && composerTotals?.inputTokens == null &&
+      composerTotals?.cacheReadTokens == null;
     const segmentStats = requestFallback || completed.matchedRequests;
     const rated = segmentStats ? items.filter((item, index) => item.tokPerSec != null &&
       (!composerTotals || hasGenerationTokens(turnRows[index]))) : [];
@@ -606,7 +621,7 @@ function queryTurn(sessionId, opts = {}) {
       spark: STATS_CFG.spark ? sparkBars(sparkRates) : "",
       ...(opts.composer ? {
         completedAt: composerTotals ? nativeTurn.completedAt : null,
-        cacheHitPercent: composerTotals?.cacheHitPercent ?? (requestFallback ? turnCacheHit(turnRows) : null),
+        cacheHitPercent: requestCacheFallback ? turnCacheHit(turnRows) : composerTotals.cacheHitPercent,
         ...(requestFallback ? { requestDerived: true } : {}),
       } : {}),
     };
