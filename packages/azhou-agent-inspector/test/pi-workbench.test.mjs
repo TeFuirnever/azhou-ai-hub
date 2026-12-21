@@ -162,3 +162,91 @@ test("Pi suppresses non-finite throughput but retains corroborated counts", t =>
   emit("turn_end", "a", { turnIndex: 0, outcome: "completed", message: { role: "assistant", usage: { output: 7 } } });
   assert.equal(widget[0].lines[0], "Super Workbench · 0.00 s · 7 output tokens");
 });
+
+function rawUsage(prompt_tokens, cached_tokens) {
+  return { completion_tokens: 7, prompt_tokens, prompt_tokens_details: { cached_tokens } };
+}
+
+function cacheTurn() {
+  const { emit, widget } = host();
+  emit("session_start", "a");
+  emit("turn_start", "a", { turnIndex: 1 });
+  const stream = (data, id = "a") => emit("provider_stream_event", id, { api: "openai-completions", data });
+  const end = (id = "a", turnIndex = 1, outcome = "completed", cacheRead = 0, input = 3 - cacheRead) => {
+    emit("turn_end", id, { turnIndex, outcome, message: { role: "assistant", usage: { output: 7, cacheRead, input, cacheWrite: 0 } } });
+    return widget.at(-1)?.lines?.[0];
+  };
+  return { emit, stream, end, widget };
+}
+
+test("Pi distinguishes explicit zero, rounded hits and full hits from normalized zero", () => {
+  for (const [cached, percent] of [[0, 0], [1, 33.3], [3, 100]]) {
+    const { stream, end } = cacheTurn();
+    const usage = rawUsage(3, cached);
+    stream(cached ? { choices: [{ usage }] } : { usage });
+    stream({ choices: [] });
+    const line = end("a", 1, "completed", cached);
+    assert.match(line, /7 output tokens/);
+    assert.ok(line.endsWith(`Cache hit rate (latest request): ${percent}%`), line);
+  }
+  const { stream, end } = cacheTurn();
+  stream({ usage: { completion_tokens: 7, prompt_tokens: 3 } });
+  assert.doesNotMatch(end(), /cache|%/i);
+});
+
+test("Pi rejects invalid cache pairs independently of output", () => {
+  for (const [total, cached] of [[0, 0], [-1, 0], [3, -1], [3, 4], [3, 0.5], [3.5, 1],
+    ["3", 1], [3, "0"], [3, null], [Infinity, 1], [3, NaN], [2 ** 53, 1], [3, 2 ** 53]]) {
+    const { stream, end } = cacheTurn();
+    stream({ usage: rawUsage(total, cached) });
+    const line = end();
+    assert.match(line, /7 output tokens/);
+    assert.doesNotMatch(line, /cache|%/i);
+  }
+});
+
+test("Pi replaces the entire usage snapshot and clears it before retry", () => {
+  for (const usage of [{ prompt_tokens: 3 }, { prompt_tokens_details: { cached_tokens: 1 } }, {}]) {
+    const { stream, end } = cacheTurn();
+    stream({ usage: rawUsage(3, 1) });
+    stream({ usage, choices: [{ usage: rawUsage(3, 1) }] });
+    assert.doesNotMatch(end(), /cache|%/i);
+  }
+  const { emit, stream, end } = cacheTurn();
+  stream({ usage: rawUsage(3, 1) });
+  emit("before_provider_request", "a");
+  emit("provider_stream_event", "a", { api: "anthropic-messages", data: { usage: rawUsage(3, 1) } });
+  assert.doesNotMatch(end(), /cache|%/i);
+});
+
+test("Pi never transfers cache evidence across turn, abort or session boundaries", () => {
+  const { emit, stream, end, widget } = cacheTurn();
+  stream({ usage: rawUsage(3, 1) });
+  emit("turn_start", "a", { turnIndex: 2 });
+  end();
+  assert.equal(widget.length, 0);
+  assert.doesNotMatch(end("a", 2), /cache|%/i);
+  emit("turn_start", "a", { turnIndex: 3 });
+  stream({ usage: rawUsage(3, 1) });
+  end("a", 3, "aborted");
+  end("a", 3);
+  assert.equal(widget.length, 1);
+  emit("turn_start", "a", { turnIndex: 4 });
+  stream({ usage: rawUsage(3, 1) });
+  emit("session_start", "b");
+  emit("turn_start", "b", { turnIndex: 4 });
+  stream({ usage: rawUsage(3, 1) }, "a");
+  assert.doesNotMatch(end("b", 4), /cache|%/i);
+});
+
+test("Pi does not display stream cache counts that the completed message cannot corroborate", () => {
+  const { stream, end } = cacheTurn();
+  stream({ usage: rawUsage(100, 25) });
+  assert.doesNotMatch(end("a", 1, "completed", 0, 100), /25%/);
+});
+
+test("Pi displays a small positive cache hit above measured zero", () => {
+  const { stream, end } = cacheTurn();
+  stream({ usage: rawUsage(10000, 1) });
+  assert.match(end("a", 1, "completed", 1, 9999), /Cache hit rate \(latest request\): <0\.1%$/);
+});
