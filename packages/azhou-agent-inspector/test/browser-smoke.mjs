@@ -608,6 +608,7 @@ const performanceHost = `<script>
   let resourceReads = 0;
   let failResources = false;
   let cacheRate = 0;
+  let cacheReadTokens = 0;
   let failHistory = false;
   let releaseHistory;
   let holdHistory = false;
@@ -639,7 +640,7 @@ const performanceHost = `<script>
       }
       reads++;
       if (failPerformance) throw Error("session database unavailable");
-      const completed = { state: "complete", durationMs: 2000, effectiveTps: 42.5, generationTps: 100, inputTokens: 120, cacheHitPercent: cacheRate, requests: 3 };
+      const completed = { state: "complete", durationMs: 2000, effectiveTps: 42.5, generationTps: 100, inputTokens: 120, cacheHitPercent: cacheRate, cacheReadTokens, requests: 3 };
       const snapshot = session !== "A" ? { state: "empty" }
         : running ? { state: "running", lastCompleted: completed } : completed;
       if (delayNext) {
@@ -668,7 +669,7 @@ const performanceHost = `<script>
     historyReads: () => historyReads,
     resourceReads: () => resourceReads,
     failResources: value => { failResources = value; },
-    cacheRate: value => { cacheRate = value; },
+    cacheUsage: (rate, count) => { cacheRate = rate; cacheReadTokens = count; },
     failHistory: value => { failHistory = value; },
     holdHistory: () => { holdHistory = true; },
     historyPending: () => Boolean(releaseHistory),
@@ -682,19 +683,25 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
   checkUi(async () => {
     await until(() => select(".rate")?.textContent === "42.5 tok/s", "ZCode did not render the shared metrics");
     await until(() => select(".brand img")?.naturalWidth > 0, "ZCode did not render the shared artwork");
-    if (select('[data-metric="inputTokens"]').textContent !== "120" ||
-        !select('[data-metric="cacheReadTokens"]').parentElement.hidden) {
-      throw Error("The shared panel did not distinguish zero from unavailable");
-    }
+    if (select('[data-metric="inputTokens"]').textContent !== "120") throw Error("Missing input count");
     const fixture = frame.contentWindow.fixture;
     const cache = select('.summary [data-metric="cacheHitPercent"]');
     if (cache?.textContent !== "0%" || !cache.getClientRects().length) {
       throw Error("A measured zero cache hit rate must be visible without expanding details");
     }
-    fixture.cacheRate(undefined);
+    const details = select("#performance").parentElement;
+    details.querySelector("summary").click();
+    const count = select('[data-metric="cacheReadTokens"]');
+    if (!details.open || !count.getClientRects().length || count.textContent !== "0") {
+      throw Error("Expanded details hid a measured zero cache count");
+    }
+    fixture.cacheUsage(null, null);
     select("#refresh").click();
     await until(() => cache.parentElement.hidden, "Missing cache usage was displayed as a measurement");
-    fixture.cacheRate(25);
+    if (!details.open || !count.parentElement.hidden || count.getClientRects().length) {
+      throw Error("Expanded details retained an unknown cache count");
+    }
+    fixture.cacheUsage(25, 30);
     select("#refresh").click();
     await until(() => cache.textContent === "25%" && cache.getClientRects().length, "Measured cache hit rate did not become visible");
     const resources = select("#local-resources");
@@ -729,7 +736,6 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
         generationRate.previousElementSibling.textContent !== "生成区段均速") {
       throw Error("ZCode did not show the measured generation segment average");
     }
-    const details = select("#performance").parentElement;
     details.open = true;
     fixture.locale("en-US");
     if (frame.contentDocument.documentElement.lang !== "en-US" ||
