@@ -4,9 +4,12 @@ Azhou AI Hub code is licensed under the root [MIT License](LICENSE). Some runtim
 
 ## pi development rules
 
-The root [AGENTS.md](AGENTS.md) includes verbatim excerpts from [pi's development rules](https://github.com/earendil-works/pi/blob/2b0a123de98318c2ff8069661721ce0c3794c34e/AGENTS.md) by Mario Zechner. The [MIT license and copyright notice](LICENSES/Pi-MIT.txt) are retained. These excerpts apply to repository contributors and do not ship as Skill instructions.
+The root [AGENTS.md](AGENTS.md) draws on [pi's development rules](https://github.com/earendil-works/pi/blob/2b0a123de98318c2ff8069661721ce0c3794c34e/AGENTS.md) by Mario Zechner. The [MIT license and copyright notice](LICENSES/Pi-MIT.txt) are retained. These rules apply to repository contributors and do not ship as Skill instructions.
 
-To reproduce the selection, compare lines 5–7, 9–12, 17, 37, 41, 58–60, 66, 70–72, 80–82 and 91 of the pinned file with the corresponding bullets in the root file. For updates, review the new revision against Hub policy, copy the selected lines verbatim, update the pin and line ranges, compare the retained notice with [the upstream license](https://github.com/earendil-works/pi/blob/2b0a123de98318c2ff8069661721ce0c3794c34e/LICENSE), and run `python scripts/verify.py`.
+- **Verbatim excerpts.** Compare the 21 bullets with lines 5–7, 9–12, 17, 37, 41, 58–60, 66, 70–72, 80–82 and 91 of the pinned file.
+- **Adapted rules.** Eight Hub rules draw on lines 20, 23 and 28 for API checks, failing checks and generated files, lines 32–39 for component tests, isolation and regression coverage, lines 45–50 for dependency review, and lines 110–111 for changelog maintenance.
+
+For updates, review the new revision against Hub policy. Copy the verbatim excerpts exactly and check the adaptations against current component workflows. Update the pin and line ranges, compare the retained notice with [the upstream license](https://github.com/earendil-works/pi/blob/2b0a123de98318c2ff8069661721ce0c3794c34e/LICENSE), and run `python scripts/verify.py`.
 
 ## Treehouse state diagnostics
 
