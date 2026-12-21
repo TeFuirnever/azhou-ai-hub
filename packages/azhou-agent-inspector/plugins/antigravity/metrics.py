@@ -391,6 +391,15 @@ def record(payload: object, *, home: Path | None = None, observe_usage: bool = F
             os.close(directory)
 
 
+def _with_cache_rate(sample: dict[str, object]) -> dict[str, object]:
+    if "cacheReadTokens" in sample:
+        cached = sample["cacheReadTokens"]
+        rate = performance(input=sample["inputTokens"] + cached, cached=cached)["cacheHitPercent"]
+        if rate is not None:
+            sample["cacheHitPercent"] = rate
+    return sample
+
+
 def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
     if not isinstance(session, str) or not SESSION.fullmatch(session):
         return {"state": "unbound"}
@@ -403,7 +412,7 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
             completed = _completed(value)
             if completed is None:
                 raise OSError("invalid completed state")
-            return completed
+            return _with_cache_rate(completed)
         prior = _completed(value.get("lastCompleted")) if value.get("workspace") is not None else None
         if state == "running":
             mono = value.get("started_mono_ns")
@@ -415,7 +424,7 @@ def snapshot(session: str, *, home: Path | None = None) -> dict[str, object]:
                 state = "unavailable"
         result = {"state": "unavailable" if state == "ambiguous" else state}
         if prior is not None:
-            result["lastCompleted"] = prior
+            result["lastCompleted"] = _with_cache_rate(prior)
         return result
     except FileNotFoundError:
         return {"state": "unavailable"}

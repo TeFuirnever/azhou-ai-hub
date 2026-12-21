@@ -9,7 +9,7 @@ Azhou AI Hub 的会话性能面板。Codex 和 ZCode 的插件 ID 是 `azhou-age
 | Codex Desktop | `codex plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `codex plugin add azhou-agent-inspector@azhou-agent-tools` | 在会话中调用 `azhou-workbench` skill 或直接请求 Super Workbench 读取统计。若回复中出现可展开的面板卡片，可从卡片打开侧栏。需要 Python 3 和本地 rollout 记录。 |
 | ZCode Desktop 3.18.2+ | 在 ZCode 运行 `/plugin marketplace add /absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector`，再运行 `/plugin install azhou-agent-inspector@azhou-agent-tools` | 点击输入框底部的生成速度打开 Super Workbench，在同一看板展开「会话历史」或「本机资源」。需要 Node.js。 |
 
-Antigravity 的实验性插件入口位于 `plugins/antigravity/`。计时 Hook 从首次模型调用计到本轮空闲结束，涵盖工具等待。计时 Hook 默认开启。启用独立的 Token 用量 Hook 后，工作台才会在每次模型调用结束时临时读取当前会话记录，提取输入、缓存和输出 Token 数。工作台只保存状态和指标。输出数可能包含思考。「模型调用均速」使用模型调用耗时计算，包含思考和等待。记录不可读、不完整、超过 8 MiB 或会话无法确定时，Token 和速率留空。会话或工作区不匹配、事件重叠或计时异常时，耗时也留空。费用和 Context 占用暂时不可用。
+Antigravity 的实验性插件入口位于 `plugins/antigravity/`。计时 Hook 从首次模型调用计到本轮空闲结束，涵盖工具等待。计时 Hook 默认开启。启用独立的 Token 用量 Hook 后，工作台才会在每次模型调用结束时临时读取当前会话记录，提取输入、缓存和输出 Token 数。工作台只保存状态和指标。缓存命中率按整轮计算：缓存读取 ÷（未缓存输入 + 缓存读取）。只有整轮 Token 记录齐全且分母大于零才显示。输出数可能包含思考。「模型调用均速」使用模型调用耗时计算，包含思考和等待。记录不可读、不完整、超过 8 MiB 或会话无法确定时，Token 和速率留空。会话或工作区不匹配、事件重叠或计时异常时，耗时也留空。费用和 Context 占用暂时不可用。
 
 状态保存在 `~/.cache/azhou-agent-workbench/antigravity/`，会话与工作区标识使用哈希。正在计时的状态还记录工作台专用的本地开机标记，用来区分重启和轮次重叠。可通过 `AZHOU_WORKBENCH_HOME` 指定已有、由当前用户拥有且禁止组或其他用户写入的状态根。状态会保留到用户删除。指标采集依赖 POSIX 文件描述符与锁。身份不完整时面板显示未绑定。刷新凭据保存在服务内存中，十分钟后失效，届时请在当前对话重新调用工作台。
 
