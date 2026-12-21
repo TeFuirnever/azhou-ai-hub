@@ -2,6 +2,12 @@
 
 Azhou AI Hub code is licensed under the root [MIT License](LICENSE). Some runtime packages preserve or build on separately copyrighted open-source material. Their upstream notices remain effective.
 
+## pi development rules
+
+The root [AGENTS.md](AGENTS.md) includes verbatim excerpts from [pi's development rules](https://github.com/earendil-works/pi/blob/2b0a123de98318c2ff8069661721ce0c3794c34e/AGENTS.md) by Mario Zechner. The [MIT license and copyright notice](LICENSES/Pi-MIT.txt) are retained. These excerpts apply to repository contributors and do not ship as Skill instructions.
+
+To reproduce the selection, compare lines 5–7, 9–12, 17, 37, 41, 58–60, 66, 70–72, 80–82 and 91 of the pinned file with the corresponding bullets in the root file. For updates, review the new revision against Hub policy, copy the selected lines verbatim, update the pin and line ranges, compare the retained notice with [the upstream license](https://github.com/earendil-works/pi/blob/2b0a123de98318c2ff8069661721ce0c3794c34e/LICENSE), and run `python scripts/verify.py`.
+
 ## Treehouse state diagnostics
 
 Foundation Doctor's read-only Git worktree lease probe implements the state and seed-inventory validation contract of [Treehouse `internal/pool/state.go`](https://github.com/kunchenguid/treehouse/blob/f168807c583ec3afaec7635806b3688d5530e945/internal/pool/state.go), pinned to Treehouse `v3.1.8` by kunchenguid. The upstream [MIT license and copyright notice](LICENSES/Treehouse-MIT.txt) are retained. Treehouse itself is an external executable and is not bundled with Doctor.
