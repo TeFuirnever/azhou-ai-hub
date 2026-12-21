@@ -301,9 +301,22 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500}, _meta:{'azhou/refresh_token':token}}});
     await wait(() => metric('durationMs')?.textContent === '1.5 秒', 'final fixture timing');
     if (!details().hidden || metric('effectiveTps').textContent !== '—') throw Error('missing usage shown as measured');
+    if (!element('#cache-hit').hidden) throw Error('missing cache rate shown as measured');
+    for (const [cacheHitPercent, expected] of [[0, '0%'], [0.001, '<0.1%'], [97.3, '97.3%']]) {
+      send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500,
+        cacheHitPercent}, _meta:{'azhou/refresh_token':token}}});
+      await wait(() => !element('#cache-hit').hidden && metric('cacheHitPercent')?.textContent === expected,
+        'shared cache-rate display: ' + expected);
+    }
     send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'complete', durationMs:1500,
       inputTokens:1024, cacheReadTokens:300, outputTokens:120, outputTokensPerSecond:42.5}, _meta:{'azhou/refresh_token':token}}});
     await wait(() => !details().hidden, 'final fixture usage');
+    const inputLabel = () => metric('inputTokens').previousElementSibling.textContent;
+    if (inputLabel() !== '未缓存输入 Token') throw Error('uncached input not labeled in Chinese');
+    await inEnglish(frame, () => {
+      if (inputLabel() !== 'Uncached input tokens') throw Error('uncached input not labeled in English');
+    });
+    if (inputLabel() !== '未缓存输入 Token') throw Error('uncached input label did not restore after locale switch');
     const manualBoundZh = layout(frame.contentDocument);
     const manualBoundEn = await inEnglish(frame, () => layout(frame.contentDocument));
     respond = 'expired';

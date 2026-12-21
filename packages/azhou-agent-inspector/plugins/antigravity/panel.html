@@ -169,7 +169,7 @@
           <div><dt data-copy="ttftMs">首个 token 等待</dt><dd data-metric="ttftMs"></dd></div>
           <div><dt data-copy="outputTokensPerSecond">模型调用均速（含等待）</dt><dd data-metric="outputTokensPerSecond"></dd></div>
           <div><dt data-copy="generationTps">生成区段均速</dt><dd data-metric="generationTps"></dd></div>
-          <div><dt data-copy="inputTokens">输入 Token（宿主记录）</dt><dd data-metric="inputTokens"></dd></div>
+          <div><dt data-copy="inputTokens">未缓存输入 Token</dt><dd data-metric="inputTokens"></dd></div>
           <div><dt data-copy="cacheReadTokens">缓存读取 Token</dt><dd data-metric="cacheReadTokens"></dd></div>
           <div><dt data-copy="contextUsagePercent">Context 占用</dt><dd data-metric="contextUsagePercent"></dd></div>
           <div><dt data-copy="outputTokens">输出 tokens</dt><dd data-metric="outputTokens"></dd></div>
@@ -214,7 +214,7 @@
       previousRound: "Data from the previous completed turn", duration: "Turn duration (including tools)",
       throughput: "Output throughput", details: "Performance details", ttftMs: "Time to first token",
       outputTokensPerSecond: "Model invocation rate (including wait)",
-      generationTps: "Generation segment average", inputTokens: "Input tokens (host reported)",
+      generationTps: "Generation segment average", inputTokens: "Uncached input tokens",
       cacheReadTokens: "Cache-read tokens", cacheHitPercent: "Cache hit rate", contextUsagePercent: "Context usage",
       outputTokens: "Output tokens", responses: "Model responses", requests: "Model requests",
     };

@@ -15,12 +15,14 @@ class Projection(NamedTuple):
     history: str | None = None
     embedded_art: bool = True
     art_source: str | None = None
+    input_copy: tuple[str, str] = ("输入 Token（宿主记录）", "Input tokens (host reported)")
 
 
 PROJECTIONS = {
     "azhou-agent-inspector": Projection("workbench_performance.py", "panel.html", include_mcp=True),
     "antigravity": Projection(
         "workbench_performance.py", "panel.html", include_mcp=True, art_source="azhou-agent-inspector",
+        input_copy=("未缓存输入 Token", "Uncached input tokens"),
     ),
     "zcode": Projection(
         "workbench-performance.mjs", "dashboard/performance.html",
@@ -43,6 +45,8 @@ def artifacts():
         html = template.replace("__WORKBENCH_MCP__\n", mcp if projection.include_mcp else "")
         html = html.replace("__WORKBENCH_BRIDGE__", bridge.rstrip())
         html = html.replace("__WORKBENCH_HISTORY__", history)
+        html = html.replace("__WORKBENCH_INPUT_COPY_ZH__", projection.input_copy[0])
+        html = html.replace("__WORKBENCH_INPUT_COPY_EN__", projection.input_copy[1])
         if not projection.embedded_art:
             html = html.replace('src="data:image/webp;base64,__ART__"', "")
             html = html.replace('url("data:image/webp;base64,__WALLPAPER__")', "none")

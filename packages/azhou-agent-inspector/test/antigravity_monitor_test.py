@@ -210,8 +210,34 @@ class AntigravityTimingTest(unittest.TestCase):
         self.assertEqual(5000, result["durationMs"])
         self.assertEqual(15, result["outputTokensPerSecond"])
         self.assertEqual(6, result["effectiveTps"])
+        self.assertEqual(8.5, result.get("cacheHitPercent"))
+        self.start()
+        self.assertEqual(8.5, metrics.snapshot(SESSION, home=self.home)["lastCompleted"].get("cacheHitPercent"))
         state = next((self.home / ".cache").rglob("*.json")).read_text()
         self.assertNotIn("private synthetic text", state)
+
+    def test_workbench_cache_rate_distinguishes_warm_zero_and_missing_usage(self):
+        for uncached, cached, expected in (
+            (2643, 94396, 97.3),
+            (97449, 0, 0),
+            (0, 10, 100),
+            (99999, 1, 0.001),
+            (0, 0, None),
+            (10, None, None),
+        ):
+            with self.subTest(uncached=uncached, cached=cached):
+                counts = {"input_tokens": uncached, "output_tokens": 5}
+                if cached is not None:
+                    counts["cache_read_tokens"] = cached
+                self.start()
+                with mock.patch.object(metrics.usage, "invocation_usage", return_value=counts if cached is not None else None):
+                    metrics.record(self.event("PostInvocation", invocationNum=0), home=self.home, observe_usage=True)
+                self.stop()
+                result = metrics.snapshot(SESSION, home=self.home)
+                if expected is None:
+                    self.assertNotIn("cacheHitPercent", result)
+                else:
+                    self.assertAlmostEqual(expected, result["cacheHitPercent"])
 
     def test_usage_rejects_wrong_session_truncation_and_symlinks(self):
         log = self.home / ".gemini" / "antigravity" / "brain" / SESSION / ".system_generated" / "logs" / "transcript.jsonl"
