@@ -1,6 +1,6 @@
 {
   "name": "azhou-agent-inspector",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "Super Workbench shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a conversation dashboard, and MCP tools.",
   "description_i18n": {
     "en": "Super Workbench shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a conversation dashboard, and MCP tools.",

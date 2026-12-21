@@ -4,14 +4,32 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** ZCode no longer registers `/dashboard` or an alias. Click the generation rate below the composer to open Super Workbench. Session history and system resources expand in the same panel. [Upgrade instructions](packages/azhou-agent-inspector/README.md) · [#812](https://github.com/TeFuirnever/azhou-ai-hub/pull/812) · [#821](https://github.com/TeFuirnever/azhou-ai-hub/pull/821)
+
+### Added
+
+- Super Maker’s Mark is an opt-in Skill that previews a credit for AI assistance without replacing human credit or confusing the current host with the source of the artifact. [#815](https://github.com/TeFuirnever/azhou-ai-hub/pull/815)
+- Pi’s opt-in terminal preview and Claude Code’s opt-in status line can show the latest request’s measured cache hit rate. The experimental Antigravity panel can show a completed-turn rate when its optional usage hook records complete input counts. These are distinct from native installation or live-provider verification. [#816](https://github.com/TeFuirnever/azhou-ai-hub/pull/816) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817) · [#818](https://github.com/TeFuirnever/azhou-ai-hub/pull/818)
+
+### Changed
+
+- Workbench keeps unknown cache measurements hidden, displays measured zero as `0%`, and shows positive values below display precision as `<0.1%`. In ZCode, a zero cache count must be corroborated by the same turn’s request data. [#813](https://github.com/TeFuirnever/azhou-ai-hub/pull/813) · [#814](https://github.com/TeFuirnever/azhou-ai-hub/pull/814) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817)
+- ChatGPT Desktop’s compatibility-file reader is separate from turn metrics. The refactor does not change token attribution or introduce a public active-thread binding. [#804](https://github.com/TeFuirnever/azhou-ai-hub/pull/804)
+
+**从 v4.0.0 升级：**ZCode 不再提供旧 `/dashboard` 或兼容别名；点击输入框下方的生成速度，在同一工作台查看历史和本机资源。缓存命中率缺失时不显示，实测零显示 `0%`，很小的正值显示 `<0.1%`。Claude Code 状态栏与 Pi 终端预览需主动启用，只显示最近一次请求；Antigravity 仍为实验性，整轮读数需要可选用量 Hook。Super Maker’s Mark 可按需预览 AI 协助署名，不覆盖人类作者署名。
+
 ### Fixed
 
 - Managed receipts survive a macOS reboot. The v2 receipt records the installed object's device number, inode and mode, and macOS can give the same volume a new device number after a reboot. `doctor` then reported `managed artifact identity differs from receipt` for every unchanged managed copy, and `repair`, `uninstall` and `migrate` refused to run. A difference confined to the device number is now treated as the same object when inode and mode are unchanged; content, inode and mode drift still fail closed. Existing receipts need no migration. An uninstall record kept across a reboot is still recognised as well, so `doctor` keeps passing for a Skill root that holds one. This resolves both halves of [#803](https://github.com/TeFuirnever/azhou-ai-hub/issues/803).
 
-### 4.0.0 candidate: upgrade from v3.0.0
+## [4.0.0] - 2026-12-19
+
+### Upgrade from v3.0.0
 
 - **Breaking:** Super Grill Me is no longer distributed. Existing copies are not deleted. Check how yours was installed before removing it. If it is a managed link, use the matching old checkout to uninstall and archive the receipt before switching revisions to avoid a broken link.
-- DeepSeek Harness was already outside the v3.0.0 support roster. This candidate removes the remaining Hub-facing pstack mappings and the Doctor catalog and Workbench Web previews that did not ship in v3.0.0. Existing installations are unchanged.
+- DeepSeek Harness was already outside the v3.0.0 support roster. This release removes the remaining Hub-facing pstack mappings and the Doctor catalog and Workbench Web previews that did not ship in v3.0.0. Existing installations are unchanged.
 - Add Super Agent Cast, Super Sounding Line, Super Margin Sieve and Super Ink Scale. The canonical catalog now has 24 Skills.
 - In ZCode, Session history opens in the existing Super Workbench panel. The full dashboard remains a separate, explicit action. Simulated browser verification covers this new placement; older installed Desktop evidence does not.
 - Super Engineering Kit 0.1.0 remains an opt-in build candidate for Claude Code and the Codex engine. It does not enable a Hook or MCP server by default. Antigravity Desktop remains experimental. Pi support is limited to verified project capabilities; its Workbench integration is an example, and Super Agent Cast uses a handoff rather than native dispatch on Pi. See the [support matrix](docs/support-matrix.md).
@@ -352,7 +370,8 @@ _No `v0.7.0` tag or GitHub release exists; these changes first shipped in the `v
 - Scoped CodeQL write permissions to the analysis job.
 - Secret scanning/push protection, dependency alerts and private vulnerability reporting are repository requirements.
 
-[Unreleased]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.0.1...v3.0.0
 [2.0.1]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v1.0.0...v2.0.0
