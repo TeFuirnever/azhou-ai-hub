@@ -286,6 +286,7 @@
       const remainder = decimal.format((tenths % 600) / 10) + (language === "en-US" ? " s" : " 秒");
       return minutes ? number.format(minutes) + (language === "en-US" ? " min " : " 分 ") + remainder : remainder;
     };
+    const percent = value => number.format(value) + "%";
     const formats = {
       durationMs: seconds,
       effectiveTps: value => number.format(value) + " tok/s",
@@ -294,8 +295,8 @@
       inputTokens: value => number.format(value),
       cacheReadTokens: value => number.format(value),
       ttftMs: seconds,
-      cacheHitPercent: value => number.format(value) + "%",
-      contextUsagePercent: value => number.format(value) + "%",
+      cacheHitPercent: value => value > 0 && value < 0.1 ? "<0.1%" : percent(value),
+      contextUsagePercent: percent,
       outputTokens: value => number.format(value),
       responses: value => number.format(value),
       requests: value => number.format(value),
@@ -629,7 +630,7 @@
       const { cpuPercent, memUsedMB, memTotalMB, hostUptimeHours, cpuCores } = resourceReading;
       const decimal = new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
       const values = [
-        measured(cpuPercent) && cpuPercent <= 100 ? formats.cacheHitPercent(cpuPercent) : "—",
+        measured(cpuPercent) && cpuPercent <= 100 ? percent(cpuPercent) : "—",
         measured(memUsedMB) && measured(memTotalMB) && memTotalMB > 0 && memUsedMB <= memTotalMB
           ? decimal.format(memUsedMB / 1024) + " / " + decimal.format(memTotalMB / 1024) + " GB" : "—",
         measured(hostUptimeHours) ? decimal.format(hostUptimeHours) + (language === "en-US" ? " h" : " 小时") : "—",

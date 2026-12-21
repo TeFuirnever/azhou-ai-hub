@@ -7,6 +7,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 
 const inputs = [
+  { input: 10_000 },
+  { input: 10_000, cached: 0 },
+  { input: 10_000, cached: 1 },
+  { input: 10_000, cached: 5 },
+  { input: 10_000, cached: 10 },
+  { input: 10_000, cached: 1236 },
   { output: 25, turn_ms: 400, model_ns: 200_000_000, generated: 25, generation_ms: 100,
     input: 80, cached: 20, context_used: 1_645, context_window: 10_000 },
   { output: 0, turn_ms: 100, model_ns: 100_000_000, generated: 0, generation_ms: 100,
@@ -17,6 +23,12 @@ const inputs = [
 ];
 const keys = ["effectiveTps", "outputTokensPerSecond", "generationTps", "cacheHitPercent", "contextUsagePercent"];
 const expected = [
+  [null, null, null, null, null],
+  [null, null, null, 0, null],
+  [null, null, null, 0.01, null],
+  [null, null, null, 0.05, null],
+  [null, null, null, 0.1, null],
+  [null, null, null, 12.4, null],
   [62.5, 125, 250, 25, 16.5],
   [0, 0, null, 0, 0],
   [null, null, null, null, null],

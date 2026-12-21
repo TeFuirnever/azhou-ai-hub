@@ -115,7 +115,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(current.display.get("sess-a"), "— tok/s");
   assert.match(current.tooltips.get("sess-a"), /会话 1 轮 · 最近一轮 2 段/);
   assert.match(current.tooltips.get("sess-a"), /首字 0.8 秒 · 总用时/);
-  assert.match(current.tooltips.get("sess-a"), /缓存命中 25%/);
+  assert.match(current.tooltips.get("sess-a"), /缓存命中率 25%/);
   current.setLocale("en-US");
   assert.match(current.tooltips.get("sess-a"), /TTFT 0.8 s · Total/);
   assert.doesNotMatch(current.tooltips.get("app"), /Cache hit|Context|Memory/);
@@ -1911,7 +1911,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   db.prepare("UPDATE turn_usage SET reasoning_tokens = NULL WHERE session_id = ?").run(sparseSid);
   await current.switchTo(sparseSid);
   assert.match(current.tooltips.get(sparseSid), /最近一轮已记录 2 段.*\n.*首字 0\.1 秒 · 总用时 ≈1\.5 秒/);
-  assert.match(current.tooltips.get(sparseSid), /缓存命中 25%/);
+  assert.match(current.tooltips.get(sparseSid), /缓存命中率 25%/);
   const sparseHistory = (await dashboard.tools.sessions.run({}, { view: { sessionId: sparseSid } })).focusedSession.turn;
   assert.equal(sparseHistory.requests, 2);
   assert.equal(sparseHistory.totalOutput, 100);
@@ -1971,6 +1971,19 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     db.exec("ROLLBACK");
   }
   assert.equal((await reopenedPanel.run({}, { view: { sessionId: "sess-a" } })).lastCompleted.outputTokens, 1720);
+  for (const [sessionId, cached, raw, expected] of [
+    ["sess-tiny-cache", 1, '{"cacheReadTokens":1}', "Cache hit rate <0.1%"],
+    ["sess-zero-cache", 0, '{"cacheReadTokens":0}', "Cache hit rate 0%"],
+    ["sess-no-cache-data", 0, null, null],
+  ]) {
+    addRequest.run(sessionId, 10, now - 4000, now - 3900, 50, "turn-cache");
+    db.prepare("UPDATE model_usage SET input_tokens = 30000, cache_read_input_tokens = ?, raw_usage_json = ? WHERE session_id = ?")
+      .run(cached, raw, sessionId);
+    const sample = await load("3.18.2", sessionId, "en-US");
+    const hover = sample.tooltips.get(sessionId).split("\n");
+    assert.equal(hover.find(line => line.startsWith("Cache hit")) ?? null, expected);
+  }
+
   db.exec("ALTER TABLE model_usage RENAME COLUMN turn_id TO invalid_turn_id");
   const legacy = (await load("3.18.2", "sess-b")).views.get("session-performance").tools.session_performance;
   assert.deepEqual(await legacy.run({}, { view: { sessionId: "sess-b" } }), { state: "empty" });

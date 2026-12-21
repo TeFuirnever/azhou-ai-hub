@@ -701,6 +701,9 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     if (!details.open || !count.parentElement.hidden || count.getClientRects().length) {
       throw Error("Expanded details retained an unknown cache count");
     }
+    fixture.cacheUsage(0.01, 1);
+    select("#refresh").click();
+    await until(() => cache.textContent === "<0.1%" && cache.getClientRects().length, "Tiny positive cache hit rate must display <0.1%");
     fixture.cacheUsage(25, 30);
     select("#refresh").click();
     await until(() => cache.textContent === "25%" && cache.getClientRects().length, "Measured cache hit rate did not become visible");

@@ -6,6 +6,7 @@ SELECT
     CASE WHEN :generated > 0 AND :generation_ms > 0
          THEN round(10000.0 * :generated / :generation_ms, 0) / 10.0 END AS generationTps,
     CASE WHEN :input > 0 AND :cached BETWEEN 0 AND :input
-         THEN round(1000.0 * :cached / :input, 0) / 10.0 END AS cacheHitPercent,
+         THEN CASE WHEN 1000.0 * :cached < :input THEN 100.0 * :cached / :input
+                   ELSE round(1000.0 * :cached / :input, 0) / 10.0 END END AS cacheHitPercent,
     CASE WHEN :context_used >= 0 AND :context_window > 0
          THEN round(1000.0 * :context_used / :context_window, 0) / 10.0 END AS contextUsagePercent

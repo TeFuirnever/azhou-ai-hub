@@ -29,7 +29,7 @@ const chinese = {
   total: "总用时",
   seconds: "秒",
   milliseconds: "毫秒",
-  cache: "缓存命中",
+  cache: "缓存命中率",
   open: "打开 Super Workbench",
 };
 
@@ -50,7 +50,7 @@ const english = {
   total: "Total",
   seconds: "s",
   milliseconds: "ms",
-  cache: "Cache hit",
+  cache: "Cache hit rate",
   open: "Open Super Workbench",
 };
 
@@ -88,7 +88,8 @@ function rateTooltip(text, summary, rateLabel, streaming, copy) {
     }
   }
   const cacheHit = summary?.turn?.cacheHitPercent;
-  const stats = Number.isFinite(cacheHit) ? [`${copy.cache} ${cacheHit}%`] : [];
+  const cacheDisplay = cacheHit > 0 && cacheHit < 0.1 ? "<0.1%" : `${cacheHit}%`;
+  const stats = Number.isFinite(cacheHit) ? [`${copy.cache} ${cacheDisplay}`] : [];
   const tooltip = [...lines, ...stats, "", copy.open].join("\n");
   return tooltip.length <= 200 ? tooltip : [lines[0], ...stats, "", copy.open].join("\n");
 }

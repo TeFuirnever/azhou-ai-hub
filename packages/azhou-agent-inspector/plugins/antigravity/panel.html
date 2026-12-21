@@ -262,6 +262,7 @@
       const remainder = decimal.format((tenths % 600) / 10) + (language === "en-US" ? " s" : " 秒");
       return minutes ? number.format(minutes) + (language === "en-US" ? " min " : " 分 ") + remainder : remainder;
     };
+    const percent = value => number.format(value) + "%";
     const formats = {
       durationMs: seconds,
       effectiveTps: value => number.format(value) + " tok/s",
@@ -270,8 +271,8 @@
       inputTokens: value => number.format(value),
       cacheReadTokens: value => number.format(value),
       ttftMs: seconds,
-      cacheHitPercent: value => number.format(value) + "%",
-      contextUsagePercent: value => number.format(value) + "%",
+      cacheHitPercent: value => value > 0 && value < 0.1 ? "<0.1%" : percent(value),
+      contextUsagePercent: percent,
       outputTokens: value => number.format(value),
       responses: value => number.format(value),
       requests: value => number.format(value),

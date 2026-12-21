@@ -40,6 +40,8 @@ Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0
 
 In ZCode, select the generation rate below the composer to open Super Workbench. The summary shows cache hit rate when measured. Expand **Session history** or **System resources** in the same panel when needed.
 
+Claude Code can opt in to the [latest-request cache status line](examples/claude-statusline.md). It does not install a plugin or replace your existing status line automatically.
+
 From this package directory:
 
 ~~~sh

@@ -193,7 +193,7 @@
       const { cpuPercent, memUsedMB, memTotalMB, hostUptimeHours, cpuCores } = resourceReading;
       const decimal = new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
       const values = [
-        measured(cpuPercent) && cpuPercent <= 100 ? formats.cacheHitPercent(cpuPercent) : "—",
+        measured(cpuPercent) && cpuPercent <= 100 ? percent(cpuPercent) : "—",
         measured(memUsedMB) && measured(memTotalMB) && memTotalMB > 0 && memUsedMB <= memTotalMB
           ? decimal.format(memUsedMB / 1024) + " / " + decimal.format(memTotalMB / 1024) + " GB" : "—",
         measured(hostUptimeHours) ? decimal.format(hostUptimeHours) + (language === "en-US" ? " h" : " 小时") : "—",
