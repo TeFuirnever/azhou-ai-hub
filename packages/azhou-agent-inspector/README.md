@@ -1,6 +1,10 @@
 # Super Workbench · 阿舟工作台
 
-Super Workbench is the display name. Existing package, marketplace, Skill, MCP and command IDs stay unchanged, so native managers can treat this as the existing plugin rather than a second installation.
+Super Workbench is the display name. Package, marketplace, Skill and MCP IDs are unchanged.
+
+**Upgrading from Hub v4.0.0?** ZCode’s old `/dashboard` command has been removed, with no alias. Click the generation rate below the composer to open Super Workbench. Session history and system resources are in the same panel.
+
+**从 Hub v4.0.0 升级？** ZCode 的旧 `/dashboard` 命令已移除，不保留别名。点击输入框下方的生成速度打开 Super Workbench，在同一看板查看会话历史和本机资源。
 
 Azhou AI Hub 的会话性能面板。Codex 和 ZCode 的插件 ID 是 `azhou-agent-inspector`，Antigravity 实验版的 ID 是 `azhou-agent-workbench`。各宿主用自己的插件管理器安装。市场目录使用本包的绝对路径。
 
@@ -41,6 +45,10 @@ Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0
 In ZCode, select the generation rate below the composer to open Super Workbench. The summary shows cache hit rate when measured. Expand **Session history** or **System resources** in the same panel when needed.
 
 Claude Code can opt in to the [latest-request cache status line](examples/claude-statusline.md). It does not install a plugin or replace your existing status line automatically.
+
+Pi can explicitly load the [terminal Workbench developer preview](examples/README.md). It is not a native Workbench installation target.
+
+Claude Code 的缓存状态栏和 Pi 的终端预览都需要主动启用，不会自动安装。
 
 From this package directory:
 
