@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,7 @@ class ClaudeStatusLineTest(unittest.TestCase):
             [sys.executable, "-I", "-B", str(SCRIPT)], input=data,
             capture_output=True, timeout=5,
         )
+        expected = expected.replace(b"\n", os.linesep.encode("ascii"))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, b""))
 
     def test_latest_request(self):
