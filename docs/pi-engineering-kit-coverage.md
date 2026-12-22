@@ -4,14 +4,14 @@ This is an availability inventory, not a live-model acceptance claim. It compare
 
 | Source | Packaged source Skills | Require an adapter or dependency check | Gated on independent dispatch |
 | --- | ---: | ---: | ---: |
-| pstack | 39 | 23 | 8 |
+| pstack | 43 | 19 | 8 |
 | Cursor Engineering Toolkit | 7 | 0 | 1 |
 | Agent Compatibility | 0 | 0 | 1 |
-| Total | 46 | 23 | 10 |
+| Total | 50 | 19 | 10 |
 
-The package also includes the narrower `scan-agent-compatibility` projection, so Pi discovers 47 Skills. The scanner does not replace the full four-role compatibility review.
+The package also includes the narrower `scan-agent-compatibility` projection, so Pi discovers 51 Skills. The scanner does not replace the full four-role compatibility review.
 
-On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 47 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
+On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 51 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Four additions were also invoked by explicit slash command: `technical-writing`, `principle-build-the-lever`, `principle-guard-the-context-window`, and `principle-never-block-on-the-human`. The loopback fixture checked exact Skill paths, body and arguments, with no tools or external provider. The untrusted command did not expand. The writing Skill links to the Pi guide and names the included `unslop` companion; the guide keeps optional worker steps local and requires explicit approval for external or shared-state actions. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
 
 ## Adapter or dependency checks
 
@@ -21,12 +21,18 @@ On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package 
 | automate-me, recall, reflect, show-me-your-work | Replace Cursor-specific Skill and transcript paths with the selected Pi project/session. Test path containment, consent, one-project isolation, and no writes during review. |
 | babysit | Use the checked-in `watch-pr` runtime and a fake `gh` CLI on Pi; do not rely on a foreign loop Skill. Verify required reviews, read-vs-write boundaries, and cancellation. |
 | create-formal-verification-skill, create-verification-skill, maintain-formal-verification-skill, statechart | Project `.agents/skills` destination plus explicit Bun/Lean/TLC/browser/CLI prerequisites as appropriate. Prove success and deliberate failure on a disposable verifier, not just discovery. |
-| ketchup, ketchup-video, technical-writing | Check linked Skill and local artifact recipes; preserve exact relative links and keep video/assets opt-in. Test one known summary and generated artifact in temporary storage. |
+| ketchup, ketchup-video | Check linked Skill and local artifact recipes; preserve exact relative links and keep video/assets opt-in. Test one known summary and generated artifact in temporary storage. |
 | make-bot-ui | Needs the supported endpoint/browser/Tailscale route reviewed separately. Do not encode Cursor webhook defaults or expose a service by installing the kit. |
 | no-prose, poteto-help, poteto-mode | Resolve full related Skill, setup and eval references; use Pi-native Skill invocations and explicit capability checks. No Claude/current-model fallback. |
-| principle-build-the-lever, principle-guard-the-context-window, principle-never-block-on-the-human | Check companion and generated adapter references; adapt optional delegation and respect local confirmation and tool boundaries. Verify every relative reference resolves. |
 | setup-pstack | Review model-sheet fields and Pi provider/model IDs; no writes to Cursor settings, implicit provider or parent fallback. Test a supported mapping, unknown model, and absence of credentials. |
 | teach | Map `how` and `why` only when their dependencies are supported; if independent `how` evidence is unavailable, don't claim it. |
+## Recommended sequence
+
+1. Adapt one local verifier path first. Prove documented dependencies, a verified success, and an intentional failure without touching a daily profile.
+2. Then validate the project-scoped planning and session-reading paths using synthetic fixtures. Keep browser services, video and external GitHub operations opt-in.
+3. Defer role orchestration until an independent dispatch contract is verified. Test named workers, isolation, cancellation and receipt aggregation before exposing the workflows below.
+4. Evaluate real-model behavior separately with an explicitly authorized provider, budget and synthetic tasks. Package discovery and loopback expansion are not model-quality results.
+
 ## Offline PR Review Canvas
 
 The Pi projection validates the recorded totals against complete saved file and review-comment pages and renders local HTML only. The fixture covers two pages in each stream, distinct filenames, missing patches, escaped text and headless Chrome rendering. It does not fetch from GitHub or start a server.
