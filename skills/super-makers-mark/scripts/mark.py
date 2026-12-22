@@ -61,12 +61,11 @@ def block(line, newline):
     return newline * 2 + newline.join((OPEN, line, CLOSE, b""))
 
 
-# Previously emitted marks can still be recognised and removed; this is not
-# an active origin choice and cannot be used to issue a new credit.
-VALID = {footer(hub, origin) for hub in (False, True) for origin in (None, *HOSTS)} | {
+REMOVABLE_RETIRED_MARKS = {
     b"AI assistance: Claude Code",
     b"Azhou AI Hub " + "·".encode() + b" AI assistance: Claude Code",
 }
+VALID = {footer(hub, origin) for hub in (False, True) for origin in (None, *HOSTS)} | REMOVABLE_RETIRED_MARKS
 VALID.discard(b"")
 BLOCKS = tuple(block(line, nl) for line in VALID for nl in (b"\n", b"\r\n"))
 
