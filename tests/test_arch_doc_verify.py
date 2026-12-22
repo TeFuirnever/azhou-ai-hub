@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
 from contextlib import redirect_stdout
 from pathlib import Path
 import shutil
@@ -13,24 +14,64 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "skills" / "super-arch-doc" / "scripts" / "verify_doc.py"
+SCRIPTS = ROOT / "skills" / "super-arch-doc" / "scripts"
+SCRIPT = SCRIPTS / "verify_doc.py"
 SPEC = importlib.util.spec_from_file_location("arch_doc_verify", SCRIPT)
 assert SPEC and SPEC.loader
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
-def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
+def _run_cli(
+    *args: str, script: Path = SCRIPT, encoding: str = "utf-8",
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        [sys.executable, str(script), *args],
         capture_output=True,
-        text=True,
-        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": f"{encoding}:strict"},
         check=False,
+    )
+    return subprocess.CompletedProcess(
+        result.args, result.returncode, result.stdout.decode(encoding).replace("\r\n", "\n"),
+        result.stderr.decode(encoding).replace("\r\n", "\n"),
     )
 
 
 class ArchDocVerifyTest(unittest.TestCase):
+    def test_cp936_reports_success_and_validation_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            doc = Path(directory) / "arch.md"
+            doc.write_text("# Arch\n", encoding="utf-8")
+            ok = _run_cli(str(doc), encoding="cp936")
+            self.assertEqual(0, ok.returncode, ok.stderr)
+            self.assertIn("PASS 验证通过", ok.stdout)
+            self.assertEqual("", ok.stderr)
+
+            doc.write_text("# Arch\n\n[broken](missing-\U0001f600.md)\n", encoding="utf-8")
+            bad = _run_cli(str(doc), encoding="cp936")
+            self.assertEqual(1, bad.returncode, bad.stderr)
+            self.assertIn("FAIL 验证失败", bad.stdout)
+            self.assertIn(r"broken relative link: missing-\U0001f600.md", bad.stdout)
+            self.assertEqual("", bad.stderr)
+
+    def test_scaffold_preserves_document_bytes_and_reports_path_on_cp936(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "设计-\U0001f600.md"
+            args = ("design-doc", "ARCH-2026-001", "设计", "--out", str(out))
+            options = {"script": SCRIPTS / "new_doc.py", "encoding": "cp936"}
+            created = _run_cli(*args, **options)
+            self.assertEqual(0, created.returncode, created.stderr)
+            self.assertIn(r"设计-\U0001f600.md", created.stdout)
+            self.assertEqual("", created.stderr)
+            original = out.read_text(encoding="utf-8")
+            self.assertIn("设计", original)
+
+            exists = _run_cli(*args, **options)
+            self.assertEqual(1, exists.returncode, exists.stderr)
+            self.assertIn("FAIL output already exists", exists.stdout)
+            self.assertEqual("", exists.stderr)
+            self.assertEqual(original, out.read_text(encoding="utf-8"))
+
     def test_consecutive_blank_lines_fail_outside_fences_only(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
