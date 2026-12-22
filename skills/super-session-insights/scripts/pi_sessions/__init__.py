@@ -133,7 +133,7 @@ def parse_header(header):
 
 def parse_session(data):
     try:
-        records = [json.loads(line, object_pairs_hook=unique_object) for line in data.decode("utf-8").splitlines() if line.strip()]
+        records = [json.loads(line, object_pairs_hook=unique_object) for line in data.decode("utf-8").split("\n") if line.strip(" \t\r")]
     except (ValueError, RecursionError) as exc:
         raise PiStoreHold("malformed Pi JSONL") from exc
     if not records or any(not isinstance(row, dict) for row in records):

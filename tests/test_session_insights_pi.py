@@ -121,6 +121,25 @@ class PiSessionInsightsTest(unittest.TestCase):
         self.assertEqual(session.read_bytes(), before)
         self.assertFalse((self.workspace / ".azhou").exists())
 
+    def test_jsonl_uses_lf_not_unicode_line_boundaries(self):
+        content = SECRET + "\u2028continued\u2029paragraph\x85next"
+        records = [
+            header(),
+            entry("1", None, "message", message={"role": "user", "content": content}),
+            assistant("2", "1", content=[{"type": "text", "text": content}]),
+            entry("3", "2", "message", message={"role": "toolResult", "content": content}),
+        ]
+        fixture = self.project / "unicode-fixture.jsonl"
+        for ending in ("\n", "\r\n"):
+            with self.subTest(ending=repr(ending)):
+                original = (ending.join(json.dumps(record, ensure_ascii=False) for record in records)
+                            + ending).encode("utf-8")
+                fixture.write_bytes(original)
+                result = self.invoke("aggregate", "--project", CWD)["harnesses"]["pi"]
+                self.assertEqual(result["status"], "ok")
+                self.assertEqual((result["turns"], result["assistant_messages"]), (1, 1))
+                self.assertEqual(fixture.read_bytes(), original)
+
     def test_unknown_version_corruption_or_branch_holds_all_stats(self):
         cases = [
             (header(version=4), user("1", None)),
