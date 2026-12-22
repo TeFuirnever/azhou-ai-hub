@@ -178,6 +178,7 @@ def main() -> None:
              "packages/pstack-agent-harness", "packages/cursor-toolkit", "packages/agent-compatibility",
              "docs/super-engineering-kit.md", "LICENSE", "scripts/integration_engineering_kit.py",
              "scripts/engineering_kit_catalog.py", "scripts/integration_common.py", "scripts/integration_cursor_toolkit.py",
+             "scripts/integration_pstack_antigravity.py",
              "scripts/integration_agent_compatibility.py", "scripts/azhou_runtime_state.py"],
         ):
             raise ValueError("Release manifest requires clean Kit inputs at the exact commit")

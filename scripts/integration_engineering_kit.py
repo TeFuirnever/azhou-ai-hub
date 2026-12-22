@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import tempfile
 import uuid
 
@@ -16,11 +17,13 @@ try:
     from . import integration_agent_compatibility as compatibility
     from . import integration_common as common
     from . import integration_cursor_toolkit as toolkit
+    from . import integration_pstack_antigravity as antigravity
 except ImportError:
     import engineering_kit_catalog as catalog
     import integration_agent_compatibility as compatibility
     import integration_common as common
     import integration_cursor_toolkit as toolkit
+    import integration_pstack_antigravity as antigravity
 
 COMPONENT = "super-engineering-kit"
 DISPLAY_NAME = "Super Engineering Kit"
@@ -90,20 +93,12 @@ class CodexKit:
             selected.write_text(content[:index]+"\n"+note+content[index:], encoding="utf-8")
 
 
-class PiKit:
-    host = "pi"
-    source_tree = "skills-root"
-    source_manifest = "plugin.json"
-    manifest = "package.json"
+class PortableKit:
+    """Shared skills-only projection; each host supplies a native source and guide."""
     role_mode = "unsupported"
-    manifest_fields = {"pi": {"skills": ["./skills"]}}
-    project_skills = staticmethod(catalog.pi_projections)
-
-    pstack_guide_links = frozenset({
-        "principle-build-the-lever",
-        "principle-guard-the-context-window",
-        "principle-never-block-on-the-human",
-    })
+    pstack_guide_links: frozenset[str] = frozenset()
+    canvas_title = "Pi"
+    pstack_guide_notice = b""
 
     def component_plans(self, root: Path) -> dict:
         toolkit_root = common.package_root("cursor-toolkit", hub_root=root)
@@ -122,60 +117,8 @@ class PiKit:
         skills = output / "skills"
         skills.mkdir()
         by_id = {projection.id: projection for projection in projected}
-        for projection in projected:
-            if projection.id.component != "pstack":
-                continue
-            name = projection.id.name
-            _copy_skill(pstack / "skills" / name, skills / projection.native_name)
-            if name in self.pstack_guide_links:
-                skill = skills / projection.native_name / "SKILL.md"
-                original = skill.read_bytes()
-                frontmatter = re.match(rb"\A---\r?\n.*?^---(\r?\n)", original, re.DOTALL | re.MULTILINE)
-                if not frontmatter:
-                    raise common.IntegrationError(f"unexpected frontmatter for {name}")
-                newline = frontmatter[1]
-                notice = (b"Read [the Pi skills-only guide](../../docs/harness/skills-root.md) "
-                          b"before applying this Skill.")
-                skill.write_bytes(original[:frontmatter.end()] + newline + notice + newline
-                                  + original[frontmatter.end():])
-        verifier_projection = by_id.get(catalog.SkillId("pstack", "", "create-verification-skill"))
-        if verifier_projection:
-            verifier = skills / verifier_projection.native_name / "SKILL.md"
-            source = verifier.read_bytes()
-            cursor_path = b".cursor/skills/verify-<app>/"
-            maintenance = (b"Point the user at `/maintain-verification-skill` for keeping the map honest "
-                           b"as the app changes. Suggest a cadence only if they ask.")
-            write_target = b"Write `.agents/skills/verify-<app>/SKILL.md`"
-            if source.count(cursor_path) != 3 or source.count(maintenance) != 1:
-                raise common.IntegrationError("unexpected Pi verification Skill source")
-            rewritten = source.replace(cursor_path, b".agents/skills/verify-<app>/")
-            if rewritten.count(write_target) != 1:
-                raise common.IntegrationError("unexpected Pi verification Skill write instruction")
-            verifier.write_bytes(rewritten.replace(
-                write_target,
-                b"Use only the user's selected and trusted project. Confirm the write scope before "
-                b"creating a new Skill. Existing or symlinked destinations, symlinked parent directories, "
-                b"and paths outside the selected project are not valid targets. " + write_target,
-            ).replace(
-                maintenance,
-                b"Give the user the rerun command for the generated Skill. The upstream maintenance "
-                b"workflow is not included in Pi because independent dispatch is not available.",
-            ))
-        guide = output / "docs/harness/skills-root.md"
-        guide.parent.mkdir(parents=True)
-        guide.write_text(
-            "# pstack in Pi\n\n"
-            "Load another packaged Skill with `/skill:<name>`. This package supplies Skills only. "
-            "Use the current Pi session's approved tools. If a needed capability is unavailable, "
-            "report the missing capability rather than opening another session or choosing a substitute model.\n\n"
-            "Do not delegate or start a second session from this package. For optional worker steps, use a "
-            "bounded single-session review instead. Use a deterministic local check for the Build the Lever "
-            "principle and read or summarize one bounded slice at a time for Guard the Context Window. "
-            "Proceed without blocking only for authorized, reversible local work. A Skill is not explicit "
-            "authorization to commit, publish, send messages, or change shared state. For technical writing, "
-            "load the companion with `/skill:unslop`.\n",
-            encoding="utf-8",
-        )
+        self.populate_pstack(pstack, output, projected)
+        self.project_verifier(skills, by_id.get(catalog.SkillId("pstack", "", "create-verification-skill")))
         upstream = common.package_root("cursor-toolkit", hub_root=root) / "upstream"
         for projection in projected:
             if projection.id.component != "cursor-toolkit":
@@ -203,31 +146,172 @@ class PiKit:
             for source, target in (("pi-review-canvas.md", "SKILL.md"),
                                    ("render_pi_review_canvas.py", "render_pi_review_canvas.py")):
                 shutil.copyfile(toolkit_root / source, canvas / target)
+            if self.canvas_title != "Pi":
+                body = (canvas / "SKILL.md").read_bytes()
+                heading = b"# PR Review Canvas for Pi"
+                if body.count(heading) != 1:
+                    raise common.IntegrationError("unexpected offline review canvas heading")
+                (canvas / "SKILL.md").write_bytes(body.replace(
+                    heading, f"# PR Review Canvas for {self.canvas_title}".encode(), 1))
             shutil.copyfile(canvas_source / "LICENSE", canvas / "LICENSE")
 
-        if catalog.SCANNER in by_id:
-            scanner = skills / by_id[catalog.SCANNER].native_name
-            scanner.mkdir()
-            (scanner / "SKILL.md").write_text(
-                "---\nname: scan-agent-compatibility\n"
-                "description: Run the locked deterministic Agent Compatibility scanner on a selected repository.\n"
-                "disable-model-invocation: true\n---\n\n"
-                "# Scan agent compatibility\n\n"
-                "This is a scanner-only check, not the full four-reviewer Agent Compatibility workflow. "
-                "Do not launch reviewers or report the combined compatibility score.\n\n"
-                "With the user's selected repository, run `python3 /absolute/path/to/scanner/scan.py "
-                "/absolute/path/to/repository`. Resolve `scanner/scan.py` relative to this Skill. "
-                "The scanner may fetch locked npm dependencies in a temporary directory. "
-                "If this is not allowed or scanning fails, report that the check did not run. "
-                "Report the scanner findings as observed; do not claim startup, tests or docs were validated.\n",
-                encoding="utf-8",
-            )
-            package = common.package_root("agent-compatibility", hub_root=root)
-            compatibility.copy_locked_scanner(package, scanner)
+        _populate_scanner_only(root, skills, by_id.get(catalog.SCANNER))
+
+    def populate_pstack(self, pstack: Path, output: Path,
+                        projected: tuple[catalog.Projection, ...]) -> None:
+        skills = output / "skills"
+        for projection in projected:
+            if projection.id.component != "pstack":
+                continue
+            name = projection.id.name
+            _copy_skill(pstack / "skills" / name, skills / projection.native_name)
+            if name in self.pstack_guide_links:
+                skill = skills / projection.native_name / "SKILL.md"
+                original = skill.read_bytes()
+                frontmatter = re.match(rb"\A---\r?\n.*?^---(\r?\n)", original, re.DOTALL | re.MULTILINE)
+                if not frontmatter:
+                    raise common.IntegrationError(f"unexpected frontmatter for {name}")
+                newline = frontmatter[1]
+                skill.write_bytes(original[:frontmatter.end()] + newline + self.pstack_guide_notice + newline
+                                  + original[frontmatter.end():])
+
+    def project_verifier(self, skills: Path, verifier_projection: catalog.Projection | None) -> None:
+        if verifier_projection:
+            verifier = skills / verifier_projection.native_name / "SKILL.md"
+            source = verifier.read_bytes()
+            cursor_path = b".cursor/skills/verify-<app>/"
+            maintenance = (b"Point the user at `/maintain-verification-skill` for keeping the map honest "
+                           b"as the app changes. Suggest a cadence only if they ask.")
+            write_target = b"Write `.agents/skills/verify-<app>/SKILL.md`"
+            if source.count(cursor_path) != 3 or source.count(maintenance) != 1:
+                raise common.IntegrationError("unexpected verification Skill source")
+            rewritten = source.replace(cursor_path, b".agents/skills/verify-<app>/")
+            if rewritten.count(write_target) != 1:
+                raise common.IntegrationError("unexpected verification Skill write instruction")
+            verifier.write_bytes(rewritten.replace(
+                write_target,
+                b"Use only the user's selected and trusted project. Confirm the write scope before "
+                b"creating a new Skill. Existing or symlinked destinations, symlinked parent directories, "
+                b"and paths outside the selected project are not valid targets. " + write_target,
+            ).replace(
+                maintenance,
+                ("Give the user the rerun command for the generated Skill. The upstream maintenance "
+                f"workflow is not included in {self.canvas_title} because independent dispatch is not available.").encode(),
+            ))
 
 
-KitAdapter = CodexKit | PiKit
-_ADAPTERS = {adapter.host: adapter for adapter in (CodexKit, PiKit)}
+class PiKit(PortableKit):
+    host = "pi"
+    source_tree = "skills-root"
+    source_manifest = "plugin.json"
+    manifest = "package.json"
+    role_mode = "unsupported"
+    manifest_fields = {"pi": {"skills": ["./skills"]}}
+    project_skills = staticmethod(catalog.pi_projections)
+
+    pstack_guide_notice = (b"Read [the Pi skills-only guide](../../docs/harness/skills-root.md) "
+                           b"before applying this Skill.")
+    pstack_guide_links = frozenset({
+        "principle-build-the-lever",
+        "principle-guard-the-context-window",
+        "principle-never-block-on-the-human",
+    })
+
+    def populate_pstack(self, pstack: Path, output: Path,
+                        projected: tuple[catalog.Projection, ...]) -> None:
+        super().populate_pstack(pstack, output, projected)
+        guide = output / "docs/harness/skills-root.md"
+        guide.parent.mkdir(parents=True)
+        guide.write_text(
+            "# pstack in Pi\n\n"
+            "Load another packaged Skill with `/skill:<name>`. This package supplies Skills only. "
+            "Use the current Pi session's approved tools. If a needed capability is unavailable, "
+            "report the missing capability rather than opening another session or choosing a substitute model.\n\n"
+            "Do not delegate or start a second session from this package. For optional worker steps, use a "
+            "bounded single-session review instead. Use a deterministic local check for the Build the Lever "
+            "principle and read or summarize one bounded slice at a time for Guard the Context Window. "
+            "Proceed without blocking only for authorized, reversible local work. A Skill is not explicit "
+            "authorization to commit, publish, send messages, or change shared state. For technical writing, "
+            "load the companion with `/skill:unslop`.\n",
+            encoding="utf-8",
+        )
+
+
+class AntigravityKit(PortableKit):
+    host = "antigravity"
+    source_tree = CODEX
+    source_manifest = "plugin.json"
+    manifest = "plugin.json"
+    manifest_fields = compatibility.plugin_host("agent-compatibility", host, "native").manifest_fields(
+        DISPLAY_NAME, {})
+    project_skills = staticmethod(catalog.antigravity_projections)
+    canvas_title = "Antigravity"
+
+    def component_plans(self, root: Path) -> dict:
+        plans = super().component_plans(root)
+        source = antigravity.plan(root)
+        plans["pstack"] = {"antigravity_adapter": {
+            "source_lock_sha256": source["source_lock_sha256"],
+            "adapter_inputs": source["adapter_inputs"],
+            "implementation_sha256": hashlib.sha256(Path(antigravity.__file__).read_bytes()).hexdigest(),
+        }}
+        return plans
+
+    def populate_pstack(self, pstack: Path, output: Path,
+                        projected: tuple[catalog.Projection, ...]) -> None:
+        source = pstack.parents[2] / "tools/build-antigravity.mjs"
+        with tempfile.TemporaryDirectory(prefix="azhou-kit-antigravity-") as directory:
+            staged = Path(directory).resolve() / "plugin"
+            try:
+                subprocess.run(["node", str(source), str(staged)], check=True,
+                               capture_output=True, text=True, encoding="utf-8")
+            except (OSError, subprocess.CalledProcessError) as exc:
+                raise common.IntegrationError("Antigravity pstack staging failed") from exc
+            super().populate_pstack(staged, output, projected)
+        guide = output / "docs/harness/antigravity.md"
+        guide.parent.mkdir(parents=True)
+        guide.write_text(
+            "# Super Engineering Kit in Antigravity\n\n"
+            "This package supplies Skills only. Use the current host's approved tools and the selected "
+            "project's authorized paths. No agent roles, SessionStart hooks, MCP servers or background "
+            "workers are registered. Apply standalone review rubrics in the current session; this is "
+            "not independent dispatch. If a required worker, tool or model is unavailable, report the "
+            "hold without a substitute role, model or transport.\n\n"
+            "For optional worker steps, use a bounded single-session review. Use a deterministic local "
+            "check for Build the Lever and read or summarize one bounded slice at a time for Guard "
+            "the Context Window. A Skill is not authorization to commit, publish, send messages, "
+            "install tools or change shared state. Do not access another project's sessions. "
+            "Use the host's discovered Skill names, including the unslop companion for technical "
+            "writing. No persistent model-sheet or live browser service is supplied.\n",
+            encoding="utf-8",
+        )
+
+
+def _populate_scanner_only(root: Path, skills: Path,
+                           projection: catalog.Projection | None) -> None:
+    if projection is not None:
+        scanner = skills / projection.native_name
+        scanner.mkdir()
+        (scanner / "SKILL.md").write_text(
+            "---\nname: scan-agent-compatibility\n"
+            "description: Run the locked deterministic Agent Compatibility scanner on a selected repository.\n"
+            "disable-model-invocation: true\n---\n\n"
+            "# Scan agent compatibility\n\n"
+            "This is a scanner-only check, not the full four-reviewer Agent Compatibility workflow. "
+            "Do not launch reviewers or report the combined compatibility score.\n\n"
+            "With the user's selected repository, run `python3 /absolute/path/to/scanner/scan.py "
+            "/absolute/path/to/repository`. Resolve `scanner/scan.py` relative to this Skill. "
+            "The scanner may fetch locked npm dependencies in a temporary directory. "
+            "If this is not allowed or scanning fails, report that the check did not run. "
+            "Report the scanner findings as observed; do not claim startup, tests or docs were validated.\n",
+            encoding="utf-8",
+        )
+        package = common.package_root("agent-compatibility", hub_root=root)
+        compatibility.copy_locked_scanner(package, scanner)
+
+
+KitAdapter = CodexKit | PiKit | AntigravityKit
+_ADAPTERS = {adapter.host: adapter for adapter in (CodexKit, PiKit, AntigravityKit)}
 HOST_MANIFESTS = {host: adapter.manifest for host, adapter in _ADAPTERS.items()}
 
 
@@ -301,6 +385,8 @@ def _plan(adapter: KitAdapter, root: Path,
     source = json.loads((pstack_package / "hub-package.json").read_text(encoding="utf-8"))
     if meta["version"] != source["version"]:
         raise common.IntegrationError("pstack native version differs from its source record")
+    component_plans = adapter.component_plans(root)
+    pstack_projection = component_plans.pop("pstack", {})
     inputs = {
         "schema": "azhou-hub.engineering-kit.v1",
         "component": COMPONENT,
@@ -310,8 +396,9 @@ def _plan(adapter: KitAdapter, root: Path,
             "pstack": {
                 "version": source["version"], "source_commit": source["commit"],
                 "native_tree": compatibility.git_tree_id(pstack).hex(),
+                **pstack_projection,
             },
-            **adapter.component_plans(root),
+            **component_plans,
         },
         "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "catalog": {

@@ -170,7 +170,7 @@ def resolve(entries: Iterable[Entry], projections: Iterable[Projection]) -> tupl
     ))) for row in resolved.values())
 
 
-PSTACK_PI_PACKAGED = (
+PSTACK_PORTABLE_PACKAGED = (
     "benchmark-checklist", "bro", "correct", "create-verification-skill", "deslop",
     "fix-ci", "fix-merge-conflicts", "get-pr-comments", "in-your-own-words", "make-pr-easy-to-review",
     "principle-attack-the-premise", "principle-boundary-discipline", "principle-build-the-lever",
@@ -186,18 +186,18 @@ PSTACK_PI_PACKAGED = (
     "sharpen", "tdd", "technical-writing", "thermo-nuclear-code-quality-review",
     "thermo-nuclear-review", "typescript-best-practices", "unslop", "what-did-i-get-done", "why",
 )
-PSTACK_PI_ADAPTER_REQUIRED = (
+PSTACK_PORTABLE_ADAPTER_REQUIRED = (
     "architect", "figure-it-out", "automate-me", "recall", "reflect", "show-me-your-work",
     "babysit", "create-formal-verification-skill", "maintain-formal-verification-skill", "statechart",
     "ketchup", "ketchup-video", "make-bot-ui", "no-prose", "poteto-help", "poteto-mode", "setup-pstack",
     "teach",
 )
-PSTACK_PI_DISPATCH_REQUIRED = (
+PSTACK_PORTABLE_DISPATCH_REQUIRED = (
     "arena", "blast-radius", "how", "interrogate", "maintain-verification-skill", "no-comments", "swarm",
     "thermos",
 )
 TOOLKIT_COLLISIONS = frozenset({"thermos", "thermo-nuclear-review", "thermo-nuclear-code-quality-review"})
-_TOOLKIT_PI_PACKAGED = {
+_TOOLKIT_PORTABLE_PACKAGED = {
     "cli-for-agent": ("cli-for-agents",),
     "cursor-team-kit": ("control-cli", "control-ui", "verify-this", "pr-review-canvas"),
     "thermos": ("thermo-nuclear-review", "thermo-nuclear-code-quality-review"),
@@ -234,19 +234,19 @@ _OPTIONAL_DEPENDENCIES = {
 }
 
 
-def _reviewed_pi_gates() -> dict[SkillId, Gate]:
+def _reviewed_portable_gates() -> dict[SkillId, Gate]:
     pairs = [
-        *((_pstack(name), Gate.PACKAGED) for name in PSTACK_PI_PACKAGED),
-        *((_pstack(name), Gate.ADAPTER_REQUIRED) for name in PSTACK_PI_ADAPTER_REQUIRED),
-        *((_pstack(name), Gate.DISPATCH_REQUIRED) for name in PSTACK_PI_DISPATCH_REQUIRED),
+        *((_pstack(name), Gate.PACKAGED) for name in PSTACK_PORTABLE_PACKAGED),
+        *((_pstack(name), Gate.ADAPTER_REQUIRED) for name in PSTACK_PORTABLE_ADAPTER_REQUIRED),
+        *((_pstack(name), Gate.DISPATCH_REQUIRED) for name in PSTACK_PORTABLE_DISPATCH_REQUIRED),
         *((_toolkit(namespace, name), Gate.PACKAGED)
-          for namespace, names in _TOOLKIT_PI_PACKAGED.items() for name in names),
+          for namespace, names in _TOOLKIT_PORTABLE_PACKAGED.items() for name in names),
         (_TOOLKIT_THERMOS, Gate.DISPATCH_REQUIRED),
         (_COMPATIBILITY, Gate.DISPATCH_REQUIRED),
         (SCANNER, Gate.PACKAGED),
     ]
     if len({id for id, gate in pairs}) != len(pairs):
-        raise CatalogError("duplicate reviewed Pi Skill identity")
+        raise CatalogError("duplicate reviewed portable Skill identity")
     return dict(pairs)
 
 
@@ -260,7 +260,7 @@ def inventory(pstack_names: Iterable[str], toolkit_selection: Mapping[str, Itera
     ]
     if len(set(ids)) != len(ids):
         raise CatalogError("duplicate source Skill identity")
-    reviewed = set(_reviewed_pi_gates())
+    reviewed = set(_reviewed_portable_gates())
     actual = set(ids)
     if actual != reviewed:
         missing, added = sorted(reviewed - actual), sorted(actual - reviewed)
@@ -282,5 +282,10 @@ def codex_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
 
 
 def pi_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
-    gates = _reviewed_pi_gates()
+    gates = _reviewed_portable_gates()
+    return tuple(Projection(entry.id, _native_name(entry.id), gates[entry.id]) for entry in entries)
+
+def antigravity_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
+    """Reviewed CLI registration on agy 1.6.1; not invocation or dispatch."""
+    gates = _reviewed_portable_gates()
     return tuple(Projection(entry.id, _native_name(entry.id), gates[entry.id]) for entry in entries)
