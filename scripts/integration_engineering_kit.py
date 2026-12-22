@@ -281,6 +281,7 @@ def _check_projection_layout(output: Path, projected: tuple[catalog.Projection, 
         skill = path / "SKILL.md"
         if path.is_symlink() or not path.is_dir() or skill.is_symlink() or not skill.is_file():
             raise common.IntegrationError(f"invalid built Skill projection: {path.name}")
+        _skill_name_field(skill, path.name)
         actual.add(path.name)
     if actual != expected:
         raise common.IntegrationError("built Skill projections differ from reviewed catalog: missing "
@@ -333,20 +334,33 @@ def _plan(adapter: KitAdapter, root: Path,
     return {**inputs, "status": "ready", "fingerprint": common.plan_digest(inputs)}
 
 
-def _rename_header(path: Path, old: str, new: str) -> None:
+def _skill_name_field(path: Path, expected: str) -> tuple[list[bytes], int]:
     lines = path.read_bytes().splitlines(keepends=True)
     available = [line.rstrip(b"\r\n") for line in lines]
-    marker = f"name: {old}".encode()
+    marker = f"name: {expected}".encode()
     if not available or available[0] != b"---" or b"---" not in available[1:]:
-        raise common.IntegrationError(f"unexpected frontmatter for {old}")
+        raise common.IntegrationError(f"unexpected frontmatter for {expected}")
     end = available.index(b"---", 1)
-    matches = [index for index in range(1, end) if available[index] == marker]
-    if len(matches) != 1:
-        raise common.IntegrationError(f"unexpected frontmatter for {old}")
-    index = matches[0]
+    matches = []
+    for index in range(1, end):
+        line = available[index]
+        if not line or line.startswith((b" ", b"\t", b"#")):
+            continue
+        field = re.match(rb"([A-Za-z0-9_-]+):", line)
+        if field is None:
+            raise common.IntegrationError(f"unexpected frontmatter for {expected}")
+        if field[1] == b"name":
+            matches.append(index)
+    if len(matches) != 1 or available[matches[0]] != marker:
+        raise common.IntegrationError(f"unexpected frontmatter for {expected}")
+    return lines, matches[0]
+
+
+def _rename_header(path: Path, old: str, new: str) -> None:
+    lines, index = _skill_name_field(path, old)
+    marker = f"name: {old}".encode()
     lines[index] = f"name: {new}".encode() + lines[index][len(marker):]
     path.write_bytes(b"".join(lines))
-
 
 def _copy_surface(source: Path, destination: Path) -> None:
     _plain_tree(source)

@@ -144,6 +144,35 @@ class EngineeringKitTest(unittest.TestCase):
             for excluded in exclusions:
                 self.assertEqual(gates[excluded], "adapter-required")
 
+    def test_wrong_or_duplicate_native_skill_header_cleans_only_candidate_output(self):
+        populate = kit.PiKit.populate
+        for variant in ("wrong", "duplicate", "quoted", "malformed"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "kit"
+                preserved = Path(tmp) / "unrelated.txt"
+                preserved.write_text("unchanged")
+
+                def damaged(adapter, root, pstack, destination, projected):
+                    populate(adapter, root, pstack, destination, projected)
+                    skill = destination / "skills/bro/SKILL.md"
+                    raw = skill.read_bytes()
+                    newline = b"\r\n" if b"\r\n" in raw else b"\n"
+                    marker = b"name: bro"
+                    self.assertEqual(raw.count(marker), 1)
+                    header = {
+                        "wrong": b"name: wrong-native-name",
+                        "duplicate": marker + newline + b"name: other",
+                        "quoted": marker + newline + b'"name": other',
+                        "malformed": b"? name" + newline + b": bro",
+                    }[variant]
+                    skill.write_bytes(raw.replace(marker, header))
+
+                with patch.object(kit.PiKit, "populate", damaged):
+                    with self.assertRaisesRegex(common.IntegrationError, "unexpected frontmatter for bro"):
+                        kit.build("pi", output, common.ROOT)
+                self.assertFalse(output.exists())
+                self.assertEqual(preserved.read_text(), "unchanged")
+
     def test_skill_alias_changes_only_frontmatter_name_across_newlines(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill = Path(tmp) / "SKILL.md"
