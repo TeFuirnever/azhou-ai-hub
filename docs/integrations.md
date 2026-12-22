@@ -39,6 +39,10 @@ The adapters do not modify package source files. A runtime input change produces
 
 The [native build candidate](super-engineering-kit.md) assembles pstack, Cursor Engineering Toolkit, and Agent Compatibility in one native plugin. Their standalone package IDs and lifecycle commands remain available. The combined plugin registers no Hooks or MCP servers.
 
+## Super Agent Cast
+
+The [optional Pi reviewer](../packages/super-agent-cast/README.md) adds a native user-invoked, text-only route to the canonical Super Agent Cast workflow. Its integration plan is read-only; Pi owns project installation. It does not install a second Skill or run automatically.
+
 ## pstack: local source to native plugin
 
 | Host | Start here |

@@ -1,0 +1,55 @@
+"""Policy checks for the optional Pi projection of Super Agent Cast."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+from scripts import azhou_integrations, integration_common
+
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPONENT = "super-agent-cast"
+
+
+class PiAgentCastIntegrationTest(unittest.TestCase):
+    def test_catalog_and_native_plan_match_current_runtime_bytes(self):
+        entry = next(item for item in azhou_integrations.catalog()["integrations"] if item["id"] == COMPONENT)
+        self.assertFalse(entry["enabled_by_default"])
+        self.assertEqual("Super Agent Cast", entry["name"])
+
+        result = io.StringIO()
+        with redirect_stdout(result):
+            self.assertEqual(0, azhou_integrations.main([COMPONENT, "plan", "--harness", "pi"]))
+        plan = json.loads(result.getvalue())
+        source = ROOT / "packages" / COMPONENT
+        package = source / "plugins" / "pi"
+        self.assertEqual(str(package), plan["package_root"])
+        self.assertEqual(["pi", "install", str(package), "--local"], plan["install_argv"])
+        self.assertEqual(["pi", "remove", str(package), "--local"], plan["remove_argv"])
+        lock = integration_common.load_lock(COMPONENT)
+        self.assertEqual(entry["source_lock_sha256"], plan["source_lock_sha256"])
+        self.assertEqual(integration_common.plan_digest(lock), plan["source_lock_sha256"])
+        self.assertEqual({
+            "README.md", "hub-package.json", "plugins/pi/LICENSE",
+            "plugins/pi/index.ts", "plugins/pi/package.json",
+        }, set(lock["files"]))
+
+        native = json.loads((package / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(lock["version"], native["version"])
+        self.assertEqual({"extensions": ["./index.ts"], "skills": [], "prompts": [], "themes": []}, native["pi"])
+
+    def test_plan_fails_closed_for_non_pi_harnesses(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            azhou_integrations.main([COMPONENT, "plan", "--harness", "zcode"])
+        self.assertEqual(2, error.exception.code)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the Pi extension contract tests")
+    def test_reviewer_dispatch_contract(self):
+        fixture = ROOT / "packages" / COMPONENT / "test" / "index.test.mjs"
+        result = subprocess.run(
+            ["node", "--test", str(fixture)], capture_output=True, text=True, encoding="utf-8", check=False, timeout=20
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)

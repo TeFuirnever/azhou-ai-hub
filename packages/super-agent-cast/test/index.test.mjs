@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import activate from "../plugins/pi/index.ts";
+
+const selection = "review-provider/review-model";
+const identity = { provider: "review-provider", id: "review-model", api: "openai-completions" };
+const primary = { provider: "primary", id: "primary-model", api: "openai-completions" };
+
+function make({ flag = selection, trusted = true, route = identity, result, scopedModels = [], current = primary } = {}) {
+    const commands = new Map();
+    const hooks = new Map();
+    const requests = [];
+    const notices = [];
+    const searched = [];
+    const pi = {
+        registerCommand: (name, handler) => commands.set(name, handler.handler),
+        registerFlag: () => {},
+        getFlag: () => flag,
+        on: (name, handler) => hooks.set(name, handler),
+    };
+    const response = {
+        provider: identity.provider, model: identity.id, stopReason: "stop",
+        content: [{ type: "text", text: "Use a counterexample." }],
+    };
+    const ctx = {
+        isProjectTrusted: () => trusted,
+        isIdle: () => true,
+        model: current,
+        scopedModels,
+        ui: { notify: (...args) => notices.push(args) },
+        modelRegistry: {
+            find: (...args) => { searched.push(args); return route; },
+            hasConfiguredAuth: () => true,
+            streamSimple: (...args) => {
+                requests.push(args);
+                return { result: () => result?.(args[2].signal) ?? Promise.resolve(response) };
+            },
+        },
+    };
+    activate(pi);
+    const dispatch = (brief = "Check the supplied claim: two equals three.") => commands.get("azhou-cast")(brief, ctx);
+    const cancel = () => commands.get("azhou-cast-cancel")("", ctx);
+    const flush = () => new Promise((ok) => setImmediate(ok));
+    return { dispatch, cancel, flush, searched, requests, notices, hooks, ctx };
+}
+
+test("no route, trust denied, or malformed model never contacts the registry", async () => {
+    for (const settings of [{ flag: "" }, { trusted: false }, { flag: "wrong" }]) {
+        const h = make(settings);
+        await h.dispatch();
+        assert.equal(h.searched.length, 0);
+        assert.equal(h.requests.length, 0);
+        assert.match(h.notices.at(-1)[0], /handoff, not completed delegation/i);
+    }
+});
+
+test("provider+model configure exact lookup without primary inheritance or host scope expansion", async () => {
+    const h = make();
+    await h.dispatch();
+    await h.flush();
+    assert.deepEqual(h.searched, [["review-provider", "review-model"]]);
+    const [model, context, options] = h.requests[0];
+    assert.deepEqual(model, identity);
+    assert.deepEqual(context.tools, []);
+    assert.equal(context.messages.length, 1);
+    assert.equal(context.messages[0].content, "Check the supplied claim: two equals three.");
+    assert.ok(options.maxTokens <= 800);
+    assert.equal(options.maxRetries, 0);
+    assert.doesNotMatch(JSON.stringify(context), /primary-model/);
+    assert.match(h.notices.at(-1)[0], /review-provider\/review-model.*Use a counterexample/s);
+
+    for (const settings of [
+        { route: primary },
+        { current: identity },
+        { scopedModels: [{ model: primary }] },
+        { flag: "anthropic/model" },
+        { flag: "review-provider/claude-sonnet" },
+        { route: { ...identity, api: "anthropic-messages" } },
+    ]) {
+        const blocked = make(settings);
+        await blocked.dispatch();
+        assert.equal(blocked.requests.length, 0);
+        assert.match(blocked.notices.at(-1)[0], /handoff, not completed delegation/i);
+    }
+});
+
+test("cancel and session switch abort a child without exposing stale output", async () => {
+    for (const event of ["cancel", "session_before_switch", "session_shutdown"]) {
+        let settle;
+        const h = make({ result: () => new Promise((resolve) => { settle = resolve; }) });
+        await h.dispatch();
+        const signal = h.requests[0][2].signal;
+        await h.dispatch();
+        assert.equal(h.requests.length, 1);
+        if (event === "cancel") await h.cancel();
+        else await h.hooks.get(event)({ type: event }, h.ctx);
+        assert.equal(signal.aborted, true);
+        settle({ provider: identity.provider, model: identity.id, stopReason: "stop",
+            content: [{ type: "text", text: "SHOULD_NOT_APPEAR" }] });
+        await h.flush();
+        assert.doesNotMatch(h.notices.map(([text]) => text).join(" "), /SHOULD_NOT_APPEAR/);
+    }
+});
+
+test("wrong-model, tool call, failed and empty responses never pass as reviewer output", async () => {
+    for (const response of [
+        { provider: "other", model: identity.id, stopReason: "stop", content: [{ type: "text", text: "not ok" }] },
+        { provider: identity.provider, model: identity.id, stopReason: "toolUse", content: [{ type: "toolCall", name: "bash" }] },
+        { provider: identity.provider, model: identity.id, stopReason: "error", content: [], errorMessage: "private provider text" },
+        { provider: identity.provider, model: identity.id, stopReason: "stop", content: [] },
+    ]) {
+        const h = make({ result: () => Promise.resolve(response) });
+        await h.dispatch();
+        await h.flush();
+        const last = h.notices.at(-1)[0];
+        assert.match(last, /handoff, not completed delegation/i);
+        assert.doesNotMatch(last, /private provider text|not ok|bash/);
+    }
+});

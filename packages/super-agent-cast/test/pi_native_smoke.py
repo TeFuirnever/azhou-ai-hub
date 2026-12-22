@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Native Pi 1.11 Agent Cast RPC smoke. No external providers or existing settings."""
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PACKAGE = Path(__file__).resolve().parents[1] / "plugins" / "pi"
+EXTENSION = PACKAGE / "index.ts"
+REQUESTS = []
+MODEL = "review-fixture"
+REPLY = "Local fixture reviewer found one unchecked assumption."
+
+
+class Provider(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        REQUESTS.append(payload)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for delta, finish in [
+            ({"role": "assistant", "content": REPLY}, None),
+            ({}, "stop"),
+        ]:
+            event = {
+                "id": "cast-smoke", "object": "chat.completion.chunk", "created": 1,
+                "model": MODEL, "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+            }
+            self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def probe(pi, root, profile, trust, selector, expected, *, direct=False):
+    env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb"}
+    flags = ["--azhou-cast-reviewer", selector] if selector else []
+    explicit = ["--no-extensions", "--extension", str(EXTENSION)] if direct else []
+    args = [pi, "--agent-dir", str(profile), "--mode", "rpc", "--offline", "--no-session",
+            "--no-tools", "--no-mcp", *explicit, "--provider", "cast-loopback", "--model", "primary-fixture",
+            trust, *flags]
+    proc = subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    try:
+        proc.stdin.write(json.dumps({
+            "id": "cast", "type": "prompt", "message": "/azhou-cast Approved brief: verify two plus two.",
+        }).encode() + b"\n")
+        proc.stdin.flush()
+        end = time.monotonic() + 12
+        buffer = b""
+        seen_command = seen_result = False
+        while time.monotonic() < end and not (seen_command and seen_result):
+            if not select.select([proc.stdout], [], [], 1)[0]:
+                continue
+            chunk = os.read(proc.stdout.fileno(), 8192)
+            assert chunk, f"Pi exited early with {proc.poll()}"
+            buffer += chunk
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
+                event = json.loads(line)
+                if event.get("id") == "cast":
+                    assert event.get("success"), event
+                    assert event["data"]["disposition"] == "handled", event
+                    seen_command = True
+                if event.get("method") == "notify" and expected in event.get("message", ""):
+                    seen_result = True
+                assert event["type"] not in ("tool_execution_start", "agent_start"), event
+        assert seen_command and seen_result, (trust, selector, seen_command, seen_result)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+
+
+def discover(pi, project, profile, env, trust):
+    args = [pi, "--agent-dir", str(profile), "--mode", "rpc", "--offline", "--no-session",
+            "--no-tools", "--no-mcp", trust]
+    proc = subprocess.Popen(args, cwd=project, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    try:
+        proc.stdin.write(b'{"id":"commands","type":"get_commands"}\n')
+        proc.stdin.flush()
+        assert select.select([proc.stdout], [], [], 12)[0], "RPC discovery timed out"
+        response = json.loads(proc.stdout.readline())
+        assert response.get("id") == "commands" and response.get("success"), response
+        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-cancel")]
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+
+
+def main():
+    pi = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "pi"
+    with tempfile.TemporaryDirectory(prefix="pi-cast-smoke-") as path:
+        root = Path(path)
+        project = root / "project"
+        profile = root / "profile"
+        project.mkdir()
+        profile.mkdir()
+        user_settings = profile / "settings.json"
+        user_settings.write_text('{"quietStartup":true}\n', encoding="utf-8")
+        immutable_settings = user_settings.read_bytes()
+        env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb"}
+        prefix = [pi, "--agent-dir", str(profile)]
+
+        def native(*args):
+            done = subprocess.run([*prefix, *args], cwd=project, env=env, text=True,
+                                  capture_output=True, timeout=15)
+            assert done.returncode == 0, done.stderr
+            assert user_settings.read_bytes() == immutable_settings
+            return done.stdout
+
+        assert not discover(pi, project, profile, env, "--approve")
+        for _ in range(2):
+            native("install", str(PACKAGE), "--local", "--approve")
+        settings_path = project / ".pi" / "settings.json"
+        entries = json.loads(settings_path.read_text(encoding="utf-8"))["packages"]
+        assert [(settings_path.parent / item).resolve() for item in entries] == [PACKAGE]
+        assert str(PACKAGE) in native("list", "--approve")
+        registered = discover(pi, project, profile, env, "--approve")
+        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-cancel"], registered
+        assert all(c["source"] == "extension" for c in registered)
+        assert not discover(pi, project, profile, env, "--no-approve")
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        (project / "AGENTS.md").write_text("PROJECT_FILE_CANARY_NEVER_SEND", encoding="utf-8")
+        with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider:
+            threading.Thread(target=provider.serve_forever, daemon=True).start()
+            (profile / "models.json").write_text(json.dumps({
+                "providers": {"cast-loopback": {
+                    "baseUrl": f"http://127.0.0.1:{provider.server_port}/v1",
+                    "api": "openai-completions", "apiKey": "local-fixture",
+                    "models": [{"id": "primary-fixture"}, {"id": MODEL}],
+                }}
+            }), encoding="utf-8")
+            route = "cast-loopback/" + MODEL
+            probe(pi, project, profile, "--no-approve", route, "not trusted", direct=True)
+            probe(pi, project, profile, "--approve", None, "No allowed named reviewer")
+            probe(pi, project, profile, "--approve", "cast-loopback/unlisted", "exact reviewer is unavailable")
+            assert REQUESTS == [], REQUESTS
+            probe(pi, project, profile, "--approve", route, REPLY)
+            assert len(REQUESTS) == 1
+            request = REQUESTS[0]
+            assert request["model"] == MODEL
+            assert not request.get("tools")
+            assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(request)
+            assert [x["role"] for x in request["messages"]] == ["system", "user"]
+            assert request["messages"][1]["content"] == "Approved brief: verify two plus two."
+            provider.shutdown()
+        native("remove", str(PACKAGE), "--local", "--approve")
+        assert str(PACKAGE) not in native("list", "--approve")
+        assert not discover(pi, project, profile, env, "--approve")
+        assert (PACKAGE / "index.ts").is_file()
+        assert user_settings.read_bytes() == immutable_settings
+    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, three blocked cases sent zero requests.")
+
+
+if __name__ == "__main__":
+    main()

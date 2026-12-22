@@ -20,6 +20,7 @@ ADAPTERS = {
     "agent-compatibility": "integration_agent_compatibility",
     "cursor-toolkit": "integration_cursor_toolkit",
     "super-engineering-kit": "integration_engineering_kit",
+    "super-agent-cast": "integration_agent_cast",
 }
 
 
