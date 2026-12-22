@@ -96,6 +96,7 @@ class PiKit:
         "benchmark-checklist",
         "bro",
         "correct",
+        "create-verification-skill",
         "deslop",
         "fix-ci",
         "fix-merge-conflicts",
@@ -178,6 +179,27 @@ class PiKit:
                           b"before applying this Skill.")
                 skill.write_bytes(original[:frontmatter.end()] + newline + notice + newline
                                   + original[frontmatter.end():])
+        verifier = skills / "create-verification-skill" / "SKILL.md"
+        source = verifier.read_bytes()
+        cursor_path = b".cursor/skills/verify-<app>/"
+        maintenance = (b"Point the user at `/maintain-verification-skill` for keeping the map honest "
+                       b"as the app changes. Suggest a cadence only if they ask.")
+        write_target = b"Write `.agents/skills/verify-<app>/SKILL.md`"
+        if source.count(cursor_path) != 3 or source.count(maintenance) != 1:
+            raise common.IntegrationError("unexpected Pi verification Skill source")
+        projected = source.replace(cursor_path, b".agents/skills/verify-<app>/")
+        if projected.count(write_target) != 1:
+            raise common.IntegrationError("unexpected Pi verification Skill write instruction")
+        verifier.write_bytes(projected.replace(
+            write_target,
+            b"Use only the user's selected and trusted project. Confirm the write scope before "
+            b"creating a new Skill. Existing or symlinked destinations, symlinked parent directories, "
+            b"and paths outside the selected project are not valid targets. " + write_target,
+        ).replace(
+            maintenance,
+            b"Give the user the rerun command for the generated Skill. The upstream maintenance "
+            b"workflow is not included in Pi because independent dispatch is not available.",
+        ))
         guide = output / "docs/harness/skills-root.md"
         guide.parent.mkdir(parents=True)
         guide.write_text(

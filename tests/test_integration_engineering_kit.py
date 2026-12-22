@@ -20,6 +20,7 @@ from scripts import integration_engineering_kit as kit
 
 
 PI_ADAPTER_TRANCHE = {
+    "create-verification-skill",
     "principle-build-the-lever",
     "principle-guard-the-context-window",
     "principle-never-block-on-the-human",
@@ -178,13 +179,25 @@ class EngineeringKitTest(unittest.TestCase):
                                 for item in actual.rglob("*") if item.is_file()}
                     original = {item.relative_to(source): item.read_bytes()
                                 for item in source.rglob("*") if item.is_file()}
-                    if name in PI_ADAPTER_TRANCHE - {"technical-writing"}:
+                    if name in PI_ADAPTER_TRANCHE - {"technical-writing", "create-verification-skill"}:
                         doc = Path("SKILL.md")
                         newline = b"\r\n" if b"\r\n" in original[doc] else b"\n"
                         note = (newline + b"Read [the Pi skills-only guide](../../docs/harness/skills-root.md) "
                                 b"before applying this Skill." + newline)
                         self.assertEqual(observed[doc].count(note), 1)
                         observed[doc] = observed[doc].replace(note, b"", 1)
+                    if name == "create-verification-skill":
+                        doc = Path("SKILL.md")
+                        self.assertEqual(
+                            observed[doc].count(b".agents/skills/verify-<app>/"), 3
+                        )
+                        self.assertNotIn(b".cursor/skills/", observed[doc])
+                        self.assertIn(b"independent dispatch is not available", observed[doc])
+                        self.assertNotIn(b"/maintain-verification-skill", observed[doc])
+                        self.assertIn(b"Existing or symlinked destinations", observed[doc])
+                        observed.pop(doc)
+                        original.pop(doc)
+                        self.assertEqual(len(original), 3)
                     self.assertEqual(observed, original)
             for name, (component, original) in portable_toolkit.items():
                 with self.subTest(skill=name):
@@ -261,7 +274,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
                              Path(found["skill:benchmark-checklist"]["path"]).resolve())
             self.assertIn("skill:pr-review-canvas", set(found))
-            self.assertEqual(len(names), 51)
+            self.assertEqual(len(names), 52)
             self.assertTrue({f"skill:{name}" for name in PI_ADAPTER_TRANCHE} <= set(found))
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
@@ -273,6 +286,63 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertFalse(json.loads(project_settings.read_bytes()).get("packages"))
             self.assertEqual(skills("--approve"), {})
             self.assertTrue((output / "package.json").is_file())
+            generated = self.exercise_generated_cli_fixture(project, base, home, env)
+            source_info = skills("--approve")
+            self.assertEqual(set(source_info), {"skill:verify-counter"})
+            self.assertEqual(Path(source_info["skill:verify-counter"]["path"]).resolve(), generated)
+            self.assertEqual(skills("--no-approve"), {})
+
+    def exercise_generated_cli_fixture(self, project, base, profile, env):
+        skill = project / ".agents/skills/verify-counter"
+        skill.mkdir(parents=True)
+        recipe = skill / "SKILL.md"
+        recipe.write_text(
+            "---\nname: verify-counter\ndescription: Verify a disposable counter CLI.\n---\n\n"
+            "# Verify counter\n\n"
+            "Launch: create an isolated state file. Doctor: run `--version`. "
+            "Drive: run `add` with the isolated state path. Evidence: record stdout and the persisted count. "
+            "Cleanup: remove only the state file, keep the evidence.\n",
+            encoding="utf-8",
+        )
+        feature = skill / "features"
+        feature.mkdir()
+        (feature / "README.md").write_text("# Counter features\n\n[Add](add.md)\n", encoding="utf-8")
+        (feature / "add.md").write_text(
+            "## Sub-features\nAdd one count.\n\n## How to get to it (user POV)\nRun add.\n\n"
+            "## Driving it with the CLI\nUse the isolated state file.\n\n"
+            "## Gotchas\nAn invalid command must not change the count.\n",
+            encoding="utf-8",
+        )
+        cli = project / "counter.py"
+        cli.write_text(
+            "import sys\nfrom pathlib import Path\n"
+            "if sys.argv[1:] == ['--version']:\n    print('counter 1')\n    raise SystemExit(0)\n"
+            "if len(sys.argv) != 3 or sys.argv[1] != 'add':\n    raise SystemExit(2)\n"
+            "path = Path(sys.argv[2])\nvalue = int(path.read_text()) + 1\n"
+            "path.write_text(str(value))\nprint(value)\n",
+            encoding="utf-8",
+        )
+        state = base / "counter-state"
+        state.write_text("0", encoding="utf-8")
+
+        def run(*args):
+            return subprocess.run([sys.executable, str(cli), *args], cwd=project, env=env,
+                                  text=True, encoding="utf-8", capture_output=True, timeout=10)
+
+        doctor = run("--version")
+        self.assertEqual((doctor.returncode, doctor.stdout.strip()), (0, "counter 1"))
+        action = run("add", str(state))
+        self.assertEqual((action.returncode, action.stdout.strip(), state.read_text()), (0, "1", "1"))
+        rejected = run("invalid", str(state))
+        self.assertEqual((rejected.returncode, state.read_text()), (2, "1"))
+        receipt = base / "counter-evidence.json"
+        receipt.write_text(json.dumps({"stdout": action.stdout.strip(), "count": state.read_text(),
+                                       "invalid_exit": rejected.returncode}), encoding="utf-8")
+        state.unlink()
+        self.assertFalse(state.exists())
+        self.assertEqual(json.loads(receipt.read_bytes()), {"stdout": "1", "count": "1", "invalid_exit": 2})
+        self.assertFalse((profile / "settings.json").exists())
+        return recipe
 
     def assert_tranche_expansion(self, pi, profile, names):
         fixture = runpy.run_path(str(common.ROOT / "benchmarks/foundation-cli/pi_native_skills.py"))
