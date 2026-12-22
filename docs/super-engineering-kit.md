@@ -1,6 +1,6 @@
 # Super Engineering Kit
 
-Super Engineering Kit combines three independently maintained components in one native plugin candidate for the Codex engine. pstack supplies the default engineering workflows. Cursor Engineering Toolkit supplies CLI guidance, PR review and verification workflows. Agent Compatibility runs an explicit project check when requested. The upstream names, source versions, notices, and licenses remain separate.
+Super Engineering Kit combines three independently maintained components in native plugin candidates for their supported host surfaces. pstack supplies the default engineering workflows. Cursor Engineering Toolkit supplies CLI guidance, PR review and verification workflows. Agent Compatibility runs an explicit project check when requested. The upstream names, source versions, notices, and licenses remain separate.
 
 ## Build a candidate
 
@@ -36,6 +36,28 @@ In the new session, `/skill:cli-for-agents` selects the CLI Skill. Pi references
 
 Pi 1.11.0 on macOS was checked in an isolated offline project: native project registration, 52 exact command paths, no discovery when trust is denied, and removal. The five writing and engineering additions also passed explicit Skill expansion against a loopback fixture with tools disabled. This is native lifecycle and message transport evidence, not live model behavior or daily migration. The verification Skill targets `.agents/skills` in the selected project and does not expose the dispatch-gated maintenance Skill. The explicit scanner may fetch locked npm dependencies when invoked; installation does not run it. See the [coverage inventory](https://github.com/TeFuirnever/azhou-ai-hub/blob/main/docs/pi-engineering-kit-coverage.md) for what remains gated.
 
+## Antigravity: native Skills-only build candidate
+
+Antigravity uses its own native plugin manifest. This candidate exposes 52 selected
+Skills, including the two distinct review rubrics, the offline PR Review Canvas,
+and the scanner-only compatibility check. The shared catalog records packaging
+availability; it does not claim independent dispatch or live model execution.
+
+~~~bash
+python scripts/azhou_hub.py integrations super-engineering-kit plan --host antigravity
+python scripts/azhou_hub.py integrations super-engineering-kit build --host antigravity --output /absolute/path/to/new-antigravity-kit
+agy plugin validate /absolute/path/to/new-antigravity-kit --strict --json
+~~~
+
+The build uses Node and the pinned pstack Antigravity generator. It does not
+install or register agents, hooks, MCP servers, or a model-sheet workflow. The
+Antigravity CLI 1.6.1 native install/list/repeat/uninstall was verified with an
+empty disposable profile on macOS; the registered Skill names and installed files
+matched the built package. This does not establish Desktop command invocation,
+trust or independent review. Do not treat candidate validation as authorizing
+changes to a daily profile. For exact evidence, see the
+[native receipt](../evidence/super-engineering-kit-antigravity-2026-12-22.md).
+
 ## Enable reviewer roles in one Codex project
 
 Codex 0.177.1 loads Super Engineering Kit Skills from the native plugin but does not discover the bundled role assets as host agents. Use this explicit step only for a project that needs the two Toolkit reviewers or the four Agent Compatibility roles. pstack keeps its existing Codex ad-hoc dispatch; its Markdown role references are not registered. Preview the destination and filenames first:
@@ -54,4 +76,4 @@ Use the `plan_id` from the first command in the second. The command only populat
 - pstack's SessionStart is not registered by this candidate. Its sources remain in the upstream package for explicit, separately validated opt-in.
 - Super Workbench is an independent plugin. Its existing installation IDs and feature connections are not part of the combined plugin.
 
-The candidate covers the three Hub-maintained component surfaces, not every entry in the upstream Cursor marketplace. See the [support matrix](support-matrix.md#optional-integrations) for the bounded host evidence. The tested Codex surface is native Skill discovery plus explicit project role discovery; no new live reviewer-model turn is claimed there. ZCode, Antigravity, and migration of daily installs are not claimed by this candidate.
+The candidate covers the three Hub-maintained component surfaces, not every entry in the upstream Cursor marketplace. See the [support matrix](support-matrix.md#optional-integrations) for the bounded host evidence. The tested Codex surface is native Skill discovery plus explicit project role discovery; no new live reviewer-model turn is claimed there. ZCode, Antigravity Desktop runtime workflows, and migration of daily installs are not claimed by this candidate.
