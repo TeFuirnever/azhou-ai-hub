@@ -1703,6 +1703,27 @@ class AzhouHubCliTest(unittest.TestCase):
                     self.assertEqual("pass", installed["status"])
                     self.assertTrue(receipt.is_file())
 
+    def test_managed_copy_reports_staging_cleanup_not_confirmed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            root, _, target = self._fixture_repo(directory)
+            argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--managed", "--json"]
+            _, preview = self._json_main(argv, root=root)
+            denied = PermissionError(errno.EACCES, "simulated Windows deny")
+            denied.winerror = 5
+            with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=denied), \
+                    mock.patch.object(shutil, "rmtree") as remove:
+                rc, failed = self._json_main([*argv, "--apply", "--plan-id", preview["planId"]], root=root)
+            self.assertEqual(1, rc)
+            self.assertFalse(failed["applied"])
+            self.assertFalse(Path(preview["planned_receipt"]).exists())
+            self.assertFalse((target / "sample").exists())
+            stage, = target.glob(".sample.stage-*")
+            remove.assert_called_once_with(stage.resolve(), ignore_errors=True)
+            details = failed["skills"][0]["details"]
+            self.assertIn("Staging cleanup could not be confirmed", details)
+            self.assertIn(str(stage.resolve()), details)
+            self.assertIn("Do not reapply", details)
+
     @unittest.skipUnless(os.name == "nt", "requires a real Windows directory handle")
     def test_managed_copy_windows_native_lock_releases_before_explicit_retry(self) -> None:
         with tempfile.TemporaryDirectory() as directory, chdir(directory):

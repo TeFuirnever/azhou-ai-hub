@@ -1686,10 +1686,20 @@ def _copy_package(source: Path, destination: Path) -> None:
                 "your system administrator to inspect file locks; do not bypass security controls."
             ) from exc
     except Exception as exc:
+        cleanup = ""
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
+            cleanup = f" Staging cleanup could not be confirmed at {stage}. Do not reapply until it is inspected."
+            try:
+                stage.lstat()
+            except FileNotFoundError:
+                cleanup = ""
+            except OSError:
+                pass
         if isinstance(exc, OSError):
-            raise PackageError(f"cannot {operation}: {exc}") from exc
+            raise PackageError(f"cannot {operation}: {exc}{cleanup}") from exc
+        if cleanup and isinstance(exc, PackageError):
+            raise PackageError(f"{exc}{cleanup}") from exc
         raise
 
 
