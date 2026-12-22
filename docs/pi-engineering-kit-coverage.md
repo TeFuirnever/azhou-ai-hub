@@ -1,0 +1,38 @@
+# Super Engineering Kit coverage for Pi
+
+This is an availability inventory, not a live-model acceptance claim. It compares the current Pi package with the 70 pstack Skills, eight selected Toolkit Skills, and one full Agent Compatibility Skill at the same Hub source revision.
+
+| Source | Packaged source Skills | Require an adapter or dependency check | Gated on independent dispatch |
+| --- | ---: | ---: | ---: |
+| pstack | 38 | 24 | 8 |
+| Cursor Engineering Toolkit | 6 | 1 | 1 |
+| Agent Compatibility | 0 | 0 | 1 |
+| Total | 44 | 25 | 10 |
+
+The package also includes the narrower `scan-agent-compatibility` projection, so Pi discovers 45 Skills. The scanner does not replace the full four-role compatibility review.
+
+On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 45 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
+
+## Adapter or dependency checks
+
+| Skills | Gap and release check |
+| --- | --- |
+| architect, figure-it-out | Give Pi a native plan/approval mapping and keep cross-worker steps conditional; use a scoped file-edit fixture. |
+| automate-me, recall, reflect, show-me-your-work | Replace Cursor-specific Skill and transcript paths with the selected Pi project/session. Test path containment, consent, one-project isolation, and no writes during review. |
+| babysit | Use the checked-in `watch-pr` runtime and a fake `gh` CLI on Pi; do not rely on a foreign loop Skill. Verify required reviews, read-vs-write boundaries, and cancellation. |
+| create-formal-verification-skill, create-verification-skill, maintain-formal-verification-skill, statechart | Project `.agents/skills` destination plus explicit Bun/Lean/TLC/browser/CLI prerequisites as appropriate. Prove success and deliberate failure on a disposable verifier, not just discovery. |
+| ketchup, ketchup-video, technical-writing | Check linked Skill and local artifact recipes; preserve exact relative links and keep video/assets opt-in. Test one known summary and generated artifact in temporary storage. |
+| make-bot-ui | Needs the supported endpoint/browser/Tailscale route reviewed separately. Do not encode Cursor webhook defaults or expose a service by installing the kit. |
+| no-prose, poteto-help, poteto-mode | Resolve full related Skill, setup and eval references; use Pi-native Skill invocations and explicit capability checks. No Claude/current-model fallback. |
+| principle-build-the-lever, principle-explain-the-number, principle-guard-the-context-window, principle-never-block-on-the-human | Check companion and generated adapter references; adapt optional delegation and respect local confirmation and tool boundaries. Verify every relative reference resolves. |
+| setup-pstack | Review model-sheet fields and Pi provider/model IDs; no writes to Cursor settings, implicit provider or parent fallback. Test a supported mapping, unknown model, and absence of credentials. |
+| teach | Map `how` and `why` only when their dependencies are supported; if independent `how` evidence is unavailable, don't claim it. |
+| Cursor Toolkit: pr-review-canvas | Verify reviewed pagination and HTML generation against fixed `gh` fixtures; choose an approved browser route or artifact-only result. |
+
+## Independent dispatch gates
+
+- **pstack (8):** `arena`, `blast-radius`, `how`, `interrogate`, `maintain-verification-skill`, `no-comments`, `swarm`, `thermos`. Prove reviewed worker profiles and explicit model paths, isolation and role scopes, cancellation and error handling, and verifiable receipt aggregation. Fail closed rather than relabel a single pass or written rubric as independent review. `blast-radius` is withheld because wide changes require `arena` and independent models.
+- **Cursor Engineering Toolkit (1):** `thermos`. The two independent rubric Skills are available under distinct names; no reviewer dispatch is present. Verify role-to-rubric identity, output evidence, and no implicit fallback.
+- **Agent Compatibility (1):** `check-agent-compatibility`. Prove all four role outputs and the existing score contract before exposing the combined score. Keep the scanner's report separate.
+
+Pi supports [native packages and extensions](https://docs.earendil.com/pi/latest/packages) and [its own MCP configuration](https://docs.earendil.com/pi/latest/mcp). Those capabilities are not permission to auto-enable orchestration, startup hooks, or a server.

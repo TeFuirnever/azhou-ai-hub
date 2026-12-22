@@ -33,7 +33,8 @@ REGISTRATION_NAMES = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", 
 
 class CodexKit:
     host = CODEX
-    manifest = ".codex-plugin/plugin.json"
+    source_tree = CODEX
+    source_manifest = manifest = ".codex-plugin/plugin.json"
     toolkit_layout = "project"
     toolkit_dirs = {"skills": ".agents/skills", "agents": ".codex/agents"}
     role_mode = "explicit"
@@ -48,8 +49,22 @@ class CodexKit:
         "category": "Developer Tools",
     }}
 
-    def prepare(self, output: Path) -> None:
+    def component_plans(self, root: Path) -> dict:
+        return {
+            "cursor-toolkit": {"version": "1.0.0", **toolkit.plan(self.host, self.toolkit_layout, root)},
+            "agent-compatibility": {"version": "1.0.0", **compatibility.plan(self.host, "native", root)},
+        }
+
+    def populate(self, root: Path, pstack: Path, output: Path) -> None:
+        for surface in ("skills", "docs", "agents"):
+            _copy_surface(pstack / surface, output / surface)
         (output / self.role_dir).mkdir(parents=True)
+        with tempfile.TemporaryDirectory(prefix="azhou-kit-inputs-") as directory:
+            staging = Path(directory)
+            third_party, compat = staging / "toolkit", staging / "compat"
+            toolkit.build(self.host, self.toolkit_layout, third_party, root)
+            compatibility.build(self.host, "native", compat, root)
+            _join_components(output, third_party, compat, self)
 
     def rename_role(self, item: Path, installed: Path) -> None:
         text = installed.read_text(encoding="utf-8")
@@ -70,11 +85,116 @@ class CodexKit:
             selected.write_text(content[:index]+"\n"+note+content[index:], encoding="utf-8")
 
 
-_ADAPTERS = {CodexKit.host: CodexKit}
+class PiKit:
+    host = "pi"
+    source_tree = "skills-root"
+    source_manifest = "plugin.json"
+    manifest = "package.json"
+    role_mode = "unsupported"
+    manifest_fields = {"pi": {"skills": ["./skills"]}}
+    pstack_skills = (
+        "benchmark-checklist",
+        "bro",
+        "correct",
+        "deslop",
+        "fix-ci",
+        "fix-merge-conflicts",
+        "get-pr-comments",
+        "in-your-own-words",
+        "make-pr-easy-to-review",
+        "principle-attack-the-premise",
+        "principle-boundary-discipline",
+        "principle-encode-lessons-in-structure",
+        "principle-exhaust-the-design-space",
+        "principle-experience-first",
+        "principle-fix-root-causes",
+        "principle-foundational-thinking",
+        "principle-laziness-protocol",
+        "principle-make-operations-idempotent",
+        "principle-migrate-callers-then-delete-legacy-apis",
+        "principle-minimize-reader-load",
+        "principle-model-the-domain",
+        "principle-outcome-oriented-execution",
+        "principle-prove-it-works",
+        "principle-redesign-from-first-principles",
+        "principle-separate-before-serializing-shared-state",
+        "principle-sequence-verifiable-units",
+        "principle-subtract-before-you-add",
+        "principle-test-behavior-not-implementation",
+        "principle-type-system-discipline",
+        "reframe",
+        "sharpen",
+        "tdd",
+        "thermo-nuclear-code-quality-review",
+        "thermo-nuclear-review",
+        "typescript-best-practices",
+        "unslop",
+        "what-did-i-get-done",
+        "why",
+    )
+
+    toolkit_skills = {
+        "cli-for-agent": ("cli-for-agents",),
+        "cursor-team-kit": ("control-cli", "control-ui", "verify-this"),
+        "thermos": ("thermo-nuclear-review", "thermo-nuclear-code-quality-review"),
+    }
+
+    def component_plans(self, root: Path) -> dict:
+        return {
+            "cursor-toolkit": {"version": "1.0.0", **toolkit.plan_portable_skills(self.host, root)},
+            "agent-compatibility": {"version": "1.0.0", **compatibility.plan_scanner_only(self.host, root)},
+        }
+
+    def populate(self, root: Path, pstack: Path, output: Path) -> None:
+        skills = output / "skills"
+        skills.mkdir()
+        for name in self.pstack_skills:
+            _copy_skill(pstack / "skills" / name, skills / name)
+        guide = output / "docs/harness/skills-root.md"
+        guide.parent.mkdir(parents=True)
+        guide.write_text(
+            "# pstack in Pi\n\n"
+            "Load another packaged Skill with `/skill:<name>`. This package supplies Skills only. "
+            "Use the current Pi session's approved tools. If a needed capability is unavailable, "
+            "report the missing capability rather than opening another session or choosing a substitute model.\n",
+            encoding="utf-8",
+        )
+        upstream = common.package_root("cursor-toolkit", hub_root=root) / "upstream"
+        for component, names in self.toolkit_skills.items():
+            for name in names:
+                alias = f"cursor-toolkit-{name}" if name in COLLISIONS["skills"] else name
+                target = skills / alias
+                _copy_skill(upstream / component / "skills" / name, target)
+                if alias != name:
+                    _rename_header(target / "SKILL.md", name, alias)
+                shutil.copyfile(upstream / component / "LICENSE", target / "LICENSE")
+
+        scanner = skills / "scan-agent-compatibility"
+        scanner.mkdir()
+        (scanner / "SKILL.md").write_text(
+            "---\nname: scan-agent-compatibility\n"
+            "description: Run the locked deterministic Agent Compatibility scanner on a selected repository.\n"
+            "disable-model-invocation: true\n---\n\n"
+            "# Scan agent compatibility\n\n"
+            "This is a scanner-only check, not the full four-reviewer Agent Compatibility workflow. "
+            "Do not launch reviewers or report the combined compatibility score.\n\n"
+            "With the user's selected repository, run `python3 /absolute/path/to/scanner/scan.py "
+            "/absolute/path/to/repository`. Resolve `scanner/scan.py` relative to this Skill. "
+            "The scanner may fetch locked npm dependencies in a temporary directory. "
+            "If this is not allowed or scanning fails, report that the check did not run. "
+            "Report the scanner findings as observed; do not claim startup, tests or docs were validated.\n",
+            encoding="utf-8",
+        )
+        package = common.package_root("agent-compatibility", hub_root=root)
+        compatibility.copy_locked_scanner(package, scanner)
+
+
+KitAdapter = CodexKit | PiKit
+_ADAPTERS = {adapter.host: adapter for adapter in (CodexKit, PiKit)}
 HOST_MANIFESTS = {host: adapter.manifest for host, adapter in _ADAPTERS.items()}
 
 
-def kit_adapter(host: str) -> CodexKit:
+def kit_adapter(host: str) -> KitAdapter:
     try:
         return _ADAPTERS[host]()
     except KeyError:
@@ -95,12 +215,12 @@ def plan(host: str, root: Path) -> dict:
     return _plan(kit_adapter(host), root)
 
 
-def _plan(adapter: CodexKit, root: Path) -> dict:
+def _plan(adapter: KitAdapter, root: Path) -> dict:
     host = adapter.host
-    pstack = _pstack(root, host)
+    pstack = _pstack(root, adapter.source_tree)
     _plain_tree(pstack)
     pstack_package = common.package_root("pstack", hub_root=root)
-    meta = json.loads((pstack / adapter.manifest).read_text(encoding="utf-8"))
+    meta = json.loads((pstack / adapter.source_manifest).read_text(encoding="utf-8"))
     source = json.loads((pstack_package / "hub-package.json").read_text(encoding="utf-8"))
     if meta["version"] != source["version"]:
         raise common.IntegrationError("pstack native version differs from its source record")
@@ -114,12 +234,7 @@ def _plan(adapter: CodexKit, root: Path) -> dict:
                 "version": source["version"], "source_commit": source["commit"],
                 "native_tree": compatibility.git_tree_id(pstack).hex(),
             },
-            "cursor-toolkit": {
-                "version": "1.0.0", **toolkit.plan(host, adapter.toolkit_layout, root),
-            },
-            "agent-compatibility": {
-                "version": "1.0.0", **compatibility.plan(host, "native", root),
-            },
+            **adapter.component_plans(root),
         },
         "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "activation": {"hooks": False, "mcp": False,
@@ -138,13 +253,18 @@ def _plan(adapter: CodexKit, root: Path) -> dict:
 
 
 def _rename_header(path: Path, old: str, new: str) -> None:
-    text = path.read_text(encoding="utf-8")
-    prefix, start, rest = text.partition("\n---\n")
-    marker = f"name: {old}\n"
-    if not start or not prefix.startswith("---\n") or (prefix+"\n").count(marker) != 1:
+    lines = path.read_bytes().splitlines(keepends=True)
+    available = [line.rstrip(b"\r\n") for line in lines]
+    marker = f"name: {old}".encode()
+    if not available or available[0] != b"---" or b"---" not in available[1:]:
         raise common.IntegrationError(f"unexpected frontmatter for {old}")
-    prefix = (prefix+"\n").replace(marker, f"name: {new}\n", 1).removesuffix("\n")
-    path.write_text(prefix + start + rest, encoding="utf-8")
+    end = available.index(b"---", 1)
+    matches = [index for index in range(1, end) if available[index] == marker]
+    if len(matches) != 1:
+        raise common.IntegrationError(f"unexpected frontmatter for {old}")
+    index = matches[0]
+    lines[index] = f"name: {new}".encode() + lines[index][len(marker):]
+    path.write_bytes(b"".join(lines))
 
 
 def _copy_surface(source: Path, destination: Path) -> None:
@@ -155,6 +275,12 @@ def _copy_surface(source: Path, destination: Path) -> None:
         shutil.copytree(source, destination)
     else:
         shutil.copy2(source, destination)
+
+
+def _copy_skill(source: Path, destination: Path) -> None:
+    if destination.exists() or not (source / "SKILL.md").is_file():
+        raise common.IntegrationError(f"duplicate or missing Skill: {destination.name}")
+    _copy_surface(source, destination)
 
 
 def _join_components(output: Path, third_party: Path, compat: Path, adapter: CodexKit) -> None:
@@ -172,7 +298,8 @@ def _join_components(output: Path, third_party: Path, compat: Path, adapter: Cod
             installed = target / alias
             if alias.casefold() in existing:
                 raise common.IntegrationError(f"duplicate host entry: {alias}")
-            _copy_surface(item, installed)
+            copier = _copy_skill if surface == "skills" else _copy_surface
+            copier(item, installed)
             if alias != item.name:
                 if surface == "skills":
                     _rename_header(installed / "SKILL.md", item.name, alias)
@@ -182,7 +309,8 @@ def _join_components(output: Path, third_party: Path, compat: Path, adapter: Cod
         for item in sorted((compat / surface).iterdir()):
             if item.name.casefold() in existing:
                 raise common.IntegrationError(f"duplicate host entry: {item.name}")
-            _copy_surface(item, target / item.name)
+            copier = _copy_skill if surface == "skills" else _copy_surface
+            copier(item, target / item.name)
             existing.add(item.name.casefold())
 
     thermos = output / "skills/cursor-toolkit-thermos/SKILL.md"
@@ -232,7 +360,7 @@ def build(host: str, output: Path, root: Path) -> dict:
     return _build(kit_adapter(host), output, root)
 
 
-def _build(adapter: CodexKit, output: Path, root: Path) -> dict:
+def _build(adapter: KitAdapter, output: Path, root: Path) -> dict:
     host = adapter.host
     receipt = _plan(adapter, root)
     try:
@@ -240,17 +368,8 @@ def _build(adapter: CodexKit, output: Path, root: Path) -> dict:
     except FileExistsError as exc:
         raise common.IntegrationError("build output must be a new directory") from exc
     try:
-        pstack = _pstack(root, host)
-        for surface in ("skills", "docs"):
-            _copy_surface(pstack / surface, output / surface)
-        _copy_surface(pstack / "agents", output / "agents")
-        adapter.prepare(output)
-        with tempfile.TemporaryDirectory(prefix="azhou-kit-inputs-") as directory:
-            staging = Path(directory)
-            third_party, compat = staging / "toolkit", staging / "compat"
-            toolkit.build(host, adapter.toolkit_layout, third_party, root)
-            compatibility.build(host, "native", compat, root)
-            _join_components(output, third_party, compat, adapter)
+        pstack = _pstack(root, adapter.source_tree)
+        adapter.populate(root, pstack, output)
 
         manifest = {
             "name": COMPONENT, "version": VERSION,
@@ -259,7 +378,7 @@ def _build(adapter: CodexKit, output: Path, root: Path) -> dict:
             **adapter.manifest_fields,
         }
         destination = output / adapter.manifest
-        destination.parent.mkdir()
+        destination.parent.mkdir(exist_ok=True)
         destination.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         licenses = output / "licenses"
         licenses.mkdir()
@@ -378,7 +497,7 @@ def main(argv: list[str], *, hub_root: Path = common.ROOT) -> int:
     args = parser.parse_args(argv)
     adapter = kit_adapter(args.host)
     if args.action == "roles":
-        if args.output or not args.project or args.apply != bool(args.plan_id):
+        if adapter.role_mode != "explicit" or args.output or not args.project or args.apply != bool(args.plan_id):
             parser.error("roles requires --host codex and --project; --apply requires --plan-id")
         project = args.project
         payload = _current_roles(adapter, hub_root)

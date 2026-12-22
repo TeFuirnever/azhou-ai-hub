@@ -40,10 +40,194 @@ class EngineeringKitTest(unittest.TestCase):
                     self.assertEqual(plan["adapter_sha256"], hashlib.sha256(Path(kit.__file__).read_bytes()).hexdigest())
                     inputs = {k: v for k, v in plan.items() if k not in {"status", "fingerprint"}}
                     self.assertEqual(plan["fingerprint"], common.plan_digest(inputs))
+                    upstream_blast = kit._pstack(common.ROOT, "codex") / "skills/blast-radius/SKILL.md"
+                    self.assertEqual((output / "skills/blast-radius/SKILL.md").read_bytes(), upstream_blast.read_bytes())
                     self.assertEqual(len(list((output / "agents").glob("*.md"))), native)
                     self.assertEqual(len(list((output / "project-roles/agents").glob("*.toml"))), explicit)
                     registrations = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "config.toml"}
                     self.assertFalse([p for p in output.rglob("*") if p.name.lower() in registrations])
+
+    def test_skill_alias_changes_only_frontmatter_name_across_newlines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "SKILL.md"
+            for newline in (b"\n", b"\r\n"):
+                with self.subTest(newline=newline):
+                    original = newline.join((b"---", b"name: review", b"description: Review",
+                                             b"---", b"", b"name: review", "Review café".encode()))
+                    skill.write_bytes(original)
+                    with patch.object(Path, "write_text", autospec=True,
+                                      side_effect=lambda path, data, **_: path.write_bytes(
+                                          data.replace("\n", "\r\n").encode())):
+                        kit._rename_header(skill, "review", "toolkit-review")
+                    self.assertEqual(skill.read_bytes(),
+                                     original.replace(b"name: review", b"name: toolkit-review", 1))
+
+    def test_pi_is_a_skills_only_native_package(self):
+        expected = {
+            "principle-boundary-discipline",
+            "principle-test-behavior-not-implementation",
+            "typescript-best-practices",
+            "cli-for-agents",
+            "scan-agent-compatibility",
+            "benchmark-checklist",
+            "correct",
+            "fix-ci",
+            "fix-merge-conflicts",
+            "get-pr-comments",
+            "make-pr-easy-to-review",
+            "reframe",
+            "tdd",
+            "thermo-nuclear-code-quality-review",
+            "thermo-nuclear-review",
+            "what-did-i-get-done",
+            "why",
+            "control-cli",
+            "control-ui",
+            "verify-this",
+            "cursor-toolkit-thermo-nuclear-review",
+            "cursor-toolkit-thermo-nuclear-code-quality-review",
+            "bro",
+            "deslop",
+            "in-your-own-words",
+            "principle-attack-the-premise",
+            "principle-encode-lessons-in-structure",
+            "principle-exhaust-the-design-space",
+            "principle-experience-first",
+            "principle-fix-root-causes",
+            "principle-foundational-thinking",
+            "principle-laziness-protocol",
+            "principle-make-operations-idempotent",
+            "principle-migrate-callers-then-delete-legacy-apis",
+            "principle-minimize-reader-load",
+            "principle-model-the-domain",
+            "principle-outcome-oriented-execution",
+            "principle-prove-it-works",
+            "principle-type-system-discipline",
+            "principle-redesign-from-first-principles",
+            "principle-separate-before-serializing-shared-state",
+            "principle-sequence-verifiable-units",
+            "principle-subtract-before-you-add",
+            "sharpen",
+            "unslop",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "pi-kit"
+            plan = kit.plan("pi", common.ROOT)
+            self.assertFalse(output.exists())
+            self.assertEqual(set(plan["components"]), {
+                "pstack", "cursor-toolkit", "agent-compatibility",
+            })
+            self.assertEqual(plan["activation"], {
+                "hooks": False, "mcp": False, "project_roles": "unsupported",
+            })
+            self.assertEqual(kit.build("pi", output, common.ROOT),
+                             {**plan, "output": str(output)})
+            self.assertEqual(json.loads((output / "components.json").read_bytes()), plan)
+            manifest = json.loads((output / "package.json").read_bytes())
+            self.assertEqual(manifest["pi"], {"skills": ["./skills"]})
+            self.assertNotIn("scripts", manifest)
+            self.assertNotIn("dependencies", manifest)
+            self.assertEqual({p.parent.name for p in output.glob("skills/*/SKILL.md")}, expected)
+            prerequisite = output / "skills/principle-type-system-discipline/SKILL.md"
+            self.assertIn(prerequisite.parent.name, expected)
+            self.assertIn("type-system-discipline", (output / "skills/typescript-best-practices/SKILL.md").read_text(encoding="utf-8"))
+            guide = prerequisite.parent / "../../docs/harness/skills-root.md"
+            self.assertIn("/skill:<name>", guide.read_text(encoding="utf-8"))
+            pstack = kit._pstack(common.ROOT, "skills-root") / "skills"
+            toolkit = common.ROOT / "packages/cursor-toolkit/upstream"
+            portable_toolkit = {
+                "cli-for-agents": ("cli-for-agent", "cli-for-agents"),
+                "control-cli": ("cursor-team-kit", "control-cli"),
+                "control-ui": ("cursor-team-kit", "control-ui"),
+                "verify-this": ("cursor-team-kit", "verify-this"),
+                "cursor-toolkit-thermo-nuclear-review": ("thermos", "thermo-nuclear-review"),
+                "cursor-toolkit-thermo-nuclear-code-quality-review": ("thermos", "thermo-nuclear-code-quality-review"),
+            }
+            for name in expected - set(portable_toolkit) - {"scan-agent-compatibility"}:
+                actual = output / "skills" / name
+                source = pstack / name
+                with self.subTest(skill=name):
+                    self.assertEqual({
+                        item.relative_to(actual): item.read_bytes()
+                        for item in actual.rglob("*") if item.is_file()
+                    }, {
+                        item.relative_to(source): item.read_bytes()
+                        for item in source.rglob("*") if item.is_file()
+                    })
+            for name, (component, original) in portable_toolkit.items():
+                with self.subTest(skill=name):
+                    payload = output / "skills" / name
+                    upstream = toolkit / component
+                    identity = (payload / "SKILL.md").read_bytes()
+                    self.assertEqual(identity, (upstream / "skills" / original / "SKILL.md").read_bytes()
+                                     .replace(f"name: {original}\n".encode(), f"name: {name}\n".encode(), 1))
+                    self.assertEqual((payload / "LICENSE").read_bytes(), (upstream / "LICENSE").read_bytes())
+            banned = {"agents", "project-roles", "hooks", "extensions", ".pi", ".codex",
+                      ".codex-plugin", "plugin.json", "hooks.json", "mcp.json", ".mcp.json"}
+            self.assertFalse([p for p in output.rglob("*") if p.name.lower() in banned])
+            scan = output / "skills/scan-agent-compatibility"
+            text = (scan / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("scanner/scan.py", text)
+            self.assertIn("not the full four-reviewer", text)
+            for filename in ("scan.py", "package.json", "package-lock.json"):
+                self.assertEqual((scan / "scanner" / filename).read_bytes(),
+                                 (common.ROOT / "packages/agent-compatibility/scanner" / filename).read_bytes())
+            for component in ("pstack", "agent-compatibility", "cli-for-agent", "cursor-team-kit", "thermos"):
+                self.assertTrue((output / "licenses" / f"{component}.txt").is_file())
+
+    @unittest.skipUnless(os.environ.get("AZHOU_TEST_PI"), "requires an explicit Pi binary")
+    def test_native_pi_package_lifecycle_and_project_trust(self):
+        binary = Path(os.environ["AZHOU_TEST_PI"]).resolve(strict=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            project, home, output = (base / name for name in ("project", "pi-home", "kit"))
+            project.mkdir()
+            home.mkdir()
+            kit.build("pi", output, common.ROOT)
+            env = {
+                "HOME": str(home), "PATH": os.defpath + os.pathsep + "/usr/local/bin",
+                "PI_OFFLINE": "1", "NO_COLOR": "1", "CI": "1",
+            }
+
+            def pi(*args, **kwargs):
+                result = subprocess.run(
+                    [str(binary), "--agent-dir", str(home), *args], cwd=project, env=env,
+                    text=True, encoding="utf-8", capture_output=True, timeout=20, **kwargs,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            def skills(trust):
+                commands = pi("--mode", "rpc", "--no-session", trust,
+                              input='{"id":"skills","type":"get_commands"}\n')
+                result = next(item for line in commands.splitlines() if line.strip()
+                              for item in [json.loads(line)] if item.get("id") == "skills")
+                self.assertTrue(result["success"], result)
+                return {item["name"]: item["sourceInfo"] for item in result["data"]["commands"]
+                        if item["source"] == "skill"}
+
+            self.assertEqual(skills("--approve"), {})
+            pi("install", "--local", "--approve", str(output))
+            project_settings = project / ".pi/settings.json"
+            self.assertEqual(len(json.loads(project_settings.read_bytes())["packages"]), 1)
+            self.assertFalse((home / "settings.json").exists())
+            names = {f"skill:{file.parent.name}": file for file in output.glob("skills/*/SKILL.md")}
+            found = skills("--approve")
+            prerequisite = "skill:principle-type-system-discipline"
+            self.assertIn(prerequisite, set(found), "TypeScript best practices requires the type-system principle")
+            principle = Path(found[prerequisite]["path"]).resolve()
+            self.assertTrue((principle.parent / "../../docs/harness/skills-root.md").is_file())
+            self.assertFalse({"skill:blast-radius", "skill:arena"} & set(found))
+            self.assertEqual(len(names), 45)
+            self.assertEqual(set(found), set(names))
+            for name, source in found.items():
+                self.assertEqual(Path(source["path"]).resolve(), names[name])
+                self.assertEqual((source["scope"], source["origin"]), ("project", "package"))
+            self.assertEqual(skills("--no-approve"), {})
+            pi("remove", "--local", "--approve", str(output))
+            self.assertFalse(json.loads(project_settings.read_bytes()).get("packages"))
+            self.assertEqual(skills("--approve"), {})
+            self.assertTrue((output / "package.json").is_file())
 
     def test_role_preview_is_only_for_supported_project_roles(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -57,7 +241,7 @@ class EngineeringKitTest(unittest.TestCase):
     def test_each_command_selects_one_adapter_including_role_preview_and_drift_check(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp).resolve()
-            for host, action in (("codex", "build"), ("codex", "roles")):
+            for host, action in (("codex", "build"), ("codex", "roles"), ("pi", "build")):
                 args = ["--project", str(project)] if action == "roles" else ["--output", str(project / host)]
                 with self.subTest(host=host, action=action), redirect_stdout(io.StringIO()):
                     with patch.object(kit, "kit_adapter", wraps=kit.kit_adapter) as select:
@@ -114,7 +298,7 @@ class EngineeringKitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp)
             with self.assertRaisesRegex(common.IntegrationError, "unsupported host"):
-                kit.plan("pi", common.ROOT)
+                kit.plan("unknown", common.ROOT)
             for host in ("claude", "claude-code"):
                 with self.assertRaisesRegex(common.IntegrationError, "unsupported host"):
                     kit.build(host, output / host, common.ROOT)

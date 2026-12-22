@@ -142,6 +142,10 @@ def plan(host: str, layout: str, hub_root: Path) -> dict:
 
 
 def _plan(profile: PluginHost, layout: str, hub_root: Path) -> dict:
+    return _plan_inputs(profile.name, layout, hub_root)
+
+
+def _plan_inputs(host: str, layout: str, hub_root: Path) -> dict:
     lock = common.load_lock(COMPONENT, hub_root=hub_root)
     source = common.package_root(COMPONENT, hub_root=hub_root)
     if git_tree_id(source / "upstream").hex() != lock["upstream_tree"]:
@@ -149,10 +153,22 @@ def _plan(profile: PluginHost, layout: str, hub_root: Path) -> dict:
     inputs = {
         "package": common.plan_digest(lock),
         "adapter": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "host": profile.name,
+        "host": host,
         "layout": layout,
     }
     return {"status": "ready", **inputs, "source_commit": lock["commit"], "fingerprint": common.plan_digest(inputs)}
+
+
+def plan_scanner_only(host: str, hub_root: Path) -> dict:
+    return _plan_inputs(host, "scanner-only", hub_root)
+
+
+def copy_locked_scanner(package: Path, skill: Path) -> None:
+    scanner = skill / "scanner"
+    scanner.mkdir()
+    for filename in ("scan.py", "package.json", "package-lock.json"):
+        shutil.copyfile(package / "scanner" / filename, scanner / filename)
+    shutil.copyfile(package / "upstream/LICENSE", skill / "LICENSE")
 
 
 def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
@@ -188,11 +204,7 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
         skill = plugin / skills_path / SKILL
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text(skill_text, encoding="utf-8")
-        scanner = skill / "scanner"
-        scanner.mkdir()
-        for filename in ("scan.py", "package.json", "package-lock.json"):
-            shutil.copyfile(package / "scanner" / filename, scanner / filename)
-        shutil.copyfile(upstream / "LICENSE", skill / "LICENSE")
+        copy_locked_scanner(package, skill)
         agents = plugin / agents_path
         agents.mkdir(parents=True)
         for filename, text in roles:
