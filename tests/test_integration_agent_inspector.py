@@ -51,6 +51,48 @@ class WorkbenchPlanTest(unittest.TestCase):
                 self.assertEqual({"harness": host, "source_lock_sha256": digest,
                                   "instructions": str(PACKAGE / "README.md"), **fields}, json.loads(result.stdout))
 
+    def test_pi_plan_uses_only_the_explicit_native_project_package(self):
+        package = PACKAGE / "plugins/pi"
+        result = self.run_plan("pi")
+        self.assertEqual(0, result.returncode, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual("pi", payload["harness"])
+        self.assertEqual("project", payload["scope"])
+        self.assertEqual(str(package), payload["package_root"])
+        self.assertEqual({
+            "install": ["pi", "install", str(package), "--local"],
+            "doctor": ["pi", "list"],
+            "remove": ["pi", "remove", str(package), "--local"],
+        }, payload["commands"])
+        manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["name"], payload["package"])
+        self.assertEqual({"extensions": ["./workbench.ts"], "skills": [], "prompts": [], "themes": []},
+                         manifest["pi"])
+        self.assertNotIn("dependencies", manifest)
+        self.assertFalse((package / "hooks").exists())
+        self.assertFalse((package / ".mcp.json").exists())
+        self.assertFalse((PACKAGE / "examples/pi-workbench.ts").exists())
+        lock = common.load_lock(COMPONENT, hub_root=ROOT)
+        for name in ("package.json", "workbench.ts", "turn-evidence.mjs", "performance.sql",
+                     "workbench-performance.mjs", "LICENSE"):
+            self.assertIn(f"plugins/pi/{name}", lock["files"])
+
+    def test_public_readmes_and_unreleased_migration_link_to_pi_native_workbench(self):
+        guide = "packages/azhou-agent-inspector/README.md#pi-terminal-workbench"
+        for name in ("README.md", "README.zh-CN.md"):
+            with self.subTest(document=name):
+                lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
+                summary = next(line for line in lines if line.startswith("- [Super Workbench]"))
+                row = next(line for line in lines if line.startswith("| `azhou-agent-inspector`"))
+                self.assertIn("Pi", summary)
+                self.assertIn(guide, row)
+        unreleased = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("## [Unreleased]", 1)[1]
+        unreleased = unreleased.split("\n## [", 1)[0]
+        self.assertIn(guide, unreleased)
+        self.assertIn("examples/pi-workbench.ts", unreleased)
+        self.assertIn("pi install", unreleased)
+        self.assertNotIn("opt-in terminal preview", unreleased)
+
     def test_unknown_host_never_falls_back_to_the_marketplace(self):
         result = self.run_plan("unknown-host")
         self.assertEqual(2, result.returncode)

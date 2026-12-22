@@ -27,7 +27,7 @@ Open an agent session in your project and paste this install prompt. Your agent 
 <details>
 <summary>Install manually</summary>
 
-[Choose your agent host](docs/installation.md#choose-your-agent-host). On macOS, use [Hub Doctor to check project discovery](docs/foundations.md#pi-project-skill-discovery). All 24 canonical Skills were discovered in the [2026-12-13 Pi check](evidence/pi-foundation-host-check-2026-12-13.md). Only selected invocations, including [Super Agent Cast handoff](docs/installation.md#use-pi-for-super-agent-cast), have been tested; native Cast dispatch is outside this Pi coverage. See [package-manager install](docs/installation.md#package-manager-install) for Skills CLI, or install from a checkout with a [manual copy](docs/installation.md#manual-copy) or [development symlink](docs/installation.md#development-symlink).
+[Choose your agent host](docs/installation.md#choose-your-agent-host). On macOS, use [Hub Doctor to check project discovery](docs/foundations.md#pi-project-skill-discovery). [Pi 1.11.0 acceptance](evidence/pi-native-skills-acceptance-2026-12-22.md) verified project installation, discovery, and explicit slash expansion for all 25 canonical Skills using a loopback fixture. It did not verify model tasks or automatic selection. The separate [Pi review package](packages/super-agent-cast/README.md) is opt-in and text-only. See [package-manager install](docs/installation.md#package-manager-install) for Skills CLI, or install from a checkout with a [manual copy](docs/installation.md#manual-copy) or [development symlink](docs/installation.md#development-symlink).
 
 An [experimental Antigravity Desktop project route](docs/installation.md#try-antigravity-desktop) can install individual Skills or both Hub Skill and Agent Rules Book catalogs. Selected Desktop and CLI cases have been exercised, but the host is not yet supported for production; see the [module-level observations](evidence/antigravity-recon-2026-12-01.md#module-level-observations). Session Insights reports Antigravity session statistics as unsupported. pstack, hooks and Azhou Agent Workbench are not installed by this route. Separate plugin and hook candidates are under development; selected CLI and Desktop cases exercised pstack subagent dispatch and Workbench timing and refresh. The Workbench candidate enables timing by default. Users can opt in to transcript-based Token counts and model invocation averages. An earlier revision exercised one installed Desktop usage path in the [bounded usage checks](evidence/workbench-antigravity-usage-2026-12-02.md). Full workflow and installation acceptance remains open. Browser-dependent workflows may require host permission. Checkout copy installation requires a filesystem with atomic no-replace rename support.
 
@@ -74,7 +74,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Eli5](skills/super-eli5/SKILL.md) | Explain a difficult idea with a self-contained HTML visual. |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | Describe your task and get a skill recommendation. |
 | [Arch Doc](skills/super-arch-doc/SKILL.md) | Draft or review an architecture document using upstream sources; scaffolds use the requested title and refuse existing output paths. |
-| [Session Insights](skills/super-session-insights/SKILL.md) | Summarize usage in authorized local agent sessions, with an [opt-in Pi v3 snapshot preview](skills/super-session-insights/references/report-contract.md#pi-v3-opt-in). |
+| [Session Insights](skills/super-session-insights/SKILL.md) | Summarize usage in authorized local agent sessions, with an [opt-in Pi v3 linear snapshot preview](skills/super-session-insights/references/report-contract.md#pi-v3-opt-in) that requires an explicit store root. Verified with synthetic sessions only. |
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | Rewrite agent instructions in controlled English using ASD-STE100 rules. |
 | [Archify](skills/super-archify/SKILL.md) | Turn a system, plan, or codebase into an interactive HTML map with Archify v3.3.5. Add an local review pack for a PR diff with the dry-run PR entry. |
 | [Lavish](skills/super-lavish/SKILL.md) | Make agent output reviewable in HTML and send annotations back. Local review uses loopback. |
@@ -118,8 +118,8 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 
 ## Integrations
 
-- [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn duration and speed in ChatGPT Desktop and ZCode.
-- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one native build candidate for the Codex engine. Existing standalone installs stay unchanged.
+- [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn metrics in ChatGPT Desktop, ZCode, and trusted Pi projects.
+- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in a native build candidate for the Codex engine and a 45-Skill native package candidate for Pi. The Pi package adds no reviewer roles, dispatch, hooks, or MCP servers. Existing standalone installs stay unchanged.
 - [Azhou mouse cursors](assets/cursors/azhou-double-hug/README.md) are a standalone Mousecape theme for macOS with a hand-shaped link cursor.
 - [Azhou Cursor Pendant](packages/azhou-cursor-pendant/README.md) follows the mouse across macOS apps. It blinks when the mouse rests and hugs its tail when you release a drag. Build the experimental app locally from the repository.
 
@@ -128,10 +128,10 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 
 | Entry | Package | Current support |
 |---|---|---|
-| `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer. ZCode shows session history in the same panel; the full dashboard is a separate, optional entry. The panel and metrics are shared with the experimental Antigravity adapter. Simulated browser checks cover the new ZCode history placement. The earlier 3.0.0 native installations on macOS do not verify this change. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
+| `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | The ChatGPT Desktop panel and ZCode composer show turn metrics; ZCode expands session history and resources in the same panel. [Install the native Pi package](packages/azhou-agent-inspector/README.md#pi-terminal-workbench) to see turn metrics below the editor in a trusted project. Verified with Pi 1.11.0 on macOS and simulated usage, not a live provider. The Antigravity panel remains experimental. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **candidate**: a native Codex plugin and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
 | `agent-compatibility` | [Agent Compatibility pilot](packages/agent-compatibility/README.md) | Pinned upstream scanner and four-role repository checks. Project and user-scoped native plugin layouts for ZCode, Codex and experimental Antigravity; Codex personal roles are installed separately. |
-| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | One native build candidate for the Codex engine containing the three upstream-derived components. No default Hooks or MCP. |
+| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | Native build candidates: combined Codex plugin or 45-Skill Pi package. Pi does not add roles or dispatch; neither package registers hooks or MCP servers. |
 | `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | Pinned Thermos, CLI design guidance and selected Team Kit verification workflows. Host packages are a candidate; see the [ZCode read-only memory boundary](packages/cursor-toolkit/README.md#zcode-read-only-reviews). [Browser checks](evidence/cursor-toolkit-followup-2026-12-12.md) cover PR diffs on four hosts. |
 
 </details>

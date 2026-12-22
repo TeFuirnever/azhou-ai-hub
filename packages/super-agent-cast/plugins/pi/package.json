@@ -1,0 +1,19 @@
+{
+  "name": "azhou-super-agent-cast",
+  "version": "0.1.0",
+  "description": "Opt-in text-only Super Agent Cast reviewer for Pi",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=1.11.0 <2"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "skills": [],
+    "prompts": [],
+    "themes": []
+  }
+}

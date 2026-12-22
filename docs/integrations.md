@@ -20,7 +20,7 @@ The experimental `python scripts/azhou_hub.py integrations pstack-antigravity pl
 |---|---|---|
 | `agent-compatibility` | `packages/agent-compatibility/` provides fingerprinted host layouts and a locked scanner. | The builder owns its new output directory. The host owns plugin and project registration. |
 | `cursor-toolkit` | `packages/cursor-toolkit/` builds selected upstream Skills and Thermos reviewers for three hosts. | The builder owns its new output directory. The host owns plugin and project registration. |
-| `azhou-agent-inspector` | `packages/azhou-agent-inspector/` provides read-only plans with a runtime fingerprint and installation instructions. Codex and ZCode plans identify the marketplace root; the experimental Antigravity plan identifies its plugin root. | Each host's plugin manager installs and updates the Workbench. |
+| `azhou-agent-inspector` | `packages/azhou-agent-inspector/` provides read-only plans with a runtime fingerprint and installation instructions. Codex and ZCode plans identify the marketplace root; the experimental Antigravity plan identifies its plugin root; Pi plans identify the project package and native installation, inspection, and removal commands. | Each host's plugin manager owns Workbench registration. |
 | `pstack` | `packages/pstack-agent-harness/`; current `runtime_paths` fingerprint, private snapshot, native install/doctor/remove adapter and read-only transition review | Codex plugin manager owns registration and cache; the Hub adapter owns only the coexistence model-sheet line it writes. Bun/Node support bundled scripts; forge workflows may need their declared tools. |
 
 When you apply a reviewed pstack install plan, the adapter copies only manifest-selected runtime inputs below `<workspace>/.azhou/hub/sources/` and records the digest in an ignored private receipt. Receipts can contain local paths, frozen source bytes and exact rollback bytes; do not publish them. They keep recovery and owned cleanup tied to the reviewed package snapshot even after package files change. Build outputs and explicitly supplied private inputs have separate checks. A digest detects input changes; it is not a signature or an upstream license grant.
@@ -38,6 +38,10 @@ The adapters do not modify package source files. A runtime input change produces
 ## Super Engineering Kit
 
 The [native build candidate](super-engineering-kit.md) assembles pstack, Cursor Engineering Toolkit, and Agent Compatibility in one native plugin. Their standalone package IDs and lifecycle commands remain available. The combined plugin registers no Hooks or MCP servers.
+
+## Super Agent Cast
+
+The [optional Pi reviewer](../packages/super-agent-cast/README.md) adds a native user-invoked, text-only route to the canonical Super Agent Cast workflow. Its integration plan is read-only; Pi owns project installation. It does not install a second Skill or run automatically.
 
 ## pstack: local source to native plugin
 

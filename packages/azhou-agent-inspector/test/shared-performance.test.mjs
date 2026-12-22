@@ -41,11 +41,14 @@ test("isolated native plugin bundles compute the same performance metrics", asyn
   const stage = mkdtempSync(join(tmpdir(), "workbench-shared-"));
   try {
     execFileSync(python, [fileURLToPath(new URL("../scripts/build-shared.py", import.meta.url)), "--check"]);
-    for (const host of ["azhou-agent-inspector", "antigravity", "zcode"]) {
+    const loaders = {
+      "azhou-agent-inspector": "python", antigravity: "python", zcode: "node", pi: "node",
+    };
+    for (const [host, loader] of Object.entries(loaders)) {
       const path = join(stage, host);
       cpSync(new URL("../plugins/" + host, import.meta.url), path, { recursive: true });
       let result;
-      if (host === "zcode") {
+      if (loader === "node") {
         const { performance } = await import(pathToFileURL(join(path, "workbench-performance.mjs")));
         result = inputs.map(performance);
       } else {
@@ -61,7 +64,7 @@ test("isolated native plugin bundles compute the same performance metrics", asyn
   }
 });
 
-test("all native Workbench plugins bundle the azhou-workbench skill", () => {
+test("all panel-based Workbench plugins bundle the azhou-workbench skill", () => {
   for (const host of ["azhou-agent-inspector", "antigravity", "zcode"]) {
     const skillUrl = new URL(`../plugins/${host}/skills/azhou-workbench/SKILL.md`, import.meta.url);
     const text = readFileSync(skillUrl, "utf8");
