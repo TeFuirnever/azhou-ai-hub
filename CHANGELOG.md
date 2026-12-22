@@ -12,6 +12,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Added
 
+- Session Insights adds an opt-in Pi v3 linear session snapshot preview. It does not read a default Pi store, cache or excerpt prompts, or compute metrics for unknown formats.
 - Super Maker’s Mark is an opt-in Skill that previews a credit for AI assistance without replacing human credit or confusing the current host with the source of the artifact. [#815](https://github.com/TeFuirnever/azhou-ai-hub/pull/815)
 - Pi’s opt-in terminal preview and Claude Code’s opt-in status line can show the latest request’s measured cache hit rate. The experimental Antigravity panel can show a completed-turn rate when its optional usage hook records complete input counts. These are distinct from native installation or live-provider verification. [#816](https://github.com/TeFuirnever/azhou-ai-hub/pull/816) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817) · [#818](https://github.com/TeFuirnever/azhou-ai-hub/pull/818)
 

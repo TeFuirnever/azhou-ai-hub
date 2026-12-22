@@ -2,7 +2,8 @@
 """super-session-insights: deterministic aggregate/report pipeline over local agent session stores.
 
 Read-only observer: the CLI only reads harness session stores, never writes
-into them, and never contacts the network. The Codex adapter parses dated rollout files. ZCode and
+into them, and never contacts the network. The Codex adapter parses dated rollout files. Explicit Pi v3 inputs use a
+separate read-only, no-cache adapter. ZCode and
 Antigravity Desktop fail closed with ``unsupported`` holds. All metrics are UTC; the scan window and recency cap anchor to the
 newest observed session timestamp in the store, never to wall-clock now, so a
 static store always yields the same aggregate. Excerpts-off aggregate runs
@@ -592,6 +593,44 @@ def aggregate_sessions(
     return section
 
 
+def read_explicit_pi(args: argparse.Namespace, *, scan_entries: bool):
+    from pi_sessions import PiStoreHold, pi_session_files, scan_pi_store
+
+    try:
+        if not args.store_root or not Path(args.store_root).is_absolute():
+            raise PiStoreHold("absolute --store-root required")
+        if args.project and not Path(args.project).is_absolute():
+            raise PiStoreHold("absolute --project required")
+        if getattr(args, "include_excerpts", False):
+            raise PiStoreHold("excerpts are not supported")
+        files = pi_session_files(Path(args.store_root), args.project)
+        if files is None:
+            return {"status": "missing"}, [], None
+        if not scan_entries:
+            return {"status": "available", "session_files": len(files)}, [], None
+        sessions, scan = scan_pi_store(files, args.project)
+        return {"status": "ok"}, sessions, scan
+    except PiStoreHold as exc:
+        return {"status": "unsupported", "hold": f"pi: {exc}"}, [], None
+
+
+def cmd_pi_projection(args: argparse.Namespace, schema: str) -> int:
+    state, sessions, scan = read_explicit_pi(args, scan_entries=True)
+    payload = {"schema": schema, "harness": "pi", **state}
+    if scan is not None:
+        if schema == DISCOVER_SCHEMA:
+            sessions = [{key: row[key] for key in ("session_id", "project", "start", "end")}
+                        for row in sorted(sessions, key=session_recency, reverse=True)]
+        payload.update(sessions=sessions, files_scanned=scan["files_scanned"],
+                       skipped_subagent_sessions=None)
+        if schema == METADATA_SCHEMA:
+            payload["malformed_lines"] = scan["malformed_lines"]
+    elif state["status"] == "missing":
+        payload["sessions"] = []
+    emit_json(payload)
+    return 0
+
+
 def build_aggregate(args: argparse.Namespace) -> dict[str, Any]:
     harnesses: dict[str, Any] = {}
     holds: list[str] = []
@@ -599,6 +638,15 @@ def build_aggregate(args: argparse.Namespace) -> dict[str, Any]:
     use_cache = not args.include_excerpts and any(h in SUPPORTED_HARNESSES for h in selected)
     cache = load_metadata_cache(Path.cwd()) if use_cache else None
     for harness in selected:
+        if harness == "pi":
+            state, sessions, scan = read_explicit_pi(args, scan_entries=True)
+            if scan is not None:
+                state = aggregate_sessions(sessions, scan, args.days, args.max_sessions, False)
+                state["repeated_first_prompt_count"] = None
+            harnesses[harness] = state
+            if "hold" in state:
+                holds.append(state["hold"])
+            continue
         if harness not in SUPPORTED_HARNESSES:
             hold = UNSUPPORTED_HOLD[harness]
             harnesses[harness] = {"status": "unsupported", "hold": hold}
@@ -623,13 +671,21 @@ def build_aggregate(args: argparse.Namespace) -> dict[str, Any]:
         "holds": holds,
     }
     if args.project:
-        aggregate["project"] = project_label(encode_project_path(args.project))
+        if args.harness == "pi":
+            from pi_sessions import project_key
+
+            aggregate["project"] = project_key(args.project)
+        else:
+            aggregate["project"] = project_label(encode_project_path(args.project))
     return aggregate
 
 
 def cmd_detect(args: argparse.Namespace) -> int:
     harnesses: dict[str, Any] = {}
     for harness in selected_harnesses(args.harness):
+        if harness == "pi":
+            harnesses[harness], _, _ = read_explicit_pi(args, scan_entries=False)
+            continue
         if harness == "antigravity-desktop":
             harnesses[harness] = {
                 "status": "unsupported",
@@ -656,6 +712,8 @@ def cmd_detect(args: argparse.Namespace) -> int:
 
 def cmd_discover(args: argparse.Namespace) -> int:
     harness = args.harness
+    if harness == "pi":
+        return cmd_pi_projection(args, DISCOVER_SCHEMA)
     if harness == "all":
         raise UsageFailure("discover requires one harness: pass --harness")
     if harness not in SUPPORTED_HARNESSES:
@@ -697,6 +755,8 @@ def cmd_discover(args: argparse.Namespace) -> int:
 
 def cmd_metadata(args: argparse.Namespace) -> int:
     harness = args.harness
+    if harness == "pi":
+        return cmd_pi_projection(args, METADATA_SCHEMA)
     if harness == "all":
         raise UsageFailure("metadata requires one harness: pass --harness")
     if harness not in SUPPORTED_HARNESSES:
@@ -761,7 +821,7 @@ def bar(count: int, width: int = 20, peak: int = 1) -> str:
     return "█" * max(1, round(width * count / peak))
 
 
-def roast_lines(section: dict[str, Any]) -> list[str]:
+def roast_lines(section: dict[str, Any], harness: str = "") -> list[str]:
     """Deterministic roast lines over one ``ok`` aggregate section.
 
     Tone contract: roast lives only in the presentation layer, so every line
@@ -785,10 +845,11 @@ def roast_lines(section: dict[str, Any]) -> list[str]:
             f"- UTC {peak_hour:02d}:00 是你的主场——那个小时 {histogram[peak_hour]} 条消息，生物钟已被 agent 驯化。"
         )
     repeated = section.get("repeated_first_prompt_count", 0)
-    if repeated > 0:
+    if repeated is not None and repeated > 0:
         lines.append(f"- 同一句首条提示你原样多发过 {repeated} 次（超出首次的部分）：换个问法，也许答案会换。")
     if section.get("error_count", 0) > 0:
-        lines.append(f"- API 错误 {section['error_count']} 次。这不是运气差，这是证据。")
+        error_label = "助手错误停止" if harness == "pi" else "API 错误"
+        lines.append(f"- {error_label} {section['error_count']} 次。这不是运气差，这是证据。")
     projects = section.get("project_distribution") or {}
     if len(projects) > 1:
         top_project, project_count = next(iter(projects.items()))
@@ -804,7 +865,8 @@ def render_ok_section(lines: list[str], harness: str, section: dict[str, Any], i
     lines.append(f"- 用户轮次: {section['turns']}")
     lines.append(f"- 用户消息 / 助手消息: {section['user_messages']} / {section['assistant_messages']}")
     lines.append(f"- 扫描文件: {section['files_scanned']}（malformed 行 {section['malformed_lines']}）")
-    lines.append(f"- 跳过的 subagent 会话: {section['skipped_subagent_sessions']}")
+    skipped = section["skipped_subagent_sessions"]
+    lines.append(f"- 跳过的 subagent 会话: {skipped if skipped is not None else '未识别'}")
     lines.append(f"- 最新会话: {section['newest_session_at']}")
     lines.append(f"- 窗口起点: {section['window_start']}")
     lines.append("")
@@ -841,8 +903,10 @@ def render_ok_section(lines: list[str], harness: str, section: dict[str, Any], i
     lines.append(
         f"- 中断: {section['interruptions']}（interruption_rate {section['interruption_rate']}）"
     )
-    lines.append(f"- API 错误: {section['error_count']}")
-    lines.append(f"- 重复首条提示: {section['repeated_first_prompt_count']}")
+    error_label = "助手错误停止" if harness == "pi" else "API 错误"
+    lines.append(f"- {error_label}: {section['error_count']}")
+    repeated = section["repeated_first_prompt_count"]
+    lines.append(f"- 重复首条提示: {repeated if repeated is not None else '未统计'}")
     lines.append("")
 
     if include_excerpts:
@@ -862,7 +926,7 @@ def learning_signal(aggregate: dict[str, Any]) -> str:
     for section in aggregate["harnesses"].values():
         if section.get("status") != "ok":
             continue
-        if section.get("repeated_first_prompt_count", 0) > 0:
+        if (section.get("repeated_first_prompt_count") or 0) > 0:
             return "repeated_first_prompts observed"
         if section.get("interruption_rate", 0.0) >= 0.2:
             return "elevated interruption rate"
@@ -911,7 +975,7 @@ def cmd_report(args: argparse.Namespace) -> int:
                 continue
             lines.append(f"### {harness}")
             lines.append("")
-            lines.extend(roast_lines(section))
+            lines.extend(roast_lines(section, harness))
             lines.append("")
             roasted = True
         if not roasted:
@@ -977,14 +1041,14 @@ def cmd_report(args: argparse.Namespace) -> int:
 def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--harness",
-        choices=("all", *HARNESSES),
+        choices=("all", *HARNESSES, "pi"),
         default="all",
         help="harness to inspect (default: all)",
     )
     parser.add_argument(
         "--store-root",
         default=None,
-        help="redirect the harness session store root (default: the harness home directory)",
+        help="redirect the harness store root (required as an absolute path for Pi)",
     )
     parser.add_argument(
         "--project",

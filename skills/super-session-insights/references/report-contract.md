@@ -28,6 +28,18 @@ zcode 分节恒为 `{"status": "unsupported", "hold": "zcode unsupported"}`：�
 
 Antigravity Desktop 分节恒为 `{"status": "unsupported", "hold": "antigravity-desktop unsupported"}`；`detect` 返回 `store_present: null`，表示未探测而非不存在。它不解析宿主存储，也不产出指标。
 
+### Pi v3 opt-in
+
+```sh
+python scripts/session_insights.py aggregate --harness pi --store-root /absolute/approved/agent
+```
+
+The explicit agent root must contain Pi's `sessions/--<encoded-cwd>--/*.jsonl` layout. The optional `--project` accepts an absolute cwd as stored by Pi, restricts traversal to its encoded project directory, and matches the header cwd exactly. The command does not inspect Pi settings, infer a default root, or add Pi to `all`. `detect` checks the layout, not the JSONL schema.
+
+This path understands a single v3 linear entry chain per file. Forked sessions, repeated identities, invalid timestamps, malformed files, unrecognized entries and incomplete assistant stops hold the selected store without partial metrics. It refuses linked project directories and session files, and holds above 1,000 files or 16 MiB per file. It does not guarantee safe concurrent mutation of the input store; use an owner-controlled snapshot.
+
+Persisted user messages count as turns; assistant messages count separately. An aborted assistant stop marks the current user turn interrupted once; an error stop is not necessarily an API error. Only known built-in tool names appear in the totals; other calls are grouped as `other`. No token, prompt, excerpt, or raw session identifier is retained. Project and session labels are opaque digests, not shareable anonymization. No Pi report cache is created. Subagent provenance and repeated first prompts are not measured. Tests used Pi 1.11.0 schema definitions and synthetic files only; neither live behavior nor formats beyond the tested subset are verified.
+
 ### Checkout upgrade
 
 Claude Code 已停止支持。新报告请用相同筛选参数重新运行 `aggregate --harness codex`，指向新的输出文件，再运行 `report`。旧产物不会自动改写；严格校验 `--harness all` 分节的消费者应更新其预期键。

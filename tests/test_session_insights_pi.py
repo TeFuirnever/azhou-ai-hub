@@ -1,0 +1,155 @@
+"""Synthetic Pi v3 adapter regressions: no user sessions or provider calls."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/super-session-insights/scripts/session_insights.py"
+CWD = "/synthetic/private/project-alpha"
+STAMP = "2026-12-22T00:10:00Z"
+SECRET = "sk-synthetic-do-not-copy-1234567"
+
+
+def header(**updates):
+    return {"type": "session", "version": 3, "id": "private-session",
+            "timestamp": STAMP, "cwd": CWD, **updates}
+
+
+def entry(identifier, parent, kind, **fields):
+    return {"type": kind, "id": identifier, "parentId": parent,
+            "timestamp": STAMP, **fields}
+
+
+def user(identifier, parent):
+    return entry(identifier, parent, "message", message={
+        "role": "user", "content": [{"type": "text", "text": SECRET}],
+    })
+
+
+def assistant(identifier, parent, stop="stop", content=None):
+    return entry(identifier, parent, "message", message={
+        "role": "assistant", "stopReason": stop, "content": content or [],
+    })
+
+
+class PiSessionInsightsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.workspace = Path(temporary.name).resolve()
+        self.store = self.workspace / "agent"
+        self.project = self.store / "sessions" / "--synthetic-private-project-alpha--"
+        self.project.mkdir(parents=True)
+
+    def write(self, *records, name="private-file.jsonl"):
+        path = self.project / name
+        path.write_text("".join(json.dumps(record) + "\n" for record in records),
+                        encoding="utf-8")
+        return path
+
+    def invoke(self, action, *extra, explicit=True):
+        root = ["--store-root", str(self.store)] if explicit else []
+        result = subprocess.run(
+            [sys.executable, "-B", str(SCRIPT), action, "--harness", "pi", *root, *extra],
+            cwd=self.workspace, text=True, encoding="utf-8", capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for forbidden in (SECRET, CWD, "private-session", "private-file", str(self.workspace)):
+            self.assertNotIn(forbidden, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def test_linear_explicit_store_flows_through_shared_pipeline(self):
+        session = self.write(
+            header(), user("1", None),
+            assistant("2", "1", "toolUse", [{"type": "toolCall", "name": "read", "arguments": {"secret": SECRET}}]),
+            entry("3", "2", "message", message={"role": "toolResult", "content": SECRET}),
+            entry("4", "3", "custom_message", content=SECRET),
+            assistant("5", "4", "stop"), user("6", "5"), assistant("7", "6", "aborted"),
+            assistant("8", "7", "aborted"), user("9", "8"), assistant("10", "9", "error"),
+            entry("11", "10", "usage", usage={"input": 999999, "private": SECRET}),
+            assistant("12", "11", "stop", [{"type": "toolCall", "name": SECRET}]),
+        )
+        before = session.read_bytes()
+        self.assertEqual(self.invoke("detect")["harnesses"]["pi"]["session_files"], 1)
+        self.assertEqual(len(self.invoke("discover")["sessions"]), 1)
+        metadata = self.invoke("metadata")["sessions"][0]
+        self.assertIsNone(metadata["first_prompt"])
+        self.assertTrue(metadata["project"].startswith("project-"))
+        result = self.invoke("aggregate", "--project", CWD)["harnesses"]["pi"]
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual((result["session_count"], result["turns"], result["user_messages"],
+                          result["assistant_messages"], result["interruptions"], result["error_count"]),
+                         (1, 3, 3, 6, 1, 1))
+        self.assertEqual(result["tool_calls"], {"read": 1, "other": 1})
+        self.assertEqual(result["active_days"], 1)
+        self.assertEqual(result["hour_histogram_utc"][0], 9)
+        self.assertIsNone(result["repeated_first_prompt_count"])
+        self.assertIsNone(result["skipped_subagent_sessions"])
+        self.assertNotIn("999999", json.dumps(result))
+        self.assertEqual(self.invoke("aggregate", "--project", "/another")["harnesses"]["pi"]["session_count"], 0)
+        self.assertEqual(session.read_bytes(), before)
+        self.assertFalse((self.workspace / ".azhou").exists())
+
+    def test_unknown_version_corruption_or_branch_holds_all_stats(self):
+        cases = [
+            (header(version=4), user("1", None)),
+            (header(timestamp="2026-12-22"), user("1", None)),
+            (header(), user("1", None), assistant("1", "1")),
+            (header(), user("1", None), assistant("2", "1", "pending")),
+            (header(), user("1", None), entry("2", "1", [], message={"role": "user"})),
+            (header(parentSession="/unknown/fork.jsonl"), user("1", None)),
+            (header(), user("1", None), assistant("2", "1"), assistant("3", "1")),
+            (header(), user("1", None), entry("2", "1", "not-yet-recognized")),
+            (header(), user("1", None), assistant("2", "1", "future-stop")),
+        ]
+        self.write(header(id="another-session"), user("1", None), name="separate-valid.jsonl")
+        for records in cases:
+            with self.subTest(records=records):
+                self.write(*records)
+                result = self.invoke("aggregate")["harnesses"]["pi"]
+                self.assertEqual(result["status"], "unsupported")
+                self.assertNotIn("session_count", result)
+                self.assertEqual(self.invoke("metadata")["status"], "unsupported")
+
+    def test_malformed_file_and_duplicate_session_identity_hold(self):
+        self.write(header(), user("1", None))
+        duplicate = self.write(header(), user("1", None), name="duplicate.jsonl")
+        self.assertIn("duplicate Pi session", self.invoke("aggregate")["harnesses"]["pi"]["hold"])
+        duplicate.write_bytes(b"{unfinished JSONL")
+        self.assertIn("malformed Pi JSONL", self.invoke("aggregate")["harnesses"]["pi"]["hold"])
+
+    def test_project_scope_never_parses_a_different_project(self):
+        self.write(header(), user("1", None))
+        other = self.project.parent / "--outside-project--"
+        other.mkdir()
+        (other / "unknown.jsonl").write_text("{malformed", encoding="utf-8")
+        aggregate = self.invoke("aggregate", "--project", CWD)
+        self.assertEqual(aggregate["harnesses"]["pi"]["session_count"], 1)
+        self.assertEqual(aggregate["harnesses"]["pi"]["files_scanned"], 1)
+        self.assertEqual(self.invoke("aggregate")["harnesses"]["pi"]["status"], "unsupported")
+
+    def test_explicit_store_and_no_excerpts(self):
+        self.write(header(), user("1", None))
+        self.assertEqual(self.invoke("aggregate", explicit=False)["harnesses"]["pi"]["status"], "unsupported")
+        self.assertEqual(self.invoke("aggregate", "--include-excerpts")["harnesses"]["pi"]["status"], "unsupported")
+        result = subprocess.run(
+            [sys.executable, "-B", str(SCRIPT), "detect", "--store-root", str(self.store)],
+            cwd=self.workspace, text=True, encoding="utf-8", capture_output=True, timeout=10, check=True,
+        )
+        self.assertNotIn("pi", json.loads(result.stdout)["harnesses"])
+
+    def test_symlink_leaf_holds_without_following(self):
+        outside = self.workspace / "outside.jsonl"
+        outside.write_text(json.dumps(header()) + "\n", encoding="utf-8")
+        symlink = self.project / "link.jsonl"
+        try:
+            symlink.symlink_to(outside)
+        except (NotImplementedError, OSError):
+            self.skipTest("symlink capability unavailable")
+        self.assertEqual(self.invoke("aggregate")["harnesses"]["pi"]["status"], "unsupported")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -74,7 +74,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Eli5](skills/super-eli5/SKILL.md) | 用一份可独立打开的 HTML 图解讲清复杂概念。 |
 | [Ask Azhou](skills/super-ask-azhou/SKILL.md) | 描述你要做的事，找到适合的技能。 |
 | [Arch Doc](skills/super-arch-doc/SKILL.md) | 从上游资料起草或审查架构文档；脚手架使用指定标题并拒绝已有输出路径。 |
-| [Session Insights](skills/super-session-insights/SKILL.md) | 从已授权的本地 Agent 会话整理使用情况和工作规律。 |
+| [Session Insights](skills/super-session-insights/SKILL.md) | 从已授权的本地 Agent 会话整理使用情况；[Pi v3 快照预览](skills/super-session-insights/references/report-contract.md#pi-v3-opt-in)仅在明确指定目录后运行。 |
 | [ASD-STE100](skills/super-asd-ste100/SKILL.md) | 用 ASD-STE100 规则改写给 Agent 看的英文指令。 |
 | [Archify](skills/super-archify/SKILL.md) | 用 Archify v3.3.5 把系统、方案或代码库变成可交互的 HTML 架构图。 独立的 PR 入口可生成本地变更图并预览拟发布内容。 |
 | [Lavish](skills/super-lavish/SKILL.md) | 把 Agent 的输出做成可审阅的 HTML，再把批注发回 Agent。 本机评审仅使用 loopback。 |
