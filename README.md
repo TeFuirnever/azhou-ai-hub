@@ -118,8 +118,8 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 
 ## Integrations
 
-- [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn duration and speed in ChatGPT Desktop and ZCode.
-- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one native build candidate for the Codex engine. Existing standalone installs stay unchanged.
+- [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn metrics in ChatGPT Desktop, ZCode, and trusted Pi projects.
+- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in a native build candidate for the Codex engine and a 45-Skill native package candidate for Pi. The Pi package adds no reviewer roles, dispatch, hooks, or MCP servers. Existing standalone installs stay unchanged.
 - [Azhou mouse cursors](assets/cursors/azhou-double-hug/README.md) are a standalone Mousecape theme for macOS with a hand-shaped link cursor.
 - [Azhou Cursor Pendant](packages/azhou-cursor-pendant/README.md) follows the mouse across macOS apps. It blinks when the mouse rests and hugs its tail when you release a drag. Build the experimental app locally from the repository.
 
@@ -128,10 +128,10 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 
 | Entry | Package | Current support |
 |---|---|---|
-| `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer. ZCode shows session history in the same panel; the full dashboard is a separate, optional entry. The panel and metrics are shared with the experimental Antigravity adapter. Simulated browser checks cover the new ZCode history placement. The earlier 3.0.0 native installations on macOS do not verify this change. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
+| `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | The ChatGPT Desktop panel and ZCode composer show turn metrics; ZCode expands session history and resources in the same panel. [Install the native Pi package](packages/azhou-agent-inspector/README.md#pi-terminal-workbench) to see turn metrics below the editor in a trusted project. Verified with Pi 1.11.0 on macOS and simulated usage, not a live provider. The Antigravity panel remains experimental. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **candidate**: a native Codex plugin and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
 | `agent-compatibility` | [Agent Compatibility pilot](packages/agent-compatibility/README.md) | Pinned upstream scanner and four-role repository checks. Project and user-scoped native plugin layouts for ZCode, Codex and experimental Antigravity; Codex personal roles are installed separately. |
-| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | One native build candidate for the Codex engine containing the three upstream-derived components. No default Hooks or MCP. |
+| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | Native build candidates: combined Codex plugin or 45-Skill Pi package. Pi does not add roles or dispatch; neither package registers hooks or MCP servers. |
 | `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | Pinned Thermos, CLI design guidance and selected Team Kit verification workflows. Host packages are a candidate; see the [ZCode read-only memory boundary](packages/cursor-toolkit/README.md#zcode-read-only-reviews). [Browser checks](evidence/cursor-toolkit-followup-2026-12-12.md) cover PR diffs on four hosts. |
 
 </details>
