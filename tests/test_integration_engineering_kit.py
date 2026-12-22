@@ -3,6 +3,10 @@ import hashlib
 import io
 import json
 import os
+import re
+import runpy
+import threading
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +17,14 @@ from unittest.mock import patch
 
 from scripts import integration_common as common
 from scripts import integration_engineering_kit as kit
+
+
+PI_ADAPTER_TRANCHE = {
+    "principle-build-the-lever",
+    "principle-guard-the-context-window",
+    "principle-never-block-on-the-human",
+    "technical-writing",
+}
 
 
 class EngineeringKitTest(unittest.TestCase):
@@ -112,6 +124,7 @@ class EngineeringKitTest(unittest.TestCase):
             "sharpen",
             "unslop",
         }
+        expected.update(PI_ADAPTER_TRANCHE)
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "pi-kit"
             plan = kit.plan("pi", common.ROOT)
@@ -134,7 +147,19 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertIn(prerequisite.parent.name, expected)
             self.assertIn("type-system-discipline", (output / "skills/typescript-best-practices/SKILL.md").read_text(encoding="utf-8"))
             guide = prerequisite.parent / "../../docs/harness/skills-root.md"
-            self.assertIn("/skill:<name>", guide.read_text(encoding="utf-8"))
+            guide_text = guide.read_text(encoding="utf-8")
+            self.assertIn("/skill:<name>", guide_text)
+            self.assertIn("Do not delegate", guide_text)
+            self.assertIn("explicit authorization", guide_text)
+            for name in PI_ADAPTER_TRANCHE:
+                skill = output / "skills" / name / "SKILL.md"
+                skill_text = skill.read_text(encoding="utf-8")
+                links = re.findall(r"\]\((\.\./[^)]+)\)", skill_text)
+                self.assertEqual(len(links), 1)
+                self.assertEqual((skill.parent / links[0]).resolve(), guide.resolve())
+            writing = output / "skills/technical-writing/SKILL.md"
+            self.assertIn("**unslop** skill", writing.read_text(encoding="utf-8"))
+            self.assertTrue((output / "skills/unslop/SKILL.md").is_file())
             pstack = kit._pstack(common.ROOT, "skills-root") / "skills"
             toolkit = common.ROOT / "packages/cursor-toolkit/upstream"
             portable_toolkit = {
@@ -149,13 +174,18 @@ class EngineeringKitTest(unittest.TestCase):
                 actual = output / "skills" / name
                 source = pstack / name
                 with self.subTest(skill=name):
-                    self.assertEqual({
-                        item.relative_to(actual): item.read_bytes()
-                        for item in actual.rglob("*") if item.is_file()
-                    }, {
-                        item.relative_to(source): item.read_bytes()
-                        for item in source.rglob("*") if item.is_file()
-                    })
+                    observed = {item.relative_to(actual): item.read_bytes()
+                                for item in actual.rglob("*") if item.is_file()}
+                    original = {item.relative_to(source): item.read_bytes()
+                                for item in source.rglob("*") if item.is_file()}
+                    if name in PI_ADAPTER_TRANCHE - {"technical-writing"}:
+                        doc = Path("SKILL.md")
+                        newline = b"\r\n" if b"\r\n" in original[doc] else b"\n"
+                        note = (newline + b"Read [the Pi skills-only guide](../../docs/harness/skills-root.md) "
+                                b"before applying this Skill." + newline)
+                        self.assertEqual(observed[doc].count(note), 1)
+                        observed[doc] = observed[doc].replace(note, b"", 1)
+                    self.assertEqual(observed, original)
             for name, (component, original) in portable_toolkit.items():
                 with self.subTest(skill=name):
                     payload = output / "skills" / name
@@ -231,16 +261,61 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
                              Path(found["skill:benchmark-checklist"]["path"]).resolve())
             self.assertIn("skill:pr-review-canvas", set(found))
-            self.assertEqual(len(names), 47)
+            self.assertEqual(len(names), 51)
+            self.assertTrue({f"skill:{name}" for name in PI_ADAPTER_TRANCHE} <= set(found))
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
                 self.assertEqual(Path(source["path"]).resolve(), names[name])
                 self.assertEqual((source["scope"], source["origin"]), ("project", "package"))
             self.assertEqual(skills("--no-approve"), {})
+            self.assert_tranche_expansion(pi, home, names)
             pi("remove", "--local", "--approve", str(output))
             self.assertFalse(json.loads(project_settings.read_bytes()).get("packages"))
             self.assertEqual(skills("--approve"), {})
             self.assertTrue((output / "package.json").is_file())
+
+    def assert_tranche_expansion(self, pi, profile, names):
+        fixture = runpy.run_path(str(common.ROOT / "benchmarks/foundation-cli/pi_native_skills.py"))
+        with ThreadingHTTPServer(("127.0.0.1", 0), fixture["Fixture"]) as server:
+            server.requests = []
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                model_config = {"providers": {"pi-loopback": {
+                    "baseUrl": f"http://127.0.0.1:{server.server_port}/v1",
+                    "api": "openai-completions", "apiKey": "fixture-not-a-secret",
+                    "models": [{"id": "fixture"}],
+                }}}
+                (profile / "models.json").write_text(json.dumps(model_config), encoding="utf-8")
+                base = ("--offline", "--no-session", "--no-tools", "--no-extensions",
+                        "--no-mcp", "--no-context-files", "--provider", "pi-loopback",
+                        "--model", "fixture", "--print")
+                for name in sorted(PI_ADAPTER_TRANCHE):
+                    argument = f"PI_KIT_NATIVE_{name}"
+                    command = f"/skill:{name} {argument}"
+                    with self.subTest(skill=name):
+                        size = len(server.requests)
+                        self.assertEqual(pi(*base, "--approve", command).strip(), fixture["ACK"])
+                        self.assertEqual(len(server.requests), size + 1)
+                        prompt = fixture["message_text"](server.requests[-1])
+                        location = names[f"skill:{name}"]
+                        expected = re.split(r"(?m)^---\s*$", location.read_text(encoding="utf-8"),
+                                            maxsplit=2)[-1].strip()
+                        inside, separator, actual_argument = prompt.partition("</skill>")
+                        self.assertTrue(inside.startswith(f'<skill name="{name}" location="{location}">'))
+                        self.assertTrue(inside.rstrip().endswith(expected))
+                        self.assertEqual(separator, "</skill>")
+                        self.assertEqual(actual_argument.strip(), argument)
+                denied = "/skill:technical-writing PI_KIT_UNTRUSTED"
+                size = len(server.requests)
+                pi(*base, "--no-approve", denied)
+                requests = server.requests[size:]
+                self.assertLessEqual(len(requests), 1)
+                for request in requests:
+                    self.assertEqual(fixture["message_text"](request).strip(), denied)
+            finally:
+                server.shutdown()
+                thread.join()
 
     def test_role_preview_is_only_for_supported_project_roles(self):
         with tempfile.TemporaryDirectory() as tmp:

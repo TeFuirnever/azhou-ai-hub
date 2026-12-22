@@ -104,17 +104,20 @@ class PiKit:
         "make-pr-easy-to-review",
         "principle-attack-the-premise",
         "principle-boundary-discipline",
+        "principle-build-the-lever",
         "principle-encode-lessons-in-structure",
         "principle-exhaust-the-design-space",
         "principle-explain-the-number",
         "principle-experience-first",
         "principle-fix-root-causes",
         "principle-foundational-thinking",
+        "principle-guard-the-context-window",
         "principle-laziness-protocol",
         "principle-make-operations-idempotent",
         "principle-migrate-callers-then-delete-legacy-apis",
         "principle-minimize-reader-load",
         "principle-model-the-domain",
+        "principle-never-block-on-the-human",
         "principle-outcome-oriented-execution",
         "principle-prove-it-works",
         "principle-redesign-from-first-principles",
@@ -126,6 +129,7 @@ class PiKit:
         "reframe",
         "sharpen",
         "tdd",
+        "technical-writing",
         "thermo-nuclear-code-quality-review",
         "thermo-nuclear-review",
         "typescript-best-practices",
@@ -133,6 +137,12 @@ class PiKit:
         "what-did-i-get-done",
         "why",
     )
+
+    pstack_guide_links = frozenset({
+        "principle-build-the-lever",
+        "principle-guard-the-context-window",
+        "principle-never-block-on-the-human",
+    })
 
     toolkit_skills = {
         "cli-for-agent": ("cli-for-agents",),
@@ -157,13 +167,30 @@ class PiKit:
         skills.mkdir()
         for name in self.pstack_skills:
             _copy_skill(pstack / "skills" / name, skills / name)
+            if name in self.pstack_guide_links:
+                skill = skills / name / "SKILL.md"
+                original = skill.read_bytes()
+                frontmatter = re.match(rb"\A---\r?\n.*?^---(\r?\n)", original, re.DOTALL | re.MULTILINE)
+                if not frontmatter:
+                    raise common.IntegrationError(f"unexpected frontmatter for {name}")
+                newline = frontmatter[1]
+                notice = (b"Read [the Pi skills-only guide](../../docs/harness/skills-root.md) "
+                          b"before applying this Skill.")
+                skill.write_bytes(original[:frontmatter.end()] + newline + notice + newline
+                                  + original[frontmatter.end():])
         guide = output / "docs/harness/skills-root.md"
         guide.parent.mkdir(parents=True)
         guide.write_text(
             "# pstack in Pi\n\n"
             "Load another packaged Skill with `/skill:<name>`. This package supplies Skills only. "
             "Use the current Pi session's approved tools. If a needed capability is unavailable, "
-            "report the missing capability rather than opening another session or choosing a substitute model.\n",
+            "report the missing capability rather than opening another session or choosing a substitute model.\n\n"
+            "Do not delegate or start a second session from this package. For optional worker steps, use a "
+            "bounded single-session review instead. Use a deterministic local check for the Build the Lever "
+            "principle and read or summarize one bounded slice at a time for Guard the Context Window. "
+            "Proceed without blocking only for authorized, reversible local work. A Skill is not explicit "
+            "authorization to commit, publish, send messages, or change shared state. For technical writing, "
+            "load the companion with `/skill:unslop`.\n",
             encoding="utf-8",
         )
         upstream = common.package_root("cursor-toolkit", hub_root=root) / "upstream"
