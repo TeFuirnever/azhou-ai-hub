@@ -1,4 +1,4 @@
-# Pi Engineering Kit coverage
+# Super Engineering Kit coverage for Pi
 
 This is an availability inventory, not a live-model acceptance claim. It compares the current Pi package with the 70 pstack Skills, eight selected Toolkit Skills, and one full Agent Compatibility Skill at the same Hub source revision.
 
@@ -11,7 +11,7 @@ This is an availability inventory, not a live-model acceptance claim. It compare
 
 The package also includes the narrower `scan-agent-compatibility` projection, so Pi discovers 45 Skills. The scanner does not replace the full four-role compatibility review.
 
-Native macOS Pi 1.11.0 verified package installation, exact discovered commands in a trusted project, no discovery when trust is denied, and removal with no remaining commands. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
+On 2026-12-22, the native macOS Pi 1.11.0 acceptance test at `bde44fa7` installed the package in a temporary project, discovered all 45 commands at their exact package paths with project approval, found none without approval, and found none after native removal. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
 
 ## Adapter or dependency checks
 
