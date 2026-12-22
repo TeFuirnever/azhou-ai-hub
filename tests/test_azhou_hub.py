@@ -1659,6 +1659,80 @@ class AzhouHubCliTest(unittest.TestCase):
                 self.assertFalse(receipt.exists())
                 self.assertEqual([], list(target.glob(".sample.stage-*")))
 
+    def test_managed_copy_windows_share_failure_does_not_retry_or_overwrite(self) -> None:
+        for code, scenario in ((5, "transient"), (5, "permanent"), (32, "permanent"), (33, "competitor")):
+            with self.subTest(code=code, scenario=scenario), tempfile.TemporaryDirectory() as directory, chdir(directory):
+                root, _, target = self._fixture_repo(directory)
+                argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--managed", "--json"]
+                _, preview = self._json_main(argv, root=root)
+                apply = [*argv, "--apply", "--plan-id", preview["planId"]]
+                destination = target / "sample"
+                receipt = Path(preview["planned_receipt"])
+                actual_publish = azhou_hub._publish_exclusively
+                attempted = []
+
+                def publish(stage, target_path, **kwargs):
+                    attempted.append(target_path)
+                    if scenario == "transient" and len(attempted) > 1:
+                        return actual_publish(stage, target_path, **kwargs)
+                    if scenario == "competitor":
+                        destination.mkdir()
+                        (destination / "unowned.txt").write_text("keep me", encoding="utf-8")
+                    denied = PermissionError(errno.EACCES, "simulated Windows deny")
+                    denied.winerror = code
+                    raise denied
+
+                with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=publish):
+                    rc, failed = self._json_main(apply, root=root)
+                self.assertEqual(1, rc)
+                self.assertEqual("rolled_back", failed["status"])
+                self.assertEqual([destination.resolve()], attempted)
+                self.assertFalse(receipt.exists())
+                self.assertEqual([], list(target.glob(".sample.stage-*")))
+                if scenario == "competitor":
+                    self.assertEqual("keep me", (destination / "unowned.txt").read_text(encoding="utf-8"))
+                else:
+                    self.assertFalse(destination.exists())
+                details = failed["skills"][0]["details"]
+                self.assertIn(f"WinError {code}", details)
+                self.assertIn("No overwrite or automatic retry", details)
+                self.assertIn("fresh dry run", details)
+                if scenario == "transient":
+                    rc, installed = self._json_main(apply, root=root)
+                    self.assertEqual(0, rc)
+                    self.assertEqual("pass", installed["status"])
+                    self.assertTrue(receipt.is_file())
+
+    @unittest.skipUnless(os.name == "nt", "requires a real Windows directory handle")
+    def test_managed_copy_windows_native_lock_releases_before_explicit_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            root, _, target = self._fixture_repo(directory)
+            argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--managed", "--json"]
+            _, preview = self._json_main(argv, root=root)
+            apply = [*argv, "--apply", "--plan-id", preview["planId"]]
+            actual_publish = azhou_hub._publish_exclusively
+
+            def lock_stage_then_publish(stage, destination, **kwargs):
+                with azhou_windows_path_guard.PathGuard() as guard:
+                    guard.hold(stage, directory=True)
+                    actual_publish(stage, destination, **kwargs)
+
+            with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=lock_stage_then_publish) as publish:
+                rc, failed = self._json_main(apply, root=root)
+            self.assertEqual(1, rc)
+            self.assertEqual("rolled_back", failed["status"])
+            self.assertRegex(failed["skills"][0]["details"], r"publish staged skill .*WinError (5|32|33)")
+            self.assertEqual(1, publish.call_count)
+            self.assertFalse((target / "sample").exists())
+            self.assertFalse(Path(preview["planned_receipt"]).exists())
+            self.assertEqual([], list(target.glob(".sample.stage-*")))
+            _, fresh = self._json_main(argv, root=root)
+            self.assertEqual(preview["planId"], fresh["planId"])
+            rc, installed = self._json_main(apply, root=root)
+            self.assertEqual(0, rc)
+            self.assertEqual("pass", installed["status"])
+            self.assertTrue(Path(preview["planned_receipt"]).is_file())
+
     def test_setup_preserves_directory_created_during_copy(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, _, target = self._fixture_repo(directory)
