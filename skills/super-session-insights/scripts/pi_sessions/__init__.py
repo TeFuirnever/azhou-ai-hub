@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import stat
 
+MAX_HEADER_BYTES = 16 * 1024
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_FILES = 1000
 STATE_ENTRIES = {
@@ -75,14 +76,31 @@ def parse_time(value):
         raise PiStoreHold("invalid Pi timestamp") from exc
 
 
-def bounded_read(path):
+def read_selected_file(path, project, *, header_only=False):
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-        with os.fdopen(fd, "rb") as stream:
+        with os.fdopen(fd, "rb", buffering=0) as stream:
             status = os.fstat(stream.fileno())
-            if not stat.S_ISREG(status.st_mode) or status.st_size > MAX_FILE_BYTES:
+            if not stat.S_ISREG(status.st_mode):
                 raise PiStoreHold("Pi session is not a bounded regular file")
-            data = stream.read(MAX_FILE_BYTES + 1)
+            first = b""
+            if project is not None:
+                first = stream.readline(MAX_HEADER_BYTES + 1)
+                if not first or len(first) > MAX_HEADER_BYTES:
+                    raise PiStoreHold("missing or oversized Pi header")
+                try:
+                    header = json.loads(first.decode("utf-8"), object_pairs_hook=unique_object)
+                    _, cwd = parse_header(header)
+                    cwd.encode("utf-8")
+                except (ValueError, RecursionError) as exc:
+                    raise PiStoreHold("malformed or ambiguous Pi header") from exc
+                if cwd != project:
+                    return None
+            if header_only:
+                return first
+            if status.st_size > MAX_FILE_BYTES:
+                raise PiStoreHold("Pi session exceeds bounded file size")
+            data = first + stream.read(MAX_FILE_BYTES + 1 - len(first))
         if len(data) > MAX_FILE_BYTES:
             raise PiStoreHold("Pi session exceeds bounded file size")
         return data
@@ -90,11 +108,26 @@ def bounded_read(path):
         raise PiStoreHold("unreadable Pi session") from exc
 
 
+def count_project_sessions(files, project):
+    return sum(read_selected_file(path, project, header_only=True) is not None for path in files)
+
+
 def unique_object(pairs):
     result = dict(pairs)
     if len(result) != len(pairs):
         raise PiStoreHold("duplicate Pi JSON field")
     return result
+
+
+def parse_header(header):
+    if (not isinstance(header, dict) or header.get("type") != "session"
+            or type(header.get("version")) is not int or header["version"] != 3):
+        raise PiStoreHold("unverified Pi session schema (expected v3)")
+    raw_id, cwd = header.get("id"), header.get("cwd")
+    if not isinstance(raw_id, str) or not raw_id or not isinstance(cwd, str) or not cwd:
+        raise PiStoreHold("missing Pi session identity or project")
+    parse_time(header.get("timestamp"))
+    return raw_id, cwd
 
 
 def parse_session(data):
@@ -105,14 +138,9 @@ def parse_session(data):
     if not records or any(not isinstance(row, dict) for row in records):
         raise PiStoreHold("missing Pi session header or invalid entry")
     header = records[0]
-    if header.get("type") != "session" or type(header.get("version")) is not int or header["version"] != 3:
-        raise PiStoreHold("unverified Pi session schema (expected v3)")
+    raw_id, cwd = parse_header(header)
     if header.get("parentSession") is not None:
         raise PiStoreHold("forked Pi session")
-    raw_id, cwd = header.get("id"), header.get("cwd")
-    if not isinstance(raw_id, str) or not raw_id or not isinstance(cwd, str) or not cwd:
-        raise PiStoreHold("missing Pi session identity or project")
-    parse_time(header.get("timestamp"))
     session = {
         "session_id": "pi-" + hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:16],
         "project": project_key(cwd), "turns": 0, "user_messages": 0,
@@ -176,8 +204,12 @@ def scan_pi_store(files, project):
     admitted = []
     seen = set()
     digest = hashlib.sha256()
+    file_count = 0
     for path in files:
-        data = bounded_read(path)
+        data = read_selected_file(path, project)
+        if data is None:
+            continue
+        file_count += 1
         try:
             raw_id, cwd, session = parse_session(data)
         except (TypeError, UnicodeError) as exc:
@@ -186,9 +218,11 @@ def scan_pi_store(files, project):
             raise PiStoreHold("duplicate Pi session identity")
         seen.add(raw_id)
         digest.update(hashlib.sha256(data).digest())
-        if session["start"] is not None and (project is None or project == cwd):
+        if project is not None and project != cwd:
+            raise PiStoreHold("Pi project identity changed during read")
+        if session["start"] is not None:
             admitted.append(session)
     return admitted, {
-        "files_scanned": len(files), "file_count": len(files), "malformed_lines": 0,
+        "files_scanned": file_count, "file_count": file_count, "malformed_lines": 0,
         "skipped_subagent_sessions": None, "composite_sha256": digest.hexdigest(),
     }

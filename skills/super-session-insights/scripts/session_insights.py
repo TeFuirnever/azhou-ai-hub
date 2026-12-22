@@ -594,7 +594,7 @@ def aggregate_sessions(
 
 
 def read_explicit_pi(args: argparse.Namespace, *, scan_entries: bool):
-    from pi_sessions import PiStoreHold, pi_session_files, scan_pi_store
+    from pi_sessions import PiStoreHold, count_project_sessions, pi_session_files, scan_pi_store
 
     try:
         if not args.store_root or not Path(args.store_root).is_absolute():
@@ -607,7 +607,8 @@ def read_explicit_pi(args: argparse.Namespace, *, scan_entries: bool):
         if files is None:
             return {"status": "missing"}, [], None
         if not scan_entries:
-            return {"status": "available", "session_files": len(files)}, [], None
+            count = len(files) if args.project is None else count_project_sessions(files, args.project)
+            return {"status": "available", "session_files": count}, [], None
         sessions, scan = scan_pi_store(files, args.project)
         return {"status": "ok"}, sessions, scan
     except PiStoreHold as exc:

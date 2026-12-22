@@ -130,6 +130,26 @@ class PiSessionInsightsTest(unittest.TestCase):
         self.assertEqual(aggregate["harnesses"]["pi"]["files_scanned"], 1)
         self.assertEqual(self.invoke("aggregate")["harnesses"]["pi"]["status"], "unsupported")
 
+    def test_encoded_path_collision_skips_other_project_after_header(self):
+        self.write(header(), user("1", None))
+        selected = ("--project", CWD)
+        before = self.invoke("aggregate", *selected)["harnesses"]["pi"]
+        other_cwd = "/synthetic/private-project/alpha"
+        shadow = self.write(header(cwd=other_cwd), name="shadow.jsonl")
+        with shadow.open("ab") as stream:
+            stream.write(b"{bad JSONL in another project\n")
+        self.assertEqual(self.invoke("aggregate", *selected)["harnesses"]["pi"], before)
+        self.assertEqual(self.invoke("detect", *selected)["harnesses"]["pi"]["session_files"], 1)
+        self.assertEqual(self.invoke("discover", *selected)["files_scanned"], 1)
+        self.assertEqual(self.invoke("metadata", *selected)["files_scanned"], 1)
+        self.assertEqual(self.invoke("aggregate")["harnesses"]["pi"]["status"], "unsupported")
+
+        shadow.write_bytes(b'{"type":"session","version":3,"cwd":"ambiguous","cwd":"duplicate"}\n')
+        self.assertEqual(self.invoke("detect", *selected)["harnesses"]["pi"]["status"], "unsupported")
+        failed = self.invoke("aggregate", *selected)["harnesses"]["pi"]
+        self.assertEqual(failed["status"], "unsupported")
+        self.assertNotIn("session_count", failed)
+
     def test_explicit_store_and_no_excerpts(self):
         self.write(header(), user("1", None))
         self.assertEqual(self.invoke("aggregate", explicit=False)["harnesses"]["pi"]["status"], "unsupported")
