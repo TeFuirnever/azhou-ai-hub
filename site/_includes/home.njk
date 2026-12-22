@@ -72,7 +72,7 @@ layout: base.njk
         {{ capability("Hub Skills", "找一个可以装进 Agent 的技能" if zh else "Find a skill to add to your agent", site.routes[lang].skills | url) }}
         {{ capability("Agent Rules Books", "把工程书里的方法用到代码和评审中" if zh else "Apply lessons from engineering books to code and reviews", site.routes[lang].books | url) }}
         {{ capability("安装 Ask Azhou" if zh else "Install Ask Azhou", "让阿舟按任务推荐技能" if zh else "Get skill recommendations for your task", "#install") }}
-        {{ capability("Super Workbench", "在 ChatGPT Desktop 和 ZCode 查看单轮耗时和生成速度" if zh else "See turn duration and output speed in ChatGPT Desktop and ZCode", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true) }}
+        {{ capability("Super Workbench", "在 ChatGPT Desktop、ZCode 或已信任的 Pi 项目查看单轮指标" if zh else "See turn metrics in ChatGPT Desktop, ZCode, or a trusted Pi project", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true) }}
         {{ capability("Super Engineering Kit", "在 Codex 引擎中使用工程与代码审查工具（候选版）" if zh else "Engineering and code review tools for the Codex engine (candidate)", site.blobBase ~ "/docs/super-engineering-kit.md", true, site.blobBase ~ "/packages/pstack-agent-harness/README.md", "独立版 pstack（含 ZCode）" if zh else "Standalone pstack (including ZCode)") }}
       </ul>
     </div>

@@ -77,6 +77,22 @@ class WorkbenchPlanTest(unittest.TestCase):
                      "workbench-performance.mjs", "LICENSE"):
             self.assertIn(f"plugins/pi/{name}", lock["files"])
 
+    def test_public_readmes_and_unreleased_migration_link_to_pi_native_workbench(self):
+        guide = "packages/azhou-agent-inspector/README.md#pi-terminal-workbench"
+        for name in ("README.md", "README.zh-CN.md"):
+            with self.subTest(document=name):
+                lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
+                summary = next(line for line in lines if line.startswith("- [Super Workbench]"))
+                row = next(line for line in lines if line.startswith("| `azhou-agent-inspector`"))
+                self.assertIn("Pi", summary)
+                self.assertIn(guide, row)
+        unreleased = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("## [Unreleased]", 1)[1]
+        unreleased = unreleased.split("\n## [", 1)[0]
+        self.assertIn(guide, unreleased)
+        self.assertIn("examples/pi-workbench.ts", unreleased)
+        self.assertIn("pi install", unreleased)
+        self.assertNotIn("opt-in terminal preview", unreleased)
+
     def test_unknown_host_never_falls_back_to_the_marketplace(self):
         result = self.run_plan("unknown-host")
         self.assertEqual(2, result.returncode)
