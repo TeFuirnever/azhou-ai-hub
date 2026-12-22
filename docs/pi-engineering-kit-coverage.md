@@ -4,14 +4,14 @@ This is an availability inventory, not a live-model acceptance claim. It compare
 
 | Source | Packaged source Skills | Require an adapter or dependency check | Gated on independent dispatch |
 | --- | ---: | ---: | ---: |
-| pstack | 39 | 24 | 7 |
+| pstack | 38 | 24 | 8 |
 | Cursor Engineering Toolkit | 6 | 1 | 1 |
 | Agent Compatibility | 0 | 0 | 1 |
-| Total | 45 | 25 | 9 |
+| Total | 44 | 25 | 10 |
 
-The package also includes the narrower `scan-agent-compatibility` projection, so Pi discovers 46 Skills. The scanner does not replace the full four-role compatibility review.
+The package also includes the narrower `scan-agent-compatibility` projection, so Pi discovers 45 Skills. The scanner does not replace the full four-role compatibility review.
 
-On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 46 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
+On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 45 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
 
 ## Adapter or dependency checks
 
@@ -31,7 +31,7 @@ On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package 
 
 ## Independent dispatch gates
 
-- **pstack (7):** `arena`, `how`, `interrogate`, `maintain-verification-skill`, `no-comments`, `swarm`, `thermos`. Prove reviewed worker profiles and explicit model paths, isolation and role scopes, cancellation and error handling, and verifiable receipt aggregation. Fail closed rather than relabel a single pass or written rubric as independent review.
+- **pstack (8):** `arena`, `blast-radius`, `how`, `interrogate`, `maintain-verification-skill`, `no-comments`, `swarm`, `thermos`. Prove reviewed worker profiles and explicit model paths, isolation and role scopes, cancellation and error handling, and verifiable receipt aggregation. Fail closed rather than relabel a single pass or written rubric as independent review. `blast-radius` is withheld because wide changes require `arena` and independent models.
 - **Cursor Engineering Toolkit (1):** `thermos`. The two independent rubric Skills are available under distinct names; no reviewer dispatch is present. Verify role-to-rubric identity, output evidence, and no implicit fallback.
 - **Agent Compatibility (1):** `check-agent-compatibility`. Prove all four role outputs and the existing score contract before exposing the combined score. Keep the scanner's report separate.
 

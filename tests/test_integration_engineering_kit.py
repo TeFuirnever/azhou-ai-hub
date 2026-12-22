@@ -40,6 +40,8 @@ class EngineeringKitTest(unittest.TestCase):
                     self.assertEqual(plan["adapter_sha256"], hashlib.sha256(Path(kit.__file__).read_bytes()).hexdigest())
                     inputs = {k: v for k, v in plan.items() if k not in {"status", "fingerprint"}}
                     self.assertEqual(plan["fingerprint"], common.plan_digest(inputs))
+                    upstream_blast = kit._pstack(common.ROOT, "codex") / "skills/blast-radius/SKILL.md"
+                    self.assertEqual((output / "skills/blast-radius/SKILL.md").read_bytes(), upstream_blast.read_bytes())
                     self.assertEqual(len(list((output / "agents").glob("*.md"))), native)
                     self.assertEqual(len(list((output / "project-roles/agents").glob("*.toml"))), explicit)
                     registrations = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "config.toml"}
@@ -68,7 +70,6 @@ class EngineeringKitTest(unittest.TestCase):
             "cli-for-agents",
             "scan-agent-compatibility",
             "benchmark-checklist",
-            "blast-radius",
             "correct",
             "fix-ci",
             "fix-merge-conflicts",
@@ -216,7 +217,8 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertIn(prerequisite, set(found), "TypeScript best practices requires the type-system principle")
             principle = Path(found[prerequisite]["path"]).resolve()
             self.assertTrue((principle.parent / "../../docs/harness/skills-root.md").is_file())
-            self.assertEqual(len(names), 46)
+            self.assertFalse({"skill:blast-radius", "skill:arena"} & set(found))
+            self.assertEqual(len(names), 45)
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
                 self.assertEqual(Path(source["path"]).resolve(), names[name])

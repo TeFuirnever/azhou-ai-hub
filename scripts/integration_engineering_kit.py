@@ -94,7 +94,6 @@ class PiKit:
     manifest_fields = {"pi": {"skills": ["./skills"]}}
     pstack_skills = (
         "benchmark-checklist",
-        "blast-radius",
         "bro",
         "correct",
         "deslop",
