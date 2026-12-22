@@ -17,7 +17,7 @@ Test the candidate in a disposable Codex profile before changing any existing in
 
 ## Build and try the Pi Skills-only package
 
-Pi uses its own native package format. The kit exposes five selected Skills: three pstack engineering standards, Cursor Toolkit's `cli-for-agents`, and the locked Agent Compatibility scanner as `/skill:scan-agent-compatibility`. It does not expose the full compatibility score, the Thermos workflow, pstack fan-out or native reviewer roles. It ships no extension or startup Hook and registers no MCP servers.
+Pi uses its own native package format. The kit exposes 27 selected Skills: 25 portable pstack workflows and engineering standards, Cursor Toolkit's `cli-for-agents`, and the locked Agent Compatibility scanner as `/skill:scan-agent-compatibility`. It does not expose the full compatibility score, the Thermos workflow, pstack fan-out or native reviewer roles. It ships no extension or startup Hook and registers no MCP servers.
 
 ~~~bash
 python scripts/azhou_hub.py integrations super-engineering-kit plan --host pi
@@ -34,7 +34,7 @@ pi
 
 In the new session, `/skill:cli-for-agents` selects the CLI Skill. Pi references the local package in place; do not delete or move it while registered. Use one source for overlapping Skills: a standalone package or a project Skill directory with the same names can shadow this one. Do not add the kit to such a project until you choose which package should supply those names. To remove the registration run `pi remove --local /absolute/path/to/new-pi-kit` in that project. Install and removal require project trust; the builder never grants trust. Use the [Pi package guide](https://docs.earendil.com/pi/latest/packages) for native lifecycle options.
 
-Pi 1.11.0 on macOS was checked in an isolated offline project: native project registration, five exact command paths, no discovery when trust is denied, and removal. This is package discovery and lifecycle evidence, not live model invocation or daily migration. The explicit scanner may fetch locked npm dependencies when invoked; installation does not run it.
+Pi 1.11.0 on macOS was checked in an isolated offline project: native project registration, 27 exact command paths, no discovery when trust is denied, and removal. This is package discovery and lifecycle evidence, not live model invocation or daily migration. The explicit scanner may fetch locked npm dependencies when invoked; installation does not run it.
 
 ## Enable reviewer roles in one Codex project
 

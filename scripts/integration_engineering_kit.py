@@ -93,9 +93,31 @@ class PiKit:
     role_mode = "unsupported"
     manifest_fields = {"pi": {"skills": ["./skills"]}}
     pstack_skills = (
+        "bro",
+        "deslop",
+        "in-your-own-words",
+        "principle-attack-the-premise",
         "principle-boundary-discipline",
+        "principle-encode-lessons-in-structure",
+        "principle-exhaust-the-design-space",
+        "principle-experience-first",
+        "principle-fix-root-causes",
+        "principle-foundational-thinking",
+        "principle-laziness-protocol",
+        "principle-make-operations-idempotent",
+        "principle-migrate-callers-then-delete-legacy-apis",
+        "principle-minimize-reader-load",
+        "principle-model-the-domain",
+        "principle-outcome-oriented-execution",
+        "principle-prove-it-works",
+        "principle-redesign-from-first-principles",
+        "principle-separate-before-serializing-shared-state",
+        "principle-sequence-verifiable-units",
+        "principle-subtract-before-you-add",
         "principle-test-behavior-not-implementation",
+        "sharpen",
         "typescript-best-practices",
+        "unslop",
     )
 
     def component_plans(self, root: Path) -> dict:

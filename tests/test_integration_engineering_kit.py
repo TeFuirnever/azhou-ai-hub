@@ -52,6 +52,28 @@ class EngineeringKitTest(unittest.TestCase):
             "typescript-best-practices",
             "cli-for-agents",
             "scan-agent-compatibility",
+            "bro",
+            "deslop",
+            "in-your-own-words",
+            "principle-attack-the-premise",
+            "principle-encode-lessons-in-structure",
+            "principle-exhaust-the-design-space",
+            "principle-experience-first",
+            "principle-fix-root-causes",
+            "principle-foundational-thinking",
+            "principle-laziness-protocol",
+            "principle-make-operations-idempotent",
+            "principle-migrate-callers-then-delete-legacy-apis",
+            "principle-minimize-reader-load",
+            "principle-model-the-domain",
+            "principle-outcome-oriented-execution",
+            "principle-prove-it-works",
+            "principle-redesign-from-first-principles",
+            "principle-separate-before-serializing-shared-state",
+            "principle-sequence-verifiable-units",
+            "principle-subtract-before-you-add",
+            "sharpen",
+            "unslop",
         }
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "pi-kit"
@@ -71,6 +93,22 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertNotIn("scripts", manifest)
             self.assertNotIn("dependencies", manifest)
             self.assertEqual({p.parent.name for p in output.glob("skills/*/SKILL.md")}, expected)
+            pstack = kit._pstack(common.ROOT, "skills-root") / "skills"
+            for name in expected - {"cli-for-agents", "scan-agent-compatibility"}:
+                actual = output / "skills" / name
+                source = pstack / name
+                with self.subTest(skill=name):
+                    self.assertEqual({
+                        item.relative_to(actual): item.read_bytes()
+                        for item in actual.rglob("*") if item.is_file()
+                    }, {
+                        item.relative_to(source): item.read_bytes()
+                        for item in source.rglob("*") if item.is_file()
+                    })
+            self.assertEqual(
+                (output / "skills/cli-for-agents/SKILL.md").read_bytes(),
+                (common.ROOT / "packages/cursor-toolkit/upstream/cli-for-agent/skills/cli-for-agents/SKILL.md").read_bytes(),
+            )
             banned = {"agents", "project-roles", "hooks", "extensions", ".pi", ".codex",
                       ".codex-plugin", "plugin.json", "hooks.json", "mcp.json", ".mcp.json"}
             self.assertFalse([p for p in output.rglob("*") if p.name.lower() in banned])
@@ -121,6 +159,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(len(json.loads(project_settings.read_bytes())["packages"]), 1)
             self.assertFalse((home / "settings.json").exists())
             names = {f"skill:{file.parent.name}": file for file in output.glob("skills/*/SKILL.md")}
+            self.assertEqual(len(names), 27)
             found = skills("--approve")
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
