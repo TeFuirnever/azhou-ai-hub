@@ -395,7 +395,8 @@ test("the try-it note on the home page sends each host to its install route firs
     const roster = document.querySelector("#host-coverage")?.textContent;
     assert.ok(roster, "keep the list of Hub targets separate from the Ask Azhou example");
     assert.match(text, zh ? /自测/ : /self-check/i);
-    for (const host of ["Claude Code", "ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi"]) {
+    assert.doesNotMatch(roster, /Claude/i);
+    for (const host of ["ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi"]) {
       assert.ok(roster.includes(host) && !text.includes(host), `${page || "/"}: the Hub roster alone should name ${host}`);
     }
     assert.ok(note.querySelector('a[href$="docs/installation.md#choose-your-agent-host"]'),

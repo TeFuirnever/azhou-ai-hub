@@ -1,19 +1,19 @@
 # Super Engineering Kit
 
-Super Engineering Kit combines three independently maintained components in one native plugin candidate for each tested host. pstack supplies the default engineering workflows. Cursor Engineering Toolkit supplies CLI guidance, PR review and verification workflows. Agent Compatibility runs an explicit project check when requested. The upstream names, source versions, notices, and licenses remain separate.
+Super Engineering Kit combines three independently maintained components in one native plugin candidate for the Codex engine. pstack supplies the default engineering workflows. Cursor Engineering Toolkit supplies CLI guidance, PR review and verification workflows. Agent Compatibility runs an explicit project check when requested. The upstream names, source versions, notices, and licenses remain separate.
 
 ## Build a candidate
 
 From a Hub checkout with Python 3.11 or newer, preview the exact sources, then build to a new output directory.
 
 ~~~bash
-python scripts/azhou_hub.py integrations super-engineering-kit plan --host claude-code
-python scripts/azhou_hub.py integrations super-engineering-kit build --host claude-code --output /absolute/path/to/new-kit
+python scripts/azhou_hub.py integrations super-engineering-kit plan --host codex
+python scripts/azhou_hub.py integrations super-engineering-kit build --host codex --output /absolute/path/to/new-kit
 ~~~
 
-Choose `--host codex` for the Codex build. The output has one native plugin manifest and a `components.json` build receipt. Building does not register the plugin, change any settings, enable a hook, or connect an MCP server. The released pstack components and standalone installers are unchanged.
+The output has one native plugin manifest and a `components.json` build receipt. Building does not register the plugin, change any settings, enable a hook, or connect an MCP server. The released pstack components and standalone installers are unchanged.
 
-Claude Code can inspect the output with its native plugin validator. To try it, use the explicit native plugin directory option in a disposable session before changing any existing installation. Do not enable the combined plugin alongside the three standalone packages in a daily scope until coexistence and migration have been verified.
+Test the candidate in a disposable Codex profile before changing any existing installation. Do not enable the combined plugin alongside the three standalone packages in a daily scope until coexistence and migration have been verified.
 
 ## Enable reviewer roles in one Codex project
 

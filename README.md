@@ -6,7 +6,7 @@ Give your agent a skill to draw diagrams, explain complex ideas, or review code.
 
 [简体中文](README.zh-CN.md) · [Find skills](https://tefuirnever.github.io/azhou-ai-hub/skills/) · [Install Ask Azhou](#install-ask-azhou) · [Browse the Source Library](https://tefuirnever.github.io/azhou-ai-hub/library/)
 
-[Choose your host](docs/installation.md#choose-your-agent-host): Claude Code, ChatGPT Desktop, ZCode, Antigravity Desktop (experimental), and Pi (limited). Start with the host's latest official stable release. The [support matrix](docs/support-matrix.md) shows which capabilities and versions have been verified. ChatGPT Desktop uses the Codex engine; CLI checks alone do not verify its UI.
+[Choose your host](docs/installation.md#choose-your-agent-host): ChatGPT Desktop, ZCode, Antigravity Desktop (experimental), and Pi (limited). Start with the host's latest official stable release. The [support matrix](docs/support-matrix.md) shows which capabilities and versions have been verified. ChatGPT Desktop uses the Codex engine; CLI checks alone do not verify its UI.
 
 Official website support is limited to Google Chrome and Safari on desktop. See [website compatibility](docs/support-matrix.md#website).
 
@@ -85,7 +85,7 @@ Read a skill guide on the site and return to the same search, even after switchi
 | [Super Maker’s Mark](skills/super-makers-mark/SKILL.md) | Add an optional, reversible attribution footer to a Markdown document or PR draft. |
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | Rewrite a task around expert practice, primary evidence, concrete methods, and independent proof without growing the scope. |
 | [Rederive](skills/super-rederive/SKILL.md) | Understand a codebase by working through how its design could be derived. |
-| [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | Put the next action first and give ADHD readers fewer steps at once. [Optional Claude Code project startup](docs/demos/claude-adhd-session-start.md). |
+| [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | Put the next action first and give ADHD readers fewer steps at once. |
 | [Gh Axi](skills/super-gh-axi/SKILL.md) | Use an agent-oriented CLI for GitHub operations, including bounded CI log reads. |
 | [Diagram Design](skills/super-diagram-design/SKILL.md) | Design HTML or SVG diagrams, or import draw.io, Mermaid, Excalidraw, and PlantUML. |
 | [Frontend Design](skills/super-frontend-design/SKILL.md) | Choose and review a visual direction for a new or redesigned interface. |
@@ -119,7 +119,7 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 ## Integrations
 
 - [Super Workbench](packages/azhou-agent-inspector/README.md) shows turn duration and speed in ChatGPT Desktop and ZCode.
-- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one native build candidate for Claude Code or the Codex engine. Existing standalone installs stay unchanged.
+- [Super Engineering Kit](docs/super-engineering-kit.md) combines the three engineering components in one native build candidate for the Codex engine. Existing standalone installs stay unchanged.
 - [Azhou mouse cursors](assets/cursors/azhou-double-hug/README.md) are a standalone Mousecape theme for macOS with a hand-shaped link cursor.
 - [Azhou Cursor Pendant](packages/azhou-cursor-pendant/README.md) follows the mouse across macOS apps. It blinks when the mouse rests and hugs its tail when you release a drag. Build the experimental app locally from the repository.
 
@@ -129,9 +129,9 @@ The installer asks whether to add the third-party `find-skills` skill to all you
 | Entry | Package | Current support |
 |---|---|---|
 | `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex conversation panel and ZCode composer. ZCode shows session history in the same panel; the full dashboard is a separate, optional entry. The panel and metrics are shared with the experimental Antigravity adapter. Simulated browser checks cover the new ZCode history placement. The earlier 3.0.0 native installations on macOS do not verify this change. [Verification by version](docs/support-matrix.md#azhou-agent-workbench). |
-| `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **candidate**: native Codex and Claude Code plugins and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
-| `agent-compatibility` | [Agent Compatibility pilot](packages/agent-compatibility/README.md) | Pinned upstream scanner and four-role repository checks. Project and user-scoped native plugin layouts for ZCode, Codex, Claude Code and experimental Antigravity; Codex personal roles are installed separately. |
-| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | One native build candidate for Claude Code or the Codex engine containing the three upstream-derived components. No default Hooks or MCP. |
+| `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **candidate**: a native Codex plugin and a ZCode plugin with bundled skills. Dated evidence and limits: [support matrix](docs/support-matrix.md#optional-integrations). |
+| `agent-compatibility` | [Agent Compatibility pilot](packages/agent-compatibility/README.md) | Pinned upstream scanner and four-role repository checks. Project and user-scoped native plugin layouts for ZCode, Codex and experimental Antigravity; Codex personal roles are installed separately. |
+| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | One native build candidate for the Codex engine containing the three upstream-derived components. No default Hooks or MCP. |
 | `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | Pinned Thermos, CLI design guidance and selected Team Kit verification workflows. Host packages are a candidate; see the [ZCode read-only memory boundary](packages/cursor-toolkit/README.md#zcode-read-only-reviews). [Browser checks](evidence/cursor-toolkit-followup-2026-12-12.md) cover PR diffs on four hosts. |
 
 </details>

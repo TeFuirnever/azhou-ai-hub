@@ -109,7 +109,8 @@ test("support pages distinguish experimental and limited host coverage", async (
   for (const file of ["support/index.html", "zh/support/index.html"]) {
     const { document } = parseHTML(await readFile(join(built, file), "utf8"));
     const copy = document.querySelector("#host-coverage").textContent;
-    assert.match(copy, /Claude Code.*ChatGPT Desktop.*ZCode.*Antigravity Desktop.*Pi/);
+    assert.match(copy, /ChatGPT Desktop.*ZCode.*Antigravity Desktop.*Pi/);
+    assert.doesNotMatch(copy, /Claude/i);
     assert.match(copy, /experimental|实验性/);
     assert.match(copy, /limited|有限/);
   }

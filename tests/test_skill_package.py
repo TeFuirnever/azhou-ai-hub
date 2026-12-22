@@ -404,7 +404,6 @@ class SkillPackageTest(unittest.TestCase):
     def test_public_markdown_links_resolve(self) -> None:
         for document in (
             ROOT / "AGENTS.md",
-            ROOT / "CLAUDE.md",
             ROOT / "README.md",
             ROOT / "CONTRIBUTING.md",
             ROOT / "docs" / "skill-standard.md",
