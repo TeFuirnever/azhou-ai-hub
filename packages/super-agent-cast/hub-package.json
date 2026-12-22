@@ -1,0 +1,15 @@
+{
+  "schema": "azhou-hub.package.v1",
+  "component": "super-agent-cast",
+  "display_name": "Super Agent Cast",
+  "version": "0.1.0",
+  "repository": "https://github.com/TeFuirnever/azhou-ai-hub",
+  "commit": "054db95550042a10ca5ece12c62170d0c9cf956f",
+  "provenance_scope": "canonical Super Agent Cast Skill import; the Pi runtime is Hub-authored, not imported",
+  "license": "MIT",
+  "runtime_paths": [
+    "hub-package.json",
+    "README.md",
+    "plugins/pi"
+  ]
+}
