@@ -159,6 +159,8 @@ On 2026-12-19, a maintainer workspace project held all 14 books byte-identical t
 
 ## Azhou Agent Workbench
 
+The [Pi native project package](../packages/azhou-agent-inspector/README.md#pi-terminal-workbench) is a Workbench installation target. On macOS, Pi 1.11.0 verified project installation, repeat install, trust denial, upgrade, rollback and removal with a disposable profile. Its native terminal displayed a 25% cache rate for 30 of 120 input tokens from a local mock provider. This does not verify live-provider metrics, other platforms, or an existing daily installation.
+
 The current ZCode source opens one Workbench panel from the composer. Session history and system resources expand in that panel. The summary shows cache hit rate only when measured. The older browser and overlay utilities remain available to maintainers, but are not Workbench menu or slash-command destinations. Browser verification uses a simulated bridge; older installed Desktop evidence below does not cover this layout.
 
 On 2026-12-19, the three existing macOS user profiles carried Workbench 4.0.0 from the archived `81b6bdc2` release: ZCode and the Codex engine of ChatGPT Desktop through `azhou-agent-inspector@azhou-agent-tools`, Antigravity Desktop through `azhou-agent-workbench`. The installed directories matched the archived package trees, and the ZCode and Codex marketplace entries point to a durable local archive of the package. A ZCode Desktop 4.2.1 session exposed the 4.0.0 bundled Skill and MCP tools; no panel or dashboard check was run after the update. [Installation record](../evidence/maintainer-host-v4-installation-2026-12-19.md) and [installation provenance](integration-provenance.md#azhou-agent-workbench).

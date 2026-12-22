@@ -30,10 +30,25 @@ def _antigravity(source):
     }
 
 
+def _pi(source):
+    package = source / "plugins" / "pi"
+    return {
+        "package": "azhou-super-workbench",
+        "package_root": str(package),
+        "scope": "project",
+        "commands": {
+            "install": ["pi", "install", str(package), "--local"],
+            "doctor": ["pi", "list"],
+            "remove": ["pi", "remove", str(package), "--local"],
+        },
+    }
+
+
 ADAPTERS = {
     "codex": _marketplace,
     "zcode": _marketplace,
     "antigravity-desktop": _antigravity,
+    "pi": _pi,
 }
 
 
