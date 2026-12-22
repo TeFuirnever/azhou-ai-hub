@@ -15,6 +15,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
+from scripts import engineering_kit_catalog as catalog
 from scripts import integration_common as common
 from scripts import integration_engineering_kit as kit
 
@@ -59,6 +60,120 @@ class EngineeringKitTest(unittest.TestCase):
                     self.assertEqual(len(list((output / "project-roles/agents").glob("*.toml"))), explicit)
                     registrations = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "config.toml"}
                     self.assertFalse([p for p in output.rglob("*") if p.name.lower() in registrations])
+
+    def test_plans_cover_all_reviewed_sources_and_bind_catalog_implementation(self):
+        codex = kit.plan("codex", common.ROOT)
+        pi = kit.plan("pi", common.ROOT)
+        for plan, count in ((codex, 79), (pi, 52)):
+            with self.subTest(host=plan["host"]):
+                receipt = plan["catalog"]
+                rows = receipt["skills"]
+                self.assertEqual(receipt["schema"], "azhou-hub.engineering-kit-catalog.v1")
+                self.assertEqual(receipt["implementation_sha256"],
+                                 hashlib.sha256(Path(catalog.__file__).read_bytes()).hexdigest())
+                self.assertEqual(len(rows), 80)
+                self.assertEqual(sum(row["derived_from"] is None for row in rows), 79)
+                self.assertEqual(sum(row["gate"] == "packaged" for row in rows), count)
+                self.assertEqual(len({row["id"] for row in rows}), len(rows))
+                by_id = {row["id"]: row for row in rows}
+                scanner = by_id["agent-compatibility/scan-agent-compatibility"]
+                self.assertEqual(scanner["derived_from"], "agent-compatibility/check-agent-compatibility")
+                self.assertEqual(scanner["gate"], "packaged" if plan["host"] == "pi" else "not-projected")
+                aliases = {row["id"]: row["native_name"] for row in rows}
+                self.assertEqual(aliases["pstack/thermos"], "thermos")
+                self.assertEqual(aliases["cursor-toolkit/thermos/thermos"], "cursor-toolkit-thermos")
+        pi_rows = {row["id"]: row for row in pi["catalog"]["skills"]}
+        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 18)
+        self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 10)
+        self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
+        self.assertEqual(pi_rows["pstack/blast-radius"]["blocked_by"], ["pstack/arena"])
+        self.assertEqual(pi_rows["pstack/create-verification-skill"]["missing_optional"],
+                         ["pstack/maintain-verification-skill"])
+        self.assertEqual(pi_rows["pstack/typescript-best-practices"]["gate"], "packaged")
+        self.assertIn("pstack/principle-type-system-discipline",
+                      pi_rows["pstack/typescript-best-practices"]["hard_dependencies"])
+        self.assertIn("pstack/benchmark-checklist",
+                      pi_rows["pstack/principle-explain-the-number"]["hard_dependencies"])
+        self.assertEqual(pi_rows["cursor-toolkit/cursor-team-kit/verify-this"]["optional_dependencies"],
+                         ["cursor-toolkit/cursor-team-kit/control-cli",
+                          "cursor-toolkit/cursor-team-kit/control-ui"])
+
+    def test_source_inventory_change_is_not_silently_projected(self):
+        names = [path.name for path in (kit._pstack(common.ROOT, "skills-root") / "skills").iterdir()]
+        with self.assertRaisesRegex(catalog.CatalogError, "inventory changed.*unreviewed"):
+            catalog.inventory([*names, "unreviewed"], kit.toolkit.SELECTION, kit.compatibility.SKILL)
+        with self.assertRaisesRegex(catalog.CatalogError, "inventory changed.*arena"):
+            catalog.inventory([name for name in names if name != "arena"],
+                              kit.toolkit.SELECTION, kit.compatibility.SKILL)
+
+    def test_unexpected_built_skill_cleans_only_candidate_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "kit"
+            preserved = Path(tmp) / "unrelated.txt"
+            preserved.write_text("unchanged")
+            populate = kit.PiKit.populate
+
+            def extra(adapter, root, pstack, destination, projected):
+                populate(adapter, root, pstack, destination, projected)
+                unexpected = destination / "skills" / "unexpected"
+                unexpected.mkdir()
+                (unexpected / "SKILL.md").write_text("---\nname: unexpected\n---\n")
+
+            with patch.object(kit.PiKit, "populate", extra):
+                with self.assertRaisesRegex(common.IntegrationError, "projections differ.*unexpected"):
+                    kit.build("pi", output, common.ROOT)
+            self.assertFalse(output.exists())
+            self.assertEqual(preserved.read_text(), "unchanged")
+
+    def test_pi_special_projection_gates_control_file_emission(self):
+        exclusions = {"create-verification-skill", "pr-review-canvas", "scan-agent-compatibility"}
+
+        def project(entries):
+            return tuple(catalog.Projection(item.id, item.native_name, catalog.Gate.ADAPTER_REQUIRED)
+                         if item.id.name in exclusions else item
+                         for item in catalog.pi_projections(entries))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "kit"
+            with patch.object(kit.PiKit, "project_skills", staticmethod(project)):
+                result = kit.build("pi", output, common.ROOT)
+            installed = {p.parent.name for p in (output / "skills").glob("*/SKILL.md")}
+            self.assertEqual(len(installed), 49)
+            self.assertFalse(installed & exclusions)
+            gates = {row["native_name"]: row["gate"] for row in result["catalog"]["skills"]}
+            for excluded in exclusions:
+                self.assertEqual(gates[excluded], "adapter-required")
+
+    def test_wrong_or_duplicate_native_skill_header_cleans_only_candidate_output(self):
+        populate = kit.PiKit.populate
+        for variant in ("wrong", "duplicate", "quoted", "malformed", "folded", "separator"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "kit"
+                preserved = Path(tmp) / "unrelated.txt"
+                preserved.write_text("unchanged")
+
+                def damaged(adapter, root, pstack, destination, projected):
+                    populate(adapter, root, pstack, destination, projected)
+                    skill = destination / "skills/bro/SKILL.md"
+                    raw = skill.read_bytes()
+                    newline = b"\r\n" if b"\r\n" in raw else b"\n"
+                    marker = b"name: bro"
+                    self.assertEqual(raw.count(marker), 1)
+                    header = {
+                        "wrong": b"name: wrong-native-name",
+                        "duplicate": marker + newline + b"name: other",
+                        "quoted": marker + newline + b'"name": other',
+                        "malformed": b"? name" + newline + b": bro",
+                        "folded": marker + newline + b"  wrong-native-name",
+                        "separator": marker + newline + b"unexpected-key:payload",
+                    }[variant]
+                    skill.write_bytes(raw.replace(marker, header))
+
+                with patch.object(kit.PiKit, "populate", damaged):
+                    with self.assertRaisesRegex(common.IntegrationError, "unexpected frontmatter for bro"):
+                        kit.build("pi", output, common.ROOT)
+                self.assertFalse(output.exists())
+                self.assertEqual(preserved.read_text(), "unchanged")
 
     def test_skill_alias_changes_only_frontmatter_name_across_newlines(self):
         with tempfile.TemporaryDirectory() as tmp:

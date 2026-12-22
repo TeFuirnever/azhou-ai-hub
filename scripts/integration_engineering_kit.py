@@ -12,10 +12,12 @@ import tempfile
 import uuid
 
 try:
+    from . import engineering_kit_catalog as catalog
     from . import integration_agent_compatibility as compatibility
     from . import integration_common as common
     from . import integration_cursor_toolkit as toolkit
 except ImportError:
+    import engineering_kit_catalog as catalog
     import integration_agent_compatibility as compatibility
     import integration_common as common
     import integration_cursor_toolkit as toolkit
@@ -25,7 +27,7 @@ DISPLAY_NAME = "Super Engineering Kit"
 VERSION = "0.1.0"
 CODEX = "codex"
 COLLISIONS = {
-    "skills": {"thermos", "thermo-nuclear-review", "thermo-nuclear-code-quality-review"},
+    "skills": catalog.TOOLKIT_COLLISIONS,
     "agents": {"thermo-nuclear-review-subagent.md", "thermo-nuclear-code-quality-review-subagent.md"},
 }
 REGISTRATION_NAMES = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "plugin.json"}
@@ -55,7 +57,8 @@ class CodexKit:
             "agent-compatibility": {"version": "1.0.0", **compatibility.plan(self.host, "native", root)},
         }
 
-    def populate(self, root: Path, pstack: Path, output: Path) -> None:
+    def populate(self, root: Path, pstack: Path, output: Path,
+                 projected: tuple[catalog.Projection, ...]) -> None:
         for surface in ("skills", "docs", "agents"):
             _copy_surface(pstack / surface, output / surface)
         (output / self.role_dir).mkdir(parents=True)
@@ -65,6 +68,8 @@ class CodexKit:
             toolkit.build(self.host, self.toolkit_layout, third_party, root)
             compatibility.build(self.host, "native", compat, root)
             _join_components(output, third_party, compat, self)
+
+    project_skills = staticmethod(catalog.codex_projections)
 
     def rename_role(self, item: Path, installed: Path) -> None:
         text = installed.read_text(encoding="utf-8")
@@ -92,64 +97,13 @@ class PiKit:
     manifest = "package.json"
     role_mode = "unsupported"
     manifest_fields = {"pi": {"skills": ["./skills"]}}
-    pstack_skills = (
-        "benchmark-checklist",
-        "bro",
-        "correct",
-        "create-verification-skill",
-        "deslop",
-        "fix-ci",
-        "fix-merge-conflicts",
-        "get-pr-comments",
-        "in-your-own-words",
-        "make-pr-easy-to-review",
-        "principle-attack-the-premise",
-        "principle-boundary-discipline",
-        "principle-build-the-lever",
-        "principle-encode-lessons-in-structure",
-        "principle-exhaust-the-design-space",
-        "principle-explain-the-number",
-        "principle-experience-first",
-        "principle-fix-root-causes",
-        "principle-foundational-thinking",
-        "principle-guard-the-context-window",
-        "principle-laziness-protocol",
-        "principle-make-operations-idempotent",
-        "principle-migrate-callers-then-delete-legacy-apis",
-        "principle-minimize-reader-load",
-        "principle-model-the-domain",
-        "principle-never-block-on-the-human",
-        "principle-outcome-oriented-execution",
-        "principle-prove-it-works",
-        "principle-redesign-from-first-principles",
-        "principle-separate-before-serializing-shared-state",
-        "principle-sequence-verifiable-units",
-        "principle-subtract-before-you-add",
-        "principle-test-behavior-not-implementation",
-        "principle-type-system-discipline",
-        "reframe",
-        "sharpen",
-        "tdd",
-        "technical-writing",
-        "thermo-nuclear-code-quality-review",
-        "thermo-nuclear-review",
-        "typescript-best-practices",
-        "unslop",
-        "what-did-i-get-done",
-        "why",
-    )
+    project_skills = staticmethod(catalog.pi_projections)
 
     pstack_guide_links = frozenset({
         "principle-build-the-lever",
         "principle-guard-the-context-window",
         "principle-never-block-on-the-human",
     })
-
-    toolkit_skills = {
-        "cli-for-agent": ("cli-for-agents",),
-        "cursor-team-kit": ("control-cli", "control-ui", "verify-this"),
-        "thermos": ("thermo-nuclear-review", "thermo-nuclear-code-quality-review"),
-    }
 
     def component_plans(self, root: Path) -> dict:
         toolkit_root = common.package_root("cursor-toolkit", hub_root=root)
@@ -163,13 +117,18 @@ class PiKit:
             "agent-compatibility": {"version": "1.0.0", **compatibility.plan_scanner_only(self.host, root)},
         }
 
-    def populate(self, root: Path, pstack: Path, output: Path) -> None:
+    def populate(self, root: Path, pstack: Path, output: Path,
+                 projected: tuple[catalog.Projection, ...]) -> None:
         skills = output / "skills"
         skills.mkdir()
-        for name in self.pstack_skills:
-            _copy_skill(pstack / "skills" / name, skills / name)
+        by_id = {projection.id: projection for projection in projected}
+        for projection in projected:
+            if projection.id.component != "pstack":
+                continue
+            name = projection.id.name
+            _copy_skill(pstack / "skills" / name, skills / projection.native_name)
             if name in self.pstack_guide_links:
-                skill = skills / name / "SKILL.md"
+                skill = skills / projection.native_name / "SKILL.md"
                 original = skill.read_bytes()
                 frontmatter = re.match(rb"\A---\r?\n.*?^---(\r?\n)", original, re.DOTALL | re.MULTILINE)
                 if not frontmatter:
@@ -179,27 +138,29 @@ class PiKit:
                           b"before applying this Skill.")
                 skill.write_bytes(original[:frontmatter.end()] + newline + notice + newline
                                   + original[frontmatter.end():])
-        verifier = skills / "create-verification-skill" / "SKILL.md"
-        source = verifier.read_bytes()
-        cursor_path = b".cursor/skills/verify-<app>/"
-        maintenance = (b"Point the user at `/maintain-verification-skill` for keeping the map honest "
-                       b"as the app changes. Suggest a cadence only if they ask.")
-        write_target = b"Write `.agents/skills/verify-<app>/SKILL.md`"
-        if source.count(cursor_path) != 3 or source.count(maintenance) != 1:
-            raise common.IntegrationError("unexpected Pi verification Skill source")
-        projected = source.replace(cursor_path, b".agents/skills/verify-<app>/")
-        if projected.count(write_target) != 1:
-            raise common.IntegrationError("unexpected Pi verification Skill write instruction")
-        verifier.write_bytes(projected.replace(
-            write_target,
-            b"Use only the user's selected and trusted project. Confirm the write scope before "
-            b"creating a new Skill. Existing or symlinked destinations, symlinked parent directories, "
-            b"and paths outside the selected project are not valid targets. " + write_target,
-        ).replace(
-            maintenance,
-            b"Give the user the rerun command for the generated Skill. The upstream maintenance "
-            b"workflow is not included in Pi because independent dispatch is not available.",
-        ))
+        verifier_projection = by_id.get(catalog.SkillId("pstack", "", "create-verification-skill"))
+        if verifier_projection:
+            verifier = skills / verifier_projection.native_name / "SKILL.md"
+            source = verifier.read_bytes()
+            cursor_path = b".cursor/skills/verify-<app>/"
+            maintenance = (b"Point the user at `/maintain-verification-skill` for keeping the map honest "
+                           b"as the app changes. Suggest a cadence only if they ask.")
+            write_target = b"Write `.agents/skills/verify-<app>/SKILL.md`"
+            if source.count(cursor_path) != 3 or source.count(maintenance) != 1:
+                raise common.IntegrationError("unexpected Pi verification Skill source")
+            rewritten = source.replace(cursor_path, b".agents/skills/verify-<app>/")
+            if rewritten.count(write_target) != 1:
+                raise common.IntegrationError("unexpected Pi verification Skill write instruction")
+            verifier.write_bytes(rewritten.replace(
+                write_target,
+                b"Use only the user's selected and trusted project. Confirm the write scope before "
+                b"creating a new Skill. Existing or symlinked destinations, symlinked parent directories, "
+                b"and paths outside the selected project are not valid targets. " + write_target,
+            ).replace(
+                maintenance,
+                b"Give the user the rerun command for the generated Skill. The upstream maintenance "
+                b"workflow is not included in Pi because independent dispatch is not available.",
+            ))
         guide = output / "docs/harness/skills-root.md"
         guide.parent.mkdir(parents=True)
         guide.write_text(
@@ -216,45 +177,53 @@ class PiKit:
             encoding="utf-8",
         )
         upstream = common.package_root("cursor-toolkit", hub_root=root) / "upstream"
-        for component, names in self.toolkit_skills.items():
-            for name in names:
-                alias = f"cursor-toolkit-{name}" if name in COLLISIONS["skills"] else name
-                target = skills / alias
-                _copy_skill(upstream / component / "skills" / name, target)
-                if alias != name:
-                    _rename_header(target / "SKILL.md", name, alias)
-                shutil.copyfile(upstream / component / "LICENSE", target / "LICENSE")
+        for projection in projected:
+            if projection.id.component != "cursor-toolkit":
+                continue
+            name = projection.id.name
+            if name == "pr-review-canvas":
+                continue
+            component = projection.id.namespace
+            alias = projection.native_name
+            target = skills / alias
+            _copy_skill(upstream / component / "skills" / name, target)
+            if alias != name:
+                _rename_header(target / "SKILL.md", name, alias)
+            shutil.copyfile(upstream / component / "LICENSE", target / "LICENSE")
 
-        canvas = skills / "pr-review-canvas"
-        canvas_source = upstream / "cursor-team-kit"
-        _copy_skill(canvas_source / "skills" / "pr-review-canvas", canvas)
-        toolkit.adapt_review_canvas(canvas)
-        renderer = canvas / "renderer.js"
-        renderer.write_bytes(renderer.read_bytes().replace(b"\r\n", b"\n"))
-        toolkit_root = upstream.parent
-        for source, target in (("pi-review-canvas.md", "SKILL.md"),
-                               ("render_pi_review_canvas.py", "render_pi_review_canvas.py")):
-            shutil.copyfile(toolkit_root / source, canvas / target)
-        shutil.copyfile(canvas_source / "LICENSE", canvas / "LICENSE")
+        canvas_projection = by_id.get(catalog.SkillId("cursor-toolkit", "cursor-team-kit", "pr-review-canvas"))
+        if canvas_projection:
+            canvas = skills / canvas_projection.native_name
+            canvas_source = upstream / "cursor-team-kit"
+            _copy_skill(canvas_source / "skills" / "pr-review-canvas", canvas)
+            toolkit.adapt_review_canvas(canvas)
+            renderer = canvas / "renderer.js"
+            renderer.write_bytes(renderer.read_bytes().replace(b"\r\n", b"\n"))
+            toolkit_root = upstream.parent
+            for source, target in (("pi-review-canvas.md", "SKILL.md"),
+                                   ("render_pi_review_canvas.py", "render_pi_review_canvas.py")):
+                shutil.copyfile(toolkit_root / source, canvas / target)
+            shutil.copyfile(canvas_source / "LICENSE", canvas / "LICENSE")
 
-        scanner = skills / "scan-agent-compatibility"
-        scanner.mkdir()
-        (scanner / "SKILL.md").write_text(
-            "---\nname: scan-agent-compatibility\n"
-            "description: Run the locked deterministic Agent Compatibility scanner on a selected repository.\n"
-            "disable-model-invocation: true\n---\n\n"
-            "# Scan agent compatibility\n\n"
-            "This is a scanner-only check, not the full four-reviewer Agent Compatibility workflow. "
-            "Do not launch reviewers or report the combined compatibility score.\n\n"
-            "With the user's selected repository, run `python3 /absolute/path/to/scanner/scan.py "
-            "/absolute/path/to/repository`. Resolve `scanner/scan.py` relative to this Skill. "
-            "The scanner may fetch locked npm dependencies in a temporary directory. "
-            "If this is not allowed or scanning fails, report that the check did not run. "
-            "Report the scanner findings as observed; do not claim startup, tests or docs were validated.\n",
-            encoding="utf-8",
-        )
-        package = common.package_root("agent-compatibility", hub_root=root)
-        compatibility.copy_locked_scanner(package, scanner)
+        if catalog.SCANNER in by_id:
+            scanner = skills / by_id[catalog.SCANNER].native_name
+            scanner.mkdir()
+            (scanner / "SKILL.md").write_text(
+                "---\nname: scan-agent-compatibility\n"
+                "description: Run the locked deterministic Agent Compatibility scanner on a selected repository.\n"
+                "disable-model-invocation: true\n---\n\n"
+                "# Scan agent compatibility\n\n"
+                "This is a scanner-only check, not the full four-reviewer Agent Compatibility workflow. "
+                "Do not launch reviewers or report the combined compatibility score.\n\n"
+                "With the user's selected repository, run `python3 /absolute/path/to/scanner/scan.py "
+                "/absolute/path/to/repository`. Resolve `scanner/scan.py` relative to this Skill. "
+                "The scanner may fetch locked npm dependencies in a temporary directory. "
+                "If this is not allowed or scanning fails, report that the check did not run. "
+                "Report the scanner findings as observed; do not claim startup, tests or docs were validated.\n",
+                encoding="utf-8",
+            )
+            package = common.package_root("agent-compatibility", hub_root=root)
+            compatibility.copy_locked_scanner(package, scanner)
 
 
 KitAdapter = CodexKit | PiKit
@@ -283,8 +252,48 @@ def plan(host: str, root: Path) -> dict:
     return _plan(kit_adapter(host), root)
 
 
-def _plan(adapter: KitAdapter, root: Path) -> dict:
+def _catalog_for(adapter: KitAdapter, root: Path) -> tuple[catalog.ResolvedSkill, ...]:
+    source = _pstack(root, "skills-root") / "skills"
+    if source.is_symlink() or not source.is_dir():
+        raise common.IntegrationError("invalid pstack Skill inventory directory")
+    names = []
+    for path in source.iterdir():
+        skill = path / "SKILL.md"
+        if path.is_symlink() or not path.is_dir() or skill.is_symlink() or not skill.is_file():
+            raise common.IntegrationError(f"invalid pstack source Skill: {path.name}")
+        names.append(path.name)
+    try:
+        entries = catalog.inventory(names, toolkit.SELECTION, compatibility.SKILL)
+        return catalog.resolve(entries, adapter.project_skills(entries))
+    except catalog.CatalogError as exc:
+        raise common.IntegrationError(str(exc)) from exc
+
+
+def _packaged(rows: tuple[catalog.ResolvedSkill, ...]) -> tuple[catalog.Projection, ...]:
+    return tuple(row.projection for row in rows
+                 if row.gate == catalog.Gate.PACKAGED and row.projection is not None)
+
+
+def _check_projection_layout(output: Path, projected: tuple[catalog.Projection, ...]) -> None:
+    expected = {item.native_name for item in projected}
+    actual = set()
+    for path in (output / "skills").iterdir():
+        skill = path / "SKILL.md"
+        if path.is_symlink() or not path.is_dir() or skill.is_symlink() or not skill.is_file():
+            raise common.IntegrationError(f"invalid built Skill projection: {path.name}")
+        _skill_name_field(skill, path.name)
+        actual.add(path.name)
+    if actual != expected:
+        raise common.IntegrationError("built Skill projections differ from reviewed catalog: missing "
+                                      + ", ".join(sorted(expected - actual))
+                                      + "; added " + ", ".join(sorted(actual - expected)))
+
+
+def _plan(adapter: KitAdapter, root: Path,
+          rows: tuple[catalog.ResolvedSkill, ...] | None = None) -> dict:
     host = adapter.host
+    if rows is None:
+        rows = _catalog_for(adapter, root)
     pstack = _pstack(root, adapter.source_tree)
     _plain_tree(pstack)
     pstack_package = common.package_root("pstack", hub_root=root)
@@ -305,6 +314,11 @@ def _plan(adapter: KitAdapter, root: Path) -> dict:
             **adapter.component_plans(root),
         },
         "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "catalog": {
+            "schema": "azhou-hub.engineering-kit-catalog.v1",
+            "implementation_sha256": hashlib.sha256(Path(catalog.__file__).read_bytes()).hexdigest(),
+            "skills": [row.record() for row in rows],
+        },
         "activation": {"hooks": False, "mcp": False,
                        "project_roles": adapter.role_mode},
         "distribution_files": {
@@ -320,20 +334,39 @@ def _plan(adapter: KitAdapter, root: Path) -> dict:
     return {**inputs, "status": "ready", "fingerprint": common.plan_digest(inputs)}
 
 
-def _rename_header(path: Path, old: str, new: str) -> None:
+def _skill_name_field(path: Path, expected: str) -> tuple[list[bytes], int]:
     lines = path.read_bytes().splitlines(keepends=True)
     available = [line.rstrip(b"\r\n") for line in lines]
-    marker = f"name: {old}".encode()
+    marker = f"name: {expected}".encode()
     if not available or available[0] != b"---" or b"---" not in available[1:]:
-        raise common.IntegrationError(f"unexpected frontmatter for {old}")
+        raise common.IntegrationError(f"unexpected frontmatter for {expected}")
     end = available.index(b"---", 1)
-    matches = [index for index in range(1, end) if available[index] == marker]
-    if len(matches) != 1:
-        raise common.IntegrationError(f"unexpected frontmatter for {old}")
-    index = matches[0]
+    matches = []
+    for index in range(1, end):
+        line = available[index]
+        if not line or line.startswith((b" ", b"\t", b"#")):
+            continue
+        field = re.match(rb"([A-Za-z0-9_-]+):(?:[ \t]|$)", line)
+        if field is None:
+            raise common.IntegrationError(f"unexpected frontmatter for {expected}")
+        if field[1] == b"name":
+            matches.append(index)
+    if len(matches) != 1 or available[matches[0]] != marker:
+        raise common.IntegrationError(f"unexpected frontmatter for {expected}")
+    for line in available[matches[0] + 1:end]:
+        if not line.strip() or line.lstrip().startswith(b"#"):
+            continue
+        if line.startswith((b" ", b"\t")):
+            raise common.IntegrationError(f"unexpected frontmatter for {expected}")
+        break
+    return lines, matches[0]
+
+
+def _rename_header(path: Path, old: str, new: str) -> None:
+    lines, index = _skill_name_field(path, old)
+    marker = f"name: {old}".encode()
     lines[index] = f"name: {new}".encode() + lines[index][len(marker):]
     path.write_bytes(b"".join(lines))
-
 
 def _copy_surface(source: Path, destination: Path) -> None:
     _plain_tree(source)
@@ -430,14 +463,17 @@ def build(host: str, output: Path, root: Path) -> dict:
 
 def _build(adapter: KitAdapter, output: Path, root: Path) -> dict:
     host = adapter.host
-    receipt = _plan(adapter, root)
+    rows = _catalog_for(adapter, root)
+    receipt = _plan(adapter, root, rows)
+    projected = _packaged(rows)
     try:
         output.mkdir()
     except FileExistsError as exc:
         raise common.IntegrationError("build output must be a new directory") from exc
     try:
         pstack = _pstack(root, adapter.source_tree)
-        adapter.populate(root, pstack, output)
+        adapter.populate(root, pstack, output, projected)
+        _check_projection_layout(output, projected)
 
         manifest = {
             "name": COMPONENT, "version": VERSION,

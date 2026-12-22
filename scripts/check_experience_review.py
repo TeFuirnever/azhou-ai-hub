@@ -40,6 +40,7 @@ PUBLIC_CLI_ENTRYPOINTS = {
     'scripts/integration_agent_cast.py',
     'scripts/integration_cursor_toolkit.py',
     'scripts/integration_engineering_kit.py',
+    'scripts/engineering_kit_catalog.py',
     'scripts/integration_pstack_antigravity.py',
     'scripts/integration_agent_inspector.py',
 }

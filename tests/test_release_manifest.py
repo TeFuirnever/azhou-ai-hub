@@ -1,8 +1,17 @@
+from contextlib import redirect_stderr
 import copy
+import io
 import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import integration_engineering_kit as kit
+from scripts import release_manifest
 from scripts.release_manifest import (
     ROOT, WORKBENCH, WORKBENCH_HOSTS, build_manifest, kit_release_record, synchronized_files,
 )
@@ -85,6 +94,29 @@ class ReleaseManifestTest(unittest.TestCase):
     def test_release_rejects_a_tag_different_from_the_version_file(self) -> None:
         with self.assertRaisesRegex(ValueError, "must match VERSION"):
             build_manifest("v0.0.0", self.commit, self.read_file, self.plans)
+
+    def test_dirty_catalog_fails_exact_release_guard_before_build(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "scripts/engineering_kit_catalog.py"
+            source.parent.mkdir()
+            source.write_text("initial fixture\n", encoding="utf-8")
+            with patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}):
+                git = ["git", "-C", str(root), "-c", "user.name=fixture",
+                       "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"]
+                subprocess.run([*git, "init", "--quiet", "--template="], check=True)
+                subprocess.run([*git, "add", "scripts/engineering_kit_catalog.py"], check=True)
+                subprocess.run([*git, "commit", "--quiet", "-m", "Fixture"], check=True)
+                source.write_text("dirty fixture\n", encoding="utf-8")
+                with patch.object(release_manifest, "ROOT", root), \
+                     patch.object(sys, "argv", ["release_manifest.py", "build", self.tag]), \
+                     patch.object(kit, "plan", side_effect=AssertionError("dirty inputs reached Kit plan")) as plan, \
+                     redirect_stderr(io.StringIO()) as errors:
+                    with self.assertRaises(SystemExit) as rejected:
+                        release_manifest.main()
+                    self.assertEqual(rejected.exception.code, 2)
+                    self.assertIn("Release manifest requires clean Kit inputs", errors.getvalue())
+                    plan.assert_not_called()
 
     def test_changing_one_version_updates_only_first_party_metadata(self) -> None:
         updated = synchronized_files(self.read_file, "99.99.99")
