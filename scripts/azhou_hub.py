@@ -1673,12 +1673,33 @@ def _copy_package(source: Path, destination: Path) -> None:
             operation = f"copy into staging file {target} from {path}"
             shutil.copy2(path, target, follow_symlinks=False)
         operation = f"publish staged skill from {stage} to {destination}"
-        _publish_exclusively(stage, destination)
+        try:
+            _publish_exclusively(stage, destination)
+        except OSError as exc:
+            winerror = getattr(exc, "winerror", None)
+            if winerror not in (5, 32, 33):
+                raise
+            raise PackageError(
+                f"cannot {operation} (WinError {winerror}): {exc}. No overwrite or automatic retry was attempted. "
+                "If rollback is clean, confirm no unexpected destination, staging directory, or receipt remains, stop "
+                "concurrent changes, and start with a fresh dry run. If the error persists, check write access and ask "
+                "your system administrator to inspect file locks; do not bypass security controls."
+            ) from exc
     except Exception as exc:
+        cleanup = ""
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
+            cleanup = f" Staging cleanup could not be confirmed at {stage}. Do not reapply until it is inspected."
+            try:
+                stage.lstat()
+            except FileNotFoundError:
+                cleanup = ""
+            except OSError:
+                pass
         if isinstance(exc, OSError):
-            raise PackageError(f"cannot {operation}: {exc}") from exc
+            raise PackageError(f"cannot {operation}: {exc}{cleanup}") from exc
+        if cleanup and isinstance(exc, PackageError):
+            raise PackageError(f"{exc}{cleanup}") from exc
         raise
 
 
