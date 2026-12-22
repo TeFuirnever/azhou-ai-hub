@@ -134,7 +134,7 @@ def verify(pi):
         def run(*args):
             before = user.read_bytes()
             result = subprocess.run([*prefix, *args], cwd=project, env=env, text=True,
-                                    capture_output=True, timeout=20)
+                                    capture_output=True, encoding="utf-8", timeout=20)
             assert result.returncode == 0, result.stderr
             assert user.read_bytes() == before
             return result.stdout
