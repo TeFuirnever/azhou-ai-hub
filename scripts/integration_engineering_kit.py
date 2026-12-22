@@ -254,13 +254,18 @@ def _plan(adapter: KitAdapter, root: Path) -> dict:
 
 
 def _rename_header(path: Path, old: str, new: str) -> None:
-    text = path.read_text(encoding="utf-8")
-    prefix, start, rest = text.partition("\n---\n")
-    marker = f"name: {old}\n"
-    if not start or not prefix.startswith("---\n") or (prefix+"\n").count(marker) != 1:
+    lines = path.read_bytes().splitlines(keepends=True)
+    available = [line.rstrip(b"\r\n") for line in lines]
+    marker = f"name: {old}".encode()
+    if not available or available[0] != b"---" or b"---" not in available[1:]:
         raise common.IntegrationError(f"unexpected frontmatter for {old}")
-    prefix = (prefix+"\n").replace(marker, f"name: {new}\n", 1).removesuffix("\n")
-    path.write_text(prefix + start + rest, encoding="utf-8")
+    end = available.index(b"---", 1)
+    matches = [index for index in range(1, end) if available[index] == marker]
+    if len(matches) != 1:
+        raise common.IntegrationError(f"unexpected frontmatter for {old}")
+    index = matches[0]
+    lines[index] = f"name: {new}".encode() + lines[index][len(marker):]
+    path.write_bytes(b"".join(lines))
 
 
 def _copy_surface(source: Path, destination: Path) -> None:

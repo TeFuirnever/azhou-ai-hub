@@ -45,6 +45,21 @@ class EngineeringKitTest(unittest.TestCase):
                     registrations = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "config.toml"}
                     self.assertFalse([p for p in output.rglob("*") if p.name.lower() in registrations])
 
+    def test_skill_alias_changes_only_frontmatter_name_across_newlines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "SKILL.md"
+            for newline in (b"\n", b"\r\n"):
+                with self.subTest(newline=newline):
+                    original = newline.join((b"---", b"name: review", b"description: Review",
+                                             b"---", b"", b"name: review", "Review café".encode()))
+                    skill.write_bytes(original)
+                    with patch.object(Path, "write_text", autospec=True,
+                                      side_effect=lambda path, data, **_: path.write_bytes(
+                                          data.replace("\n", "\r\n").encode())):
+                        kit._rename_header(skill, "review", "toolkit-review")
+                    self.assertEqual(skill.read_bytes(),
+                                     original.replace(b"name: review", b"name: toolkit-review", 1))
+
     def test_pi_is_a_skills_only_native_package(self):
         expected = {
             "principle-boundary-discipline",
