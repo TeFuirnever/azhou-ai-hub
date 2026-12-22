@@ -1954,8 +1954,15 @@ def setup_skills(
                 raise PackageError("canonical source changed during setup")
         except (OSError, PackageError) as exc:
             row["status"] = "error"
-            row["details"] = str(exc)
-            rollback_failed = roll_back(str(exc))
+            details = str(exc)
+            if mode == "link" and getattr(exc, "winerror", None) == 1314:
+                details = (
+                    "Windows denied symbolic link creation (WinError 1314). "
+                    "Preview setup again with --mode copy and apply its new plan ID for a standalone snapshot. "
+                    "To keep links, enable Developer Mode or use a terminal with symlink creation privilege."
+                )
+            row["details"] = details
+            rollback_failed = roll_back(details)
             break
         row["status"] = "installed"
         row["details"] = f"canonical package {mode} installed"
@@ -3873,7 +3880,10 @@ def build_parser(root: Path = ROOT) -> argparse.ArgumentParser:
     setup = subcommands.add_parser("setup", help="Plan or apply an explicit skill installation")
     setup.add_argument("--target", type=Path, required=True, help="Explicit harness skill root")
     setup.add_argument("--skill", action="append", choices=skill_names, help="Select a skill; repeat only without --managed")
-    setup.add_argument("--mode", choices=["link", "copy"], default="link", help="Installation mode")
+    setup.add_argument(
+        "--mode", choices=["link", "copy"], default="copy" if sys.platform == "win32" else "link",
+        help="Install a live link or standalone copy (default: %(default)s)",
+    )
     setup.add_argument("--apply", action="store_true", help="Apply the plan; default is read-only dry-run")
     setup.add_argument("--plan-id", help="Reviewed planId emitted by setup dry-run (required with --apply)")
     setup.add_argument("--receipt", type=Path, help="Override the managed receipt path (default: TARGET/.azhou/hub/receipts/SKILL.json)")

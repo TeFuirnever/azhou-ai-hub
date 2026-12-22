@@ -232,7 +232,7 @@ The check reports whether the installed Codex CLI finds the Skill in that projec
 
 ## Checkout-assisted setup
 
-Examples invoke the unversioned `python` interpreter and need Python 3.11 or later. If `python` is not on your PATH, as is common on macOS, [create the environment from the contributor setup](../CONTRIBUTING.md#start) once and run the examples inside it.
+The examples below use explicit links. On Windows without symlink privileges, use `--mode copy` in both preview and apply commands. The examples invoke the unversioned `python` interpreter and need Python 3.11 or later. If `python` is not on your PATH, as is common on macOS, [create the environment from the contributor setup](../CONTRIBUTING.md#start) once and run the examples inside it.
 
 Run these commands from your local Hub checkout. Set `SKILL` to the package name on your skill card or the name Ask Azhou recommended. Set `SKILLS_HOME` to [the directory your agent host scans](#choose-your-agent-host). Preview the install first.
 
@@ -314,7 +314,7 @@ All shell examples in this document are POSIX (`bash`/`zsh`) syntax. On Windows,
 | `"$SKILLS_HOME"` | `$env:SKILLS_HOME` |
 | `cp -R src dst` | `Copy-Item -Recurse src dst` |
 
-- Checkout-assisted `setup` defaults to `--mode link`, which creates a symlink. Windows requires Developer Mode or an elevated prompt for symlink creation; without it, use `--mode copy`, which needs no special privilege and produces a standalone snapshot.
+- Checkout-assisted `setup` defaults to a standalone `copy` on Windows, with no symlink privilege required, and to a live `link` on macOS and Linux. Windows `--mode link` requires Developer Mode or a terminal with symlink privileges. If Windows returns WinError 1314, preview again with `--mode copy` and use its new plan ID. Setup never changes a reviewed plan from link to copy.
 - Development symlinks follow the same privilege premise as `--mode link`; without Developer Mode prefer `--mode copy`.
 - A linked install follows the checkout: when a canonical skill is retired upstream, remove the link and any registered lifecycle-adapter hooks before pulling the retirement commit — `python scripts/azhou_hub.py doctor --host-root <root>` reports stale hook paths. `--mode copy` and package-manager installs are frozen snapshots and keep working after a retirement.
 - Some skill scripts print brand emoji to the console. On Chinese Windows the legacy code page (cp936) cannot encode them; if you see `UnicodeEncodeError`, prefix commands with `PYTHONUTF8=1` (PowerShell: `$env:PYTHONUTF8 = "1"`).
