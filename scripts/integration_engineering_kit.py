@@ -23,47 +23,12 @@ except ImportError:
 COMPONENT = "super-engineering-kit"
 DISPLAY_NAME = "Super Engineering Kit"
 VERSION = "0.1.0"
-CLAUDE = "claude-code"
 CODEX = "codex"
 COLLISIONS = {
     "skills": {"thermos", "thermo-nuclear-review", "thermo-nuclear-code-quality-review"},
     "agents": {"thermo-nuclear-review-subagent.md", "thermo-nuclear-code-quality-review-subagent.md"},
 }
 REGISTRATION_NAMES = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "plugin.json"}
-
-
-class ClaudeKit:
-    host = CLAUDE
-    manifest = ".claude-plugin/plugin.json"
-    toolkit_layout = "native"
-    toolkit_dirs = {"skills": "skills", "agents": "agents"}
-    role_mode = "native"
-    role_dir = "agents"
-    role_suffix = ".md"
-    namespace = f"{COMPONENT}:"
-    quote = '"'
-    manifest_fields = {}
-
-    def prepare(self, output: Path) -> None:
-        _adapt_pstack_for_kit(output)
-
-    def rename_role(self, item: Path, installed: Path) -> None:
-        _rename_header(installed, item.stem, installed.stem)
-
-    def finish(self, thermos: Path, skill: Path, compat: Path) -> None:
-        text = thermos.read_text(encoding="utf-8")
-        reviewer = r"`cursor-toolkit:(thermo-nuclear-(?:code-quality-)?review-subagent)`"
-        text, count = re.subn(reviewer, rf"`{COMPONENT}:cursor-toolkit-\1`", text)
-        if count != 2:
-            raise common.IntegrationError("Toolkit reviewer hints changed")
-        thermos.write_text(text, encoding="utf-8")
-        text = skill.read_text(encoding="utf-8")
-        for role in sorted(path.stem for path in (compat / "agents").glob("*.md")):
-            marker = f"`agent-compatibility:{role}`"
-            if marker not in text:
-                raise common.IntegrationError(f"Compatibility reviewer contract changed: {role}")
-            text = text.replace(marker, f"`{COMPONENT}:{role}`")
-        skill.write_text(text, encoding="utf-8")
 
 
 class CodexKit:
@@ -105,12 +70,11 @@ class CodexKit:
             selected.write_text(content[:index]+"\n"+note+content[index:], encoding="utf-8")
 
 
-KitAdapter = ClaudeKit | CodexKit
-_ADAPTERS = {adapter.host: adapter for adapter in (ClaudeKit, CodexKit)}
+_ADAPTERS = {CodexKit.host: CodexKit}
 HOST_MANIFESTS = {host: adapter.manifest for host, adapter in _ADAPTERS.items()}
 
 
-def kit_adapter(host: str) -> KitAdapter:
+def kit_adapter(host: str) -> CodexKit:
     try:
         return _ADAPTERS[host]()
     except KeyError:
@@ -131,7 +95,7 @@ def plan(host: str, root: Path) -> dict:
     return _plan(kit_adapter(host), root)
 
 
-def _plan(adapter: KitAdapter, root: Path) -> dict:
+def _plan(adapter: CodexKit, root: Path) -> dict:
     host = adapter.host
     pstack = _pstack(root, host)
     _plain_tree(pstack)
@@ -193,42 +157,7 @@ def _copy_surface(source: Path, destination: Path) -> None:
         shutil.copy2(source, destination)
 
 
-def _adapt_pstack_for_kit(output: Path) -> None:
-    for relative in (
-        "skills/poteto-mode/SKILL.md", "skills/no-comments/SKILL.md",
-        "skills/thermos/SKILL.md", "skills/poteto-help/SKILL.md",
-        "docs/guide/01-setup.md", "docs/harness/claude-code.md",
-    ):
-        path = output / relative
-        text = path.read_text(encoding="utf-8")
-        text = text.replace("pstack-azhouzhou:", f"{COMPONENT}:")
-        text = text.replace(
-            'with `/plugin marketplace add <absolute-Hub-package-directory>`, then '
-            '`/plugin install pstack-azhouzhou@azhou-hub`',
-            'inside Super Engineering Kit; do not install the standalone pstack again',
-        )
-        text = text.replace(
-            'run `/plugin marketplace add <absolute-Hub-package-directory>`, then '
-            '`/plugin install pstack-azhouzhou@azhou-hub`',
-            'use this Super Engineering Kit package without installing a second copy of pstack',
-        )
-        text = re.sub(
-            r'(subagent_type: ")(poteto-agent|comment-sicko|thermo-nuclear-(?:code-quality-)?review-subagent)(")',
-            rf"\g<1>{COMPONENT}:\g<2>\g<3>",
-            text,
-        )
-        if relative.endswith("docs/harness/claude-code.md"):
-            text = (
-                "> In Super Engineering Kit, SessionStart is not registered. Use the sheet "
-                "instructions directly when needed. All four pstack reviewer and worker "
-                "roles belong to the `super-engineering-kit:` namespace.\n\n" + text
-            )
-        if "pstack-azhouzhou@" in text:
-            raise common.IntegrationError(f"unmapped standalone install guidance: {relative}")
-        path.write_text(text, encoding="utf-8")
-
-
-def _join_components(output: Path, third_party: Path, compat: Path, adapter: KitAdapter) -> None:
+def _join_components(output: Path, third_party: Path, compat: Path, adapter: CodexKit) -> None:
     for surface, aliases in COLLISIONS.items():
         target = output / (adapter.role_dir if surface == "agents" else surface)
         additional = third_party / adapter.toolkit_dirs[surface]
@@ -303,7 +232,7 @@ def build(host: str, output: Path, root: Path) -> dict:
     return _build(kit_adapter(host), output, root)
 
 
-def _build(adapter: KitAdapter, output: Path, root: Path) -> dict:
+def _build(adapter: CodexKit, output: Path, root: Path) -> dict:
     host = adapter.host
     receipt = _plan(adapter, root)
     try:
@@ -431,7 +360,7 @@ def apply_roles(project: Path, payload: dict[str, bytes], reviewed_id: str) -> d
     return {**receipt, "status": "applied"}
 
 
-def _current_roles(adapter: KitAdapter, root: Path) -> dict[str, bytes]:
+def _current_roles(adapter: CodexKit, root: Path) -> dict[str, bytes]:
     with tempfile.TemporaryDirectory(prefix="azhou-kit-role-preview-") as directory:
         ready = Path(directory) / "kit"
         _build(adapter, ready, root)
@@ -449,7 +378,7 @@ def main(argv: list[str], *, hub_root: Path = common.ROOT) -> int:
     args = parser.parse_args(argv)
     adapter = kit_adapter(args.host)
     if args.action == "roles":
-        if adapter.role_mode != "explicit" or args.output or not args.project or args.apply != bool(args.plan_id):
+        if args.output or not args.project or args.apply != bool(args.plan_id):
             parser.error("roles requires --host codex and --project; --apply requires --plan-id")
         project = args.project
         payload = _current_roles(adapter, hub_root)

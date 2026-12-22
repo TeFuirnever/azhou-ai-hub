@@ -44,11 +44,9 @@ Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0
 
 In ZCode, select the generation rate below the composer to open Super Workbench. The summary shows cache hit rate when measured. Expand **Session history** or **System resources** in the same panel when needed.
 
-Claude Code can opt in to the [latest-request cache status line](examples/claude-statusline.md). It does not install a plugin or replace your existing status line automatically.
-
 Pi can explicitly load the [terminal Workbench developer preview](examples/README.md). It is not a native Workbench installation target.
 
-Claude Code 的缓存状态栏和 Pi 的终端预览都需要主动启用，不会自动安装。
+Pi 的终端预览需主动加载，不会自动安装。
 
 From this package directory:
 

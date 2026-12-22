@@ -17,7 +17,6 @@ from scripts import integration_cursor_toolkit as toolkit
 
 class HostLayoutParityTests(unittest.TestCase):
     paths = {
-        "claude-code": (".claude-plugin/plugin.json", ".claude/skills", ".claude/agents"),
         "codex": (".codex-plugin/plugin.json", ".agents/skills", ".codex/agents"),
         "antigravity": ("plugin.json", ".agents/skills", ".agents/agents"),
         "zcode": (".zcode-plugin/plugin.json", ".agents/skills", ".zcode/agents"),
@@ -59,7 +58,6 @@ class HostLayoutParityTests(unittest.TestCase):
                                     self.assertEqual(set(tomllib.loads(text)), {"name", "description", "developer_instructions"})
                                 else:
                                     expected = {
-                                        "claude-code": ["model: inherit", "tools: Read, Grep, Glob, Bash"],
                                         "zcode": ["tools: [Read, Grep, Glob, Bash]"],
                                         "antigravity": ["model: inherit", "mainAgent: false", "subagent: true",
                                                         "commandExecutionPolicy: sandbox", "tools: [read_file, run_command]"],
@@ -71,7 +69,8 @@ class HostLayoutParityTests(unittest.TestCase):
             for source, host, layout in (
                 (adapter, "pi", "project"), (adapter, "dsh", "project"), (adapter, "codex", "bogus"),
                 (adapter, "antigravity", "marketplace"), (toolkit, "codex", "native"),
-                (toolkit, "dsh", "project"), (toolkit, "claude-code", "marketplace"),
+                (toolkit, "dsh", "project"), (toolkit, "claude-code", "native"),
+                (adapter, "claude-code", "marketplace"), (adapter, "claude", "project"),
             ):
                 with self.subTest(component=source.COMPONENT, host=host, layout=layout):
                     output = Path(tmp) / f"{source.COMPONENT}-{host}-{layout}"
@@ -87,7 +86,8 @@ class HostLayoutParityTests(unittest.TestCase):
             for source, host, layout, code in (
                 (adapter, "pi", "project", 2), (toolkit, "dsh", "project", 2),
                 (adapter, "antigravity", "marketplace", 1), (toolkit, "codex", "native", 1),
-                (toolkit, "claude-code", "marketplace", 2), (adapter, "codex", "bogus", 2),
+                (toolkit, "claude-code", "native", 2), (adapter, "codex", "bogus", 2),
+                (adapter, "claude-code", "marketplace", 2), (adapter, "claude", "project", 2),
             ):
                 with self.subTest(component=source.COMPONENT, host=host, layout=layout):
                     result = subprocess.run(
@@ -144,7 +144,6 @@ class AgentCompatibilityTests(unittest.TestCase):
 
     def test_marketplaces_resolve_the_built_plugin(self):
         paths = {"codex": ".agents/plugins/marketplace.json",
-                 "claude-code": ".claude-plugin/marketplace.json",
                  "zcode": "marketplace.json"}
         with tempfile.TemporaryDirectory() as directory:
             for host, market_path in paths.items():
@@ -158,11 +157,5 @@ class AgentCompatibilityTests(unittest.TestCase):
                     self.assertTrue((plugin / adapter.HOSTS[host][0]).is_file())
                     self.assertTrue((plugin / "skills" / adapter.SKILL / "scanner/scan.py").is_file())
                     self.assertEqual(len(list((plugin / "agents").iterdir())), 4)
-                    if host == "claude-code":
-                        skill = (plugin / "skills" / adapter.SKILL / "SKILL.md").read_text()
-                        for role in ("compatibility-scan-review", "startup-review", "validation-review", "docs-reliability-review"):
-                            self.assertIn(f"`agent-compatibility:{role}`", skill)
-                        manifest = json.loads((plugin / adapter.HOSTS[host][0]).read_text())
-                        self.assertNotIn("agents", manifest)
             with self.assertRaisesRegex(common.IntegrationError, "directly"):
                 adapter.plan("antigravity", "marketplace", common.ROOT)
