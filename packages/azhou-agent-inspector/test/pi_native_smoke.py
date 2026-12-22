@@ -93,18 +93,18 @@ def tui(argv, cwd, env, *, want_widget, columns=80):
     plain = ANSI.sub("", captured.decode(errors="replace"))
     assert "WORKBENCH_OK" in plain, plain[-1600:]
     assert "你好" in plain, plain[-1600:]
-    rows = re.findall(
-        r"Workbench  Turn \d+\.\d{2}s, [\d.]+ tok/s(?:   Cache hit rate \(last request\) \d+%)?",
-        plain,
-    )
+    heading = "Workbench  Turn "
+    assert (heading in plain) == want_widget, plain[-1600:]
     if want_widget:
+        rows = re.findall(
+            re.escape(heading) + r"\d+\.\d{2}s, [\d.]+ tok/s(?:   Cache hit rate \(last request\) \d+%)?",
+            plain,
+        )
         assert rows and "workbench-fixture" in plain, plain[-1600:]
         for row in rows:
             assert row.isascii() and len(row) <= columns, row
             assert row.endswith("Cache hit rate (last request) 25%") == (columns >= 80), row
         print(f"Pi TUI {columns} columns: {rows[-1]}")
-    else:
-        assert "Workbench  Turn:" not in plain, plain[-1600:]
 
 
 def verify(pi):
