@@ -61,7 +61,7 @@ def local_provider():
             thread.join()
 
 
-def tui(argv, cwd, env, *, want_widget, columns=130):
+def tui(argv, cwd, env, *, want_widget, columns=80):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, columns, 0, 0))
     process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave)
@@ -94,14 +94,14 @@ def tui(argv, cwd, env, *, want_widget, columns=130):
     assert "WORKBENCH_OK" in plain, plain[-1600:]
     assert "你好" in plain, plain[-1600:]
     rows = re.findall(
-        r"Workbench  Turn: \d+\.\d{2} s / [\d.]+ tok/s(?:  \|  Latest request cache: \d+%)?",
+        r"Workbench  Turn \d+\.\d{2}s, [\d.]+ tok/s(?:   Cache hit rate \(last request\) \d+%)?",
         plain,
     )
     if want_widget:
         assert rows and "workbench-fixture" in plain, plain[-1600:]
         for row in rows:
             assert row.isascii() and len(row) <= columns, row
-            assert row.endswith("Latest request cache: 25%") == (columns >= 100), row
+            assert row.endswith("Cache hit rate (last request) 25%") == (columns >= 80), row
         print(f"Pi TUI {columns} columns: {rows[-1]}")
     else:
         assert "Workbench  Turn:" not in plain, plain[-1600:]
@@ -164,7 +164,7 @@ def verify(pi):
                     assert f"    {path}" not in lines, listing
             assert "packages" not in json.loads(user.read_text(encoding="utf-8"))
 
-        def session(trusted, want_widget, columns=130):
+        def session(trusted, want_widget, columns=80):
             requests = MockProvider.requests
             tui([*prefix, "--approve" if trusted else "--no-approve", "--no-session", "--no-tools",
                  "--provider", "workbench-local", "--model", "workbench-fixture", "Reply with the fixture marker."],
@@ -177,6 +177,7 @@ def verify(pi):
         verify_registration([package])
         session(False, False)
         session(True, True)
+        session(True, True, columns=130)
         session(True, True, columns=46)
         run("remove", str(package), "--local", "--approve")
         run("install", str(candidate), "--local", "--approve")

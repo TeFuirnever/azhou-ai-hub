@@ -111,7 +111,7 @@ test("Pi keeps elapsed time alone when terminal usage cannot corroborate a strea
     emit("turn_end", "a", { turnIndex, outcome: "completed", message: { role: "assistant", usage } });
   }
   assert.equal(widget.length, 3);
-  for (const { lines } of widget) assert.match(lines[0], /^Workbench  Turn: \d+\.\d{2} s$/);
+  for (const { lines } of widget) assert.match(lines[0], /^Workbench  Turn \d+\.\d{2}s$/);
 });
 
 test("Pi consumes only the matched turn and corroborates only the final request snapshot", t => {
@@ -163,7 +163,7 @@ test("Pi suppresses non-finite throughput but retains corroborated counts", t =>
   emit("provider_stream_event", "a", { api: "openai-completions", data: { usage: { completion_tokens: 7 } } });
   now = Number.MIN_VALUE;
   emit("turn_end", "a", { turnIndex: 0, outcome: "completed", message: { role: "assistant", usage: { output: 7 } } });
-  assert.equal(widget[0].lines[0], "Workbench  Turn: 0.00 s / 7 output tokens");
+  assert.equal(widget[0].lines[0], "Workbench  Turn 0.00s, 7 output tokens");
 });
 
 function rawUsage(prompt_tokens, cached_tokens) {
@@ -190,7 +190,7 @@ test("Pi distinguishes explicit zero, rounded hits and full hits from normalized
     stream({ choices: [] });
     const line = end("a", 1, "completed", cached);
     assert.match(line, /tok\/s/);
-    assert.ok(line.endsWith(`Latest request cache: ${percent}%`), line);
+    assert.ok(line.endsWith(`Cache hit rate (last request) ${percent}%`), line);
   }
   const { stream, end } = cacheTurn();
   stream({ usage: { completion_tokens: 7, prompt_tokens: 3 } });
@@ -251,7 +251,7 @@ test("Pi does not display stream cache counts that the completed message cannot 
 test("Pi displays a small positive cache hit above measured zero", () => {
   const { stream, end } = cacheTurn();
   stream({ usage: rawUsage(10000, 1) });
-  assert.match(end("a", 1, "completed", 1, 9999), /Latest request cache: <0\.1%$/);
+  assert.match(end("a", 1, "completed", 1, 9999), /Cache hit rate \(last request\) <0\.1%$/);
 });
 
 test("Pi fits complete metric groups in one themed row and never splits a label", t => {
@@ -266,11 +266,11 @@ test("Pi fits complete metric groups in one themed row and never splits a label"
   const theme = { fg: (_color, text) => '\x1b[32m' + text + '\x1b[0m' };
   const component = factory(null, theme);
   const row = width => component.render(width).map(line => line.replace(/\x1b\[[0-9;]+m/g, ""));
-  assert.match(row(100)[0], /^Workbench  Turn: .* s \/ .* tok\/s  \|  Latest request cache: 33\.3%$/);
-  assert.match(row(42)[0], /^Workbench  Turn: .* s \/ .* tok\/s$/);
-  assert.match(row(26)[0], /^Workbench  Turn: .* s$/);
+  assert.match(row(100)[0], /^Workbench  Turn .*s, .* tok\/s   Cache hit rate \(last request\) 33\.3%$/);
+  assert.match(row(42)[0], /^Workbench  Turn .*s, .* tok\/s$/);
+  assert.match(row(26)[0], /^Workbench  Turn .*s$/);
   assert.deepEqual(row(6), []);
-  assert.match(row(100)[0], /Latest request cache: 33\.3%$/);
+  assert.match(row(100)[0], /Cache hit rate \(last request\) 33\.3%$/);
   for (const width of [6, 26, 42, 100]) {
     assert.ok(row(width).every(line => line.length <= width && /^[\x20-\x7e]+$/.test(line)));
   }

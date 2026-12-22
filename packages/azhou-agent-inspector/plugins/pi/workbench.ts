@@ -5,20 +5,20 @@ import { finishTurn, matchesTurn, startTurn } from "./turn-evidence.mjs";
 const widget = "azhou-workbench";
 const title = "Workbench";
 const heading = title + "  ";
-const separator = "  |  ";
+const separator = "   ";
 
 function summaryWidget(elapsed: string, speed: string | undefined, cacheHit: string | undefined) {
-  const turn = "Turn: " + elapsed;
-  const latestCache = cacheHit === undefined ? undefined : "Latest request cache: " + cacheHit;
+  const turn = "Turn " + elapsed;
+  const latestCache = cacheHit === undefined ? undefined : "Cache hit rate (last request) " + cacheHit;
   return (_tui: unknown, theme: { fg(color: "muted" | "dim", text: string): string }) => ({
     render(width: number) {
       if (heading.length + turn.length > width) return [];
       let remaining = width - heading.length - turn.length;
       let speedSuffix = "";
       let cacheSuffix = "";
-      if (speed !== undefined && speed.length + 3 <= remaining) {
-        speedSuffix = " / " + speed;
-        remaining -= speedSuffix.length;
+      if (speed !== undefined && speed.length + 2 <= remaining) {
+        speedSuffix = theme.fg("dim", ", ") + speed;
+        remaining -= speed.length + 2;
       }
       if (latestCache !== undefined && separator.length + latestCache.length <= remaining) {
         cacheSuffix = theme.fg("dim", separator) + latestCache;
@@ -100,7 +100,7 @@ export default function activate(pi: ExtensionAPI): void {
       Number.isSafeInteger(finalUsage.cacheWrite) && finalUsage.cacheWrite >= 0 &&
       finalUsage.input + finalUsage.cacheRead + finalUsage.cacheWrite === rawCache.input ? rawCache : undefined;
     const metrics = calculate({ ...facts, ...cache });
-    const elapsed = (turn_ms / 1000).toFixed(2) + " s";
+    const elapsed = (turn_ms / 1000).toFixed(2) + "s";
     const speed = Number.isFinite(metrics.effectiveTps) ? metrics.effectiveTps + " tok/s" :
       output === undefined ? undefined : output + " output tokens";
     const rate = metrics.cacheHitPercent;
