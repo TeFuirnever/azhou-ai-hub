@@ -9,7 +9,7 @@ The collector supports two local history layouts. Paths are defaults, not guaran
 
 ## Knowledge and instruction candidates
 
-These are generic audit candidates, not maintained host integrations or ownership proof. Resolve configured homes, symlinks, workspace metadata, active resources, and nearest project rules before editing.
+These are discovery candidates, not ownership proof. Listing a path here does not make the host a maintained integration. Resolve configured homes, symlinks, workspace metadata, active resources, and nearest project rules before editing.
 
 | Runtime | Project rule candidates | Project memory candidates | Global read-only candidates |
 |---|---|---|---|
