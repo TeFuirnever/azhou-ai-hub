@@ -111,7 +111,7 @@ def main():
         prefix = [pi, "--agent-dir", str(profile)]
 
         def native(*args):
-            done = subprocess.run([*prefix, *args], cwd=project, env=env, text=True,
+            done = subprocess.run([*prefix, *args], cwd=project, env=env, text=True, encoding="utf-8",
                                   capture_output=True, timeout=15)
             assert done.returncode == 0, done.stderr
             assert user_settings.read_bytes() == immutable_settings
