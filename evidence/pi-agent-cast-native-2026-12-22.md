@@ -1,0 +1,5 @@
+# Super Agent Cast on Pi: native project and reviewer walkthrough
+
+Experience review: On macOS with Pi 1.11.0, the Hub read-only plan returned one local native package and exact install/remove commands. In a disposable Git project the native Pi installer registered a single project source after two installs. The trusted project exposed one review and one cancel command; the untrusted project exposed neither. An explicitly enabled review sent one tool-free request to the exact named local loopback route; the visible notification showed the local fixture response and labeled it as review output requiring independent verification. Removing the project package removed both commands and left the temporary user settings unchanged.
+
+Verification scope: installation, command discovery, isolated text routing and removal. The recorded provider is a local deterministic substitute, not a live model or a paid request. No daily settings or dependencies were changed. Unit controls additionally reject same-as-primary/out-of-scope/retired routes and suppress a late result after cancellation or session switching.
