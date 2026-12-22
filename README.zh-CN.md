@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
 [按 Agent 工具选择安装方式（英文）](docs/installation.md#choose-your-agent-host)。Skills CLI 见[包管理器安装指南（英文）](docs/installation.md#package-manager-install)。也可以从本地仓库[手动复制（英文）](docs/installation.md#manual-copy)或[创建开发软链接（英文）](docs/installation.md#development-symlink)。
 
-在 macOS 上，用 [Hub Doctor 核对 Pi 的项目级发现](docs/foundations.md#pi-project-skill-discovery)。[Pi 1.11.0 验收](evidence/pi-native-skills-acceptance-2026-12-22.md)用本机模拟服务验证了 25 个正式 Skill 的项目级安装、发现和显式斜杠命令展开，不等于已验证模型执行或自动选用。Super Agent Cast 的能力见[支持矩阵](docs/support-matrix.md)。
+在 macOS 上，用 [Hub Doctor 核对 Pi 的项目级发现](docs/foundations.md#pi-project-skill-discovery)。[Pi 1.11.0 验收](evidence/pi-native-skills-acceptance-2026-12-22.md)用本机模拟服务验证了 25 个正式 Skill 的项目级安装、发现和显式斜杠命令展开，不等于已验证模型执行或自动选用。独立的 [Pi 审查包](packages/super-agent-cast/README.md) 需显式启用，只接收文本。
 
 Antigravity Desktop 的[项目级候选安装方式（英文）](docs/installation.md#try-antigravity-desktop)可安装单个 Skill，或同时安装 Hub Skills 和 Agent Rules Books。已测试部分 Desktop 和 CLI 案例，但宿主尚未进入正式生产支持范围；详见[逐模块记录](evidence/antigravity-recon-2026-12-01.md#module-level-observations)。Session Insights 会明确提示 Antigravity 会话统计尚不支持。此方式不会安装 pstack、Hooks 或 Azhou Agent Workbench；这些能力的 Antigravity 插件与 Hook 候选正在开发，已在部分 CLI 与 Desktop 案例中验证 pstack 子代理调用和工作台计时、刷新。当前工作台候选默认开启计时 Hook。用户可另行开启 Token 用量 Hook，允许工作台读取会话记录来计算 Token 数和模型调用均速。早期修订版曾通过[有限用量验证](evidence/workbench-antigravity-usage-2026-12-02.md)覆盖一次已安装的 Desktop 用量路径。完整工作流和安装验收仍待完成；依赖浏览器的流程可能需要宿主权限。从本地仓库复制安装要求文件系统支持目标不存在时的原子重命名。
 
