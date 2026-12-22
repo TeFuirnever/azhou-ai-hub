@@ -106,6 +106,7 @@ class PiKit:
         "principle-boundary-discipline",
         "principle-encode-lessons-in-structure",
         "principle-exhaust-the-design-space",
+        "principle-explain-the-number",
         "principle-experience-first",
         "principle-fix-root-causes",
         "principle-foundational-thinking",
@@ -140,8 +141,14 @@ class PiKit:
     }
 
     def component_plans(self, root: Path) -> dict:
+        toolkit_root = common.package_root("cursor-toolkit", hub_root=root)
         return {
-            "cursor-toolkit": {"version": "1.0.0", **toolkit.plan_portable_skills(self.host, root)},
+            "cursor-toolkit": {
+                "version": "1.0.0",
+                **toolkit.plan_portable_skills(self.host, root),
+                "review_canvas": {name: hashlib.sha256((toolkit_root / name).read_bytes()).hexdigest()
+                                  for name in ("render_pi_review_canvas.py", "pi-review-canvas.md")},
+            },
             "agent-compatibility": {"version": "1.0.0", **compatibility.plan_scanner_only(self.host, root)},
         }
 
@@ -168,6 +175,18 @@ class PiKit:
                 if alias != name:
                     _rename_header(target / "SKILL.md", name, alias)
                 shutil.copyfile(upstream / component / "LICENSE", target / "LICENSE")
+
+        canvas = skills / "pr-review-canvas"
+        canvas_source = upstream / "cursor-team-kit"
+        _copy_skill(canvas_source / "skills" / "pr-review-canvas", canvas)
+        toolkit.adapt_review_canvas(canvas)
+        renderer = canvas / "renderer.js"
+        renderer.write_bytes(renderer.read_bytes().replace(b"\r\n", b"\n"))
+        toolkit_root = upstream.parent
+        for source, target in (("pi-review-canvas.md", "SKILL.md"),
+                               ("render_pi_review_canvas.py", "render_pi_review_canvas.py")):
+            shutil.copyfile(toolkit_root / source, canvas / target)
+        shutil.copyfile(canvas_source / "LICENSE", canvas / "LICENSE")
 
         scanner = skills / "scan-agent-compatibility"
         scanner.mkdir()

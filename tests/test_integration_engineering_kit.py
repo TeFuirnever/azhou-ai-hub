@@ -83,6 +83,7 @@ class EngineeringKitTest(unittest.TestCase):
             "why",
             "control-cli",
             "control-ui",
+            "pr-review-canvas",
             "verify-this",
             "cursor-toolkit-thermo-nuclear-review",
             "cursor-toolkit-thermo-nuclear-code-quality-review",
@@ -92,6 +93,7 @@ class EngineeringKitTest(unittest.TestCase):
             "principle-attack-the-premise",
             "principle-encode-lessons-in-structure",
             "principle-exhaust-the-design-space",
+            "principle-explain-the-number",
             "principle-experience-first",
             "principle-fix-root-causes",
             "principle-foundational-thinking",
@@ -143,7 +145,7 @@ class EngineeringKitTest(unittest.TestCase):
                 "cursor-toolkit-thermo-nuclear-review": ("thermos", "thermo-nuclear-review"),
                 "cursor-toolkit-thermo-nuclear-code-quality-review": ("thermos", "thermo-nuclear-code-quality-review"),
             }
-            for name in expected - set(portable_toolkit) - {"scan-agent-compatibility"}:
+            for name in expected - set(portable_toolkit) - {"scan-agent-compatibility", "pr-review-canvas"}:
                 actual = output / "skills" / name
                 source = pstack / name
                 with self.subTest(skill=name):
@@ -162,6 +164,12 @@ class EngineeringKitTest(unittest.TestCase):
                     self.assertEqual(identity, (upstream / "skills" / original / "SKILL.md").read_bytes()
                                      .replace(f"name: {original}\n".encode(), f"name: {name}\n".encode(), 1))
                     self.assertEqual((payload / "LICENSE").read_bytes(), (upstream / "LICENSE").read_bytes())
+            canvas = output / "skills/pr-review-canvas"
+            local_assets = common.ROOT / "packages/cursor-toolkit"
+            self.assertEqual((canvas / "SKILL.md").read_bytes(), (local_assets / "pi-review-canvas.md").read_bytes())
+            self.assertEqual((canvas / "render_pi_review_canvas.py").read_bytes(),
+                             (local_assets / "render_pi_review_canvas.py").read_bytes())
+            self.assertEqual((canvas / "LICENSE").read_bytes(), (toolkit / "cursor-team-kit/LICENSE").read_bytes())
             banned = {"agents", "project-roles", "hooks", "extensions", ".pi", ".codex",
                       ".codex-plugin", "plugin.json", "hooks.json", "mcp.json", ".mcp.json"}
             self.assertFalse([p for p in output.rglob("*") if p.name.lower() in banned])
@@ -218,7 +226,12 @@ class EngineeringKitTest(unittest.TestCase):
             principle = Path(found[prerequisite]["path"]).resolve()
             self.assertTrue((principle.parent / "../../docs/harness/skills-root.md").is_file())
             self.assertFalse({"skill:blast-radius", "skill:arena"} & set(found))
-            self.assertEqual(len(names), 45)
+            explain = "skill:principle-explain-the-number"
+            self.assertIn(explain, set(found))
+            self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
+                             Path(found["skill:benchmark-checklist"]["path"]).resolve())
+            self.assertIn("skill:pr-review-canvas", set(found))
+            self.assertEqual(len(names), 47)
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
                 self.assertEqual(Path(source["path"]).resolve(), names[name])
