@@ -16,7 +16,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "packages/pstack-agent-harness/harness/pstack/claude-code"
+PLUGIN = ROOT / "packages/pstack-agent-harness/harness/pstack/skills-root"
 SCRIPTS = PLUGIN / "skills/setup-pstack/scripts"
 HOOK = PLUGIN / "hooks/pre-tool-use.sh"
 

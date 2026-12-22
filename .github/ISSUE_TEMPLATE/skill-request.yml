@@ -37,7 +37,7 @@ body:
     id: harnesses
     attributes:
       label: Relevant harnesses
-      placeholder: Codex, Claude Code, zcode, other
+      placeholder: ChatGPT Desktop, ZCode, Antigravity Desktop, Pi, other
   - type: checkboxes
     id: source
     attributes:

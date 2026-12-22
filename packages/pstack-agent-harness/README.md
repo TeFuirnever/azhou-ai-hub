@@ -1,6 +1,6 @@
-# pstack for Codex, Claude Code and ZCode
+# pstack for Codex and ZCode
 
-Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack), shipped for three runtimes. The source is pristine upstream plus a quilt patch queue; nothing under `pstack/` or `components/` is edited by hand. [UPSTREAM.md](UPSTREAM.md) records the sources, the queue and the pending work.
+Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack), shipped for Codex and ZCode. The source is pristine upstream plus a quilt patch queue; nothing under `pstack/` or `components/` is edited by hand. [UPSTREAM.md](UPSTREAM.md) records the sources, the queue and the pending work.
 
 The proposed `resume.mjs` checkpoint helper is not shipped. Its [storage reference](hub-skills/poteto-mode/references/resume-storage.md) documents a design, not an available command.
 
@@ -12,7 +12,7 @@ The proposed `resume.mjs` checkpoint helper is not shipped. Its [storage referen
 | `components/cursor-team-kit/` | The six cursor-team-kit skills pstack's workflows name, pristine |
 | `components/thermos/` | The three thermos skills and both review agents, pristine |
 | `hub-skills/` | Skills this Hub authors (`babysit`, the runtime reference docs) |
-| `hub-adapters/` | Harness adapter documents beyond upstream's Claude Code one |
+| `hub-adapters/` | Hub harness adapter documents |
 | `hub-runtime/` | The session hooks and their shared scripts |
 | `patches/` | One DEP-3 patch per upstream defect, applied in `patches/series` order |
 | `harness/pstack/<runtime>/` | Built trees. Committed so the package reads without a build |
@@ -47,20 +47,7 @@ registry. Plugin registration and discovery do not prove workflow quality.
 Set `PSTACK_PACKAGE` to the **absolute path** of this package before
 running the host-specific commands.
 
-**Claude Code** (2.1.292 or later):
-
-```sh
-: "${PSTACK_PACKAGE:?Set PSTACK_PACKAGE to the absolute Hub package directory}"
-claude plugin marketplace add "$PSTACK_PACKAGE"
-claude plugin install pstack-azhouzhou@azhou-hub --scope user
-```
-
-Refresh with `claude plugin marketplace update azhou-hub` and
-`claude plugin update pstack-azhouzhou@azhou-hub`; remove with
-`claude plugin uninstall pstack-azhouzhou@azhou-hub`. The marketplace was
-renamed from `pstack-claude` to `azhou-hub` on 2026-11-12; installs made
-under the old name keep working but refresh through the name their own
-registration recorded, then migrate at the next reviewed upgrade.
+Claude Code support is retired. Previously installed copies are not changed by this repository.
 
 **Codex** uses the Hub integration commands in
 [docs/integrations.md](../../docs/integrations.md), which install from
@@ -97,4 +84,4 @@ loaded a bundled skill from the installed payload
 full bundled command→skill workflow run, a complete read-only pstack task
 run and ZCode plugin SessionStart hook delivery are not claimed.
 
-Configure per-role models with `/setup-pstack`; the sheet lives at `~/.claude/pstack-models.md` on Claude Code and `<codex-home>/pstack-models.md` on Codex. All licenses are MIT; the notices under `NOTICE*.md` and `LICENSE-*` cover the three upstream sources.
+Configure per-role models with `/setup-pstack`; the sheet lives at `<codex-home>/pstack-models.md` on Codex. All licenses are MIT; the notices under `NOTICE*.md` and `LICENSE-*` cover the three upstream sources.

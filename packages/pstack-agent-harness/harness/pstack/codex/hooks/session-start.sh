@@ -4,10 +4,6 @@ set -eu
 # Each runtime's hooks file passes its own name.
 # Literal plugin paths, so a static reader of the hooks files can follow them.
 case "${1:-}" in
-  claude)
-    sheet="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/pstack-models.md"
-    reader="${CLAUDE_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
-    ;;
   codex)
     sheet="${CODEX_HOME:-$HOME/.codex}/pstack-models.md"
     reader="${CLAUDE_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
@@ -21,7 +17,7 @@ case "${1:-}" in
     reader="${MUSE_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
   *)
-    echo "session-start.sh: unknown runtime '${1:-}' (expected claude, codex, copilot, or muse)" >&2
+    echo "session-start.sh: unknown runtime '${1:-}' (expected codex, copilot, or muse)" >&2
     exit 2
     ;;
 esac

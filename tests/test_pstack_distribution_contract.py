@@ -55,10 +55,10 @@ class PstackDistributionContractTest(unittest.TestCase):
         self.assertIn("git ls-files --others --exclude-standard -- harness/", workflow)
         self.assertIn('if [ -n "$untracked" ]; then', workflow)
 
-    def test_four_generated_skill_trees_share_the_same_full_inventory(self) -> None:
+    def test_three_generated_skill_trees_share_the_same_full_inventory(self) -> None:
         by_host = {host: skills_for(host) for host in
-                   ("claude-code", "codex", "zcode", "skills-root")}
-        reference = by_host["claude-code"]
+                   ("codex", "zcode", "skills-root")}
+        reference = by_host["codex"]
         self.assertEqual(len(reference), EXPECTED_SKILLS)
         self.assertIn("poteto-mode", reference)
         self.assertIn("architect", reference)
@@ -83,13 +83,18 @@ class PstackDistributionContractTest(unittest.TestCase):
         self.assertEqual(entries[0]["name"], EXPECTED_PLUGIN)
         self.assertEqual(entries[0]["source"]["path"], "./harness/pstack/codex")
 
-    def test_claude_code_native_distribution_uses_the_new_identity(self) -> None:
-        manifest = json_file(HARNESS / "claude-code/.claude-plugin/plugin.json")
-        self.assertEqual((manifest["name"], manifest["version"]),
-                         (EXPECTED_PLUGIN, EXPECTED_VERSION))
-        registry = json_file(PACKAGE / ".claude-plugin/marketplace.json")
-        self.assertEqual(registry["plugins"][0]["name"], EXPECTED_PLUGIN)
-        self.assertEqual(registry["plugins"][0]["source"], "./harness/pstack/claude-code")
+    def test_claude_is_not_published_in_hub_distributions(self) -> None:
+        self.assertFalse((HARNESS / "claude-code").exists())
+        self.assertFalse((PACKAGE / ".claude-plugin/marketplace.json").exists())
+        self.assertNotIn(".claude-plugin/marketplace.json",
+                         json_file(PACKAGE / "hub-package.json")["runtime_paths"])
+        for host in ("codex", "zcode", "skills-root"):
+            tree = HARNESS / host
+            with self.subTest(host=host):
+                self.assertFalse((tree / ".claude-plugin").exists())
+                self.assertFalse((tree / "hooks/hooks.json").exists())
+                self.assertNotIn("/plugin install pstack-azhouzhou@azhou-hub",
+                                 (tree / "README.md").read_text(encoding="utf-8"))
 
     def test_codex_agent_reference_is_resolved_from_adapter_not_child_cwd(self) -> None:
         tree = HARNESS / "codex"
@@ -113,7 +118,7 @@ class PstackDistributionContractTest(unittest.TestCase):
 
     def test_muse_skills_fallback_uses_shipped_agent_or_blocks(self) -> None:
         source = PACKAGE / "hub-skills/poteto-mode/references/muse-tools.md"
-        for host in ("claude-code", "codex", "zcode", "skills-root"):
+        for host in ("codex", "zcode", "skills-root"):
             with self.subTest(host=host):
                 tree = HARNESS / host
                 adapter = tree / "skills/poteto-mode/references/muse-tools.md"
@@ -125,17 +130,18 @@ class PstackDistributionContractTest(unittest.TestCase):
                 self.assertTrue((adapter.parent / "../../../agents/comment-sicko.md").resolve().is_file())
 
     def test_distributed_namespace_instructions_match_native_registration(self) -> None:
-        for host in ("claude-code", "codex", "zcode", "skills-root"):
+        for host in ("codex", "zcode", "skills-root"):
             tree = HARNESS / host
             with self.subTest(host=host):
                 readme = (tree / "README.md").read_text(encoding="utf-8")
-                self.assertIn("/pstack-azhouzhou:poteto-mode", readme)
                 self.assertNotIn("/pstack:poteto-mode", readme)
                 helper = (tree / "skills/poteto-help/SKILL.md").read_text(encoding="utf-8")
-                self.assertIn("pstack-azhouzhou@azhou-hub", helper)
+                self.assertIn(f"../../docs/harness/{host}.md", helper)
+                self.assertNotIn("/plugin install", helper)
                 self.assertNotIn("pstack@cursor-plugins", helper)
                 guide = (tree / "docs/guide/01-setup.md").read_text(encoding="utf-8")
-                self.assertIn("/pstack-azhouzhou:setup-pstack", guide)
+                self.assertIn(f"../../docs/harness/{host}.md", guide)
+                self.assertNotIn("/plugin install", guide)
                 self.assertNotIn("/pstack:setup-pstack", guide)
                 copilot = (tree / "skills/poteto-mode/references/copilot-tools.md").read_text(encoding="utf-8")
                 self.assertIn("pstack-azhouzhou:poteto-agent", copilot)
@@ -150,11 +156,6 @@ class PstackDistributionContractTest(unittest.TestCase):
                 copilot_setup = (tree / "skills/setup-pstack/copilot.md").read_text(encoding="utf-8")
                 self.assertIn("You have pstack-azhouzhou.", copilot_setup)
                 self.assertNotIn("You have pstack.", copilot_setup)
-        claude = (HARNESS / "claude-code/docs/harness/claude-code.md").read_text(encoding="utf-8")
-        self.assertIn("pstack-azhouzhou:comment-sicko", claude)
-        self.assertNotIn("pstack:comment-sicko", claude)
-        self.assertIn("pstack-azhouzhou:poteto-agent", claude)
-        self.assertNotIn("pstack:poteto-agent", claude)
         codex = (HARNESS / "codex/docs/harness/codex.md").read_text(encoding="utf-8")
         self.assertIn("$poteto-mode", codex)
         self.assertNotIn("/pstack:<name>", codex)
@@ -172,7 +173,7 @@ class PstackDistributionContractTest(unittest.TestCase):
         self.assertNotEqual((overlay / "autopilot-full.md").read_bytes(),
                             (pristine / "autopilot-full.md").read_bytes())
         source = (overlay / "autopilot-full.md").read_bytes()
-        for host in ("claude-code", "codex", "zcode", "skills-root"):
+        for host in ("codex", "zcode", "skills-root"):
             with self.subTest(host=host, playbook="autopilot-full.md"):
                 generated = HARNESS / host / "skills/poteto-mode/playbooks" / "autopilot-full.md"
                 self.assertEqual(generated.read_bytes(), source)
@@ -195,7 +196,7 @@ class PstackDistributionContractTest(unittest.TestCase):
     def test_statechart_scanner_helpers_remain_test_only_and_identical(self) -> None:
         source = PACKAGE / "pstack/skills/statechart/scripts"
         flagged = ("labels.ts", "cli.test.ts", "differential.test.ts")
-        for host in ("claude-code", "codex", "zcode", "skills-root"):
+        for host in ("codex", "zcode", "skills-root"):
             generated = HARNESS / host / "skills/statechart/scripts"
             with self.subTest(host=host):
                 for name in flagged:
@@ -215,11 +216,11 @@ class PstackDistributionContractTest(unittest.TestCase):
     def test_hub_distribution_version_follows_the_re_pinned_upstream(self) -> None:
         pinned = json_file(PACKAGE / "pstack/plugin.json")
         hub = json_file(PACKAGE / "hub-package.json")
-        native_marketplace = json_file(PACKAGE / ".claude-plugin/marketplace.json")
+        manifest = json_file(HARNESS / "codex/.codex-plugin/plugin.json")
         self.assertEqual(pinned["version"], EXPECTED_VERSION)
         self.assertEqual(hub["version"], EXPECTED_VERSION)
         self.assertEqual(hub["version"], pinned["version"])
-        self.assertEqual(native_marketplace["plugins"][0]["version"], EXPECTED_VERSION)
+        self.assertEqual(manifest["version"], EXPECTED_VERSION)
         series = [line for line in
                   (PACKAGE / "patches/series").read_text(encoding="utf-8").splitlines()
                   if line and not line.startswith("#")]
@@ -252,16 +253,16 @@ class PstackDistributionContractTest(unittest.TestCase):
 
     def test_public_pstack_readmes_cover_maintained_harnesses(self) -> None:
         matrix = (ROOT / "docs/support-matrix.md").read_text(encoding="utf-8")
-        self.assertIn("| Capability | Claude Code | ChatGPT Desktop | ZCode | Antigravity Desktop | Pi |", matrix)
+        self.assertIn("| Capability | ChatGPT Desktop | ZCode | Antigravity Desktop | Pi |", matrix)
         for name in ("README.md", "README.zh-CN.md"):
             content = (ROOT / name).read_text(encoding="utf-8")
             with self.subTest(readme=name):
                 rows = [line for line in content.splitlines()
                         if line.startswith("| `pstack` |")]
                 self.assertEqual(len(rows), 1)
-                for marker in ("pstack-azhouzhou", EXPECTED_VERSION, "Codex", "Claude Code", "ZCode"):
+                for marker in ("pstack-azhouzhou", EXPECTED_VERSION, "Codex", "ZCode"):
                     self.assertIn(marker, rows[0])
-                for unsupported in ("MiMo", "DeepSeek Harness"):
+                for unsupported in ("Claude Code", "MiMo", "DeepSeek Harness"):
                     self.assertNotIn(unsupported, rows[0])
 
     def test_zcode_plugin_bundles_commands_and_all_skills(self) -> None:
@@ -320,7 +321,7 @@ class PstackDistributionContractTest(unittest.TestCase):
     def test_copilot_setup_overlay_cites_only_existing_setup_steps_and_anchors(self) -> None:
         overlay = PACKAGE / "hub-skills/setup-pstack/copilot.md"
         source = overlay.read_text(encoding="utf-8")
-        for host in ("claude-code", "codex", "zcode", "skills-root"):
+        for host in ("codex", "zcode", "skills-root"):
             skill_dir = HARNESS / host / "skills/setup-pstack"
             with self.subTest(host=host):
                 self.assertEqual((skill_dir / "copilot.md").read_text(encoding="utf-8"), source)

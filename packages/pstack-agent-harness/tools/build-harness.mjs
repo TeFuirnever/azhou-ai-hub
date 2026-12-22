@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Build the harness trees from pristine upstream plus the patch queue.
 //
-//   node tools/build-harness.mjs [--target claude-code] [--out harness]
+//   node tools/build-harness.mjs [--out harness]
 //
 // `pstack/` is pristine upstream and is never written. `patches/series` names
 // each patch in apply order. Each patch is one upstream defect we carry until
@@ -33,6 +33,10 @@ const PATCHES = join(ROOT, "patches");
 const SCRATCH = join(ROOT, ".build-harness");
 
 const args = process.argv.slice(2);
+if (args.length && (args.length !== 2 || args[0] !== "--out" || !args[1] || args[1].startsWith("--"))) {
+  console.error("usage: node tools/build-harness.mjs [--out directory]");
+  process.exit(2);
+}
 const outIndex = args.indexOf("--out");
 const outDir = join(ROOT, outIndex >= 0 ? args[outIndex + 1] : "harness");
 
@@ -163,7 +167,11 @@ if (generated.status !== 0) fail("upstream generator failed");
 
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
-cpSync(join(SCRATCH, "harness"), outDir, { recursive: true });
+// The pinned upstream generator still creates its historical Claude tree in
+// scratch. The Hub publishes only the explicit targets below.
+const trees = ["codex", "zcode", "skills-root"];
+const published = join(outDir, "pstack");
+
 
 // Everything below assembles surfaces the upstream generator does not emit.
 // A failure here drops the partial outDir, keeping the invariant that a failed
@@ -171,17 +179,43 @@ cpSync(join(SCRATCH, "harness"), outDir, { recursive: true });
 // shipped source.
 let assembled;
 try {
-  // hub-runtime/ holds hand-written surfaces. hooks/ carries the session
-  // routing scripts; every tree gets the same directory because each runtime's
-  // manifest (hooks.json for Claude Code, codex-hooks.json for Codex,
-  // copilot-hooks.json for Copilot) picks its own file out of it.
-  const HOOKS = join(ROOT, "hub-runtime", "hooks");
-  if (!existsSync(HOOKS)) throw new Error(`hub hooks missing at ${HOOKS}`);
+  const hooks = join(ROOT, "hub-runtime", "hooks");
+  mkdirSync(published, { recursive: true });
+  writeFileSync(join(published, "README.md"), [
+    "# pstack harness trees",
+    "",
+    "The Hub publishes Codex, ZCode and the portable skills-root tree.",
+    "These are generated outputs. See [the package guide](../../README.md) for installation.",
+    "",
+    "Regenerate with `node tools/build-harness.mjs` from the package root.",
+    "",
+  ].join("\n"));
+  for (const tree of trees) {
+    const target = join(published, tree);
+    cpSync(join(SCRATCH, "harness", "pstack", tree), target, { recursive: true });
+    rmSync(join(target, ".claude-plugin"), { recursive: true, force: true });
+    rmSync(join(target, "hooks", "hooks.json"), { force: true });
+    cpSync(hooks, join(target, "hooks"), { recursive: true });
 
-  const trees = readdirSync(join(outDir, "pstack"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name);
-  for (const tree of trees) cpSync(HOOKS, join(outDir, "pstack", tree, "hooks"), { recursive: true });
+    // The upstream README is copied verbatim into scratch for provenance,
+    // but its Claude install path is not part of the Hub distribution.
+    const readme = join(target, "README.md");
+    const content = readFileSync(readme, "utf8");
+    const install = /(^## install\n)[\s\S]*?(?=^## get started$)/m;
+    if (!install.test(content)) throw new Error(`missing upstream install section in ${tree}`);
+    const docs = tree === "codex" ? "codex" : tree === "zcode" ? "zcode" : "skills-root";
+    writeFileSync(readme, content.replace(install,
+      `$1\nSee the [${docs} adapter](docs/harness/${docs}.md) for this distribution.\n\n`));
+    for (const [file, pattern, link] of [
+      ["docs/guide/01-setup.md", /^In Claude Code, run .*$/m, "../../docs/harness"],
+      ["skills/poteto-help/SKILL.md", /^pstack is built for Cursor, and it also installs in Claude Code .*$/m, "../../docs/harness"],
+    ]) {
+      const path = join(target, file);
+      const text = readFileSync(path, "utf8");
+      if (!pattern.test(text)) throw new Error(`missing upstream install paragraph in ${tree}/${file}`);
+      writeFileSync(path, text.replace(pattern, `For this distribution, see the [${docs} adapter](${link}/${docs}.md).`));
+    }
+  }
 
   // Codex installs the plugin through a `.codex-plugin/` manifest plus one
   // slash-command prompt per registered skill. The prompts are mechanical
@@ -262,7 +296,7 @@ try {
           shortDescription:
             "Rigorous, parallelizable agent workflows: go deep first, write less, verify everything",
           longDescription:
-            "pstack guides agent work through poteto-mode's principles, parallel design exploration (architect/arena), adversarial multi-model review (interrogate), root-cause debugging, prose deslopping, and verified delivery. Skills are shared with the Claude Code build; on Codex, tool names resolve via the codex-tools mapping.",
+            "pstack guides agent work through poteto-mode's principles, parallel design exploration (architect/arena), adversarial multi-model review (interrogate), root-cause debugging, prose deslopping, and verified delivery. On Codex, tool names resolve via the codex-tools mapping.",
           developerName: "Michael Denyer (port of Lauren Tan's pstack)",
           category: "Developer Tools",
           capabilities: ["Interactive", "Read", "Write"],

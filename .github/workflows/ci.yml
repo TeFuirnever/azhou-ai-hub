@@ -196,13 +196,13 @@ jobs:
             exit 1
           fi
       - name: Install built pstack test dependencies
-        working-directory: packages/pstack-agent-harness/harness/pstack/claude-code/skills/poteto-mode/scripts
+        working-directory: packages/pstack-agent-harness/harness/pstack/codex/skills/poteto-mode/scripts
         run: bun install --frozen-lockfile
       - name: Strict TypeScript check for the built watcher
-        working-directory: packages/pstack-agent-harness/harness/pstack/claude-code/skills/poteto-mode/scripts
+        working-directory: packages/pstack-agent-harness/harness/pstack/codex/skills/poteto-mode/scripts
         run: bun run typecheck
       - name: Run the built tree's script tests
-        working-directory: packages/pstack-agent-harness/harness/pstack/claude-code/skills/poteto-mode/scripts
+        working-directory: packages/pstack-agent-harness/harness/pstack/codex/skills/poteto-mode/scripts
         run: bun test
 
   benchmarks:

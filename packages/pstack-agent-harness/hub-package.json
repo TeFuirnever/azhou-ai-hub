@@ -8,7 +8,6 @@
   "license": "MIT",
   "runtime_paths": [
     ".agents/plugins/marketplace.json",
-    ".claude-plugin/marketplace.json",
     "LICENSE",
     "LICENSE-cursor-team-kit",
     "LICENSE-thermos",
