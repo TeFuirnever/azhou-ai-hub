@@ -34,7 +34,7 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         self.assertEqual(integration_common.plan_digest(lock), plan["source_lock_sha256"])
         self.assertEqual({
             "README.md", "hub-package.json", "plugins/pi/LICENSE",
-            "plugins/pi/index.ts", "plugins/pi/package.json",
+            "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts",
         }, set(lock["files"]))
 
         native = json.loads((package / "package.json").read_text(encoding="utf-8"))
@@ -48,8 +48,8 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node is required for the Pi extension contract tests")
     def test_reviewer_dispatch_contract(self):
-        fixture = ROOT / "packages" / COMPONENT / "test" / "index.test.mjs"
+        fixture = ROOT / "packages" / COMPONENT / "test"
         result = subprocess.run(
-            ["node", "--test", str(fixture)], capture_output=True, text=True, encoding="utf-8", check=False, timeout=20
+            ["node", "--test", str(fixture / "index.test.mjs"), str(fixture / "dispatch-contract.test.mjs")], capture_output=True, text=True, encoding="utf-8", check=False, timeout=20
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
