@@ -442,6 +442,78 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual("fail", target_check["status"])
             self.assertEqual("target contains different or unowned content", target_check["details"])
 
+    def test_setup_mode_defaults_and_help_on_windows_and_posix(self) -> None:
+        for platform, expected in (("win32", "copy"), ("darwin", "link"), ("linux", "link")):
+            with self.subTest(platform=platform):
+                with mock.patch.object(azhou_hub.sys, "platform", platform):
+                    parser = azhou_hub.build_parser()
+                argv = ["setup", "--target", str(ROOT)]
+                self.assertEqual(expected, parser.parse_args(argv).mode)
+                for explicit in ("link", "copy"):
+                    self.assertEqual(explicit, parser.parse_args([*argv, "--mode", explicit]).mode)
+                out = io.StringIO()
+                with redirect_stdout(out), self.assertRaises(SystemExit) as stopped:
+                    parser.parse_args(["setup", "--help"])
+                self.assertEqual(0, stopped.exception.code)
+                self.assertIn(f"default: {expected}", out.getvalue())
+
+    def test_setup_native_default_is_bound_to_reviewed_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, target = self._fixture_repo(directory)
+            command = ["setup", "--managed", "--skill", "sample", "--target", str(target), "--json"]
+            result, preview = self._json_main(command, root=root)
+            self.assertEqual(0, result, preview)
+            expected = "copy" if sys.platform == "win32" else "link"
+            self.assertEqual(expected, preview["mode"])
+            self.assertFalse(target.exists())
+            alternative = "link" if expected == "copy" else "copy"
+            result, refused = self._json_main(
+                [*command, "--apply", "--plan-id", preview["planId"], "--mode", alternative], root=root,
+            )
+            self.assertEqual(1, result, refused)
+            self.assertIn("setup plan changed", refused["error"])
+            self.assertNotEqual(preview["planId"], refused["planId"])
+            self.assertFalse((target / "sample").exists())
+            self.assertFalse((target / ".azhou/hub/receipts/sample.json").exists())
+            if expected == "copy":
+                with mock.patch.object(Path, "symlink_to", side_effect=AssertionError("default must not create a link")):
+                    result, applied = self._json_main(
+                        [*command, "--apply", "--plan-id", preview["planId"]], root=root,
+                    )
+                self.assertEqual(0, result, applied)
+                self.assertEqual("copy", json.loads(Path(applied["receipt"]).read_text(encoding="utf-8"))["mode"])
+                self.assertFalse((target / "sample").is_symlink())
+                self.assertEqual((source / "SKILL.md").read_bytes(), (target / "sample" / "SKILL.md").read_bytes())
+
+    def test_setup_link_permission_failure_requires_a_fresh_copy_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, target = self._fixture_repo(directory)
+            command = ["setup", "--managed", "--skill", "sample", "--target", str(target), "--json"]
+            _, preview = self._json_main([*command, "--mode", "link"], root=root)
+            denied = PermissionError("privilege not held")
+            denied.winerror = 1314
+            with mock.patch.object(Path, "symlink_to", side_effect=denied):
+                result, failed = self._json_main(
+                    [*command, "--mode", "link", "--apply", "--plan-id", preview["planId"]], root=root,
+                )
+            self.assertEqual(1, result, failed)
+            self.assertEqual("rolled_back", failed["status"])
+            self.assertEqual("link", failed["mode"])
+            self.assertEqual(preview["planId"], failed["planId"])
+            details = failed["skills"][0]["details"]
+            for text in ("WinError 1314", "--mode copy", "Developer Mode", "new plan ID"):
+                self.assertIn(text, details)
+            self.assertFalse((target / "sample").exists())
+            self.assertFalse((target / ".azhou/hub/receipts/sample.json").exists())
+            _, preview_copy = self._json_main([*command, "--mode", "copy"], root=root)
+            self.assertNotEqual(preview["planId"], preview_copy["planId"])
+            result, applied = self._json_main(
+                [*command, "--mode", "copy", "--apply", "--plan-id", preview_copy["planId"]], root=root,
+            )
+            self.assertEqual(0, result, applied)
+            self.assertEqual("copy", json.loads(Path(applied["receipt"]).read_text(encoding="utf-8"))["mode"])
+            self.assertEqual((source / "SKILL.md").read_bytes(), (target / "sample" / "SKILL.md").read_bytes())
+
     def test_setup_dry_run_writes_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "skills"
