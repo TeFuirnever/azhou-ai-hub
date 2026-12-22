@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { startTurn, finishTurn } from "../examples/turn-evidence.mjs";
+import { startTurn, finishTurn } from "../plugins/pi/turn-evidence.mjs";
 
 test("turn evidence survives serialization, ignores stale ends and reveals only measurements", () => {
   const start = JSON.parse(JSON.stringify(startTurn("s", 1, 1800000000000)));

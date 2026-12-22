@@ -25,6 +25,7 @@ WORKBENCH_HOSTS = {
     "codex": "plugins/azhou-agent-inspector/.codex-plugin/plugin.json",
     "zcode": "plugins/zcode/.zcode-plugin/plugin.json",
     "antigravity": "plugins/antigravity/plugin.json",
+    "pi": "plugins/pi/package.json",
 }
 WORKBENCH_MARKETPLACE = f"{WORKBENCH}/marketplace.json"
 SITE_LOCK = "site/package-lock.json"

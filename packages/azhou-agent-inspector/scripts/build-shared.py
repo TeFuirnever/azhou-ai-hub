@@ -10,7 +10,7 @@ ART_FILES = ("azhou.webp", "wallpaper.webp")
 
 class Projection(NamedTuple):
     loader: str
-    panel: str
+    panel: str | None = None
     include_mcp: bool = False
     history: str | None = None
     embedded_art: bool = True
@@ -24,6 +24,7 @@ PROJECTIONS = {
         "workbench_performance.py", "panel.html", include_mcp=True, art_source="azhou-agent-inspector",
         input_copy=("未缓存输入 Token", "Uncached input tokens"),
     ),
+    "pi": Projection("workbench-performance.mjs"),
     "zcode": Projection(
         "workbench-performance.mjs", "dashboard/performance.html",
         history="dashboard/session-history.html", embedded_art=False,
@@ -39,6 +40,8 @@ def artifacts():
     template = (SHARED / "panel.html").read_text(encoding="utf-8")
     mcp = (SHARED / "panel-mcp.js").read_text(encoding="utf-8").rstrip() + "\n\n"
     for plugin, projection in PROJECTIONS.items():
+        if projection.panel is None:
+            continue
         root = PLUGINS / plugin
         bridge = (root / "panel-bridge.js").read_text(encoding="utf-8")
         history = (root / projection.history).read_text(encoding="utf-8") if projection.history else ""

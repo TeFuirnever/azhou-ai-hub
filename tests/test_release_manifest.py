@@ -25,7 +25,7 @@ class ReleaseManifestTest(unittest.TestCase):
         self.assertEqual(manifest["hub_version"], self.tag)
         self.assertEqual(manifest["commit"], self.commit)
         components = manifest["components"]
-        self.assertEqual(components["workbench"]["hosts"], ["codex", "zcode", "antigravity"])
+        self.assertEqual(components["workbench"]["hosts"], ["codex", "zcode", "antigravity", "pi"])
         for name, path in (
             ("workbench", f"{WORKBENCH}/hub-package.json"),
             ("pstack", "packages/pstack-agent-harness/hub-package.json"),

@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { performance as calculate } from "../shared/workbench-performance.mjs";
+import { performance as calculate } from "./workbench-performance.mjs";
 import { finishTurn, matchesTurn, startTurn } from "./turn-evidence.mjs";
 
 const widget = "azhou-workbench";
