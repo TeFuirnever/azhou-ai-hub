@@ -38,7 +38,7 @@ When requested, JSON includes a `codex_discovery` object with the project path, 
 
 ### Pi project Skill discovery
 
-On macOS with Pi 1.10.0, run this from a terminal where `pi` is available:
+On macOS, run this from a terminal where `pi` is available:
 
 ~~~sh
 python scripts/azhou_hub.py doctor --harness-project pi <absolute-project-path> --trust-harness-project --skill <canonical-name>
