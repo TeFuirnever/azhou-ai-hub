@@ -52,6 +52,24 @@ class EngineeringKitTest(unittest.TestCase):
             "typescript-best-practices",
             "cli-for-agents",
             "scan-agent-compatibility",
+            "benchmark-checklist",
+            "blast-radius",
+            "correct",
+            "fix-ci",
+            "fix-merge-conflicts",
+            "get-pr-comments",
+            "make-pr-easy-to-review",
+            "reframe",
+            "tdd",
+            "thermo-nuclear-code-quality-review",
+            "thermo-nuclear-review",
+            "what-did-i-get-done",
+            "why",
+            "control-cli",
+            "control-ui",
+            "verify-this",
+            "cursor-toolkit-thermo-nuclear-review",
+            "cursor-toolkit-thermo-nuclear-code-quality-review",
             "bro",
             "deslop",
             "in-your-own-words",
@@ -94,7 +112,16 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertNotIn("dependencies", manifest)
             self.assertEqual({p.parent.name for p in output.glob("skills/*/SKILL.md")}, expected)
             pstack = kit._pstack(common.ROOT, "skills-root") / "skills"
-            for name in expected - {"cli-for-agents", "scan-agent-compatibility"}:
+            toolkit = common.ROOT / "packages/cursor-toolkit/upstream"
+            portable_toolkit = {
+                "cli-for-agents": ("cli-for-agent", "cli-for-agents"),
+                "control-cli": ("cursor-team-kit", "control-cli"),
+                "control-ui": ("cursor-team-kit", "control-ui"),
+                "verify-this": ("cursor-team-kit", "verify-this"),
+                "cursor-toolkit-thermo-nuclear-review": ("thermos", "thermo-nuclear-review"),
+                "cursor-toolkit-thermo-nuclear-code-quality-review": ("thermos", "thermo-nuclear-code-quality-review"),
+            }
+            for name in expected - set(portable_toolkit) - {"scan-agent-compatibility"}:
                 actual = output / "skills" / name
                 source = pstack / name
                 with self.subTest(skill=name):
@@ -105,10 +132,14 @@ class EngineeringKitTest(unittest.TestCase):
                         item.relative_to(source): item.read_bytes()
                         for item in source.rglob("*") if item.is_file()
                     })
-            self.assertEqual(
-                (output / "skills/cli-for-agents/SKILL.md").read_bytes(),
-                (common.ROOT / "packages/cursor-toolkit/upstream/cli-for-agent/skills/cli-for-agents/SKILL.md").read_bytes(),
-            )
+            for name, (component, original) in portable_toolkit.items():
+                with self.subTest(skill=name):
+                    payload = output / "skills" / name
+                    upstream = toolkit / component
+                    identity = (payload / "SKILL.md").read_bytes()
+                    self.assertEqual(identity, (upstream / "skills" / original / "SKILL.md").read_bytes()
+                                     .replace(f"name: {original}\n".encode(), f"name: {name}\n".encode(), 1))
+                    self.assertEqual((payload / "LICENSE").read_bytes(), (upstream / "LICENSE").read_bytes())
             banned = {"agents", "project-roles", "hooks", "extensions", ".pi", ".codex",
                       ".codex-plugin", "plugin.json", "hooks.json", "mcp.json", ".mcp.json"}
             self.assertFalse([p for p in output.rglob("*") if p.name.lower() in banned])
@@ -159,7 +190,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(len(json.loads(project_settings.read_bytes())["packages"]), 1)
             self.assertFalse((home / "settings.json").exists())
             names = {f"skill:{file.parent.name}": file for file in output.glob("skills/*/SKILL.md")}
-            self.assertEqual(len(names), 27)
+            self.assertEqual(len(names), 45)
             found = skills("--approve")
             self.assertEqual(set(found), set(names))
             for name, source in found.items():

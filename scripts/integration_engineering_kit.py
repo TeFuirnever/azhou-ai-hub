@@ -93,9 +93,16 @@ class PiKit:
     role_mode = "unsupported"
     manifest_fields = {"pi": {"skills": ["./skills"]}}
     pstack_skills = (
+        "benchmark-checklist",
+        "blast-radius",
         "bro",
+        "correct",
         "deslop",
+        "fix-ci",
+        "fix-merge-conflicts",
+        "get-pr-comments",
         "in-your-own-words",
+        "make-pr-easy-to-review",
         "principle-attack-the-premise",
         "principle-boundary-discipline",
         "principle-encode-lessons-in-structure",
@@ -115,14 +122,26 @@ class PiKit:
         "principle-sequence-verifiable-units",
         "principle-subtract-before-you-add",
         "principle-test-behavior-not-implementation",
+        "reframe",
         "sharpen",
+        "tdd",
+        "thermo-nuclear-code-quality-review",
+        "thermo-nuclear-review",
         "typescript-best-practices",
         "unslop",
+        "what-did-i-get-done",
+        "why",
     )
+
+    toolkit_skills = {
+        "cli-for-agent": ("cli-for-agents",),
+        "cursor-team-kit": ("control-cli", "control-ui", "verify-this"),
+        "thermos": ("thermo-nuclear-review", "thermo-nuclear-code-quality-review"),
+    }
 
     def component_plans(self, root: Path) -> dict:
         return {
-            "cursor-toolkit": {"version": "1.0.0", **toolkit.plan_cli_skill_only(self.host, root)},
+            "cursor-toolkit": {"version": "1.0.0", **toolkit.plan_portable_skills(self.host, root)},
             "agent-compatibility": {"version": "1.0.0", **compatibility.plan_scanner_only(self.host, root)},
         }
 
@@ -131,10 +150,15 @@ class PiKit:
         skills.mkdir()
         for name in self.pstack_skills:
             _copy_skill(pstack / "skills" / name, skills / name)
-        upstream = common.package_root("cursor-toolkit", hub_root=root) / "upstream/cli-for-agent"
-        cli = skills / "cli-for-agents"
-        _copy_skill(upstream / "skills/cli-for-agents", cli)
-        shutil.copyfile(upstream / "LICENSE", cli / "LICENSE")
+        upstream = common.package_root("cursor-toolkit", hub_root=root) / "upstream"
+        for component, names in self.toolkit_skills.items():
+            for name in names:
+                alias = f"cursor-toolkit-{name}" if name in COLLISIONS["skills"] else name
+                target = skills / alias
+                _copy_skill(upstream / component / "skills" / name, target)
+                if alias != name:
+                    _rename_header(target / "SKILL.md", name, alias)
+                shutil.copyfile(upstream / component / "LICENSE", target / "LICENSE")
 
         scanner = skills / "scan-agent-compatibility"
         scanner.mkdir()

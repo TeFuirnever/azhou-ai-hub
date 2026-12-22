@@ -126,8 +126,8 @@ def _plan_inputs(host: str, layout: str, hub_root: Path) -> dict:
             "fingerprint": common.plan_digest(inputs)}
 
 
-def plan_cli_skill_only(host: str, hub_root: Path) -> dict:
-    return _plan_inputs(host, "cli-skill-only", hub_root)
+def plan_portable_skills(host: str, hub_root: Path) -> dict:
+    return _plan_inputs(host, "portable-skills", hub_root)
 
 
 def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
