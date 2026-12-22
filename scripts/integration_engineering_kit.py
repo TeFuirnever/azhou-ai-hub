@@ -346,13 +346,19 @@ def _skill_name_field(path: Path, expected: str) -> tuple[list[bytes], int]:
         line = available[index]
         if not line or line.startswith((b" ", b"\t", b"#")):
             continue
-        field = re.match(rb"([A-Za-z0-9_-]+):", line)
+        field = re.match(rb"([A-Za-z0-9_-]+):(?:[ \t]|$)", line)
         if field is None:
             raise common.IntegrationError(f"unexpected frontmatter for {expected}")
         if field[1] == b"name":
             matches.append(index)
     if len(matches) != 1 or available[matches[0]] != marker:
         raise common.IntegrationError(f"unexpected frontmatter for {expected}")
+    for line in available[matches[0] + 1:end]:
+        if not line.strip() or line.lstrip().startswith(b"#"):
+            continue
+        if line.startswith((b" ", b"\t")):
+            raise common.IntegrationError(f"unexpected frontmatter for {expected}")
+        break
     return lines, matches[0]
 
 

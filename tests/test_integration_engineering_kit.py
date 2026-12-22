@@ -146,7 +146,7 @@ class EngineeringKitTest(unittest.TestCase):
 
     def test_wrong_or_duplicate_native_skill_header_cleans_only_candidate_output(self):
         populate = kit.PiKit.populate
-        for variant in ("wrong", "duplicate", "quoted", "malformed"):
+        for variant in ("wrong", "duplicate", "quoted", "malformed", "folded", "separator"):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp) / "kit"
                 preserved = Path(tmp) / "unrelated.txt"
@@ -164,6 +164,8 @@ class EngineeringKitTest(unittest.TestCase):
                         "duplicate": marker + newline + b"name: other",
                         "quoted": marker + newline + b'"name": other',
                         "malformed": b"? name" + newline + b": bro",
+                        "folded": marker + newline + b"  wrong-native-name",
+                        "separator": marker + newline + b"unexpected-key:payload",
                     }[variant]
                     skill.write_bytes(raw.replace(marker, header))
 
