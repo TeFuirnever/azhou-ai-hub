@@ -122,6 +122,7 @@ class PiKit:
         "principle-sequence-verifiable-units",
         "principle-subtract-before-you-add",
         "principle-test-behavior-not-implementation",
+        "principle-type-system-discipline",
         "reframe",
         "sharpen",
         "tdd",
@@ -150,6 +151,15 @@ class PiKit:
         skills.mkdir()
         for name in self.pstack_skills:
             _copy_skill(pstack / "skills" / name, skills / name)
+        guide = output / "docs/harness/skills-root.md"
+        guide.parent.mkdir(parents=True)
+        guide.write_text(
+            "# pstack in Pi\n\n"
+            "Load another packaged Skill with `/skill:<name>`. This package supplies Skills only. "
+            "Use the current Pi session's approved tools. If a needed capability is unavailable, "
+            "report the missing capability rather than opening another session or choosing a substitute model.\n",
+            encoding="utf-8",
+        )
         upstream = common.package_root("cursor-toolkit", hub_root=root) / "upstream"
         for component, names in self.toolkit_skills.items():
             for name in names:

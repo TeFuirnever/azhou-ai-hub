@@ -86,6 +86,7 @@ class EngineeringKitTest(unittest.TestCase):
             "principle-model-the-domain",
             "principle-outcome-oriented-execution",
             "principle-prove-it-works",
+            "principle-type-system-discipline",
             "principle-redesign-from-first-principles",
             "principle-separate-before-serializing-shared-state",
             "principle-sequence-verifiable-units",
@@ -111,6 +112,11 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertNotIn("scripts", manifest)
             self.assertNotIn("dependencies", manifest)
             self.assertEqual({p.parent.name for p in output.glob("skills/*/SKILL.md")}, expected)
+            prerequisite = output / "skills/principle-type-system-discipline/SKILL.md"
+            self.assertIn(prerequisite.parent.name, expected)
+            self.assertIn("type-system-discipline", (output / "skills/typescript-best-practices/SKILL.md").read_text(encoding="utf-8"))
+            guide = prerequisite.parent / "../../docs/harness/skills-root.md"
+            self.assertIn("/skill:<name>", guide.read_text(encoding="utf-8"))
             pstack = kit._pstack(common.ROOT, "skills-root") / "skills"
             toolkit = common.ROOT / "packages/cursor-toolkit/upstream"
             portable_toolkit = {
@@ -190,8 +196,12 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(len(json.loads(project_settings.read_bytes())["packages"]), 1)
             self.assertFalse((home / "settings.json").exists())
             names = {f"skill:{file.parent.name}": file for file in output.glob("skills/*/SKILL.md")}
-            self.assertEqual(len(names), 45)
             found = skills("--approve")
+            prerequisite = "skill:principle-type-system-discipline"
+            self.assertIn(prerequisite, set(found), "TypeScript best practices requires the type-system principle")
+            principle = Path(found[prerequisite]["path"]).resolve()
+            self.assertTrue((principle.parent / "../../docs/harness/skills-root.md").is_file())
+            self.assertEqual(len(names), 46)
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
                 self.assertEqual(Path(source["path"]).resolve(), names[name])

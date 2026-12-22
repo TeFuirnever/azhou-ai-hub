@@ -81,8 +81,8 @@ test("required styles and copy modules cannot disappear from one page", async t 
 
 test("each homepage distinguishes the two optional plugins by task, host and availability", async () => {
   for (const [file, workbench, kit, standaloneLabel] of [
-    ["index.html", "See turn duration and output speed in ChatGPT Desktop and ZCode", "Engineering and review tools for Codex; 45 Skills for Pi (candidate)", "Standalone pstack (including ZCode)"],
-    ["zh/index.html", "在 ChatGPT Desktop 和 ZCode 查看单轮耗时和生成速度", "Codex 工程与代码审查工具；Pi 提供 45 个 Skills（候选版）", "独立版 pstack（含 ZCode）"],
+    ["index.html", "See turn duration and output speed in ChatGPT Desktop and ZCode", "Engineering and review tools for Codex; 46 Skills for Pi (candidate)", "Standalone pstack (including ZCode)"],
+    ["zh/index.html", "在 ChatGPT Desktop 和 ZCode 查看单轮耗时和生成速度", "Codex 工程与代码审查工具；Pi 提供 46 个 Skills（候选版）", "独立版 pstack（含 ZCode）"],
   ]) {
     const { document } = parseHTML(await readFile(join(built, file), "utf8"));
     const rows = [...document.querySelectorAll(".capability-link")];
