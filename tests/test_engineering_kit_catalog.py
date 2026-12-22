@@ -54,6 +54,11 @@ class CatalogTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(catalog.CatalogError, "native name"):
                 catalog.resolve((a,), (catalog.Projection(a.id, name),))
 
+    def test_projection_gate_requires_the_typed_enum(self):
+        a = entry("a")
+        with self.assertRaisesRegex(catalog.CatalogError, "invalid declared gate"):
+            catalog.resolve((a,), (catalog.Projection(a.id, "a", "packaged"),))
+
     def test_transitive_block_and_optional_dependency_remain_distinct(self):
         a, b = entry("a"), entry("b", hard=("a",))
         c = entry("c", hard=("b",))

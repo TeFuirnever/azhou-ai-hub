@@ -132,7 +132,9 @@ def resolve(entries: Iterable[Entry], projections: Iterable[Projection]) -> tupl
             raise CatalogError(f"unknown projection identity: {projection.id}")
         if projection.id in by_projection:
             raise CatalogError(f"duplicate projection identity: {projection.id}")
-        if projection.gate not in (Gate.PACKAGED, Gate.ADAPTER_REQUIRED, Gate.DISPATCH_REQUIRED):
+        if not isinstance(projection.gate, Gate) or projection.gate not in (
+            Gate.PACKAGED, Gate.ADAPTER_REQUIRED, Gate.DISPATCH_REQUIRED,
+        ):
             raise CatalogError(f"invalid declared gate for {projection.id}: {projection.gate}")
         if not _NATIVE_NAME.fullmatch(projection.native_name):
             raise CatalogError(f"invalid native name: {projection.native_name!r}")
