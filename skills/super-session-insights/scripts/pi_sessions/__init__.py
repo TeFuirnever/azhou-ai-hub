@@ -35,7 +35,8 @@ def pi_session_files(root: Path, project=None):
         return None
     paths = []
     if project is not None:
-        encoded = project.lstrip("/\\").translate(str.maketrans({"/": "-", "\\": "-", ":": "-"}))
+        encoded = project[1:] if project.startswith(("/", "\\")) else project
+        encoded = encoded.translate(str.maketrans({"/": "-", "\\": "-", ":": "-"}))
         chosen = directory / f"--{encoded}--"
         candidates = [chosen] if chosen.exists() or chosen.is_symlink() else []
     else:

@@ -1,5 +1,7 @@
 """Synthetic Pi v3 adapter regressions: no user sessions or provider calls."""
+import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -7,7 +9,16 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/super-session-insights/scripts/session_insights.py"
-CWD = "/synthetic/private/project-alpha"
+if os.name == "nt":
+    CWD = r"C:\synthetic\private\project-alpha"
+    OTHER_CWD = r"C:\synthetic\private-project\alpha"
+    MISSING_CWD = r"C:\another"
+    PROJECT_DIR = "--C--synthetic-private-project-alpha--"
+else:
+    CWD = "/synthetic/private/project-alpha"
+    OTHER_CWD = "/synthetic/private-project/alpha"
+    MISSING_CWD = "/another"
+    PROJECT_DIR = "--synthetic-private-project-alpha--"
 STAMP = "2026-12-22T00:10:00Z"
 SECRET = "sk-synthetic-do-not-copy-1234567"
 
@@ -40,7 +51,7 @@ class PiSessionInsightsTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.workspace = Path(temporary.name).resolve()
         self.store = self.workspace / "agent"
-        self.project = self.store / "sessions" / "--synthetic-private-project-alpha--"
+        self.project = self.store / "sessions" / PROJECT_DIR
         self.project.mkdir(parents=True)
 
     def write(self, *records, name="private-file.jsonl"):
@@ -56,9 +67,27 @@ class PiSessionInsightsTest(unittest.TestCase):
             cwd=self.workspace, text=True, encoding="utf-8", capture_output=True, timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for forbidden in (SECRET, CWD, "private-session", "private-file", str(self.workspace)):
+        for forbidden in (SECRET, CWD, json.dumps(CWD)[1:-1], "private-session", "private-file", str(self.workspace)):
             self.assertNotIn(forbidden, result.stdout + result.stderr)
         return json.loads(result.stdout)
+
+    def test_project_lookup_matches_pi_windows_drive_and_unc_encoding(self):
+        reader_spec = importlib.util.spec_from_file_location(
+            "session_fixture_reader", SCRIPT.parent / "pi_sessions" / "__init__.py",
+        )
+        reader = importlib.util.module_from_spec(reader_spec)
+        reader_spec.loader.exec_module(reader)
+        cases = (
+            (r"D:\synthetic\project", "--D--synthetic-project--"),
+            (r"\\test-server\fixture-share\project", "---test-server-fixture-share-project--"),
+        )
+        for cwd, dirname in cases:
+            with self.subTest(cwd=cwd):
+                folder = self.project.parent / dirname
+                folder.mkdir()
+                record = folder / "windows-fixture.jsonl"
+                record.write_text(json.dumps(header(cwd=cwd)) + "\n", encoding="utf-8")
+                self.assertEqual(reader.pi_session_files(self.store, cwd), [record])
 
     def test_linear_explicit_store_flows_through_shared_pipeline(self):
         session = self.write(
@@ -88,7 +117,7 @@ class PiSessionInsightsTest(unittest.TestCase):
         self.assertIsNone(result["repeated_first_prompt_count"])
         self.assertIsNone(result["skipped_subagent_sessions"])
         self.assertNotIn("999999", json.dumps(result))
-        self.assertEqual(self.invoke("aggregate", "--project", "/another")["harnesses"]["pi"]["session_count"], 0)
+        self.assertEqual(self.invoke("aggregate", "--project", MISSING_CWD)["harnesses"]["pi"]["session_count"], 0)
         self.assertEqual(session.read_bytes(), before)
         self.assertFalse((self.workspace / ".azhou").exists())
 
@@ -134,8 +163,7 @@ class PiSessionInsightsTest(unittest.TestCase):
         self.write(header(), user("1", None))
         selected = ("--project", CWD)
         before = self.invoke("aggregate", *selected)["harnesses"]["pi"]
-        other_cwd = "/synthetic/private-project/alpha"
-        shadow = self.write(header(cwd=other_cwd), name="shadow.jsonl")
+        shadow = self.write(header(cwd=OTHER_CWD), name="shadow.jsonl")
         with shadow.open("ab") as stream:
             stream.write(b"{bad JSONL in another project\n")
         self.assertEqual(self.invoke("aggregate", *selected)["harnesses"]["pi"], before)
