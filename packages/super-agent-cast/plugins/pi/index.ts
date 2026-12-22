@@ -1,8 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createDispatch, transitionDispatch, dispatchReceipts, MAX_RESPONSE_CHARS } from "./dispatch-contract.ts";
+import type { DispatchCorrelation, DispatchOutcome, DispatchState } from "./dispatch-contract.ts";
 
 const FLAG = "azhou-cast-reviewer";
 const MAX_BRIEF_BYTES = 12_000;
-const MAX_RESPONSE_CHARS = 6_000;
 const TIMEOUT_MS = 30_000;
 const HANDOFF = "Super Agent Cast: handoff, not completed delegation. ";
 const SYSTEM_PROMPT =
@@ -10,7 +11,12 @@ const SYSTEM_PROMPT =
     "Identify concrete issues, missing evidence and a verification step. Do not claim to have used tools, " +
     "inspected other files, or performed changes. Do not request more access.";
 
-type Run = { controller: AbortController; timer?: ReturnType<typeof setTimeout> };
+type Run = {
+    controller: AbortController;
+    timer?: ReturnType<typeof setTimeout>;
+    correlation: DispatchCorrelation;
+    state: DispatchState;
+};
 
 function routeOf(value: boolean | string | undefined) {
     if (typeof value !== "string" || value.length > 180 || /anthropic|claude/i.test(value)) return undefined;
@@ -25,9 +31,18 @@ function routeOf(value: boolean | string | undefined) {
 
 export default function activate(pi: ExtensionAPI): void {
     let active: Run | undefined;
+    let generation = 0;
 
-    function cancel(): boolean {
-        if (!active || active.controller.signal.aborted) return false;
+    function record(run: Run, outcome: DispatchOutcome, route = run.correlation.route) {
+        if (active !== run) return undefined;
+        const next = transitionDispatch(run.state, { ...run.correlation, route, ...outcome });
+        if (next === run.state) return undefined;
+        run.state = next;
+        return dispatchReceipts(next)[0];
+    }
+
+    function cancel(kind: "cancelled" | "timed_out" = "cancelled"): boolean {
+        if (!active || active.controller.signal.aborted || !record(active, { kind })) return false;
         active.controller.abort();
         return true;
     }
@@ -62,10 +77,16 @@ export default function activate(pi: ExtensionAPI): void {
                 return handoff(ctx, "The exact reviewer is unavailable or not allowed in this Pi session.");
             }
 
-            const run: Run = { controller: new AbortController() };
+            const role = { roleId: "reviewer", route: route.label };
+            const correlation = { ...role, requestId: `pi-cast-${++generation}`, generation };
+            const state = createDispatch({ requestId: correlation.requestId, generation, roles: [role] });
+            const run: Run = {
+                controller: new AbortController(), correlation,
+                state: transitionDispatch(state, { ...correlation, kind: "started" }),
+            };
             active = run;
             run.timer = setTimeout(() => {
-                if (active !== run || !cancel()) return;
+                if (active !== run || !cancel("timed_out")) return;
                 handoff(ctx, "The reviewer timed out.");
             }, TIMEOUT_MS);
             const signal = run.controller.signal;
@@ -83,18 +104,24 @@ export default function activate(pi: ExtensionAPI): void {
                     if (signal.aborted) return;
                     if (result.provider !== route.provider || result.model !== route.model ||
                         (result.responseModel && /anthropic|claude/i.test(result.responseModel)) ||
-                        result.stopReason !== "stop" || result.content.some((part) => part.type === "toolCall"))
-                        return handoff(ctx, "The named reviewer did not return a completed text-only result.");
+                        result.stopReason !== "stop" || result.content.some((part) => part.type === "toolCall")) {
+                        if (record(run, { kind: "handoff" })) handoff(ctx, "The named reviewer did not return a completed text-only result.");
+                        return;
+                    }
 
                     const text = result.content.filter((part) => part.type === "text")
                         .map((part) => part.text).join("\n")
                         .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "")
                         .trim();
-                    if (!text || text.length > MAX_RESPONSE_CHARS)
-                        return handoff(ctx, "The reviewer did not return bounded text.");
-                    ctx.ui.notify("Super Agent Cast · " + route.label + " · unverified review\n" + text);
+                    if (!text || text.length > MAX_RESPONSE_CHARS) {
+                        if (record(run, { kind: "handoff" })) handoff(ctx, "The reviewer did not return bounded text.");
+                        return;
+                    }
+                    const receipt = record(run, { kind: "completed", text }, `${result.provider}/${result.model}`);
+                    if (receipt?.kind === "completed")
+                        ctx.ui.notify("Super Agent Cast · " + receipt.route + " · unverified review\n" + receipt.text);
                 } catch {
-                    if (!signal.aborted) handoff(ctx, "The named reviewer could not be reached.");
+                    if (!signal.aborted && record(run, { kind: "failed" })) handoff(ctx, "The named reviewer could not be reached.");
                 } finally {
                     clearTimeout(run.timer);
                     if (active === run) active = undefined;
