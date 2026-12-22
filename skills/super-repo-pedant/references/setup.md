@@ -52,7 +52,7 @@ python "$SKILL_DIR/scripts/manage_evolution.py" --help
 python "$SKILL_DIR/scripts/validate_execution_protocol.py" --help
 ```
 
-The collector reads local Codex, Claude, or zcode history only when explicitly requested. It does not need network access. Excerpt output is opt-in, local-only, and must remain outside Git.
+The collector reads local Codex or ZCode history only when explicitly requested. It does not need network access. Excerpt output is opt-in, local-only, and must remain outside Git.
 
 ## Local runtime state
 
@@ -102,7 +102,6 @@ The optional hook stores only gate counters under `.azhou/super-repo-pedant/hook
 Hook fragments are rendered, never copied by hand: run the renderer, review the absolute paths, then merge the printed JSON into the host's supported configuration and run the doctor command from [trigger-hooks.md](trigger-hooks.md). Skill installation alone does not install hooks.
 
 ```bash
-python "$SKILL_DIR/scripts/closeout_hook.py" render-hooks --format claude
 python "$SKILL_DIR/scripts/closeout_hook.py" render-hooks --format codex
 ```
 

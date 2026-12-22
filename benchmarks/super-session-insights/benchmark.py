@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmark integrity check for the super-session-insights aggregate/report pipeline.
 
-Fixtures prove wiring only: synthetic Claude Code/Codex/zcode stores are built
+Fixtures prove wiring only: synthetic Codex/ZCode stores are built
 at check time inside a temporary directory (nothing secret-shaped is checked
 in), the CLI runs as a subprocess against them, and golden aggregates pin the
 metric semantics. They are never evidence about model behavior.
@@ -22,12 +22,6 @@ ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "skills" / "super-session-insights" / "scripts" / "session_insights.py"
 MANIFEST = Path(__file__).resolve().parent / "manifest.json"
 
-S1 = "11111111-1111-1111-1111-111111111111"
-S2 = "22222222-2222-2222-2222-222222222222"
-S3 = "33333333-3333-3333-3333-333333333333"
-S4 = "44444444-4444-4444-4444-444444444444"
-S5 = "55555555-5555-5555-5555-555555555555"
-S6 = "66666666-6666-6666-6666-666666666666"
 ALPHA = "-Users-test-dev-alpha"
 BETA = "-Users-test-dev-beta"
 
@@ -44,12 +38,6 @@ EXCERPT_SENTINEL = "换个思路，先写最小复现"
 
 def line(record: dict) -> str:
     return json.dumps(record, ensure_ascii=False)
-
-
-def session_lines(session_id: str, records: list[dict]) -> str:
-    for record in records:
-        record.setdefault("sessionId", session_id)
-    return "\n".join(line(record) for record in records) + "\n"
 
 
 def codex_record(timestamp: str, record_type: str, payload: dict) -> str:
@@ -81,202 +69,10 @@ def codex_call(timestamp: str, name: str, namespace: str | None = None) -> str:
 
 def build_store(root: Path) -> None:
     """Build the synthetic multi-harness store declared in manifest.json."""
-    alpha = root / "projects" / ALPHA
-    beta = root / "projects" / BETA
-    alpha.mkdir(parents=True)
-    beta.mkdir(parents=True)
-
     home = str(Path.home())
     long_prompt = (
         f"{SEED_PEM}\n请检查 {home}/project/config 里的密钥 {SEED_SK}、{SEED_GHP}、{SEED_AKIA}、{SEED_AIZA}\n"
         + "长尾说明" * 60
-    )
-
-    s1 = session_lines(
-        S1,
-        [
-            {"type": "summary", "summary": "login fix"},
-            {
-                "type": "user",
-                "timestamp": "2026-09-08T10:00:00Z",
-                "message": {"role": "user", "content": FIRST_PROMPT_SHARED},
-            },
-            {
-                "type": "assistant",
-                "timestamp": "2026-09-08T10:00:05Z",
-                "message": {
-                    "role": "assistant",
-                    "content": [
-                        {"type": "text", "text": "看一下"},
-                        {"type": "tool_use", "name": "Read", "input": {}},
-                        {"type": "tool_use", "name": "Bash", "input": {}},
-                    ],
-                },
-            },
-            {
-                "type": "user",
-                "timestamp": "2026-09-08T10:00:30Z",
-                "message": {
-                    "role": "user",
-                    "content": [{"type": "tool_result", "content": "file body"}],
-                },
-            },
-            {
-                "type": "user",
-                "isMeta": True,
-                "timestamp": "2026-09-08T10:00:40Z",
-                "message": {"role": "user", "content": "<command-message>/clear</command-message>"},
-            },
-            {
-                "type": "assistant",
-                "isApiErrorMessage": True,
-                "timestamp": "2026-09-08T10:01:00Z",
-                "message": {
-                    "role": "assistant",
-                    "content": [{"type": "text", "text": "API Error: overloaded"}],
-                },
-            },
-            {
-                "type": "assistant",
-                "timestamp": "2026-09-08T10:02:00Z",
-                "message": {
-                    "role": "assistant",
-                    "content": [{"type": "tool_use", "name": "Read", "input": {}}],
-                },
-            },
-            {
-                "type": "user",
-                "timestamp": "2026-09-08T10:03:00Z",
-                "message": {"role": "user", "content": "再加一个回归测试"},
-            },
-        ],
-    )
-    s1 += "{this line is not json\n"
-    (alpha / f"{S1}.jsonl").write_text(s1, encoding="utf-8")
-
-    (alpha / f"{S2}.jsonl").write_text(
-        session_lines(
-            S2,
-            [
-                {
-                    "type": "user",
-                    "timestamp": "2026-09-09T09:00:00Z",
-                    "message": {"role": "user", "content": "[Request interrupted by user]"},
-                },
-                {
-                    "type": "user",
-                    "timestamp": "2026-09-09T09:01:00Z",
-                    "message": {"role": "user", "content": EXCERPT_SENTINEL},
-                },
-                {
-                    "type": "assistant",
-                    "error": "rate_limit",
-                    "timestamp": "2026-09-09T09:02:00Z",
-                    "message": {
-                        "role": "assistant",
-                        "content": [{"type": "text", "text": "Error"}],
-                    },
-                },
-                {
-                    "type": "assistant",
-                    "timestamp": "2026-09-09T09:03:00Z",
-                    "message": {
-                        "role": "assistant",
-                        "content": [{"type": "tool_use", "name": "Bash", "input": {}}],
-                    },
-                },
-                {
-                    "type": "user",
-                    "timestamp": "2026-09-09T09:04:00Z",
-                    "message": {"role": "user", "content": "[Request interrupted by user]"},
-                },
-            ],
-        ),
-        encoding="utf-8",
-    )
-
-    (alpha / f"{S3}.jsonl").write_text(
-        session_lines(
-            S3,
-            [
-                {
-                    "type": "user",
-                    "isSidechain": True,
-                    "timestamp": "2026-09-09T08:00:00Z",
-                    "message": {"role": "user", "content": "subagent task"},
-                },
-                {
-                    "type": "assistant",
-                    "isSidechain": True,
-                    "timestamp": "2026-09-09T08:01:00Z",
-                    "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
-                },
-            ],
-        ),
-        encoding="utf-8",
-    )
-
-    (alpha / f"{S4}.jsonl").write_text(
-        session_lines(
-            S4,
-            [
-                {
-                    "type": "user",
-                    "timestamp": "2026-09-09T18:00:00Z",
-                    "message": {"role": "user", "content": FIRST_PROMPT_SHARED},
-                },
-                {
-                    "type": "assistant",
-                    "timestamp": "2026-09-09T18:05:00Z",
-                    "message": {
-                        "role": "assistant",
-                        "content": [
-                            {"type": "tool_use", "name": "Read", "input": {}},
-                            {"type": "tool_use", "name": "Grep", "input": {}},
-                        ],
-                    },
-                },
-            ],
-        ),
-        encoding="utf-8",
-    )
-
-    (beta / f"{S5}.jsonl").write_text(
-        session_lines(
-            S5,
-            [
-                {
-                    "type": "user",
-                    "timestamp": "2026-08-01T12:00:00Z",
-                    "message": {"role": "user", "content": "八月的旧会话"},
-                },
-                {
-                    "type": "assistant",
-                    "timestamp": "2026-08-01T12:01:00Z",
-                    "message": {"role": "assistant", "content": [{"type": "text", "text": "好"}]},
-                },
-            ],
-        ),
-        encoding="utf-8",
-    )
-
-    (beta / f"{S6}.jsonl").write_text(
-        session_lines(
-            S6,
-            [
-                {
-                    "type": "user",
-                    "timestamp": "2026-09-07T22:30:00Z",
-                    "message": {"role": "user", "content": long_prompt},
-                },
-                {
-                    "type": "assistant",
-                    "timestamp": "2026-09-07T22:31:00Z",
-                    "message": {"role": "assistant", "content": [{"type": "text", "text": "收到"}]},
-                },
-            ],
-        ),
-        encoding="utf-8",
     )
 
     codex_store = root / "sessions"
@@ -302,7 +98,7 @@ def build_store(root: Path) -> None:
                 "content": [{"type": "input_text", "text": "injected instructions"}],
             },
         ),
-        codex_message("2026-09-05T08:01:00Z", "user", "查一下失败的测试"),
+        codex_message("2026-09-05T08:01:00Z", "user", FIRST_PROMPT_SHARED),
         codex_message("2026-09-05T08:01:30Z", "assistant", "我来看一下"),
         codex_call("2026-09-05T08:02:00Z", "Read"),
         codex_call("2026-09-05T08:02:30Z", "click", namespace="browser"),
@@ -337,7 +133,7 @@ def build_store(root: Path) -> None:
         "\n".join(
             [
                 codex_meta("2026-09-06T20:15:00Z", c3, "/Users/test/dev/beta", "user"),
-                codex_message("2026-09-06T20:15:00Z", "user", "晚上跑个周报脚本"),
+                codex_message("2026-09-06T20:15:00Z", "user", long_prompt),
                 codex_message("2026-09-06T20:16:00Z", "assistant", "已排好"),
             ]
         )
@@ -421,34 +217,6 @@ def cli_json(*args: str) -> dict:
     return json.loads(completed.stdout)
 
 
-GOLDEN_AGGREGATE: dict = {
-    "status": "ok",
-    "newest_session_at": "2026-09-09T18:05:00+00:00",
-    "window_start": "2026-08-10T18:05:00+00:00",
-    "session_count": 4,
-    "skipped_subagent_sessions": 1,
-    "files_scanned": 6,
-    "malformed_lines": 1,
-    "active_days": 3,
-    "hour_histogram_utc": [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 6, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0,
-    ],
-    "project_distribution": {
-        ".../dev-alpha": 3,
-        ".../dev-beta": 1,
-    },
-    "tool_calls": {"Read": 3, "Bash": 2, "Grep": 1},
-    "turns": 5,
-    "user_messages": 7,
-    "assistant_messages": 7,
-    "interruptions": 2,
-    "interruption_rate": 0.4,
-    "error_count": 2,
-    "repeated_first_prompt_count": 1,
-    "inputs": {"file_count": 6},
-}
-GOLDEN_DAYS60_SPOT = {"session_count": 5, "active_days": 4}
-GOLDEN_CAP2_SPOT = {"session_count": 2}
 GOLDEN_CODEX_AGGREGATE: dict = {
     "status": "ok",
     "newest_session_at": "2026-09-06T20:16:00+00:00",
@@ -490,12 +258,6 @@ def check_manifest(errors: list[str]) -> None:
     if manifest.get("skill") != "super-session-insights":
         errors.append("manifest: skill must be super-session-insights")
     fixtures = manifest.get("fixtures", {})
-    sessions = fixtures.get("claude_code_sessions", [])
-    if len(sessions) != 6:
-        errors.append("manifest: fixtures.claude_code_sessions must declare 6 sessions")
-    for name in (S1, S2, S3, S4, S5, S6):
-        if not any(name in entry.get("file", "") for entry in sessions):
-            errors.append(f"manifest: fixture session not declared: {name}")
     for key in ("codex", "zcode"):
         if not fixtures.get(key):
             errors.append(f"manifest: fixtures.{key} must be declared")
@@ -517,15 +279,6 @@ def cmd_check(_: argparse.Namespace) -> int:
         aggregate = cli_json(
             "aggregate", "--harness", "all", "--store-root", str(store)
         )
-        claude = aggregate["harnesses"]["claude-code"]
-        digest_value = claude.get("inputs", {}).pop("composite_sha256", None)
-        if not (isinstance(digest_value, str) and len(digest_value) == 64):
-            errors.append("inputs.composite_sha256 missing or malformed")
-        if claude != GOLDEN_AGGREGATE:
-            errors.append(
-                "golden aggregate drift:\n"
-                + json.dumps({"expected": GOLDEN_AGGREGATE, "actual": claude}, ensure_ascii=False, indent=2)
-            )
         codex = aggregate["harnesses"]["codex"]
         codex_digest_value = codex.get("inputs", {}).pop("composite_sha256", None)
         if not (isinstance(codex_digest_value, str) and len(codex_digest_value) == 64):
@@ -558,22 +311,6 @@ def cmd_check(_: argparse.Namespace) -> int:
         if zcode_metadata.get("status") != "unsupported" or zcode_metadata.get("hold") != "zcode unsupported":
             errors.append(f"zcode fail-closed metadata drift: {zcode_metadata.get('status')}")
 
-        days60 = cli_json(
-            "aggregate", "--harness", "claude-code", "--store-root", str(store),
-            "--days", "60",
-        )["harnesses"]["claude-code"]
-        for key, expected in GOLDEN_DAYS60_SPOT.items():
-            if days60.get(key) != expected:
-                errors.append(f"--days 60 spot check failed: {key}={days60.get(key)} != {expected}")
-
-        capped = cli_json(
-            "aggregate", "--harness", "claude-code", "--store-root", str(store),
-            "--max-sessions", "2",
-        )["harnesses"]["claude-code"]
-        for key, expected in GOLDEN_CAP2_SPOT.items():
-            if capped.get(key) != expected:
-                errors.append(f"--max-sessions 2 spot check failed: {key}={capped.get(key)} != {expected}")
-
         codex_days60 = cli_json(
             "aggregate", "--harness", "codex", "--store-root", str(store),
             "--days", "60",
@@ -590,20 +327,20 @@ def cmd_check(_: argparse.Namespace) -> int:
             if codex_capped.get(key) != expected:
                 errors.append(f"codex --max-sessions 1 spot check failed: {key}={codex_capped.get(key)} != {expected}")
 
-        digest_first = digest_value
+        digest_first = codex_digest_value
         digest_second = cli_json(
-            "aggregate", "--harness", "claude-code", "--store-root", str(store)
-        )["harnesses"]["claude-code"]["inputs"]["composite_sha256"]
+            "aggregate", "--harness", "codex", "--store-root", str(store)
+        )["harnesses"]["codex"]["inputs"]["composite_sha256"]
         if digest_first != digest_second:
             errors.append("composite digest not stable across two runs on untouched files")
 
-        touched = store / "projects" / ALPHA / f"{S1}.jsonl"
+        touched = store / "sessions/2026/09/05/rollout-2026-09-05T08-00-00-bbbbbbbb.jsonl"
         with touched.open("a", encoding="utf-8") as handle:
-            handle.write(line({"type": "summary", "summary": "appended noise"}) + "\n")
+            handle.write(codex_record("2026-09-05T08:04:01Z", "unknown_event", {}) + "\n")
         os.utime(touched, None)
         digest_third = cli_json(
-            "aggregate", "--harness", "claude-code", "--store-root", str(store)
-        )["harnesses"]["claude-code"]["inputs"]["composite_sha256"]
+            "aggregate", "--harness", "codex", "--store-root", str(store)
+        )["harnesses"]["codex"]["inputs"]["composite_sha256"]
         if digest_third == digest_first:
             errors.append("composite digest did not change after a fixture file content change")
 
@@ -611,7 +348,7 @@ def cmd_check(_: argparse.Namespace) -> int:
         cache_cwd.mkdir()
         cache_path = cache_cwd / ".azhou" / "super-session-insights" / "metadata-cache.json"
 
-        def cached_aggregate(*extra: str, harness: str = "claude-code") -> tuple[str, dict]:
+        def cached_aggregate(*extra: str, harness: str = "codex") -> tuple[str, dict]:
             completed = subprocess.run(
                 [
                     sys.executable, str(CLI), "aggregate",
@@ -627,8 +364,7 @@ def cmd_check(_: argparse.Namespace) -> int:
                 raise AssertionError(f"cached aggregate exit {completed.returncode}: {completed.stderr.strip()}")
             return completed.stdout, json.loads(completed.stdout)
 
-        cold_out, cold = cached_aggregate()
-        cold_section = cold["harnesses"]["claude-code"]
+        cold_out, _ = cached_aggregate()
         if not cache_path.is_file():
             errors.append("cache: excerpts-off aggregate did not write the metadata cache")
         else:
@@ -661,18 +397,6 @@ def cmd_check(_: argparse.Namespace) -> int:
         if corrupt_out != cold_out:
             errors.append("cache: a corrupt cache file changed the aggregate output")
 
-        codex_cold_out, codex_cold = cached_aggregate(harness="codex")
-        codex_section_cache = codex_cold["harnesses"]["codex"]
-        if codex_section_cache.get("session_count") != 2:
-            errors.append("cache: codex cold run lost the golden session count")
-        codex_blob = cache_path.read_text(encoding="utf-8")
-        for needle in ("/Users/test", "-Users-test", "查一下失败的测试"):
-            if needle in codex_blob:
-                errors.append("cache: codex entries contain a plaintext path or transcript text")
-        codex_warm_out, _ = cached_aggregate(harness="codex")
-        if codex_warm_out != codex_cold_out:
-            errors.append("cache: warm codex output differs from the cold run")
-
         def store_key(harness: str) -> str:
             resolved = str(store.resolve())
             return hashlib.sha256(f"{harness}\n{resolved}".encode("utf-8")).hexdigest()
@@ -690,7 +414,7 @@ def cmd_check(_: argparse.Namespace) -> int:
             "non-dict metadata": lambda entry: entry.update({"metadata": 42}),
             "nested tool_calls": lambda entry: entry["metadata"].update({"tool_calls": {"Read": "broken"}}),
         }
-        for harness, cold_reference in (("claude-code", cold_out), ("codex", codex_cold_out)):
+        for harness, cold_reference in (("codex", cold_out),):
             for name, mutate in poisons.items():
                 cached_aggregate(harness=harness)
                 poison_entry(harness, mutate)
@@ -698,51 +422,12 @@ def cmd_check(_: argparse.Namespace) -> int:
                 if poisoned_out != cold_reference:
                     errors.append(f"cache: a poisoned {harness} entry ({name}) changed the aggregate output")
 
-        s2 = store / "projects" / ALPHA / f"{S2}.jsonl"
-        with s2.open("a", encoding="utf-8") as handle:
-            handle.write(
-                line(
-                    {
-                        "type": "user",
-                        "timestamp": "2026-09-09T09:05:00Z",
-                        "message": {"role": "user", "content": "cache invalidation probe"},
-                    }
-                )
-                + "\n"
-            )
-        _out, changed = cached_aggregate()
-        if changed["harnesses"]["claude-code"]["turns"] != cold_section["turns"] + 1:
-            errors.append("cache: a changed session file was not re-scanned")
-
-        s7_id = "77777777-7777-7777-7777-777777777777"
-        (store / "projects" / BETA / f"{s7_id}.jsonl").write_text(
-            session_lines(
-                s7_id,
-                [
-                    {
-                        "type": "user",
-                        "timestamp": "2026-09-08T12:00:00Z",
-                        "message": {"role": "user", "content": "added session probe"},
-                    }
-                ],
-            ),
-            encoding="utf-8",
-        )
-        _out, added = cached_aggregate()
-        if added["harnesses"]["claude-code"]["session_count"] != cold_section["session_count"] + 1:
-            errors.append("cache: an added session file was not picked up")
-
-        (store / "projects" / ALPHA / f"{S4}.jsonl").unlink()
-        _out, removed = cached_aggregate()
-        if removed["harnesses"]["claude-code"]["session_count"] != cold_section["session_count"]:
-            errors.append("cache: a removed session file still affects the aggregate")
-
         excerpt_cwd = Path(directory) / "excerpt-cwd"
         excerpt_cwd.mkdir()
         excerpt_run = subprocess.run(
             [
                 sys.executable, str(CLI), "aggregate",
-                "--harness", "claude-code", "--store-root", str(store), "--include-excerpts",
+                "--harness", "codex", "--store-root", str(store), "--include-excerpts",
             ],
             cwd=excerpt_cwd,
             capture_output=True,
@@ -755,7 +440,7 @@ def cmd_check(_: argparse.Namespace) -> int:
         elif (excerpt_cwd / ".azhou" / "super-session-insights" / "metadata-cache.json").exists():
             errors.append("cache: an excerpts-on run wrote the metadata cache")
         else:
-            excerpts = json.loads(excerpt_run.stdout)["harnesses"]["claude-code"].get("excerpts", [])
+            excerpts = json.loads(excerpt_run.stdout)["harnesses"]["codex"].get("excerpts", [])
             if not any(FIRST_PROMPT_SHARED in entry.get("first_prompt", "") for entry in excerpts):
                 errors.append("cache: excerpts-on run lost the first-prompt text")
 
@@ -773,8 +458,8 @@ def cmd_check(_: argparse.Namespace) -> int:
         )
         if receipt.get("schema") != "super-session-insights.report.v1":
             errors.append(f"receipt schema drift: {receipt.get('schema')}")
-        if len(receipt.get("inputs", [])) != 2:
-            errors.append("receipt: expected per-store inputs for both verified harnesses")
+        if len(receipt.get("inputs", [])) != 1:
+            errors.append("receipt: expected inputs for the Codex store only")
         text = plain_report.read_text(encoding="utf-8")
         home = str(Path.home())
         if home != "/" and home in text:

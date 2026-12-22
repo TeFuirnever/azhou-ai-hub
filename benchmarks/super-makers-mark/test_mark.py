@@ -40,7 +40,7 @@ class MakerMarkTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mark.transform(artifact, "remove")
         with self.assertRaises(ValueError):
-            mark.transform(original, "add", mark.footer(True, "claude-code"))
+            mark.transform(original, "add", mark.footer(True, "chatgpt-desktop"))
 
     def test_svg_uses_the_same_label_and_no_external_resources(self):
         for hub in (False, True):

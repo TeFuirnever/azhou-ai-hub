@@ -205,7 +205,7 @@ python -B <skill-dir>/scripts/validate_execution_protocol.py \
 
 ## 可选生命周期集成
 
-需要 Stop/PreCompact 提醒时读取 [trigger-hooks.md](references/trigger-hooks.md)。默认 advisory；hook 只读 contained closeout state，输出固定消息，不读回或注入文档/对话正文。Codex 不宣称 hard block；Claude gate 必须显式启用并受进度、递归和次数上限保护。
+需要 Stop/PreCompact 提醒时读取 [trigger-hooks.md](references/trigger-hooks.md)。默认 advisory；hook 只读 contained closeout state，输出固定消息，不读回或注入文档/对话正文。Codex 提醒不阻塞宿主。
 
 ## 故障恢复
 

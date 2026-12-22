@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -93,54 +92,9 @@ def load_closeout_state(workspace: Path, relative_state: str) -> tuple[dict[str,
     return (None if errors else value), errors
 
 
-def runtime_state_directory(value: Path | None, workspace: Path) -> Path:
-    try:
-        namespace = azhou_runtime_state.state_path(workspace, "super-repo-pedant")
-        if value is None:
-            return azhou_runtime_state.state_path(workspace, "super-repo-pedant", "hooks")
-        raw = value.expanduser()
-        relative = raw.resolve(strict=False).relative_to(workspace) if raw.is_absolute() else raw
-        candidate = azhou_runtime_state.relative_path(workspace, relative)
-        candidate.relative_to(namespace)
-        return candidate
-    except (ValueError, azhou_runtime_state.StateError) as exc:
-        raise HookError("hook runtime state must stay inside .azhou/super-repo-pedant") from exc
-
-
-def counter_path(directory: Path, workspace: Path, session_id: str) -> Path:
-    digest = hashlib.sha256(f"{workspace}\0{session_id}".encode("utf-8")).hexdigest()[:24]
-    return directory / f"{digest}.json"
-
-
-def read_counter(path: Path) -> dict[str, int]:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return {"blocks": 0, "last_progress": -1}
-    if not isinstance(value, dict):
-        return {"blocks": 0, "last_progress": -1}
-    blocks = value.get("blocks", 0)
-    last_progress = value.get("last_progress", -1)
-    if not isinstance(blocks, int) or blocks < 0:
-        blocks = 0
-    if not isinstance(last_progress, int):
-        last_progress = -1
-    return {"blocks": blocks, "last_progress": last_progress}
-
-
-def write_counter(path: Path, value: dict[str, int]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(value, separators=(",", ":")), encoding="utf-8")
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
-
-
-def fixed_output(message: str, output_format: str, *, block: bool = False) -> str:
+def fixed_output(message: str, output_format: str) -> str:
     if output_format == "plain":
         return message
-    if block and output_format == "claude":
-        return json.dumps({"decision": "block", "reason": message}, separators=(",", ":"))
     return json.dumps({"systemMessage": message}, separators=(",", ":"))
 
 
@@ -171,23 +125,7 @@ def evaluate_event(args: argparse.Namespace, hook_input: dict[str, Any]) -> tupl
     if args.event != "stop":
         return "", diagnostic
 
-    wants_gate = args.mode == "gate" and args.format == "claude"
-    recursive = bool(hook_input.get("stop_hook_active") or hook_input.get("stopHookActive"))
-    if wants_gate and not recursive:
-        session_id = state_session or input_session or "unknown"
-        private_dir = runtime_state_directory(args.runtime_state_dir, workspace)
-        counters_file = counter_path(private_dir, workspace, session_id)
-        counters = read_counter(counters_file)
-        progress = int(state["progress"])
-        advanced = counters["blocks"] == 0 or progress > counters["last_progress"]
-        if counters["blocks"] < args.block_cap and advanced:
-            write_counter(counters_file, {"blocks": counters["blocks"] + 1, "last_progress": progress})
-            diagnostic["action"] = "block"
-            return fixed_output(REMINDER, args.format, block=True), diagnostic
-        diagnostic["action"] = "gate_degraded_stall_or_cap"
-
-    if diagnostic["action"] == "none":
-        diagnostic["action"] = "advisory"
+    diagnostic["action"] = "advisory"
     return fixed_output(REMINDER, args.format), diagnostic
 
 
@@ -345,10 +283,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     event.add_argument("--workspace", default=Path("."), type=Path)
     event.add_argument("--workspace-from-input", action="store_true", help="resolve workspace from bounded hook JSON cwd/workspace fields")
     event.add_argument("--state", default=".azhou/super-repo-pedant/closeout-state.json")
-    event.add_argument("--mode", choices=("advisory", "gate"), default="advisory")
-    event.add_argument("--format", choices=("plain", "claude", "codex", "json"), default="plain")
-    event.add_argument("--block-cap", type=int, default=3)
-    event.add_argument("--runtime-state-dir", type=Path)
+    event.add_argument("--mode", choices=("advisory",), default="advisory")
+    event.add_argument("--format", choices=("plain", "codex", "json"), default="plain")
     event.add_argument("--max-input-bytes", type=int, default=65536)
     event.add_argument("--diagnostic", action="store_true")
     event.set_defaults(func=cmd_event)
@@ -361,9 +297,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     render = subparsers.add_parser(
         "render-hooks", help="print a hooks configuration fragment bound to this interpreter and script"
     )
-    render.add_argument("--format", choices=("claude", "codex"), required=True)
+    render.add_argument("--format", choices=("codex",), required=True)
     render.add_argument(
-        "--mode", choices=("advisory", "gate"), default="advisory", help="Stop-command mode; PreCompact stays advisory"
+        "--mode", choices=("advisory",), default="advisory", help="Stop-command mode; PreCompact stays advisory"
     )
     render.add_argument(
         "--python", help="interpreter on the host that runs the hooks (default: the interpreter running this renderer)"
@@ -375,7 +311,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    if getattr(args, "func", None) is cmd_event and (args.block_cap < 1 or args.max_input_bytes < 256):
+    if getattr(args, "func", None) is cmd_event and args.max_input_bytes < 256:
         print("invalid positive bound", file=sys.stderr)
         return 2
     return args.func(args)

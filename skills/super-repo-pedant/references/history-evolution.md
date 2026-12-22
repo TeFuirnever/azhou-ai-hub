@@ -27,14 +27,13 @@ python skills/super-repo-pedant/scripts/collect_agent_history.py \
   --format markdown
 ```
 
-The collector reads Codex, Claude, and zcode formats. It emits no raw text by default and labels every inferred process or outcome field as heuristic. Use `--include-excerpts` only for local review; never commit that output.
+The collector reads Codex and ZCode formats. It emits no raw text by default and labels every inferred process or outcome field as heuristic. Use `--include-excerpts` only for local review; never commit that output.
 
 Validate a JSON report before comparison or storage:
 
 ```bash
 python skills/super-repo-pedant/scripts/validate_evidence_bundle.py report.json \
   --require-runtime codex \
-  --require-runtime claude \
   --require-runtime zcode
 ```
 
