@@ -15,6 +15,27 @@ The output has one native plugin manifest and a `components.json` build receipt.
 
 Test the candidate in a disposable Codex profile before changing any existing installation. Do not enable the combined plugin alongside the three standalone packages in a daily scope until coexistence and migration have been verified.
 
+## Build and try the Pi Skills-only package
+
+Pi uses its own native package format. The kit exposes five selected Skills: three pstack engineering standards, Cursor Toolkit's `cli-for-agents`, and the locked Agent Compatibility scanner as `/skill:scan-agent-compatibility`. It does not expose the full compatibility score, the Thermos workflow, pstack fan-out or native reviewer roles. It ships no extension or startup Hook and registers no MCP servers.
+
+~~~bash
+python scripts/azhou_hub.py integrations super-engineering-kit plan --host pi
+python scripts/azhou_hub.py integrations super-engineering-kit build --host pi --output /absolute/path/to/new-pi-kit
+~~~
+
+Inspect `components.json` and review the package before trusting the target project. From a trusted project, register the **version-specific local build directory** with Pi:
+
+~~~bash
+pi install --local /absolute/path/to/new-pi-kit
+pi list
+pi
+~~~
+
+In the new session, `/skill:cli-for-agents` selects the CLI Skill. Pi references the local package in place; do not delete or move it while registered. Use one source for overlapping Skills: a standalone package or a project Skill directory with the same names can shadow this one. Do not add the kit to such a project until you choose which package should supply those names. To remove the registration run `pi remove --local /absolute/path/to/new-pi-kit` in that project. Install and removal require project trust; the builder never grants trust. Use the [Pi package guide](https://docs.earendil.com/pi/latest/packages) for native lifecycle options.
+
+Pi 1.11.0 on macOS was checked in an isolated offline project: native project registration, five exact command paths, no discovery when trust is denied, and removal. This is package discovery and lifecycle evidence, not live model invocation or daily migration. The explicit scanner may fetch locked npm dependencies when invoked; installation does not run it.
+
 ## Enable reviewer roles in one Codex project
 
 Codex 0.177.1 loads Super Engineering Kit Skills from the native plugin but does not discover the bundled role assets as host agents. Use this explicit step only for a project that needs the two Toolkit reviewers or the four Agent Compatibility roles. pstack keeps its existing Codex ad-hoc dispatch; its Markdown role references are not registered. Preview the destination and filenames first:
@@ -33,4 +54,4 @@ Use the `plan_id` from the first command in the second. The command only populat
 - pstack's SessionStart is not registered by this candidate. Its sources remain in the upstream package for explicit, separately validated opt-in.
 - Super Workbench is an independent plugin. Its existing installation IDs and feature connections are not part of the combined plugin.
 
-The candidate covers the three Hub-maintained component surfaces, not every entry in the upstream Cursor marketplace. See the [support matrix](support-matrix.md#optional-integrations) for the bounded host evidence. The tested Codex surface is native Skill discovery plus explicit project role discovery; no new live reviewer-model turn is claimed there. ZCode, Antigravity, Pi, and migration of daily installs are not claimed by this candidate.
+The candidate covers the three Hub-maintained component surfaces, not every entry in the upstream Cursor marketplace. See the [support matrix](support-matrix.md#optional-integrations) for the bounded host evidence. The tested Codex surface is native Skill discovery plus explicit project role discovery; no new live reviewer-model turn is claimed there. ZCode, Antigravity, and migration of daily installs are not claimed by this candidate.

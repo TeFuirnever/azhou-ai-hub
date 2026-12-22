@@ -45,6 +45,93 @@ class EngineeringKitTest(unittest.TestCase):
                     registrations = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", "config.toml"}
                     self.assertFalse([p for p in output.rglob("*") if p.name.lower() in registrations])
 
+    def test_pi_is_a_skills_only_native_package(self):
+        expected = {
+            "principle-boundary-discipline",
+            "principle-test-behavior-not-implementation",
+            "typescript-best-practices",
+            "cli-for-agents",
+            "scan-agent-compatibility",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "pi-kit"
+            plan = kit.plan("pi", common.ROOT)
+            self.assertFalse(output.exists())
+            self.assertEqual(set(plan["components"]), {
+                "pstack", "cursor-toolkit", "agent-compatibility",
+            })
+            self.assertEqual(plan["activation"], {
+                "hooks": False, "mcp": False, "project_roles": "unsupported",
+            })
+            self.assertEqual(kit.build("pi", output, common.ROOT),
+                             {**plan, "output": str(output)})
+            self.assertEqual(json.loads((output / "components.json").read_bytes()), plan)
+            manifest = json.loads((output / "package.json").read_bytes())
+            self.assertEqual(manifest["pi"], {"skills": ["./skills"]})
+            self.assertNotIn("scripts", manifest)
+            self.assertNotIn("dependencies", manifest)
+            self.assertEqual({p.parent.name for p in output.glob("skills/*/SKILL.md")}, expected)
+            banned = {"agents", "project-roles", "hooks", "extensions", ".pi", ".codex",
+                      ".codex-plugin", "plugin.json", "hooks.json", "mcp.json", ".mcp.json"}
+            self.assertFalse([p for p in output.rglob("*") if p.name.lower() in banned])
+            scan = output / "skills/scan-agent-compatibility"
+            text = (scan / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("scanner/scan.py", text)
+            self.assertIn("not the full four-reviewer", text)
+            for filename in ("scan.py", "package.json", "package-lock.json"):
+                self.assertEqual((scan / "scanner" / filename).read_bytes(),
+                                 (common.ROOT / "packages/agent-compatibility/scanner" / filename).read_bytes())
+            for component in ("pstack", "agent-compatibility", "cli-for-agent", "cursor-team-kit", "thermos"):
+                self.assertTrue((output / "licenses" / f"{component}.txt").is_file())
+
+    @unittest.skipUnless(os.environ.get("AZHOU_TEST_PI"), "requires an explicit Pi binary")
+    def test_native_pi_package_lifecycle_and_project_trust(self):
+        binary = Path(os.environ["AZHOU_TEST_PI"]).resolve(strict=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            project, home, output = (base / name for name in ("project", "pi-home", "kit"))
+            project.mkdir()
+            home.mkdir()
+            kit.build("pi", output, common.ROOT)
+            env = {
+                "HOME": str(home), "PATH": os.defpath + os.pathsep + "/usr/local/bin",
+                "PI_OFFLINE": "1", "NO_COLOR": "1", "CI": "1",
+            }
+
+            def pi(*args, **kwargs):
+                result = subprocess.run(
+                    [str(binary), "--agent-dir", str(home), *args], cwd=project, env=env,
+                    text=True, encoding="utf-8", capture_output=True, timeout=20, **kwargs,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            def skills(trust):
+                commands = pi("--mode", "rpc", "--no-session", trust,
+                              input='{"id":"skills","type":"get_commands"}\n')
+                result = next(item for line in commands.splitlines() if line.strip()
+                              for item in [json.loads(line)] if item.get("id") == "skills")
+                self.assertTrue(result["success"], result)
+                return {item["name"]: item["sourceInfo"] for item in result["data"]["commands"]
+                        if item["source"] == "skill"}
+
+            self.assertEqual(skills("--approve"), {})
+            pi("install", "--local", "--approve", str(output))
+            project_settings = project / ".pi/settings.json"
+            self.assertEqual(len(json.loads(project_settings.read_bytes())["packages"]), 1)
+            self.assertFalse((home / "settings.json").exists())
+            names = {f"skill:{file.parent.name}": file for file in output.glob("skills/*/SKILL.md")}
+            found = skills("--approve")
+            self.assertEqual(set(found), set(names))
+            for name, source in found.items():
+                self.assertEqual(Path(source["path"]).resolve(), names[name])
+                self.assertEqual((source["scope"], source["origin"]), ("project", "package"))
+            self.assertEqual(skills("--no-approve"), {})
+            pi("remove", "--local", "--approve", str(output))
+            self.assertFalse(json.loads(project_settings.read_bytes()).get("packages"))
+            self.assertEqual(skills("--approve"), {})
+            self.assertTrue((output / "package.json").is_file())
+
     def test_role_preview_is_only_for_supported_project_roles(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp).resolve()
@@ -57,7 +144,7 @@ class EngineeringKitTest(unittest.TestCase):
     def test_each_command_selects_one_adapter_including_role_preview_and_drift_check(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp).resolve()
-            for host, action in (("codex", "build"), ("codex", "roles")):
+            for host, action in (("codex", "build"), ("codex", "roles"), ("pi", "build")):
                 args = ["--project", str(project)] if action == "roles" else ["--output", str(project / host)]
                 with self.subTest(host=host, action=action), redirect_stdout(io.StringIO()):
                     with patch.object(kit, "kit_adapter", wraps=kit.kit_adapter) as select:
@@ -114,7 +201,7 @@ class EngineeringKitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp)
             with self.assertRaisesRegex(common.IntegrationError, "unsupported host"):
-                kit.plan("pi", common.ROOT)
+                kit.plan("unknown", common.ROOT)
             for host in ("claude", "claude-code"):
                 with self.assertRaisesRegex(common.IntegrationError, "unsupported host"):
                     kit.build(host, output / host, common.ROOT)

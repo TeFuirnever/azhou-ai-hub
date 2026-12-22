@@ -102,6 +102,10 @@ def plan(host: str, layout: str, hub_root: Path) -> dict:
 
 
 def _plan(profile: PluginHost, layout: str, hub_root: Path) -> dict:
+    return _plan_inputs(profile.name, layout, hub_root)
+
+
+def _plan_inputs(host: str, layout: str, hub_root: Path) -> dict:
     lock = common.load_lock(COMPONENT, hub_root=hub_root)
     package = common.package_root(COMPONENT, hub_root=hub_root)
     metadata = json.loads((package / "hub-package.json").read_text(encoding="utf-8"))
@@ -115,11 +119,15 @@ def _plan(profile: PluginHost, layout: str, hub_root: Path) -> dict:
         "package": common.plan_digest(lock),
         "adapter": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "role_adapter": hashlib.sha256(Path(__file__).with_name("integration_agent_compatibility.py").read_bytes()).hexdigest(),
-        "host": profile.name,
+        "host": host,
         "layout": layout,
     }
     return {"status": "ready", **inputs, "source_commit": lock["commit"],
             "fingerprint": common.plan_digest(inputs)}
+
+
+def plan_cli_skill_only(host: str, hub_root: Path) -> dict:
+    return _plan_inputs(host, "cli-skill-only", hub_root)
 
 
 def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
