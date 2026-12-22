@@ -7,7 +7,7 @@ function host() {
   const widget = [];
   const ctx = id => ({
     sessionManager: { getSessionId: () => id },
-    ui: { setWidget: (_key, lines, options) => widget.push({ lines, options }) },
+    ui: { setWidget: (_key, content, options) => widget.push({ content, options, lines: typeof content === "function" ? content(null, { fg: (_color, text) => text }).render(160) : content }) },
   });
   activate({ on: (type, handler) => events.set(type, handler) });
   return { widget, emit: (type, id, event = {}) => events.get(type)?.(event, ctx(id)) };
@@ -24,9 +24,9 @@ test("Pi shows reported tokens including zero, not synthesized missing usage", (
     emit("turn_end", "a", { turnIndex, outcome: "completed", message: { role: "assistant", usage: { output: output ?? 0 } } });
   }
   assert.equal(widget.length, 3);
-  assert.match(widget[0].lines[0], /7 output tokens/);
+  assert.match(widget[0].lines[0], /tok\/s/);
   assert.doesNotMatch(widget[1].lines.join(" "), /tokens|tok\/s/);
-  assert.match(widget[2].lines[0], /0 output tokens/);
+  assert.match(widget[2].lines[0], /0 tok\/s/);
   assert.equal(widget[0].options.placement, "belowEditor");
 });
 
@@ -68,7 +68,7 @@ test("Pi accepts first-choice usage and preserves it across chunks without usage
   });
   emit("provider_stream_event", "a", { api: "openai-completions", data: { choices: [] } });
   emit("turn_end", "a", { turnIndex: 1, outcome: "completed", message: { role: "assistant", usage: { output: 7 } } });
-  assert.match(widget[0].lines[0], /7 output tokens/);
+  assert.match(widget[0].lines[0], /tok\/s/);
 });
 
 test("Pi does not carry an earlier zero into a final usage missing completion tokens", () => {
@@ -111,10 +111,12 @@ test("Pi keeps elapsed time alone when terminal usage cannot corroborate a strea
     emit("turn_end", "a", { turnIndex, outcome: "completed", message: { role: "assistant", usage } });
   }
   assert.equal(widget.length, 3);
-  for (const { lines } of widget) assert.match(lines[0], /^Super Workbench · \d+\.\d{2} s$/);
+  for (const { lines } of widget) assert.match(lines[0], /^Workbench  Turn \d+\.\d{2}s$/);
 });
 
-test("Pi consumes only the matched turn and corroborates only the final request snapshot", () => {
+test("Pi consumes only the matched turn and corroborates only the final request snapshot", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
   const { emit, widget } = host();
   emit("session_start", "a");
   emit("turn_start", "a", { turnIndex: 2 });
@@ -125,6 +127,7 @@ test("Pi consumes only the matched turn and corroborates only the final request 
   emit("before_provider_request", "a");
   report(4);
   report(6);
+  now = 1000;
   const finish = turnIndex => emit("turn_end", "a", {
     turnIndex, outcome: "completed", message: { role: "assistant", usage: { output: 6 } },
   });
@@ -132,7 +135,7 @@ test("Pi consumes only the matched turn and corroborates only the final request 
   finish(2);
   finish(2);
   assert.equal(widget.length, 1);
-  assert.match(widget[0].lines[0], /6 output tokens/);
+  assert.match(widget[0].lines[0], /6 tok\/s/);
 });
 
 test("Pi consumes a terminal event even when the clock regresses", t => {
@@ -160,7 +163,7 @@ test("Pi suppresses non-finite throughput but retains corroborated counts", t =>
   emit("provider_stream_event", "a", { api: "openai-completions", data: { usage: { completion_tokens: 7 } } });
   now = Number.MIN_VALUE;
   emit("turn_end", "a", { turnIndex: 0, outcome: "completed", message: { role: "assistant", usage: { output: 7 } } });
-  assert.equal(widget[0].lines[0], "Super Workbench · 0.00 s · 7 output tokens");
+  assert.equal(widget[0].lines[0], "Workbench  Turn 0.00s, 7 output tokens");
 });
 
 function rawUsage(prompt_tokens, cached_tokens) {
@@ -186,8 +189,8 @@ test("Pi distinguishes explicit zero, rounded hits and full hits from normalized
     stream(cached ? { choices: [{ usage }] } : { usage });
     stream({ choices: [] });
     const line = end("a", 1, "completed", cached);
-    assert.match(line, /7 output tokens/);
-    assert.ok(line.endsWith(`Cache hit rate (latest request): ${percent}%`), line);
+    assert.match(line, /tok\/s/);
+    assert.ok(line.endsWith(`Cache hit rate (last request) ${percent}%`), line);
   }
   const { stream, end } = cacheTurn();
   stream({ usage: { completion_tokens: 7, prompt_tokens: 3 } });
@@ -200,7 +203,7 @@ test("Pi rejects invalid cache pairs independently of output", () => {
     const { stream, end } = cacheTurn();
     stream({ usage: rawUsage(total, cached) });
     const line = end();
-    assert.match(line, /7 output tokens/);
+    assert.match(line, /tok\/s/);
     assert.doesNotMatch(line, /cache|%/i);
   }
 });
@@ -248,5 +251,27 @@ test("Pi does not display stream cache counts that the completed message cannot 
 test("Pi displays a small positive cache hit above measured zero", () => {
   const { stream, end } = cacheTurn();
   stream({ usage: rawUsage(10000, 1) });
-  assert.match(end("a", 1, "completed", 1, 9999), /Cache hit rate \(latest request\): <0\.1%$/);
+  assert.match(end("a", 1, "completed", 1, 9999), /Cache hit rate \(last request\) <0\.1%$/);
+});
+
+test("Pi fits complete metric groups in one themed row and never splits a label", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const { stream, end, widget } = cacheTurn();
+  stream({ usage: rawUsage(3, 1) });
+  now = 50;
+  end("a", 1, "completed", 1);
+  const factory = widget.at(-1).content;
+  assert.equal(typeof factory, "function");
+  const theme = { fg: (_color, text) => '\x1b[32m' + text + '\x1b[0m' };
+  const component = factory(null, theme);
+  const row = width => component.render(width).map(line => line.replace(/\x1b\[[0-9;]+m/g, ""));
+  assert.match(row(100)[0], /^Workbench  Turn .*s, .* tok\/s   Cache hit rate \(last request\) 33\.3%$/);
+  assert.match(row(42)[0], /^Workbench  Turn .*s, .* tok\/s$/);
+  assert.match(row(26)[0], /^Workbench  Turn .*s$/);
+  assert.deepEqual(row(6), []);
+  assert.match(row(100)[0], /Cache hit rate \(last request\) 33\.3%$/);
+  for (const width of [6, 26, 42, 100]) {
+    assert.ok(row(width).every(line => line.length <= width && /^[\x20-\x7e]+$/.test(line)));
+  }
 });

@@ -42,7 +42,7 @@ class MockProvider(BaseHTTPRequestHandler):
                 payload["usage"] = usage
             self.wfile.write(("data: " + json.dumps(payload) + "\n\n").encode())
 
-        chunk([dict(index=0, delta=dict(role="assistant", content="WORKBENCH_OK"), finish_reason=None)])
+        chunk([dict(index=0, delta=dict(role="assistant", content="WORKBENCH_OK 你好"), finish_reason=None)])
         chunk([dict(index=0, delta={}, finish_reason="stop")])
         chunk([], dict(prompt_tokens=120, completion_tokens=7, total_tokens=127,
                        prompt_tokens_details=dict(cached_tokens=30)))
@@ -61,9 +61,9 @@ def local_provider():
             thread.join()
 
 
-def tui(argv, cwd, env, *, want_widget):
+def tui(argv, cwd, env, *, want_widget, columns=80):
     master, slave = pty.openpty()
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 130, 0, 0))
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, columns, 0, 0))
     process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave)
     os.close(slave)
     captured = bytearray()
@@ -92,10 +92,19 @@ def tui(argv, cwd, env, *, want_widget):
         os.close(master)
     plain = ANSI.sub("", captured.decode(errors="replace"))
     assert "WORKBENCH_OK" in plain, plain[-1600:]
+    assert "你好" in plain, plain[-1600:]
+    heading = "Workbench  Turn "
+    assert (heading in plain) == want_widget, plain[-1600:]
     if want_widget:
-        assert "Super Workbench" in plain and "25%" in plain, plain[-1600:]
-    else:
-        assert "Super Workbench" not in plain and "25%" not in plain, plain[-1600:]
+        rows = re.findall(
+            re.escape(heading) + r"\d+\.\d{2}s, [\d.]+ tok/s(?:   Cache hit rate \(last request\) \d+%)?",
+            plain,
+        )
+        assert rows and "workbench-fixture" in plain, plain[-1600:]
+        for row in rows:
+            assert row.isascii() and len(row) <= columns, row
+            assert row.endswith("Cache hit rate (last request) 25%") == (columns >= 80), row
+        print(f"Pi TUI {columns} columns: {rows[-1]}")
 
 
 def verify(pi):
@@ -155,11 +164,11 @@ def verify(pi):
                     assert f"    {path}" not in lines, listing
             assert "packages" not in json.loads(user.read_text(encoding="utf-8"))
 
-        def session(trusted, want_widget):
+        def session(trusted, want_widget, columns=80):
             requests = MockProvider.requests
             tui([*prefix, "--approve" if trusted else "--no-approve", "--no-session", "--no-tools",
                  "--provider", "workbench-local", "--model", "workbench-fixture", "Reply with the fixture marker."],
-                project, env, want_widget=want_widget)
+                project, env, want_widget=want_widget, columns=columns)
             assert MockProvider.requests == requests + 1
 
         verify_registration([])
@@ -168,6 +177,8 @@ def verify(pi):
         verify_registration([package])
         session(False, False)
         session(True, True)
+        session(True, True, columns=130)
+        session(True, True, columns=46)
         run("remove", str(package), "--local", "--approve")
         run("install", str(candidate), "--local", "--approve")
         verify_registration([candidate])
