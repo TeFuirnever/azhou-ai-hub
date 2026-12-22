@@ -4,7 +4,7 @@ This summary follows the [support matrix](support-matrix.md). ChatGPT Desktop us
 
 The derivation adds no claims. Every table cell below is either a status token from the matrix vocabulary (supported / host-dependent / not claimed, as defined by the matrix section "Meaning of supported") or a verbatim fragment of the matrix, and `scripts/check_repository.py` enforces this mechanically (`check_skill_platform_view`). Harness cells draw only from the capability rows listed for that skill in the derivation map; operating-system cells draw only from the matrix OS section.
 
-On macOS, [Pi 1.11.0 installed all 25 canonical Skills, discovered them in a trusted project, and expanded each explicit slash command](../evidence/pi-native-skills-acceptance-2026-12-22.md) against a loopback fixture. Declining project trust exposed zero project Skills. This baseline applies to all 25 rows and does not establish model task performance, automatic selection, or live-provider behavior.
+On macOS, [Pi 1.11.0 installed all 25 canonical Skills, discovered them in a trusted project, and expanded each explicit slash command](../evidence/pi-native-skills-acceptance-2026-12-22.md) against a loopback fixture. Declining project trust exposed zero project Skills. This baseline applies to all 25 rows and does not establish model task performance, automatic selection, or live-provider behavior. Pi 1.10.0 entries are historical evidence for the earlier revisions they name.
 
 The OS columns summarize the repository gate and shipped runtime scripts. See the [support matrix OS section](support-matrix.md#operating-system-support-deterministic-gate) for prerequisites and when the Windows CI job runs.
 
