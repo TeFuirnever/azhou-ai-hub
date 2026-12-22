@@ -320,6 +320,8 @@ All shell examples in this document are POSIX (`bash`/`zsh`) syntax. On Windows,
 - Some skill scripts print brand emoji to the console. On Chinese Windows the legacy code page (cp936) cannot encode them; if you see `UnicodeEncodeError`, prefix commands with `PYTHONUTF8=1` (PowerShell: `$env:PYTHONUTF8 = "1"`).
 - Hook commands rendered by super-repo-pedant are POSIX shell syntax executed by the host shell: on Windows they require Git Bash; a PowerShell fallback is outside the supported claim.
 
+If a Windows copy reports WinError 5, 32, or 33 at **publish staged skill**, do not run setup again blindly. Confirm rollback completed and there are no unexpected skill directories, staging directories, or receipts. Stop concurrent changes and get a fresh dry-run plan before applying it. If the failure persists, check write access or ask your system administrator to investigate file locks; the error code does not identify the cause. The installer does not retry the rename or replace another copy.
+
 Use the [Windows full-flow workflow](../.github/workflows/windows-full-flow.yml) to check receipt-owned `info → setup --managed → doctor` for both link and copy on a hosted runner. Link verification uses the runner's symlink privileges. The October 17 and September 13 receipts describe historical setup runs whose commands omitted `--managed`. See the [Windows verification scope](support-matrix.md#operating-system-support-deterministic-gate).
 
 ## One-path rule
