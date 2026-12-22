@@ -10,17 +10,20 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 - **Breaking:** ZCode no longer registers `/dashboard` or an alias. Click the generation rate below the composer to open Super Workbench. Session history and system resources expand in the same panel. [Upgrade instructions](packages/azhou-agent-inspector/README.md) · [#812](https://github.com/TeFuirnever/azhou-ai-hub/pull/812) · [#821](https://github.com/TeFuirnever/azhou-ai-hub/pull/821)
 
+- The Pi preview file `examples/pi-workbench.ts` has been removed. Drop any old `-e` argument and follow the [native Pi installation and migration guide](packages/azhou-agent-inspector/README.md#pi-terminal-workbench) before starting a fresh session. Existing installations and user settings are not changed automatically.
+
 ### Added
 
 - Super Maker’s Mark is an opt-in Skill that previews a credit for AI assistance without replacing human credit or confusing the current host with the source of the artifact. [#815](https://github.com/TeFuirnever/azhou-ai-hub/pull/815)
-- Pi’s opt-in terminal preview and Claude Code’s opt-in status line can show the latest request’s measured cache hit rate. The experimental Antigravity panel can show a completed-turn rate when its optional usage hook records complete input counts. These are distinct from native installation or live-provider verification. [#816](https://github.com/TeFuirnever/azhou-ai-hub/pull/816) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817) · [#818](https://github.com/TeFuirnever/azhou-ai-hub/pull/818)
+- Pi can install Super Workbench natively in a trusted project with `pi install <package> --local`. The inline summary shows timing and corroborated usage after a completed turn. Pi 1.11.0 on macOS passed native install, upgrade, rollback and removal with a disposable project and loopback usage; live-provider metrics were not exercised. [Pi installation, upgrade and removal](packages/azhou-agent-inspector/README.md#pi-terminal-workbench).
+- The experimental Antigravity panel can show a completed-turn cache rate when its optional usage Hook records complete input counts. [#818](https://github.com/TeFuirnever/azhou-ai-hub/pull/818)
 
 ### Changed
 
 - Workbench keeps unknown cache measurements hidden, displays measured zero as `0%`, and shows positive values below display precision as `<0.1%`. In ZCode, a zero cache count must be corroborated by the same turn’s request data. [#813](https://github.com/TeFuirnever/azhou-ai-hub/pull/813) · [#814](https://github.com/TeFuirnever/azhou-ai-hub/pull/814) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817)
 - ChatGPT Desktop’s compatibility-file reader is separate from turn metrics. The refactor does not change token attribution or introduce a public active-thread binding. [#804](https://github.com/TeFuirnever/azhou-ai-hub/pull/804)
 
-**从 v4.0.0 升级：**ZCode 不再提供旧 `/dashboard` 或兼容别名；点击输入框下方的生成速度，在同一工作台查看历史和本机资源。缓存命中率缺失时不显示，实测零显示 `0%`，很小的正值显示 `<0.1%`。Claude Code 状态栏与 Pi 终端预览需主动启用，只显示最近一次请求；Antigravity 仍为实验性，整轮读数需要可选用量 Hook。Super Maker’s Mark 可按需预览 AI 协助署名，不覆盖人类作者署名。
+**从 v4.0.0 升级：**ZCode 不再提供旧 `/dashboard` 或兼容别名；点击输入框下方的生成速度，在同一工作台查看历史和本机资源。缓存命中率缺失时不显示，实测零显示 `0%`，很小的正值显示 `<0.1%`。Pi 不再提供旧 `examples/pi-workbench.ts` 预览入口；移除原来的 `-e` 参数，按[项目级原生安装与回退指引](packages/azhou-agent-inspector/README.md#pi-terminal-workbench)操作，缓存率仅对应最近一次请求。Antigravity 仍为实验性，整轮读数需要可选用量 Hook。Super Maker’s Mark 可按需预览 AI 协助署名，不覆盖人类作者署名。
 
 ### Fixed
 

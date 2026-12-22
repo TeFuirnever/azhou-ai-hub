@@ -1,0 +1,19 @@
+{
+  "name": "azhou-super-workbench",
+  "version": "5.0.0",
+  "description": "Super Workbench session metrics for Pi",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./workbench.ts"
+    ],
+    "skills": [],
+    "prompts": [],
+    "themes": []
+  }
+}
