@@ -60,7 +60,7 @@ Run these commands from the project, not your home directory. In `pi list`, veri
 
 For an upgrade between checkouts, keep the previous package directory until the new version passes a fresh-session check. Identify its exact project-scoped source with `pi list`, remove that source with `pi remove "$previous_package" --local`, then install and verify the new source. If the new install or check fails, remove the new project entry if present and re-register the previous source. Never remove a user-scoped or unrelated entry. To uninstall, use `pi remove "$package" --local` and verify the exact entry is absent with `pi list`. Pi only unregisters this local source; it does not delete the Hub checkout.
 
-Pi always shows elapsed time for a completed turn. Output throughput is whole-turn throughput, not generation-only speed. Cache hit rate applies to the latest request and appears only when Pi corroborates the OpenAI-compatible stream usage. Missing data stays hidden, reported zero shows `0%`, and a small positive value can show `<0.1%`. The widget does not persist history.
+Pi always shows elapsed time for a completed turn. Output throughput is whole-turn throughput, not generation-only speed. Cache hit rate applies to the latest request and appears only when Pi corroborates the OpenAI-compatible stream usage. Missing data stays hidden, reported zero shows `0%`, and a small positive value can show `<0.1%`. The widget does not persist history or replace Pi’s footer. Narrow terminals drop optional metric groups rather than cutting labels.
 
 Pi 原生包按项目安装，需在宿主确认项目可信。读数出现在输入框下方，不新开页面，不修改全局配置。发现旧预览或重复注册时先核对来源；升级回退和卸载只处理已经确认的项目级注册。
 
