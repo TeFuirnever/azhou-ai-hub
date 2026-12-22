@@ -25,13 +25,15 @@ SPEC.loader.exec_module(MODULE)
 def _run_cli(
     *args: str, script: Path = SCRIPT, encoding: str = "utf-8",
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    result = subprocess.run(
         [sys.executable, str(script), *args],
         capture_output=True,
-        text=True,
-        encoding=encoding,
         env={**os.environ, "PYTHONIOENCODING": f"{encoding}:strict"},
         check=False,
+    )
+    return subprocess.CompletedProcess(
+        result.args, result.returncode, result.stdout.decode(encoding).replace("\r\n", "\n"),
+        result.stderr.decode(encoding).replace("\r\n", "\n"),
     )
 
 
