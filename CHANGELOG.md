@@ -24,6 +24,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Changed
 
+- Engineering Kit build plans now include a deterministic reviewed Skill identity, dependency and host-projection catalog. Existing Codex and Pi payloads remain unchanged; the additive receipt describes package availability, not invocation or reviewer support. [Design and staged plan](docs/decisions/engineering-kit-capability-catalog.md)
+
 - Workbench keeps unknown cache measurements hidden, displays measured zero as `0%`, and shows positive values below display precision as `<0.1%`. In ZCode, a zero cache count must be corroborated by the same turn’s request data. [#813](https://github.com/TeFuirnever/azhou-ai-hub/pull/813) · [#814](https://github.com/TeFuirnever/azhou-ai-hub/pull/814) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817)
 - ChatGPT Desktop’s compatibility-file reader is separate from turn metrics. The refactor does not change token attribution or introduce a public active-thread binding. [#804](https://github.com/TeFuirnever/azhou-ai-hub/pull/804)
 
