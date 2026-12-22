@@ -106,6 +106,7 @@ class PiKit:
         "principle-boundary-discipline",
         "principle-encode-lessons-in-structure",
         "principle-exhaust-the-design-space",
+        "principle-explain-the-number",
         "principle-experience-first",
         "principle-fix-root-causes",
         "principle-foundational-thinking",

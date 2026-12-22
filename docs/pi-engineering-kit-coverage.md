@@ -4,14 +4,14 @@ This is an availability inventory, not a live-model acceptance claim. It compare
 
 | Source | Packaged source Skills | Require an adapter or dependency check | Gated on independent dispatch |
 | --- | ---: | ---: | ---: |
-| pstack | 38 | 24 | 8 |
+| pstack | 39 | 23 | 8 |
 | Cursor Engineering Toolkit | 6 | 1 | 1 |
 | Agent Compatibility | 0 | 0 | 1 |
-| Total | 44 | 25 | 10 |
+| Total | 45 | 24 | 10 |
 
-The package also includes the narrower `scan-agent-compatibility` projection, so Pi discovers 45 Skills. The scanner does not replace the full four-role compatibility review.
+The package also includes the narrower `scan-agent-compatibility` projection, so Pi discovers 46 Skills. The scanner does not replace the full four-role compatibility review.
 
-On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 45 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
+On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 46 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
 
 ## Adapter or dependency checks
 
@@ -24,7 +24,7 @@ On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package 
 | ketchup, ketchup-video, technical-writing | Check linked Skill and local artifact recipes; preserve exact relative links and keep video/assets opt-in. Test one known summary and generated artifact in temporary storage. |
 | make-bot-ui | Needs the supported endpoint/browser/Tailscale route reviewed separately. Do not encode Cursor webhook defaults or expose a service by installing the kit. |
 | no-prose, poteto-help, poteto-mode | Resolve full related Skill, setup and eval references; use Pi-native Skill invocations and explicit capability checks. No Claude/current-model fallback. |
-| principle-build-the-lever, principle-explain-the-number, principle-guard-the-context-window, principle-never-block-on-the-human | Check companion and generated adapter references; adapt optional delegation and respect local confirmation and tool boundaries. Verify every relative reference resolves. |
+| principle-build-the-lever, principle-guard-the-context-window, principle-never-block-on-the-human | Check companion and generated adapter references; adapt optional delegation and respect local confirmation and tool boundaries. Verify every relative reference resolves. |
 | setup-pstack | Review model-sheet fields and Pi provider/model IDs; no writes to Cursor settings, implicit provider or parent fallback. Test a supported mapping, unknown model, and absence of credentials. |
 | teach | Map `how` and `why` only when their dependencies are supported; if independent `how` evidence is unavailable, don't claim it. |
 | Cursor Toolkit: pr-review-canvas | Verify reviewed pagination and HTML generation against fixed `gh` fixtures; choose an approved browser route or artifact-only result. |

@@ -92,6 +92,7 @@ class EngineeringKitTest(unittest.TestCase):
             "principle-attack-the-premise",
             "principle-encode-lessons-in-structure",
             "principle-exhaust-the-design-space",
+            "principle-explain-the-number",
             "principle-experience-first",
             "principle-fix-root-causes",
             "principle-foundational-thinking",
@@ -218,7 +219,11 @@ class EngineeringKitTest(unittest.TestCase):
             principle = Path(found[prerequisite]["path"]).resolve()
             self.assertTrue((principle.parent / "../../docs/harness/skills-root.md").is_file())
             self.assertFalse({"skill:blast-radius", "skill:arena"} & set(found))
-            self.assertEqual(len(names), 45)
+            explain = "skill:principle-explain-the-number"
+            self.assertIn(explain, set(found))
+            self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
+                             Path(found["skill:benchmark-checklist"]["path"]).resolve())
+            self.assertEqual(len(names), 46)
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
                 self.assertEqual(Path(source["path"]).resolve(), names[name])
