@@ -40,7 +40,6 @@ User-facing hook messages use the fixed `🟡 阿舟提醒` and `🧠 阿舟记�
 
 | Host surface | Evidence from planning-with-files v3.8.1 | Super Repo Pedant target |
 |---|---|---|
-| Claude Code skill/plugin hooks | Prompt, pre-tool, post-tool, PreCompact, and Stop; gated Stop can emit `decision:block` | Advisory default; optional gate only after integration tests prove the host contract. |
 | Codex `.codex/hooks.json` | SessionStart, prompt, Bash pre/post, PreCompact, Stop; checked Stop adapter is advisory | Advisory closeout reminder and doctor; never advertise hard block. |
 | Cursor hooks | Prompt, tool, stop with follow-up loop limit 3; checked adapter lacks isolation/safety guards | Do not copy until explicit activation, containment, and stall guards exist. |
 | Pi extension | Explicit `/plan-execute`, session-plan counter, notify mode, agent-end follow-up cap, PreCompact | Preferred model for an optional bounded follow-up adapter. |
@@ -92,7 +91,6 @@ python <skill-dir>/scripts/closeout_hook.py event \
 ## Host installation
 
 - Codex: render with `python <skill-dir>/scripts/closeout_hook.py render-hooks --format codex`, review the absolute paths, then merge the printed JSON into the supported workspace/global hook configuration. Keep `--mode advisory`; the audited adapter is non-blocking.
-- Claude Code: render with `python <skill-dir>/scripts/closeout_hook.py render-hooks --format claude`, review the absolute paths, then merge the printed JSON. Advisory is default. To opt into tested Stop blocking, render with `--mode gate` — only the Stop command changes; private counters cap blocks at three and require progress between blocks.
 - Host shell premise: rendered commands are POSIX shell syntax executed by the host shell — on Windows this requires Git Bash; a PowerShell fallback is outside the supported claim. The event core is fail-open (always exits 0 in advisory mode), so no shell-level failure cushion is needed.
 - Pi: call the same core from an explicitly activated `agent_end`/`pre_compact` extension; keep per-session activation in the extension and advisory output unless its continuation contract is tested.
 - OpenCode, Cursor, zcode, and other harnesses: wire Stop/agent-end only after verifying event input/output and workspace identity. Until then use the project rule or skill trigger; do not claim a hook is active.

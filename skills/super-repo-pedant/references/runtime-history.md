@@ -1,16 +1,15 @@
 # Runtime history sources
 
-The collector supports three local history layouts. Paths are defaults, not guarantees; override them when a runtime is configured elsewhere.
+The collector supports two local history layouts. Paths are defaults, not guarantees; override them when a runtime is configured elsewhere.
 
 | Runtime | Default input | Format | Override |
 |---|---|---|---|
 | Codex | `~/.codex/sessions/`, `~/.codex/archived_sessions/` | JSONL response items | `--codex-home` |
-| Claude | `~/.claude/projects/` | JSONL user/assistant events | `--claude-home` |
 | zcode | `~/.zcode/v2/sessions/` | JSON session objects | `--zcode-home` |
 
 ## Knowledge and instruction candidates
 
-These are discovery candidates, not ownership proof. Resolve configured homes, symlinks, workspace metadata, active resources, and nearest project rules before editing.
+These are generic audit candidates, not maintained host integrations or ownership proof. Resolve configured homes, symlinks, workspace metadata, active resources, and nearest project rules before editing.
 
 | Runtime | Project rule candidates | Project memory candidates | Global read-only candidates |
 |---|---|---|---|
@@ -27,7 +26,7 @@ For skill discovery, inspect the active host rather than assuming every candidat
 
 These candidates were reconciled against the `neat-freak` 4.0.0 source in repository release `v1.3.1` (`76fc0f8e8245b40a809d8eed89b27f04cbcf81bb`; previously 3.1.1 / v1.2.2 at `71cd50ffe1f1f4d400b54be967dc6b59379aff8f`). They are not a promise of support for all current hosts. Host-generated memory follows [knowledge-surfaces.md](knowledge-surfaces.md).
 
-Use repeated `--runtime` flags for a subset or `--runtime all` for all three. `--limit` applies per runtime so a runtime with many matches cannot starve another.
+Use repeated `--runtime` flags for a subset or `--runtime all` for both. `--limit` applies per runtime so a runtime with many matches cannot starve another.
 
 ## Normalized evidence
 

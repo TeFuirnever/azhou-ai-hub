@@ -7,18 +7,7 @@
 - 默认 `--days 30`、`--max-sessions 200`（最近优先，按会话最大时间戳排序）。
 - 窗口与上限锚定 **store 内最新观察到的会话时间戳**（`newest_session_at`），不是墙钟 now——静态 store 的聚合结果必然确定。
 - 会话进入窗口的条件：会话最大时间戳 >= `newest_session_at - days`；通过窗口后再按新近度截到 `max_sessions`。
-- 解析为流式逐行，从不整读文件。跳过：malformed 行（计入 `malformed_lines`）、`isSidechain: true` 行（subagent fan-out）、`isMeta: true` 行、`type` 非 `user`/`assistant` 的簿记记录。所有消息行都被跳过的会话计入 `skipped_subagent_sessions`。
-
-## 逐会话解析结构
-
-- `session_id`：首个带 `sessionId` 的记录值，缺省为文件名 stem。
-- `start` / `end`：会话内消息时间戳的最小/最大（UTC ISO）。
-- `turns`：真实用户消息数 = 有非空文本的 user 记录，排除中断标记。
-- `user_messages`：有非空文本的 user 记录（含中断标记）；`assistant_messages`：assistant 记录数。
-- `tool_calls`：assistant `message.content` 中 `type=tool_use` 项按 `name` 计数。
-- `interruptions`：trim 后恰等于 `[Request interrupted by user]` 的用户文本消息数。
-- `errors`：`isApiErrorMessage: true` 或顶层 `error` 字段为真值的 assistant 记录数。
-- `first_prompt`：第一条非 meta、非 sidechain、非中断标记的用户文本，截断到 200 字符；中断标记不作为首条提示候选。
+- Codex 采用逐行读取；扫描与计数规则见下方 Codex 适配器。
 
 ## 聚合指标（`super-session-insights.aggregate.v1`，per-harness 分节，绝不跨 harness 混合）
 
@@ -35,20 +24,20 @@
 
 Codex 适配器（已接入）：只扫描 `sessions/` 下递归匹配的 `rollout-*.jsonl`（任意深度；日期分层目录是常见布局而非前提）；`session_meta.thread_source != "user"` 的 rollout（subagent、guardian review、缺失该字段的旧形状）整体计入 `skipped_subagent_sessions`；developer 角色消息与注入型 user 文本（含 `<environment_context>`、以标签开头的簿记通知）计入 `skipped_lines`；工具调用取 `function_call` 的 `name`（带 `namespace` 时记 `namespace.name`）；中断取 `event_msg` 的 `turn_aborted{reason: interrupted}`；Codex 无已核实的 API 错误标记，`error_count` 恒为 0。解析会话文件时从 `session_meta.cwd` 生成项目脱敏标签和筛选摘要，缓存命中时复用两者。明文 cwd 与可逆编码名不入任何产物或缓存。
 
-zcode 分节恒为 `{"status": "unsupported", "hold": "zcode unsupported"}`：可检测，不解析，不产出任何猜测数字（#162 侦察结论：3.11.2 无明文会话转写存储）。store 目录不存在时 Claude Code 分节为 `{"status": "missing"}`。
+zcode 分节恒为 `{"status": "unsupported", "hold": "zcode unsupported"}`：可检测，不解析，不产出任何猜测数字（#162 侦察结论：3.11.2 无明文会话转写存储）。
 
 Antigravity Desktop 分节恒为 `{"status": "unsupported", "hold": "antigravity-desktop unsupported"}`；`detect` 返回 `store_present: null`，表示未探测而非不存在。它不解析宿主存储，也不产出指标。
 
 ### Checkout upgrade
 
-从 checkout `fd215319` 更新到 <code>v3.0.0</code> 及之后的 checkout 后，默认 `--harness all` 的 aggregate 和 report 会多出 Antigravity Desktop 分节及 hold；`detect` 也会多出该分节。旧 aggregate 文件不自动改写。严格校验 harness 键、hold 列表或 `store_present` 类型的消费者需要接受新增分节及 `null`；若只需某个已支持的来源，可显式传入 `--harness codex` 或 `--harness claude-code`。需要新报告时，用原来的筛选参数重新运行 `aggregate`，将 `--out` 指向新的文件，再用新结果运行 `report`；确认 `all` 的新输出含 `antigravity-desktop unsupported`，并保留旧文件以便比较。
+Claude Code 已停止支持。新报告请用相同筛选参数重新运行 `aggregate --harness codex`，指向新的输出文件，再运行 `report`。旧产物不会自动改写；严格校验 `--harness all` 分节的消费者应更新其预期键。
 
 ## 增量缓存（`super-session-insights.metadata-cache.v1`）
 
 - 只服务 `aggregate` 且仅在未开摘录时启用；`metadata`、`discover`、`--include-excerpts` 运行绕过。
 - 位置：`<cwd>/.azhou/super-session-insights/metadata-cache.json`（gitignored 运行时命名空间；永不写入会话 store 内部）。
 - 寻址：`stores[<sha256(harness + "\n" + 解析后 store 根)>].files[<sha256(相对路径)>]`，条目以 `mtime_ns`+`size` 判活；不匹配即重解析该文件。扫描结束后条目集重写为当次所见文件，删除的会话自然失效。
-- 内容边界。缓存保存逐会话元数据，首条提示只保留 `first_prompt_sha256`。Codex 缓存保存脱敏的 `project_label` 和项目筛选所用的 `project_match` 摘要。Claude Code 的项目标签在扫描时计算。`repeated_first_prompt_count` 按摘要计数，与全量解析数值一致。
+- 内容边界。缓存保存逐会话元数据，首条提示只保留 `first_prompt_sha256`。Codex 缓存保存脱敏的 `project_label` 和项目筛选所用的 `project_match` 摘要。`repeated_first_prompt_count` 按摘要计数，与全量解析数值一致。
 - 可丢弃性：文件缺失、损坏或 schema 不符按空缓存处理；条目即使 `mtime_ns`+`size` 命中，其 metadata 缺失任何被消费字段、类型不符或嵌套 `tool_calls` 形状损坏也按 miss 重解析该文件并由写回自愈（benchmark 投毒负控钉死）。写入为尽力而为的原子发布（临时文件 + `os.replace`），写失败静默。冷/热/删除缓存三种状态下聚合输出逐字节一致（由 benchmark 负控钉死）。
 
 ## 报告产物
