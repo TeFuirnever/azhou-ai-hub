@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import activate from "../examples/pi-workbench.ts";
+import activate from "../plugins/pi/workbench.ts";
 
 function host() {
   const events = new Map();

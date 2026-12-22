@@ -44,15 +44,32 @@ Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0
 
 In ZCode, select the generation rate below the composer to open Super Workbench. The summary shows cache hit rate when measured. Expand **Session history** or **System resources** in the same panel when needed.
 
-Pi can explicitly load the [terminal Workbench developer preview](examples/README.md). It is not a native Workbench installation target.
+### Pi terminal Workbench
 
-Pi 的终端预览需主动加载，不会自动安装。
+Use the latest stable Pi in the target project. The native Pi package adds an inline summary below the editor after a completed turn. It does not add a web panel, MCP server, commands, or global package registration. Review and grant project trust in Pi before running the native package commands below. Without trust, native commands reject project changes and may not list project packages.
+
+```sh
+python3 /absolute/path/to/azhou-ai-hub/scripts/azhou_hub.py integrations azhou-agent-inspector plan --harness pi
+package=/absolute/path/to/azhou-ai-hub/packages/azhou-agent-inspector/plugins/pi
+pi list
+pi install "$package" --local
+pi list
+```
+
+Run these commands from the project, not your home directory. In `pi list`, verify exactly one Workbench registration, with the reviewed absolute path under **Project packages**. A registration does not establish that the project is trusted or that a provider reported usage. Do not also load the previous preview via `-e` or keep a second Workbench copy in Pi settings or extension folders. If you find an unmanaged copy, inspect it separately before changing anything.
+
+For an upgrade between checkouts, keep the previous package directory until the new version passes a fresh-session check. Identify its exact project-scoped source with `pi list`, remove that source with `pi remove "$previous_package" --local`, then install and verify the new source. If the new install or check fails, remove the new project entry if present and re-register the previous source. Never remove a user-scoped or unrelated entry. To uninstall, use `pi remove "$package" --local` and verify the exact entry is absent with `pi list`. Pi only unregisters this local source; it does not delete the Hub checkout.
+
+Pi always shows elapsed time for a completed turn. Output throughput is whole-turn throughput, not generation-only speed. Cache hit rate applies to the latest request and appears only when Pi corroborates the OpenAI-compatible stream usage. Missing data stays hidden, reported zero shows `0%`, and a small positive value can show `<0.1%`. The widget does not persist history.
+
+Pi 原生包按项目安装，需在宿主确认项目可信。读数出现在输入框下方，不新开页面，不修改全局配置。发现旧预览或重复注册时先核对来源；升级回退和卸载只处理已经确认的项目级注册。
 
 From this package directory:
 
 ~~~sh
 python3 scripts/build-shared.py --check
 node --test test/*.test.mjs
+python3 -B test/pi_native_smoke.py --pi /absolute/path/to/pi
 python3 -B -m unittest discover -s test -p '*_test.py'
 node test/browser-smoke.mjs
 node test/antigravity-browser-smoke.mjs
@@ -60,6 +77,6 @@ node plugins/zcode/dashboard/overlay/smoke-test.mjs
 python3 scripts/check-desktop-panel.py --codex /absolute/path/to/codex
 ~~~
 
-After editing `shared/` or a native panel bridge, run `python3 scripts/build-shared.py` to regenerate the files in each independent plugin directory. The browser smoke tests use simulated host bridges and a loopback port. Set `CHROME_BIN` to your installed Chrome executable when it is outside PATH.
+After editing `shared/` or a native panel bridge, run `python3 scripts/build-shared.py` to regenerate the files in each independent plugin directory. The Pi native smoke test uses a temporary profile and loopback model fixture without contacting a model provider. The browser smoke tests use simulated host bridges and a loopback port. Set `CHROME_BIN` to your installed Chrome executable when it is outside PATH.
 
 [Upstream and artwork notices](NOTICE.md)
