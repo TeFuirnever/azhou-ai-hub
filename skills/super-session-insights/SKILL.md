@@ -27,8 +27,8 @@ Invocation class: user-invoked orchestrator, declared in frontmatter; the axis, 
 
 ```bash
 python <skill-dir>/scripts/session_insights.py detect
-python <skill-dir>/scripts/session_insights.py discover --harness claude-code
-python <skill-dir>/scripts/session_insights.py metadata --harness claude-code
+python <skill-dir>/scripts/session_insights.py discover --harness codex
+python <skill-dir>/scripts/session_insights.py metadata --harness codex
 python <skill-dir>/scripts/session_insights.py aggregate --out .azhou/super-session-insights/aggregates.json
 python <skill-dir>/scripts/session_insights.py report --aggregate .azhou/super-session-insights/aggregates.json
 ```

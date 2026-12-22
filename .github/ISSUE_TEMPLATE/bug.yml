@@ -34,7 +34,7 @@ body:
     attributes:
       label: Agent host and model
       description: Include the host, its version, and the model if you know them and the bug involved an agent.
-      placeholder: Codex Desktop, Claude Code, or ZCode
+      placeholder: ChatGPT Desktop, ZCode, Antigravity Desktop, or Pi
     validations:
       required: false
   - type: textarea

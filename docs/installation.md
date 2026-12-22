@@ -8,17 +8,16 @@ Use the [Ask Azhou install prompt](../README.md#let-your-agent-install) to let y
 
 ## Choose your agent host
 
-Start with the latest official stable release of your host. The support matrix records what was verified on each version; updating the host does not expand that coverage. These routes install individual Hub Skills. Claude Code and ZCode use a local clone of Azhou AI Hub for the routes shown here. Use the skill directory your agent host scans and check discovery after installation.
+Start with the latest official stable release of your host. The support matrix records what was verified on each version; updating the host does not expand that coverage. These routes install individual Hub Skills. ZCode uses a local clone of Azhou AI Hub for the routes shown here. Use the skill directory your agent host scans and check discovery after installation.
 
 | Host | Where to start |
 |---|---|
-| Claude Code | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.claude/skills/` root. |
 | ChatGPT Desktop | Follow [the Codex engine walkthrough](#first-install-in-codex) in the same project. Confirm discovery in Desktop; a CLI check alone is not enough. |
 | ZCode | Use [checkout-assisted setup](#checkout-assisted-setup) with the project's `.agents/skills/` root. See the [ZCode discovery and load receipt](../evidence/canonical-skill-load-zcode-2026-12-08.md) (and historical [2026-09-02 receipt](../evidence/canonical-skill-load-zcode-2026-09-02.md)) for the tested versions, package coverage, and limits. |
 | Antigravity Desktop | [Try the candidate project route](#try-antigravity-desktop). This host is still under evaluation and is not a supported production route. |
 | Pi | Limited project support on macOS. [Check project Skill discovery with Doctor](foundations.md#pi-project-skill-discovery); [try Super Agent Cast handoff](#use-pi-for-super-agent-cast). |
 
-See the [support matrix](support-matrix.md) for the evidence and limits of each route. Host support is limited to the documented routes. The unified component installer has a [Codex engine route](#install-hub-components-in-codex) and an experimental Antigravity Desktop route below.
+See the [support matrix](support-matrix.md) for the evidence and limits of each route. Claude support has ended. Existing installations are not removed automatically. Use the matching prior release and its ownership-checked uninstall procedure for any previously managed copies. Host support is limited to the documented routes. The unified component installer has a [Codex engine route](#install-hub-components-in-codex) and an experimental Antigravity Desktop route below.
 
 ## Use Pi for Super Agent Cast
 
@@ -441,11 +440,7 @@ Before removing, list the skills across all hosts in this scope from a terminal.
 npx skills list
 ~~~
 
-The list may group copies that share a name. Check the host's actual skill directory before removing a separate copy. For example, use this only if you intend to remove the Ask Azhou copy under `.claude/skills/`.
-
-~~~bash
-npx skills remove super-ask-azhou --agent claude-code
-~~~
+The list may group copies that share a name. Check the host's actual skill directory before removing a separate copy.
 
 A copy under `.agents/skills/` can be shared by multiple hosts. Skills CLI 1.9.1 can report success for `--agent codex` while leaving that shared copy in place. Keep it if any host still needs it. Use the command below only after confirming that the Skills CLI owns the copies and every host in this scope can lose its copy of the named skill. Without an agent filter, this can remove separate host copies of that skill too.
 

@@ -1020,7 +1020,7 @@ def check_router_generated_index(root: Path) -> list[str]:
     return []
 SUPPORT_MATRIX_RELATIVE = "docs/support-matrix.md"
 SKILL_PLATFORM_VIEW_RELATIVE = "docs/skill-platform-view.md"
-MATRIX_HOSTS = ("Claude Code", "ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi")
+MATRIX_HOSTS = ("ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi")
 SUPPORT_MATRIX_MAIN_HEADER = ("Capability", *MATRIX_HOSTS)
 SUPPORT_MATRIX_OS_HEADING = "## Operating system support"
 PLATFORM_VIEW_MAIN_HEADER = ("Skill", *MATRIX_HOSTS, "Linux", "macOS", "Windows")

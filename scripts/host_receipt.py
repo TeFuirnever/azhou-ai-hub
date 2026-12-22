@@ -16,7 +16,6 @@ import time
 from typing import Any
 
 HOST_SKILL_SUBDIR = {
-    "claude": (".claude", "skills"),
     "codex": (".agents", "skills"),
     "zcode": (".agents", "skills"),
 }
@@ -31,7 +30,6 @@ CODEX_FALLBACK = Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bi
 ZCODE_APP_BIN = Path("/Applications/ZCode.app/Contents/MacOS/ZCode")
 ZCODE_APP_JS = Path("/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs")
 ZCODE_BUILTIN_CONFIG = Path("/Applications/ZCode.app/Contents/Resources/config/provider/zcode-builtin.json")
-CLAUDE_FALLBACK = Path.home() / ".local" / "bin" / "claude"
 
 REDACTION_RULES = (
     ("unix_home_path", re.compile(r"/(?:Users|home)/[^\s\"'<>|]+")),
@@ -43,11 +41,6 @@ REDACTION_RULES = (
         re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})\b"),
     ),
 )
-
-DEFAULT_DISCOVERY_PROMPT = (
-    "List all skills available to you in this project by name only. Do not read files or run commands."
-)
-
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -84,13 +77,6 @@ def resolve_host_command(host: str, explicit_bin: str | None = None) -> tuple[li
         if CODEX_FALLBACK.is_file():
             return [str(CODEX_FALLBACK)], {}
         raise FileNotFoundError("codex executable not found in PATH or Codex app bundle")
-    if host == "claude":
-        found = shutil.which("claude")
-        if found:
-            return [found], {}
-        if CLAUDE_FALLBACK.is_file():
-            return [str(CLAUDE_FALLBACK)], {}
-        raise FileNotFoundError("claude executable not found in PATH or ~/.local/bin")
     found = shutil.which("zcode")
     if found:
         return [found], {}
@@ -108,12 +94,9 @@ def build_host_command(
     project: Path,
     prompt: str,
     *,
-    model: str | None = None,
     mode: str | None = None,
     sandbox: str | None = None,
     last_message_file: Path | None = None,
-    permission_mode: str | None = None,
-    max_budget_usd: str | None = None,
 ) -> list[str]:
     if host == "codex":
         argv = [
@@ -130,23 +113,6 @@ def build_host_command(
         if last_message_file is not None:
             argv.extend(["-o", str(last_message_file)])
         argv.append(prompt)
-        return argv
-    if host == "claude":
-        argv = [
-            *base_cmd,
-            "-p",
-            prompt,
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-            "--model",
-            model or "haiku",
-        ]
-        if permission_mode:
-            argv.extend(["--permission-mode", permission_mode])
-        if max_budget_usd:
-            argv.extend(["--max-budget-usd", max_budget_usd])
         return argv
     if host == "zcode":
         resolved_mode = mode or "plan"
@@ -187,23 +153,11 @@ def summarize_discovery(
     *,
     export_root: Path | None = None,
 ) -> dict[str, Any]:
+    if host not in HOST_SKILL_SUBDIR:
+        raise ValueError(f"unsupported host: {host!r}")
     project_entries: list[dict[str, Any]] = []
     user_duplicates: list[dict[str, Any]] = []
     found_names: set[str] = set()
-    if host == "claude":
-        for entry in entries:
-            name = str(entry.get("name", ""))
-            if name in target_skills:
-                found_names.add(name)
-                project_entries.append({"name": name, "scope": "names_only"})
-        return {
-            "host": host,
-            "path_visibility": "names_only",
-            "project_entries": sorted(project_entries, key=lambda item: item["name"]),
-            "user_duplicates": [],
-            "missing_skills": sorted(target_skills - found_names),
-        }
-
     for entry in entries:
         name = str(entry.get("name", ""))
         if name not in target_skills:
@@ -517,41 +471,9 @@ def _discover_zcode(project_dir: Path, target_skills: set[str], explicit_bin: st
     return summary
 
 
-def _discover_claude(project_dir: Path, target_skills: set[str], explicit_bin: str | None, model: str | None, timeout: int) -> dict[str, Any]:
-    cmd, extra_env = resolve_host_command("claude", explicit_bin)
-    env = sanitized_env(extra=extra_env)
-    argv = build_host_command("claude", cmd, project_dir, DEFAULT_DISCOVERY_PROMPT, model=model)
-    result = subprocess.run(
-        argv,
-        cwd=project_dir,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout,
-        check=False,
-    )
-    init_skills: list[dict[str, Any]] = []
-    init_slash: list[str] = []
-    reply_text = ""
-    for line in result.stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if event.get("type") == "system" and event.get("subtype") == "init":
-            init_skills = [{"name": name} for name in event.get("skills", [])]
-            init_slash = list(event.get("slash_commands", []))
-        elif event.get("type") == "result":
-            reply_text = str(event.get("result", ""))
-    summary = summarize_discovery("claude", init_skills, project_dir, target_skills)
-    summary["exit_code"] = result.returncode
-    summary["slash_commands_matched"] = sorted(set(init_slash) & target_skills)
-    summary["reply_sha256"] = sha256_text(reply_text)
-    return summary
-
-
 def _extract_reply_text(host: str, stdout: str, last_message_file: Path | None) -> tuple[str, dict[str, Any]]:
+    if host not in HOST_SKILL_SUBDIR:
+        raise ValueError(f"unsupported host: {host!r}")
     meta: dict[str, Any] = {}
     if host == "codex":
         if last_message_file is not None and last_message_file.is_file():
@@ -566,32 +488,6 @@ def _extract_reply_text(host: str, stdout: str, last_message_file: Path | None) 
             if isinstance(item, dict) and item.get("type") == "agent_message":
                 chunks.append(str(item.get("text", "")))
         return "\n".join(chunks), meta
-    if host == "claude":
-        turns: list[str] = []
-        result_text = ""
-        for line in stdout.splitlines():
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if event.get("type") == "system" and event.get("subtype") == "init":
-                meta["reported_model"] = event.get("model")
-                meta["permission_mode"] = event.get("permissionMode")
-            elif event.get("type") == "assistant":
-                msg = event.get("message", {})
-                if isinstance(msg, dict):
-                    if msg.get("model"):
-                        meta["reported_model"] = msg.get("model")
-                    for block in msg.get("content", []):
-                        if isinstance(block, dict) and block.get("type") == "text":
-                            text = str(block.get("text", "")).strip()
-                            if text:
-                                turns.append(text)
-            elif event.get("type") == "result":
-                result_text = str(event.get("result", "")).strip()
-        if result_text and (not turns or turns[-1] != result_text):
-            turns.append(result_text)
-        return "\n\n".join(turns), meta
     try:
         payload = json.loads(stdout)
     except json.JSONDecodeError:
@@ -607,6 +503,8 @@ def _extract_reply_text(host: str, stdout: str, last_message_file: Path | None) 
 
 
 def cmd_prepare(args: argparse.Namespace) -> int:
+    if args.host not in HOST_SKILL_SUBDIR:
+        raise ValueError(f"unsupported host: {args.host!r}")
     root = Path(args.repo_root).resolve()
     evidence_root = ensure_evidence_root(args.evidence_root)
     info = export_commit_and_install(root, args.rev, args.skill, args.host, evidence_root)
@@ -615,6 +513,8 @@ def cmd_prepare(args: argparse.Namespace) -> int:
 
 
 def cmd_discover(args: argparse.Namespace) -> int:
+    if args.host not in HOST_SKILL_SUBDIR:
+        raise ValueError(f"unsupported host: {args.host!r}")
     root = Path(args.repo_root).resolve()
     project = Path(args.project).resolve()
     targets = set(args.skill)
@@ -628,15 +528,15 @@ def cmd_discover(args: argparse.Namespace) -> int:
     export_root = Path(args.export_root).resolve() if getattr(args, "export_root", None) else project.parent
     if args.host == "codex":
         summary = _discover_codex(root, project, targets, args.host_bin, export_root=export_root)
-    elif args.host == "zcode":
-        summary = _discover_zcode(project, targets, args.host_bin)
     else:
-        summary = _discover_claude(project, targets, args.host_bin, args.model, args.timeout)
+        summary = _discover_zcode(project, targets, args.host_bin)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 
 
 def cmd_invoke(args: argparse.Namespace) -> int:
+    if args.host not in HOST_SKILL_SUBDIR:
+        raise ValueError(f"unsupported host: {args.host!r}")
     root = Path(args.repo_root).resolve()
     project = Path(args.project).resolve()
     evidence_root = ensure_evidence_root(args.evidence_root)
@@ -661,16 +561,13 @@ def cmd_invoke(args: argparse.Namespace) -> int:
         cmd,
         project,
         args.prompt,
-        model=args.model,
         mode=args.mode,
         sandbox=args.sandbox,
         last_message_file=last_msg,
-        permission_mode=args.permission_mode,
-        max_budget_usd=args.max_budget_usd,
     )
     before_head, before_status = git_state(root)
     env = sanitized_env(extra=extra_env)
-    cwd = project if args.host == "claude" else evidence_root
+    cwd = evidence_root
     started = time.monotonic()
     timed_out = False
     try:
@@ -709,10 +606,9 @@ def cmd_invoke(args: argparse.Namespace) -> int:
         "elapsed_seconds": elapsed,
         "prompt_sha256": sha256_text(args.prompt),
         "reply_sha256": sha256_text(reply_text),
-        "model_route": meta.get("reported_model") or args.model or "host-default",
+        "model_route": "host-default",
         "mode": args.mode if args.host == "zcode" else None,
         "sandbox": args.sandbox if args.host == "codex" else None,
-        "permission_mode": meta.get("permission_mode") or args.permission_mode,
         "git_invariant": not git_errors,
         "git_errors": git_errors,
         "run_dir": str(run_dir),
@@ -774,8 +670,6 @@ def main(argv: list[str] | None = None) -> int:
     p_discover.add_argument("--export-root", default=None)
     p_discover.add_argument("--skill", action="append", required=True)
     p_discover.add_argument("--host-bin", default=None)
-    p_discover.add_argument("--model", default="haiku")
-    p_discover.add_argument("--timeout", type=int, default=120)
 
     p_invoke = sub.add_parser("invoke", help="run one bounded headless host invocation outside the repo")
     p_invoke.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
@@ -784,11 +678,8 @@ def main(argv: list[str] | None = None) -> int:
     p_invoke.add_argument("--prompt", required=True)
     p_invoke.add_argument("--evidence-root", default=None)
     p_invoke.add_argument("--host-bin", default=None)
-    p_invoke.add_argument("--model", default=None)
     p_invoke.add_argument("--mode", default="plan")
     p_invoke.add_argument("--sandbox", default="read-only")
-    p_invoke.add_argument("--permission-mode", default=None)
-    p_invoke.add_argument("--max-budget-usd", default=None)
     p_invoke.add_argument("--timeout", type=int, default=300)
     p_invoke.add_argument("--attempt", type=int, default=1)
 

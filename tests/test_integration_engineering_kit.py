@@ -19,7 +19,7 @@ class EngineeringKitTest(unittest.TestCase):
     def test_cli_build_matches_plan_and_native_layout_without_registration(self):
         with tempfile.TemporaryDirectory() as tmp:
             for host, activation, native, explicit in (
-                ("claude-code", "native", 10, 0), ("codex", "explicit", 4, 6),
+                ("codex", "explicit", 4, 6),
             ):
                 with self.subTest(host=host):
                     output = Path(tmp) / host
@@ -57,45 +57,13 @@ class EngineeringKitTest(unittest.TestCase):
     def test_each_command_selects_one_adapter_including_role_preview_and_drift_check(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp).resolve()
-            for host, action in (("claude-code", "build"), ("codex", "build"), ("codex", "roles")):
+            for host, action in (("codex", "build"), ("codex", "roles")):
                 args = ["--project", str(project)] if action == "roles" else ["--output", str(project / host)]
                 with self.subTest(host=host, action=action), redirect_stdout(io.StringIO()):
                     with patch.object(kit, "kit_adapter", wraps=kit.kit_adapter) as select:
                         self.assertEqual(kit.main([action, "--host", host, *args]), 0)
                         select.assert_called_once_with(host)
             self.assertFalse((project / ".codex").exists())
-
-    def test_build_uses_one_manifest_and_keeps_both_reviewer_families(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp) / "kit"
-            result = kit.build("claude-code", output, common.ROOT)
-            manifests = list(output.rglob("plugin.json"))
-            self.assertEqual(manifests, [output / ".claude-plugin/plugin.json"])
-            manifest = json.loads(manifests[0].read_text())
-            self.assertEqual(manifest["name"], "super-engineering-kit")
-            self.assertFalse({"hooks", "mcpServers"} & set(manifest))
-            self.assertFalse((output / "hooks").exists())
-            self.assertFalse(list(output.rglob(".mcp.json")))
-            default = (output / "skills/thermos/SKILL.md").read_text()
-            self.assertIn('subagent_type: "super-engineering-kit:thermo-nuclear-review-subagent"', default)
-            adapter = (output / "docs/harness/claude-code.md").read_text()
-            self.assertIn("super-engineering-kit:poteto-agent", adapter)
-            self.assertNotIn("pstack-azhouzhou:", adapter)
-            help_text = (output / "skills/poteto-help/SKILL.md").read_text()
-            self.assertNotIn("pstack-azhouzhou@", help_text)
-            secondary = (output / "skills/cursor-toolkit-thermos/SKILL.md").read_text()
-            self.assertIn("name: cursor-toolkit-thermos", secondary)
-            self.assertIn("super-engineering-kit:cursor-toolkit-thermo-nuclear-review-subagent", secondary)
-            self.assertNotIn("`cursor-toolkit:", secondary)
-            self.assertNotIn('subagent_type: "thermo-nuclear-', secondary)
-            self.assertIn('subagent_type: "super-engineering-kit:cursor-toolkit-thermo-nuclear-review-subagent"', secondary)
-            self.assertTrue((output / "agents/thermo-nuclear-review-subagent.md").is_file())
-            self.assertTrue((output / "agents/cursor-toolkit-thermo-nuclear-review-subagent.md").is_file())
-            compat = output / "skills/check-agent-compatibility"
-            self.assertIn("super-engineering-kit:compatibility-scan-review", (compat / "SKILL.md").read_text())
-            self.assertTrue((compat / "scanner/package-lock.json").is_file())
-            self.assertEqual(set(result["components"]), {"pstack", "cursor-toolkit", "agent-compatibility"})
-            self.assertEqual(len(list((output / "licenses").glob("*.txt"))), 5)
 
     def test_codex_plugin_and_project_roles_are_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -123,7 +91,6 @@ class EngineeringKitTest(unittest.TestCase):
     def test_toolkit_dispatch_and_roles_resolve_their_own_rubrics(self):
         with tempfile.TemporaryDirectory() as tmp:
             for host, directory, suffix in (
-                ("claude-code", "agents", ".md"),
                 ("codex", "project-roles/agents", ".toml"),
             ):
                 with self.subTest(host=host):
@@ -148,8 +115,11 @@ class EngineeringKitTest(unittest.TestCase):
             output = Path(tmp)
             with self.assertRaisesRegex(common.IntegrationError, "unsupported host"):
                 kit.plan("pi", common.ROOT)
+            for host in ("claude", "claude-code"):
+                with self.assertRaisesRegex(common.IntegrationError, "unsupported host"):
+                    kit.build(host, output / host, common.ROOT)
             with self.assertRaisesRegex(common.IntegrationError, "new directory"):
-                kit.build("claude-code", output, common.ROOT)
+                kit.build("codex", output, common.ROOT)
             self.assertEqual(list(output.iterdir()), [])
 
     @unittest.skipUnless(os.name == "posix", "exclusive role publication is a POSIX candidate")
@@ -190,5 +160,5 @@ class EngineeringKitTest(unittest.TestCase):
             output = Path(tmp) / "kit"
             with patch.object(kit, "_plan", side_effect=[{"fingerprint": "old"}, {"fingerprint": "new"}]):
                 with self.assertRaisesRegex(common.IntegrationError, "changed"):
-                    kit.build("claude-code", output, common.ROOT)
+                    kit.build("codex", output, common.ROOT)
             self.assertFalse(output.exists())

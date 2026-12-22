@@ -27,7 +27,7 @@ Session Insights 的品牌感来自"先有数字，再有故事"的纪律：品�
 
 ```text
 🦊 阿舟 · Session Insights 启动（mode=<report>, scope=<harness-or-project>）
-🦊 阿舟 · Session Insights 启动（mode=report, scope=claude-code）
+🦊 阿舟 · Session Insights 启动（mode=report, scope=codex）
 ```
 
 这些格式是协议，不是文案示例。不能把 `（…）` 字段组去括号或改成方括号，不能把 ` — ` 叙述分隔改成冒号，不能改名阶段前缀。

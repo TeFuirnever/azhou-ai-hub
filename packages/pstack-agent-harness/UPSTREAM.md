@@ -44,8 +44,8 @@ node tools/build-harness.mjs
 The build copies the assembled source and upstream's own
 `scripts/generate-pstack-harness-trees.mjs` into a scratch directory, applies
 `patches/series` there, and runs the generator to emit `harness/`. Upstream's
-generator is not modified, so the Cursor-to-Claude-CCode rewrite and its
-Cursor-ism scan stay upstream's to maintain.
+generator is not modified. A Claude tree may exist in scratch, but the Hub
+publishes only the supported output trees, with restored upstream provenance.
 
 Two failures are reported rather than absorbed. A patch that does not apply
 stops the build. A patch that applies but changes none of the files it declares
@@ -58,9 +58,8 @@ patch, and commit the result.
 
 ## Current distribution and remaining validation
 
-The generator now emits four committed trees from the source and adapter
-documents: `harness/pstack/claude-code/`, `codex/`, `zcode/` and
-`skills-root/`. Each carries 70 skills; the additional `zcode-plugin/`
+The Hub publishes three generated trees from the source and adapter
+documents: `harness/pstack/codex/`, `zcode/` and `skills-root/`. Each carries 70 skills; the additional `zcode-plugin/`
 surface holds 41 commands and bundles the same 70 skills, and the Codex
 native plugin holds 41 prompts.
 `scripts/integration_pstack.py` reads `harness/pstack/codex/`. The

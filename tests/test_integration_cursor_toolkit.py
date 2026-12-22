@@ -188,8 +188,6 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
                                 result = subprocess.run(command + ["--check"], capture_output=True, text=True, encoding="utf-8",
                                                         input=json.dumps({"report": value, "evidence": evidence}))
                                 self.assertEqual(result.returncode, expected)
-                        if host == "claude-code":
-                            self.assertNotIn("run_in_background: true", thermos)
                         for rubric in ("thermo-nuclear-review", "thermo-nuclear-code-quality-review"):
                             relative = f"../{rubric}/SKILL.md"
                             self.assertIn(relative, thermos)
@@ -197,9 +195,6 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
                         self.assertIn("fresh independent verifier subagent", thermos)
                         self.assertIn("synthesis is unverified", thermos)
                         self.assertIn("do not write files, notes, or memories", thermos)
-                        if host == "claude-code" and layout == "native":
-                            for name in ("thermo-nuclear-review-subagent", "thermo-nuclear-code-quality-review-subagent"):
-                                self.assertIn(f"`cursor-toolkit:{name}`", thermos)
                         if host == "codex":
                             for role in agent_dir.iterdir():
                                 self.assertEqual(tomllib.loads(role.read_text(encoding="utf-8"))["name"], role.stem)
@@ -209,8 +204,6 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
                                 self.assertIn(f"name: {role.stem}\n", text)
                                 if host == "zcode":
                                     self.assertIn("tools: [Read, Grep, Glob, Bash]", text)
-                                elif host == "claude-code":
-                                    self.assertIn("tools: Read, Grep, Glob, Bash", text)
                                 else:
                                     self.assertIn("subagent: true", text)
                                     self.assertIn("commandExecutionPolicy: sandbox", text)
@@ -243,9 +236,9 @@ if ((target.innerHTML.match(/<tr /g) || []).length !== 4 ||
             package = root / "packages" / adapter.COMPONENT
             package.parent.mkdir()
             shutil.copytree(common.package_root(adapter.COMPONENT), package)
-            before = adapter.plan("claude-code", "native", root)["fingerprint"]
+            before = adapter.plan("zcode", "native", root)["fingerprint"]
             (package / "README.md").write_text("changed", encoding="utf-8")
-            self.assertNotEqual(before, adapter.plan("claude-code", "native", root)["fingerprint"])
+            self.assertNotEqual(before, adapter.plan("zcode", "native", root)["fingerprint"])
 
     def test_all_upstream_tree_identities_are_required(self):
         with tempfile.TemporaryDirectory() as temp:

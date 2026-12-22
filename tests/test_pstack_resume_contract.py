@@ -16,7 +16,7 @@ class PstackResumeContractTest(unittest.TestCase):
     def test_unshipped_resume_is_not_approved_but_existing_contract_remains(self) -> None:
         contracts = [PACKAGE / "hub-runtime" / "hooks" / "script-contracts.awk"]
         contracts.extend((PACKAGE / "harness" / "pstack" / runtime / "hooks" / "script-contracts.awk")
-                         for runtime in ("claude-code", "codex", "skills-root", "zcode"))
+                         for runtime in ("codex", "skills-root", "zcode"))
         with tempfile.TemporaryDirectory() as temporary:
             driver = Path(temporary) / "driver.awk"
             driver.write_text(

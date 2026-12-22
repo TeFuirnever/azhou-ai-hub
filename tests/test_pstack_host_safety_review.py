@@ -29,22 +29,10 @@ class PstackHostSafetyReviewTest(unittest.TestCase):
                       "Never run git worktree remove --force", "ignored files",
                       "each file has an explicit disposition"):
             self.assertIn(guard, override)
-        for host in ("claude-code", "codex", "zcode", "skills-root"):
+        for host in ("codex", "zcode", "skills-root"):
             with self.subTest(host=host):
                 path = HARNESS / host / "skills/poteto-mode/playbooks/worktree-cleanup.md"
                 self.assertEqual(override.encode(), path.read_bytes())
-
-    def test_claude_setup_instructions_align_with_config_root_hook(self) -> None:
-        key = "@@{CLAUDE_CONFIG_DIR:-@@HOME/.claude}/pstack-models.md".replace("@@", chr(36))
-        adapter = (HARNESS / "claude-code/docs/harness/claude-code.md").read_text()
-        readme = (HARNESS / "claude-code/README.md").read_text()
-        hook = (HARNESS / "claude-code/hooks/session-start.sh").read_text()
-        self.assertIn(key, adapter)
-        self.assertIn(key, readme)
-        self.assertIn(key, hook)
-        self.assertNotIn("~/.claude/rules/pstack-models.md", adapter)
-        self.assertNotIn("~/.claude/rules/pstack-models.md", readme)
-        self.assertEqual(len([line for line in (PACKAGE / "patches/series").read_text().splitlines() if line.strip() and not line.startswith("#")]), 22)
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("git") and
                          Path("/bin/bash").is_file(), "POSIX Git worktree audit")
@@ -149,33 +137,17 @@ class PstackHostSafetyReviewTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix" and Path("/bin/sh").is_file(),
                          "native POSIX shell hook fixture")
-    def test_claude_hook_only_honors_config_root_sheet(self) -> None:
-        plugin = HARNESS / "claude-code"
-        hook = plugin / "hooks/session-start.sh"
-        with tempfile.TemporaryDirectory(prefix="pstack-hook-alignment-") as name:
-            folder = Path(name)
-            active = folder / "custom-claude-home"
-            rules = active / "rules"
-            rules.mkdir(parents=True)
-            (rules / "pstack-models.md").write_text("session hook: off\n")
-            env = dict(os.environ)
-            env.update({"HOME": str(folder), "CLAUDE_CONFIG_DIR": str(active),
-                        "CLAUDE_PLUGIN_ROOT": str(plugin)})
-            def invoke() -> subprocess.CompletedProcess:
-                return subprocess.run(["/bin/sh", str(hook), "claude"],
-                                      cwd=folder, env=env, capture_output=True,
-                                      text=True, encoding="utf-8", timeout=12)
-            wrong = invoke()
-            self.assertEqual(wrong.returncode, 0, wrong.stderr)
-            self.assertIn("poteto", wrong.stdout.lower())
-            (active / "pstack-models.md").write_text("session hook: off\n")
-            correct = invoke()
-            self.assertEqual(correct.returncode, 0, correct.stderr)
-            self.assertEqual(correct.stdout, "")
-            (active / "pstack-models.md").write_text("session hook: on\n")
-            enabled = invoke()
-            self.assertEqual(enabled.returncode, 0, enabled.stderr)
-            self.assertIn("poteto", enabled.stdout.lower())
+    def test_shared_session_hook_rejects_retired_claude_runtime(self) -> None:
+        hook = HARNESS / "codex/hooks/session-start.sh"
+        with tempfile.TemporaryDirectory(prefix="pstack-retired-hook-") as home:
+            result = subprocess.run(
+                ["/bin/sh", str(hook), "claude"], cwd=home,
+                env={**os.environ, "HOME": home}, capture_output=True,
+                text=True, encoding="utf-8", timeout=12,
+            )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("unknown runtime 'claude'", result.stderr)
 
 
 if __name__ == "__main__":

@@ -13,11 +13,11 @@ python scripts/azhou_hub.py integrations cursor-toolkit plan --host codex
 python scripts/azhou_hub.py integrations cursor-toolkit build --host codex --output /absolute/path/to/new-bundle
 ```
 
-Choose `zcode`, `codex`, `claude-code` or `antigravity`. The Codex target is intended for Codex CLI and ChatGPT Desktop's Codex mode. The project layout contains Skills and the two reviewer roles. Copy the files into the target project after inspecting existing names and configuration. For Codex, merge the generated `multi_agent_v2` setting into the project configuration and trust the project. Start a new session and invoke a Skill by name.
+Choose `zcode`, `codex` or `antigravity`. The Codex target is intended for Codex CLI and ChatGPT Desktop's Codex mode. The project layout contains Skills and the two reviewer roles. Copy the files into the target project after inspecting existing names and configuration. For Codex, merge the generated `multi_agent_v2` setting into the project configuration and trust the project. Start a new session and invoke a Skill by name.
 
-ZCode, Claude Code and Antigravity also support `--layout native`. Install that output with the host's plugin manager or load it for an isolated session. Antigravity offers `agy plugin validate --strict <directory>` before installation. The PR review needs GitHub CLI, `jq`, a shell with `pipefail`, and access to the selected PR. UI and terminal verification need the appropriate local browser or terminal tools.
+ZCode and Antigravity also support `--layout native`. Install that output with the host's plugin manager or load it for an isolated session. Antigravity offers `agy plugin validate --strict <directory>` before installation. The PR review needs GitHub CLI, `jq`, a shell with `pipefail`, and access to the selected PR. UI and terminal verification need the appropriate local browser or terminal tools.
 
-The Thermos Skill and reviewer names also appear in the Hub pstack distribution. In a Claude Code native plugin session, the generated dispatcher requests the `cursor-toolkit:`-qualified reviewer types so the two plugins can be distinguished. For other layouts, check discovery in the target host and avoid activating duplicate names in the same scope. Host installation, Skill discovery and an actual task each require separate verification. Review findings against their cited source and test evidence.
+The Thermos Skill and reviewer names also appear in the Hub pstack distribution. Check discovery in the target host and avoid activating duplicate names in the same scope. Host installation, Skill discovery and an actual task each require separate verification. Review findings against their cited source and test evidence.
 
 The generated Thermos dispatcher asks reviewers to use this bundle’s rubrics and requests a separate verification pass. Numerical observations use the bundled Python 3 renderer. It formats the supplied cases without deriving ratios or verifying the inputs. When the renderer cannot run, the workflow calls for an unverified finding without numerical claims. If the verification pass is unavailable, the workflow asks the host to disclose that limitation.
 
@@ -27,7 +27,7 @@ ZCode Desktop's Workspace Memory is a host setting, not a Thermos tool. A sessio
 
 ## Checking a numerical finding
 
-The generated Skill asks an independent verifier to reproduce both reviewers’ observations. Claude Code runs the reviewers in the foreground to avoid late notifications. For one numerical regression the final answer contains only the changed location, supporting source and table. Ask separately for an explanation if needed.
+The generated Skill asks an independent verifier to reproduce both reviewers’ observations. For one numerical regression the final answer contains only the changed location, supporting source and table. Ask separately for an explanation if needed.
 
 ZCode can translate labels after checking a draft. Ask it to keep the renderer function notation verbatim. Its generated renderer labels the change with `Δ` and shows the inputs (`args`), original output (`baseline(*args)`) and current output (`changed(*args)`). These labels describe the comparison and require no functions with those names in the project. Use the checker from the same host bundle.
 

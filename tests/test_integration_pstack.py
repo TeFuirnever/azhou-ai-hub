@@ -24,7 +24,7 @@ class PstackSessionStartTest(unittest.TestCase):
     def test_setup_guidance_retains_routing_setting_and_uses_host_sheet(self):
         package = pstack.ROOT / "packages/pstack-agent-harness"
         adapters = package / "harness/pstack"
-        for host in ("codex", "claude-code", "zcode", "skills-root"):
+        for host in ("codex", "zcode", "skills-root"):
             with self.subTest(host=host):
                 guidance = (adapters / host / "docs/harness" / (host + ".md")).read_text(encoding="utf-8")
                 write = next(line for line in guidance.splitlines() if line.startswith("- Write."))

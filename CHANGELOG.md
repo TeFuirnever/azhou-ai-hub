@@ -6,6 +6,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Removed
 
+- **Breaking:** Claude host support is retired. Prior release receipts and upstream attribution remain historical; no existing user installation is removed automatically.
+
 - **Breaking:** ZCode no longer registers `/dashboard` or an alias. Click the generation rate below the composer to open Super Workbench. Session history and system resources expand in the same panel. [Upgrade instructions](packages/azhou-agent-inspector/README.md) · [#812](https://github.com/TeFuirnever/azhou-ai-hub/pull/812) · [#821](https://github.com/TeFuirnever/azhou-ai-hub/pull/821)
 
 ### Added

@@ -19,7 +19,7 @@ The experimental `python scripts/azhou_hub.py integrations pstack-antigravity pl
 | Entry | Package runtime and adapter scope | Native owner and boundary |
 |---|---|---|
 | `agent-compatibility` | `packages/agent-compatibility/` provides fingerprinted host layouts and a locked scanner. | The builder owns its new output directory. The host owns plugin and project registration. |
-| `cursor-toolkit` | `packages/cursor-toolkit/` builds selected upstream Skills and Thermos reviewers for four hosts. | The builder owns its new output directory. The host owns plugin and project registration. |
+| `cursor-toolkit` | `packages/cursor-toolkit/` builds selected upstream Skills and Thermos reviewers for three hosts. | The builder owns its new output directory. The host owns plugin and project registration. |
 | `azhou-agent-inspector` | `packages/azhou-agent-inspector/` provides read-only plans with a runtime fingerprint and installation instructions. Codex and ZCode plans identify the marketplace root; the experimental Antigravity plan identifies its plugin root. | Each host's plugin manager installs and updates the Workbench. |
 | `pstack` | `packages/pstack-agent-harness/`; current `runtime_paths` fingerprint, private snapshot, native install/doctor/remove adapter and read-only transition review | Codex plugin manager owns registration and cache; the Hub adapter owns only the coexistence model-sheet line it writes. Bun/Node support bundled scripts; forge workflows may need their declared tools. |
 
@@ -29,11 +29,11 @@ The adapters do not modify package source files. A runtime input change produces
 
 ## Agent Compatibility pilot
 
-[Agent Compatibility](../packages/agent-compatibility/README.md) is an optional integration. Build with `python scripts/azhou_hub.py integrations agent-compatibility build --host <host> --output <new-directory>`. The project layout includes one Skill and all four role definitions. `--layout marketplace` builds native marketplace sources for Codex, Claude Code and ZCode; `--layout native` builds a plugin directory for all four hosts. The Codex plugin requires separate personal role registration. The build checks the original source tree and fingerprints the host adapter and locked scanner. It writes only to the requested build directory. Follow the [native install guide](../packages/agent-compatibility/README.md#install-a-user-scoped-native-plugin) and retain its source while registered.
+[Agent Compatibility](../packages/agent-compatibility/README.md) is an optional integration. Build with `python scripts/azhou_hub.py integrations agent-compatibility build --host <host> --output <new-directory>`. The project layout includes one Skill and all four role definitions. `--layout marketplace` builds native marketplace sources for Codex and ZCode; `--layout native` builds a plugin directory for ZCode, Codex and experimental Antigravity. The Codex plugin requires separate personal role registration. The build checks the original source tree and fingerprints the host adapter and locked scanner. It writes only to the requested build directory. Follow the [native install guide](../packages/agent-compatibility/README.md#install-a-user-scoped-native-plugin) and retain its source while registered.
 
 ## Cursor Engineering Toolkit
 
-[Cursor Engineering Toolkit](../packages/cursor-toolkit/README.md) builds Thermos, CLI for Agents and four Team Kit Skills. Its plan verifies the three upstream Git trees and fingerprints the package and adapters. Build with `python scripts/azhou_hub.py integrations cursor-toolkit build --host <host> --output <new-directory>`. The project layout targets ZCode, Codex, Claude Code and Antigravity. Native plugin layouts are available for ZCode, Claude Code and Antigravity. Installation and complete host workflows remain separate from build validation.
+[Cursor Engineering Toolkit](../packages/cursor-toolkit/README.md) builds Thermos, CLI for Agents and four Team Kit Skills. Its plan verifies the three upstream Git trees and fingerprints the package and adapters. Build with `python scripts/azhou_hub.py integrations cursor-toolkit build --host <host> --output <new-directory>`. The project layout targets ZCode, Codex and Antigravity. Native plugin layouts are available for ZCode and Antigravity. Installation and complete host workflows remain separate from build validation.
 
 ## Super Engineering Kit
 
@@ -44,14 +44,13 @@ The [native build candidate](super-engineering-kit.md) assembles pstack, Cursor 
 | Host | Start here |
 |---|---|
 | Codex | Preview a [dedicated installation](#preview-the-codex-installation) below. |
-| Claude Code | Use the [native plugin commands](../packages/pstack-agent-harness/README.md#install). |
 | ZCode | Use the [bundled plugin](../packages/pstack-agent-harness/README.md#install). |
 
 Already installed? Check the [transition guide](#reviewing-an-existing-installation-before-any-transition) before switching sources or homes.
 
 ### Preview the Codex installation
 
-Use the maintained Hub package as the source for new pstack installations. Upstream repositories remain provenance and update inputs. The [package install guide](../packages/pstack-agent-harness/README.md#install) describes native package routes; the pstack routes here cover Claude Code, the Codex engine in ChatGPT Desktop, and ZCode only. Only the Codex adapter below has a Hub-managed lifecycle; the other supported targets use native registration. Imported formats and package instructions for other harnesses are outside Hub support. Existing external installations require their native owner's removal or an explicitly reviewed source transition; copying the package into this repository does not adopt them.
+Use the maintained Hub package as the source for new pstack installations. Upstream repositories remain provenance and update inputs. The [package install guide](../packages/pstack-agent-harness/README.md#install) describes native package routes; the pstack routes here cover the Codex engine in ChatGPT Desktop and ZCode only. Only the Codex adapter below has a Hub-managed lifecycle; the other supported targets use native registration. Imported formats and package instructions for other harnesses are outside Hub support. Existing external installations require their native owner's removal or an explicitly reviewed source transition; copying the package into this repository does not adopt them.
 
 Set task-specific paths. `PSTACK_HOME` must be a dedicated target below the workspace's `.azhou/hub/` or an explicitly selected separate home; do not point it at the project itself. The package source defaults to `packages/pstack-agent-harness`; `--source` is optional and only asserts that canonical path. For the installed runtime, `CODEX_HOME` below is set only for that one process.
 

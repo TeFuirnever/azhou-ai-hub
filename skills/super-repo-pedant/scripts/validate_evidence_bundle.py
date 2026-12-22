@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 SCHEMA_VERSION = "super-repo-pedant.history.v1"
 LEGACY_SCHEMA_VERSION = "repo-pedant.history.v1"
-RUNTIMES = ("codex", "claude", "zcode")
+RUNTIMES = ("codex", "zcode")
 INVOCATION_KINDS = ("explicit_user", "skill_tool", "skill_file_read", "receipt_inferred")
 OUTCOMES = ("aborted", "user_corrected", "tool_failure_signal", "receipt_emitted", "insufficient_evidence")
 DIGEST_RE = re.compile(r"^[0-9a-f]{16}$")

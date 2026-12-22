@@ -2,8 +2,7 @@
 """super-session-insights: deterministic aggregate/report pipeline over local agent session stores.
 
 Read-only observer: the CLI only reads harness session stores, never writes
-into them, and never contacts the network. The Claude Code adapter parses
-``<store-root>/projects/<encoded-cwd>/*.jsonl``; the Codex adapter parses dated rollout files. ZCode and
+into them, and never contacts the network. The Codex adapter parses dated rollout files. ZCode and
 Antigravity Desktop fail closed with ``unsupported`` holds. All metrics are UTC; the scan window and recency cap anchor to the
 newest observed session timestamp in the store, never to wall-clock now, so a
 static store always yields the same aggregate. Excerpts-off aggregate runs
@@ -37,12 +36,11 @@ DEFAULT_MAX_SESSIONS = 200
 FIRST_PROMPT_LIMIT = 200
 INTERRUPTION_MARKER = "[Request interrupted by user]"
 
-HARNESSES = ("claude-code", "codex", "zcode", "antigravity-desktop")
-SUPPORTED_HARNESSES = ("claude-code", "codex")
+HARNESSES = ("codex", "zcode", "antigravity-desktop")
+SUPPORTED_HARNESSES = ("codex",)
 UNSUPPORTED_HOLD = {name: f"{name} unsupported" for name in HARNESSES if name not in SUPPORTED_HARNESSES}
 
 DEFAULT_HOME_DIRS = {
-    "claude-code": ".claude",
     "codex": ".codex",
     "zcode": ".zcode",
 }
@@ -100,7 +98,7 @@ def redact_text(text: str) -> str:
 
 
 def encode_project_path(project: str) -> str:
-    """Best-effort Claude Code project-directory encoding (path separators and
+    """Project-directory encoding (path separators and
     other non-alphanumerics become dashes)."""
     return re.sub(r"[^A-Za-z0-9]", "-", project)
 
@@ -177,13 +175,10 @@ def selected_harnesses(name: str) -> tuple[str, ...]:
 
 def harness_store_present(harness: str, root: Path) -> bool:
     markers = {
-        "claude-code": root / "projects",
         "codex": root / "sessions",
         "zcode": root / "v2" / "sessions",
     }
     return markers[harness].is_dir()
-
-
 
 
 def empty_metadata_cache() -> dict[str, Any]:
@@ -286,126 +281,6 @@ def cached_metadata(
 def cache_entry(metadata: dict[str, Any], mtime_ns: int, size: int) -> dict[str, Any]:
     stored = {key: value for key, value in metadata.items() if key not in ("project", "first_prompt")}
     return {"mtime_ns": mtime_ns, "size": size, "metadata": stored}
-
-
-
-
-def claude_session_files(root: Path, project: str | None) -> list[tuple[Path, str]]:
-    projects_dir = root / "projects"
-    if not projects_dir.is_dir():
-        raise UsageFailure(f"claude-code store has no projects directory: {projects_dir.name} missing")
-    if project is not None:
-        encoded = encode_project_path(project)
-        candidate = projects_dir / encoded
-        if not candidate.is_dir():
-            raise UsageFailure(f"project not found in claude-code store: {encoded}")
-        dirs = [candidate]
-    else:
-        dirs = sorted(item for item in projects_dir.iterdir() if item.is_dir())
-    files: list[tuple[Path, str]] = []
-    for directory in dirs:
-        for path in sorted(directory.glob("*.jsonl")):
-            if path.is_file():
-                files.append((path, directory.name))
-    return files
-
-
-def user_text(message: Any) -> str | None:
-    if not isinstance(message, dict):
-        return None
-    content = message.get("content")
-    if isinstance(content, str):
-        return content if content.strip() else None
-    if isinstance(content, list):
-        parts = [
-            item.get("text", "")
-            for item in content
-            if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)
-        ]
-        joined = "\n".join(part for part in parts if part.strip())
-        return joined if joined.strip() else None
-    return None
-
-
-def parse_session_file(path: Path) -> dict[str, Any]:
-    parsed: dict[str, Any] = {
-        "session_id": path.stem,
-        "start": None,
-        "end": None,
-        "turns": 0,
-        "user_messages": 0,
-        "assistant_messages": 0,
-        "tool_calls": {},
-        "interruptions": 0,
-        "errors": 0,
-        "first_prompt": None,
-        "message_timestamps": [],
-        "message_lines": 0,
-        "malformed_lines": 0,
-        "skipped_lines": 0,
-    }
-    first_seen: datetime | None = None
-    last_seen: datetime | None = None
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except ValueError:
-                parsed["malformed_lines"] += 1
-                continue
-            if not isinstance(record, dict):
-                parsed["skipped_lines"] += 1
-                continue
-            if record.get("isSidechain") or record.get("isMeta"):
-                parsed["skipped_lines"] += 1
-                continue
-            record_type = record.get("type")
-            if record_type not in ("user", "assistant"):
-                parsed["skipped_lines"] += 1
-                continue
-            parsed["message_lines"] += 1
-            moment = parse_timestamp(record.get("timestamp"))
-            if moment is not None:
-                parsed["message_timestamps"].append(iso(moment))
-                first_seen = moment if first_seen is None else min(first_seen, moment)
-                last_seen = moment if last_seen is None else max(last_seen, moment)
-            session_id = record.get("sessionId")
-            if isinstance(session_id, str) and session_id and parsed["session_id"] == path.stem:
-                parsed["session_id"] = session_id
-            message = record.get("message")
-            if record_type == "user":
-                text = user_text(message)
-                if text is None:
-                    continue
-                parsed["user_messages"] += 1
-                if text.strip() == INTERRUPTION_MARKER:
-                    parsed["interruptions"] += 1
-                    continue
-                parsed["turns"] += 1
-                if parsed["first_prompt"] is None:
-                    parsed["first_prompt"] = text.strip()[:FIRST_PROMPT_LIMIT]
-            else:
-                parsed["assistant_messages"] += 1
-                if record.get("isApiErrorMessage") or record.get("error"):
-                    parsed["errors"] += 1
-                if isinstance(message, dict) and isinstance(message.get("content"), list):
-                    for item in message["content"]:
-                        if isinstance(item, dict) and item.get("type") == "tool_use":
-                            name = item.get("name")
-                            if isinstance(name, str) and name:
-                                parsed["tool_calls"][name] = parsed["tool_calls"].get(name, 0) + 1
-    parsed["start"] = iso(first_seen) if first_seen else None
-    parsed["end"] = iso(last_seen) if last_seen else None
-    first_prompt = parsed["first_prompt"]
-    parsed["first_prompt_sha256"] = (
-        hashlib.sha256(first_prompt.encode("utf-8")).hexdigest() if first_prompt else None
-    )
-    return parsed
-
-
 
 
 def codex_session_files(root: Path, project: str | None) -> list[Path]:
@@ -613,62 +488,11 @@ def scan_codex_store(
     return sessions, scan
 
 
-def scan_claude_store(
-    root: Path,
-    project: str | None,
-    cache_store: dict[str, Any] | None = None,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Parse every session file once; window/cap trimming happens afterwards so
-    the anchor (newest observed timestamp) always reflects the whole store.
-
-    When ``cache_store`` is given, files whose mtime+size still match their
-    cache entry reuse the cached metadata instead of re-parsing, and the
-    section is rewritten to exactly the files seen in this scan."""
-    files = claude_session_files(root, project)
-    cached_files = cache_store.get("files", {}) if cache_store is not None else {}
-    sessions: list[dict[str, Any]] = []
-    skipped_subagent = 0
-    malformed_lines = 0
-    digest = hashlib.sha256()
-    tuples: list[str] = []
-    used_entries: dict[str, Any] = {}
-    for path, project_name in files:
-        stat = path.stat()
-        relative = path.relative_to(root).as_posix()
-        path_hash = hashlib.sha256(relative.encode("utf-8")).hexdigest()
-        tuples.append(f"{path_hash}:{stat.st_mtime_ns}:{stat.st_size}")
-        parsed = cached_metadata(cached_files.get(path_hash), stat.st_mtime_ns, stat.st_size)
-        if parsed is None:
-            parsed = parse_session_file(path)
-        parsed["project"] = project_label(project_name)
-        if cache_store is not None:
-            used_entries[path_hash] = cache_entry(parsed, stat.st_mtime_ns, stat.st_size)
-        malformed_lines += parsed["malformed_lines"]
-        if parsed["message_lines"] == 0:
-            skipped_subagent += 1
-            continue
-        sessions.append(parsed)
-    if cache_store is not None:
-        cache_store["files"] = used_entries
-    for entry in sorted(tuples):
-        digest.update(entry.encode("utf-8"))
-        digest.update(b"\n")
-    scan = {
-        "files_scanned": len(files),
-        "malformed_lines": malformed_lines,
-        "skipped_subagent_sessions": skipped_subagent,
-        "file_count": len(files),
-        "composite_sha256": digest.hexdigest(),
-    }
-    return sessions, scan
-
-
 def session_recency(session: dict[str, Any]) -> str:
     return session.get("end") or session.get("start") or ""
 
 
 STORE_SCANNERS = {
-    "claude-code": scan_claude_store,
     "codex": scan_codex_store,
 }
 
@@ -803,8 +627,6 @@ def build_aggregate(args: argparse.Namespace) -> dict[str, Any]:
     return aggregate
 
 
-
-
 def cmd_detect(args: argparse.Namespace) -> int:
     harnesses: dict[str, Any] = {}
     for harness in selected_harnesses(args.harness):
@@ -826,10 +648,7 @@ def cmd_detect(args: argparse.Namespace) -> int:
             continue
         entry: dict[str, Any] = {"status": "available" if present else "missing"}
         if present:
-            if harness == "codex":
-                entry["session_files"] = len(codex_session_files(root, args.project))
-            else:
-                entry["session_files"] = len(claude_session_files(root, args.project))
+            entry["session_files"] = len(codex_session_files(root, args.project))
         harnesses[harness] = entry
     emit_json({"schema": DETECT_SCHEMA, "harnesses": harnesses})
     return 0
@@ -919,8 +738,6 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
     else:
         print(rendered)
     return 0
-
-
 
 
 def read_aggregate(path: str | None) -> dict[str, Any]:
@@ -1155,8 +972,6 @@ def cmd_report(args: argparse.Namespace) -> int:
         write_private_file(out, document, base=Path.cwd())
     emit_json(receipt)
     return 0
-
-
 
 
 def add_common(parser: argparse.ArgumentParser) -> None:

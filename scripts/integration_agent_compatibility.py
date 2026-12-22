@@ -32,8 +32,6 @@ class PluginHost(NamedTuple):
     manifest_fields: Callable[[str, dict], dict]
     marketplace: Callable[[dict, dict], tuple[str, dict]] | None
     toolkit_native: bool = True
-    qualify_roles: bool = False
-    foreground_reviews: bool = False
     literal_report: bool = False
     project_config: tuple[str, str] | None = None
 
@@ -83,13 +81,6 @@ def _codex_marketplace(original: dict, entry: dict) -> tuple[str, dict]:
     return ".agents/plugins/marketplace.json", market
 
 
-def _claude_marketplace(original: dict, entry: dict) -> tuple[str, dict]:
-    entry.update({"source": f"./{COMPONENT}", "version": original["version"]})
-    market = {"name": "azhou-agent-compatibility", "owner": {"name": "Azhou AI Hub"},
-              "description": "Agent Compatibility from Azhou AI Hub", "plugins": [entry]}
-    return ".claude-plugin/marketplace.json", market
-
-
 _PROFILES = (
     PluginHost(
         "zcode", (".zcode-plugin/plugin.json", ".agents/skills", ".zcode/agents"),
@@ -102,12 +93,6 @@ _PROFILES = (
         "codex", (".codex-plugin/plugin.json", ".agents/skills", ".codex/agents"),
         None, _codex_manifest, _codex_marketplace, toolkit_native=False,
         project_config=(".codex/config.toml", "[features]\nmulti_agent_v2 = true\n"),
-    ),
-    PluginHost(
-        "claude-code", (".claude-plugin/plugin.json", ".claude/skills", ".claude/agents"),
-        ("model: inherit", "tools: Read, Grep, Glob, Bash"),
-        lambda name, source: {"license": "MIT", "author": source["author"]} if source else {},
-        _claude_marketplace, qualify_roles=True, foreground_reviews=True,
     ),
     PluginHost(
         "antigravity", ("plugin.json", ".agents/skills", ".agents/agents"),
@@ -193,10 +178,6 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
     if skill_text.count("## Workflow\n\n") != 1:
         raise common.IntegrationError("upstream workflow changed; review the host dispatch adapter")
     skill_text = skill_text.replace("## Workflow\n\n", "## Workflow\n\n" + dispatch, 1)
-    if profile.qualify_roles and layout != "project":
-        for filename, _ in roles:
-            role = Path(filename).stem
-            skill_text = skill_text.replace(f"`{role}`", f"`{COMPONENT}:{role}`")
     try:
         output.mkdir()
     except FileExistsError as exc:

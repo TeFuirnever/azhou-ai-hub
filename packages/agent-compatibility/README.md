@@ -11,9 +11,9 @@ python scripts/azhou_hub.py integrations agent-compatibility plan --host codex
 python scripts/azhou_hub.py integrations agent-compatibility build --host codex --output /absolute/path/to/new-bundle
 ```
 
-Choose `zcode`, `codex`, `claude-code` or `antigravity`. The output contains the host's project-scoped Skill and Agent directories. Copy the generated files into the project you open in that host and resolve any existing file conflicts before copying. In Codex, merge the generated `multi_agent_v2` setting into a pre-existing project config if one exists. The project must be trusted for Codex to use its config. Start a fresh session and invoke `check-agent-compatibility` on the selected repository.
+Choose `zcode`, `codex` or `antigravity`. The output contains the host's project-scoped Skill and Agent directories. Copy the generated files into the project you open in that host and resolve any existing file conflicts before copying. In Codex, merge the generated `multi_agent_v2` setting into a pre-existing project config if one exists. The project must be trusted for Codex to use its config. Start a fresh session and invoke `check-agent-compatibility` on the selected repository.
 
-For each host, `--layout native` emits a standalone plugin directory. Use the host's installation mechanism. Claude Code can load this directory for a single session with `--plugin-dir`. Antigravity's `agy plugin validate --strict <directory>` checks the package before installation. The Codex project layout separately places the Skill and four TOML roles where that project discovers them.
+For each host, `--layout native` emits a standalone plugin directory. Use the host's installation mechanism. Antigravity's `agy plugin validate --strict <directory>` checks the package before installation. The Codex project layout separately places the Skill and four TOML roles where that project discovers them.
 
 ## Install a user-scoped native plugin
 
@@ -26,7 +26,7 @@ directory with an existing parent, and build the hosts you use:
 mkdir -p "$HOME/.local/share/azhou-ai-hub/agent-compatibility/releases"
 COMPAT_RELEASE="$HOME/.local/share/azhou-ai-hub/agent-compatibility/releases/my-build"
 mkdir "$COMPAT_RELEASE"
-for host in codex zcode claude-code; do
+for host in codex zcode; do
   python3 scripts/azhou_hub.py integrations agent-compatibility build \
     --host "$host" --layout marketplace --output "$COMPAT_RELEASE/$host"
 done
@@ -41,10 +41,6 @@ name is not already registered from a different source:
 # Codex / ChatGPT Desktop in Codex mode
 codex plugin marketplace add "$COMPAT_RELEASE/codex"
 codex plugin add agent-compatibility@azhou-agent-compatibility
-
-# Claude Code
-claude plugin marketplace add "$COMPAT_RELEASE/claude-code" --scope user
-claude plugin install agent-compatibility@azhou-agent-compatibility --scope user
 
 # ZCode (use the executable supplied by your installation)
 zcode plugins marketplace add "$COMPAT_RELEASE/zcode"

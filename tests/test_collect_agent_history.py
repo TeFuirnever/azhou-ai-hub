@@ -41,13 +41,6 @@ class CollectAgentHistoryTest(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def write_claude(self, root: Path, records: list[dict]) -> None:
-        target = root / "projects" / "project-a"
-        target.mkdir(parents=True)
-        (target / "session-test.jsonl").write_text(
-            "".join(json.dumps(item) + "\n" for item in records),
-            encoding="utf-8",
-        )
 
     def write_zcode(self, root: Path, messages: list[dict]) -> None:
         target = root / "v2" / "sessions" / "workspace-a"
@@ -99,47 +92,6 @@ class CollectAgentHistoryTest(unittest.TestCase):
             self.assertNotIn("request_excerpt", run)
             self.assertNotIn("codex-session-1", json.dumps(report))
 
-    def test_claude_detects_skill_tool_and_receipt(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            roots = self.empty_roots(Path(directory))
-            self.write_claude(
-                roots["claude"],
-                [
-                    {
-                        "type": "user",
-                        "sessionId": "claude-session-1",
-                        "timestamp": "2026-08-23T00:00:00Z",
-                        "message": {"role": "user", "content": "这个阶段做完了，整理仓库"},
-                    },
-                    {
-                        "type": "assistant",
-                        "sessionId": "claude-session-1",
-                        "timestamp": "2026-08-23T00:00:01Z",
-                        "message": {
-                            "role": "assistant",
-                            "content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "neat-freak"}}],
-                        },
-                    },
-                    {
-                        "type": "assistant",
-                        "sessionId": "claude-session-1",
-                        "timestamp": "2026-08-23T00:00:02Z",
-                        "message": {
-                            "role": "assistant",
-                            "content": [{"type": "text", "text": "## Repo-pedant receipt\n- Mode: reconcile"}],
-                        },
-                    },
-                ],
-            )
-
-            report = MODULE.collect(roots, ("claude",), {"repo-pedant", "neat-freak"}, 20, False)
-
-            self.assertEqual(1, report["runs_found"])
-            run = report["runs"][0]
-            self.assertEqual("claude", run["runtime"])
-            self.assertEqual("skill_tool", run["invocation_kind"])
-            self.assertTrue(run["receipt_present"])
-            self.assertEqual("receipt_emitted", run["outcome_signal"])
 
     def test_zcode_detects_explicit_command_and_origin(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

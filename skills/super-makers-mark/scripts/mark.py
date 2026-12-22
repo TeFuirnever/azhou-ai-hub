@@ -5,7 +5,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HOSTS = {
-    "claude-code": "Claude Code",
     "chatgpt-desktop": "ChatGPT Desktop",
     "codex-cli": "Codex CLI",
     "zcode": "ZCode",
@@ -62,7 +61,11 @@ def block(line, newline):
     return newline * 2 + newline.join((OPEN, line, CLOSE, b""))
 
 
-VALID = {footer(hub, origin) for hub in (False, True) for origin in (None, *HOSTS)}
+REMOVABLE_RETIRED_MARKS = {
+    b"AI assistance: Claude Code",
+    b"Azhou AI Hub " + "·".encode() + b" AI assistance: Claude Code",
+}
+VALID = {footer(hub, origin) for hub in (False, True) for origin in (None, *HOSTS)} | REMOVABLE_RETIRED_MARKS
 VALID.discard(b"")
 BLOCKS = tuple(block(line, nl) for line in VALID for nl in (b"\n", b"\r\n"))
 

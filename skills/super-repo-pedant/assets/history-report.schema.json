@@ -51,7 +51,6 @@
       "additionalProperties": false,
       "properties": {
         "codex": {"$ref": "#/$defs/coverage"},
-        "claude": {"$ref": "#/$defs/coverage"},
         "zcode": {"$ref": "#/$defs/coverage"}
       }
     },
@@ -109,7 +108,7 @@
       ],
       "properties": {
         "run_id": {"$ref": "#/$defs/digest"},
-        "runtime": {"enum": ["codex", "claude", "zcode"]},
+        "runtime": {"enum": ["codex", "zcode"]},
         "origin": {"type": ["string", "null"]},
         "session_digest": {"$ref": "#/$defs/digest"},
         "source_digest": {"$ref": "#/$defs/digest"},

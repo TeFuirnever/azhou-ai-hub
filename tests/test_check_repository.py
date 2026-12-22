@@ -119,7 +119,7 @@ class SkillPlatformViewTest(unittest.TestCase):
         self.assertEqual([], check_skill_platform_view(ROOT))
 
     def test_current_host_names_match_across_public_entries(self) -> None:
-        hosts = ("Claude Code", "ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi")
+        hosts = ("ChatGPT Desktop", "ZCode", "Antigravity Desktop", "Pi")
         self.assertEqual(check_repository.SUPPORT_MATRIX_MAIN_HEADER, ("Capability", *hosts))
         self.assertEqual(check_repository.PLATFORM_VIEW_MAIN_HEADER, ("Skill", *hosts, "Linux", "macOS", "Windows"))
         guide = (ROOT / "docs/installation.md").read_text(encoding="utf-8").split("## Choose your agent host")[1]

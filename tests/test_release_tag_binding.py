@@ -40,7 +40,7 @@ class DraftReleaseTest(unittest.TestCase):
                 from types import SimpleNamespace
 
                 COMPONENT = "super-engineering-kit"
-                HOST_MANIFESTS = ("codex", "claude-code")
+                HOST_MANIFESTS = ("codex",)
                 common = SimpleNamespace(IntegrationError=RuntimeError)
 
                 def plan(host, root):

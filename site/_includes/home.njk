@@ -73,7 +73,7 @@ layout: base.njk
         {{ capability("Agent Rules Books", "把工程书里的方法用到代码和评审中" if zh else "Apply lessons from engineering books to code and reviews", site.routes[lang].books | url) }}
         {{ capability("安装 Ask Azhou" if zh else "Install Ask Azhou", "让阿舟按任务推荐技能" if zh else "Get skill recommendations for your task", "#install") }}
         {{ capability("Super Workbench", "在 ChatGPT Desktop 和 ZCode 查看单轮耗时和生成速度" if zh else "See turn duration and output speed in ChatGPT Desktop and ZCode", site.blobBase ~ "/packages/azhou-agent-inspector/README.md", true) }}
-        {{ capability("Super Engineering Kit", "在 Claude Code 和 Codex 引擎中使用工程与代码审查工具（候选版）" if zh else "Engineering and code review tools for Claude Code and the Codex engine (candidate)", site.blobBase ~ "/docs/super-engineering-kit.md", true, site.blobBase ~ "/packages/pstack-agent-harness/README.md", "独立版 pstack（含 ZCode）" if zh else "Standalone pstack (including ZCode)") }}
+        {{ capability("Super Engineering Kit", "在 Codex 引擎中使用工程与代码审查工具（候选版）" if zh else "Engineering and code review tools for the Codex engine (candidate)", site.blobBase ~ "/docs/super-engineering-kit.md", true, site.blobBase ~ "/packages/pstack-agent-harness/README.md", "独立版 pstack（含 ZCode）" if zh else "Standalone pstack (including ZCode)") }}
       </ul>
     </div>
   </section>
@@ -143,7 +143,7 @@ layout: base.njk
       <div class="grid-cell grid-pad">
         <div class="home-setup-copy">
           {% set installGuide = site.blobBase ~ '/docs/installation.md' %}
-          <p id="host-coverage">{{ 'Hub 面向 Claude Code、ChatGPT Desktop、ZCode、Antigravity Desktop（实验性）和 Pi（有限支持）。' if zh else 'The Hub targets Claude Code, ChatGPT Desktop, ZCode, Antigravity Desktop (experimental), and Pi (limited).' }}</p>
+          <p id="host-coverage">{{ 'Hub 面向 ChatGPT Desktop、ZCode、Antigravity Desktop（实验性）和 Pi（有限支持）。' if zh else 'The Hub targets ChatGPT Desktop, ZCode, Antigravity Desktop (experimental), and Pi (limited).' }}</p>
           {{ installActions("super-ask-azhou", zh, installGuide, site) }}
           <details>
             <summary>{{ '安装后试一下' if zh else 'Try it after installing' }}</summary>

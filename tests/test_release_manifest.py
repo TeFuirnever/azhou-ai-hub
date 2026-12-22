@@ -38,7 +38,7 @@ class ReleaseManifestTest(unittest.TestCase):
             kit["builds"],
             {plan["host"]: {"input_sha256": plan["fingerprint"]} for plan in self.plans},
         )
-        self.assertEqual(set(kit["builds"]), {"codex", "claude-code"})
+        self.assertEqual(set(kit["builds"]), {"codex"})
         self.assertEqual(set(kit["sources"]), {"pstack", "cursor-toolkit", "agent-compatibility"})
         self.assertEqual(kit["sources"]["pstack"]["version"], components["pstack"]["version"])
         self.assertEqual(kit["sources"]["pstack"]["source_commit"], components["pstack"]["upstream_commit"])
@@ -47,11 +47,16 @@ class ReleaseManifestTest(unittest.TestCase):
         self.assertEqual(components["site"]["version"], self.tag[1:])
         self.assertEqual(components["source_library"]["version"], self.tag[1:])
 
-    def test_kit_manifest_rejects_missing_or_mixed_host_plans(self) -> None:
-        with self.assertRaisesRegex(ValueError, "one Engineering Kit plan"):
-            kit_release_record(self.plans[:1])
+    def test_kit_manifest_rejects_missing_duplicate_or_retired_host_plans(self) -> None:
+        retired = {**self.plans[0], "host": "claude-code"}
+        for plans in ([], self.plans * 2, [retired], [*self.plans, retired]):
+            with self.subTest(hosts=[plan["host"] for plan in plans]):
+                with self.assertRaisesRegex(ValueError, "one Engineering Kit plan"):
+                    kit_release_record(plans)
+
+    def test_kit_manifest_rejects_the_wrong_component(self) -> None:
         altered = copy.deepcopy(self.plans)
-        altered[0]["components"]["cursor-toolkit"]["source_commit"] = "0" * 40
+        altered[0]["component"] = "pstack"
         with self.assertRaisesRegex(ValueError, "disagree"):
             kit_release_record(altered)
 

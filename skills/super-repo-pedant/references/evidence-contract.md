@@ -1,6 +1,6 @@
 # Evidence contract
 
-Use this contract when collecting or interpreting Codex, Claude, and zcode history.
+Use this contract when collecting or interpreting Codex and ZCode history.
 
 ## Trust boundary
 
@@ -38,7 +38,6 @@ Compare baseline and candidate on identical isolated fixtures and permissions. U
 ```bash
 python skills/super-repo-pedant/scripts/validate_evidence_bundle.py report.json \
   --require-runtime codex \
-  --require-runtime claude \
   --require-runtime zcode
 ```
 

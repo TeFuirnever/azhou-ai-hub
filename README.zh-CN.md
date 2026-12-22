@@ -4,7 +4,7 @@
 
 [English](README.md) · [找技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/) · [安装 Ask Azhou](#安装-ask-azhou) · [打开来源库](https://tefuirnever.github.io/azhou-ai-hub/zh/library/)
 
-[按宿主选择安装方式](docs/installation.md#choose-your-agent-host)：Claude Code、ChatGPT Desktop、ZCode、Antigravity Desktop（实验性）和 Pi（有限支持）。建议使用宿主最新的官方稳定版。各能力已验证的宿主版本见[支持矩阵](docs/support-matrix.md)。ChatGPT Desktop 使用 Codex 引擎，CLI 检查不能代替桌面端验证。
+[按宿主选择安装方式](docs/installation.md#choose-your-agent-host)：ChatGPT Desktop、ZCode、Antigravity Desktop（实验性）和 Pi（有限支持）。建议使用宿主最新的官方稳定版。各能力已验证的宿主版本见[支持矩阵](docs/support-matrix.md)。ChatGPT Desktop 使用 Codex 引擎，CLI 检查不能代替桌面端验证。
 
 官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
 
@@ -85,7 +85,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Super Maker’s Mark](skills/super-makers-mark/SKILL.md) | 为 Markdown 文档或 PR 草稿添加可选、可撤回的产物署名。 |
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | 用专家动作、原始材料、具体方法和独立验证把任务做深，不扩大范围。 |
 | [Rederive](skills/super-rederive/SKILL.md) | 通过重新推导设计，理解一个代码库。 |
-| [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | 把下一步放在最前面，每次给 ADHD 读者一小组行动。[Claude Code 项目启动示例（可选）](docs/demos/claude-adhd-session-start.md)。 |
+| [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | 把下一步放在最前面，每次给 ADHD 读者一小组行动。 |
 | [Gh Axi](skills/super-gh-axi/SKILL.md) | 通过面向 Agent 的 CLI 操作 GitHub，支持按行读取 CI 日志。 |
 | [Diagram Design](skills/super-diagram-design/SKILL.md) | 设计 HTML 或 SVG 图表，也可导入 draw.io、Mermaid、Excalidraw 和 PlantUML。 |
 | [Frontend Design](skills/super-frontend-design/SKILL.md) | 为新界面或改版选设计方向，评审配色、排版和布局。 |
@@ -119,7 +119,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 ## 集成
 
 - [Super Workbench](packages/azhou-agent-inspector/README.md)在 ChatGPT Desktop 和 ZCode 显示对话耗时和速度。
-- [Super Engineering Kit](docs/super-engineering-kit.md)将三个工程组件组成一个 Claude Code 或 Codex 引擎的候选插件，保留现有独立安装。
+- [Super Engineering Kit](docs/super-engineering-kit.md)将三个工程组件组成一个 Codex 引擎的候选插件，保留现有独立安装。
 - [阿舟鼠标指针](assets/cursors/azhou-double-hug/README.md)是独立的 macOS Mousecape 主题，悬停在链接上时显示手形指针。
 - [阿舟跟随挂件](packages/azhou-cursor-pendant/README.md)在 macOS 上跨应用跟随鼠标。鼠标停稳后偶尔眨眼，松开拖拽时抱一下尾巴。可从仓库本地构建体验。
 
@@ -129,9 +129,9 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 | 项目 | 包 | 当前支持范围 |
 |---|---|---|
 | `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | Codex 会话侧栏和 ZCode 输入框入口。ZCode 会话历史在同一面板展开，完整仪表盘另有独立入口。与实验性 Antigravity 适配共用面板和指标代码。ZCode 的新历史入口已通过模拟浏览器验证，早先在 macOS 安装 3.0.0 的实机记录不覆盖这项改动。[各版本验收记录](docs/support-matrix.md#azhou-agent-workbench)。 |
-| `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **候选版**：Codex 和 Claude Code 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
-| `agent-compatibility` | [Agent Compatibility 试点](packages/agent-compatibility/README.md) | 固定上游与扫描器，提供四项仓库检查。可为 ZCode、Codex、Claude Code 和实验性的 Antigravity 生成项目包与用户级原生插件；Codex 个人角色需单独安装。 |
-| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | 将三个上游组件组装成一个 Claude Code 或 Codex 引擎的候选插件，默认不注册 Hook 或 MCP。 |
+| `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **候选版**：Codex 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
+| `agent-compatibility` | [Agent Compatibility 试点](packages/agent-compatibility/README.md) | 固定上游与扫描器，提供四项仓库检查。可为 ZCode、Codex 和实验性的 Antigravity 生成项目包与用户级原生插件；Codex 个人角色需单独安装。 |
+| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | 将三个上游组件组装成一个 Codex 引擎的候选插件，默认不注册 Hook 或 MCP。 |
 | `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | 固定上游的 Thermos、CLI 设计指导及选定的 Team Kit 验证流程。宿主安装包为候选版；请查看 [ZCode 只读审查的记忆边界](packages/cursor-toolkit/README.md#zcode-read-only-reviews)。 [四宿主浏览器实测](evidence/cursor-toolkit-followup-2026-12-12.md)覆盖 PR 差异画布。 |
 
 </details>

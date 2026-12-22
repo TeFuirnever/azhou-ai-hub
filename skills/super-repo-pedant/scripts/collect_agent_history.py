@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-RUNTIMES = ("codex", "claude", "zcode")
+RUNTIMES = ("codex", "zcode")
 SYNTHETIC_PREFIXES = (
     "<recommended_plugins>",
     "<environment_context>",
@@ -188,60 +188,6 @@ def parse_codex_file(path: Path) -> ParsedSession:
     return ParsedSession("codex", session_id, started_at, None, items)
 
 
-def parse_claude_file(path: Path) -> ParsedSession:
-    session_id = path.stem
-    started_at: str | None = None
-    items: list[Item] = []
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            record_type = record.get("type")
-            if record_type not in {"user", "assistant"}:
-                continue
-            session_id = str(record.get("sessionId", session_id))
-            timestamp = record.get("timestamp")
-            if started_at is None and isinstance(timestamp, str):
-                started_at = timestamp
-            message = record.get("message")
-            if not isinstance(message, dict):
-                continue
-            role = str(message.get("role", record_type))
-            content = message.get("content")
-            if isinstance(content, str):
-                items.append(Item(kind="message", role=role, text=content))
-                continue
-            if not isinstance(content, list):
-                continue
-            text = content_text(content)
-            if text:
-                items.append(Item(kind="message", role=role, text=text))
-            for block in content:
-                if not isinstance(block, dict):
-                    continue
-                block_type = block.get("type")
-                if block_type == "tool_use":
-                    items.append(
-                        Item(
-                            kind="tool_call",
-                            name=str(block.get("name", "tool_use")),
-                            arguments=json_text(block.get("input", "")),
-                        )
-                    )
-                elif block_type == "tool_result":
-                    result = json_text(block.get("content", ""))
-                    items.append(
-                        Item(
-                            kind="tool_output",
-                            text=result,
-                            failed=bool(block.get("is_error")) or bool(FAILED_OUTPUT_RE.search(result)),
-                        )
-                    )
-    return ParsedSession("claude", session_id, started_at, None, items)
-
-
 def epoch_to_iso(value: Any) -> str | None:
     if not isinstance(value, (int, float)):
         return None
@@ -272,8 +218,6 @@ def parse_zcode_file(path: Path) -> ParsedSession:
 def parse_session(runtime: str, path: Path) -> ParsedSession:
     if runtime == "codex":
         return parse_codex_file(path)
-    if runtime == "claude":
-        return parse_claude_file(path)
     if runtime == "zcode":
         return parse_zcode_file(path)
     raise ValueError(f"unsupported runtime: {runtime}")
@@ -538,10 +482,6 @@ def session_files(runtime: str, root: Path) -> Iterable[Path]:
         for child in (root / "sessions", root / "archived_sessions"):
             if child.exists():
                 candidates.extend(child.rglob("*.jsonl"))
-    elif runtime == "claude":
-        projects = root / "projects"
-        if projects.exists():
-            candidates.extend(projects.rglob("*.jsonl"))
     elif runtime == "zcode":
         sessions = root / "v2" / "sessions"
         if sessions.exists():
@@ -666,7 +606,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", action="append", choices=(*RUNTIMES, "all"), default=[])
     parser.add_argument("--codex-home", type=Path, default=Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")))
-    parser.add_argument("--claude-home", type=Path, default=Path(os.environ.get("CLAUDE_HOME", Path.home() / ".claude")))
     parser.add_argument("--zcode-home", type=Path, default=Path(os.environ.get("ZCODE_HOME", Path.home() / ".zcode")))
     parser.add_argument("--skill", default="super-repo-pedant")
     parser.add_argument("--alias", action="append", default=[])
@@ -687,7 +626,6 @@ def main(argv: list[str] | None = None) -> int:
     names = {args.skill.lower(), "neat-freak", "repo-pedant", *(value.lower() for value in args.alias)}
     roots = {
         "codex": args.codex_home,
-        "claude": args.claude_home,
         "zcode": args.zcode_home,
     }
     report = collect(roots, args.runtimes, names, args.limit, args.include_excerpts)

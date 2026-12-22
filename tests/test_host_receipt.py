@@ -30,6 +30,25 @@ class HostReceiptTests(unittest.TestCase):
             self.assertIn("usage", result.stdout.lower())
             self.assertEqual([], list(Path(directory).iterdir()))
 
+    def test_retired_host_is_rejected_before_export_or_invocation(self) -> None:
+        minimal = {
+            "prepare": ["--skill", "super-eli5"],
+            "discover": ["--project", ".", "--skill", "super-eli5"],
+            "invoke": ["--project", ".", "--prompt", "unused"],
+        }
+        for host in ("claude", "claude-code"):
+            with self.subTest(host=host), self.assertRaisesRegex(ValueError, "unsupported host"):
+                host_receipt.resolve_host_command(host, "would-not-execute")
+            for command, args in minimal.items():
+                with self.subTest(host=host, command=command):
+                    result = subprocess.run(
+                        [sys.executable, str(ROOT / "scripts" / "host_receipt.py"),
+                         command, "--host", host, *args],
+                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                    )
+                    self.assertEqual(2, result.returncode)
+                    self.assertIn("invalid choice", result.stderr)
+
     def test_summarize_discovery_separates_user_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -56,12 +75,6 @@ class HostReceiptTests(unittest.TestCase):
             self.assertEqual(["user"], [item["scope"] for item in summary["user_duplicates"]])
             self.assertEqual(["super-ask-azhou"], summary["missing_skills"])
 
-            claude = host_receipt.summarize_discovery(
-                "claude", [{"name": "super-eli5"}], project, {"super-eli5"}
-            )
-            self.assertEqual("names_only", claude["path_visibility"])
-            self.assertEqual([], claude["missing_skills"])
-
     def test_evaluate_super_eli5_verdict_requires_all_anchors_and_zero_exit(self) -> None:
         valid_reply = "\n".join(
             [
@@ -82,17 +95,6 @@ class HostReceiptTests(unittest.TestCase):
         )
         s1_passed = host_receipt.evaluate_super_eli5_verdict(s1_stream_reply, 0, "")
         self.assertEqual("PASS", s1_passed["verdict"])
-
-        stream_log = "\n".join(
-            [
-                '{"type":"system","subtype":"init","model":"xiaomi/mimo-v2.6-flash","permissionMode":"auto"}',
-                '{"type":"assistant","message":{"model":"xiaomi/mimo-v2.6-flash","content":[{"type":"text","text":"> 🦊 **阿舟 · Eli5 启动**（mode=explain, scope=https）"}]}}',
-                '{"type":"result","result":"- schema: super-eli5.receipt.v2\\n- audience_assertion: pass"}',
-            ]
-        )
-        extracted, meta = host_receipt._extract_reply_text("claude", stream_log, None)
-        self.assertEqual("xiaomi/mimo-v2.6-flash", meta["reported_model"])
-        self.assertEqual("PASS", host_receipt.evaluate_super_eli5_verdict(extracted, 0, "")["verdict"])
 
         held = host_receipt.evaluate_super_eli5_verdict(valid_reply, 1, "block exceeds 45 words")
         self.assertEqual("HOLD", held["verdict"])

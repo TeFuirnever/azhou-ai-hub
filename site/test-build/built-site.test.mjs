@@ -81,8 +81,8 @@ test("required styles and copy modules cannot disappear from one page", async t 
 
 test("each homepage distinguishes the two optional plugins by task, host and availability", async () => {
   for (const [file, workbench, kit, standaloneLabel] of [
-    ["index.html", "See turn duration and output speed in ChatGPT Desktop and ZCode", "Engineering and code review tools for Claude Code and the Codex engine (candidate)", "Standalone pstack (including ZCode)"],
-    ["zh/index.html", "在 ChatGPT Desktop 和 ZCode 查看单轮耗时和生成速度", "在 Claude Code 和 Codex 引擎中使用工程与代码审查工具（候选版）", "独立版 pstack（含 ZCode）"],
+    ["index.html", "See turn duration and output speed in ChatGPT Desktop and ZCode", "Engineering and code review tools for the Codex engine (candidate)", "Standalone pstack (including ZCode)"],
+    ["zh/index.html", "在 ChatGPT Desktop 和 ZCode 查看单轮耗时和生成速度", "在 Codex 引擎中使用工程与代码审查工具（候选版）", "独立版 pstack（含 ZCode）"],
   ]) {
     const { document } = parseHTML(await readFile(join(built, file), "utf8"));
     const rows = [...document.querySelectorAll(".capability-link")];
@@ -109,7 +109,8 @@ test("support pages distinguish experimental and limited host coverage", async (
   for (const file of ["support/index.html", "zh/support/index.html"]) {
     const { document } = parseHTML(await readFile(join(built, file), "utf8"));
     const copy = document.querySelector("#host-coverage").textContent;
-    assert.match(copy, /Claude Code.*ChatGPT Desktop.*ZCode.*Antigravity Desktop.*Pi/);
+    assert.match(copy, /ChatGPT Desktop.*ZCode.*Antigravity Desktop.*Pi/);
+    assert.doesNotMatch(copy, /Claude/i);
     assert.match(copy, /experimental|实验性/);
     assert.match(copy, /limited|有限/);
   }

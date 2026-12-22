@@ -161,21 +161,10 @@ def build(host: str, layout: str, output: Path, hub_root: Path) -> dict:
             "If either reviewer cannot run, report the missing review. "
             "Do not publish comments or merge without the user's authorization.\n"
         )
-        if profile.qualify_roles and layout == "native":
-            guidance += (
-                "Use the plugin-qualified reviewer types "
-                "`cursor-toolkit:thermo-nuclear-review-subagent` and "
-                "`cursor-toolkit:thermo-nuclear-code-quality-review-subagent`; "
-                "do not substitute similarly named roles from another plugin.\n"
-            )
         end = "5. After both finish,"
         if text.count(end) != 1:
             raise common.IntegrationError("Thermos synthesis changed; review delivery adapter")
         workflow = text.split(end)[0].replace(marker, marker + guidance, 1)
-        if profile.foreground_reviews:
-            workflow = workflow.replace("async background subagents", "foreground subagents").replace(
-                "run_in_background: true", "run_in_background: false"
-            )
         contract = """5. Wait silently for both results. Deduplicate by root cause, not symptom.
    Keep the draft private. Give a fresh independent verifier subagent the scoped diff,
    draft, cited sources and read-only constraints. Require both reviewers and the final synthesis

@@ -12,7 +12,7 @@ In a Cursor chat, run:
 
 Cursor confirms the plugin is installed.
 
-In Claude Code, run `/plugin marketplace add <absolute-Hub-package-directory>`, then `/plugin install pstack-azhouzhou@azhou-hub`. Claude Code prefixes plugin commands, so each command in this guide takes a `pstack-azhouzhou:` prefix there, such as `/pstack-azhouzhou:setup-pstack`, which writes its model rule to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/pstack-models.md`. The [Claude Code adapter](https://github.com/cursor/plugins/blob/main/pstack/docs/harness/claude-code.md) covers the other differences.
+For this distribution, see the [skills-root adapter](../../docs/harness/skills-root.md).
 
 ## Pick your models
 

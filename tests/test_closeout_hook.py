@@ -83,41 +83,7 @@ class CloseoutHookTest(unittest.TestCase):
             self.assertEqual("", output)
             self.assertIn("state_symlink_rejected", diagnostic["state_errors"])
 
-    def test_claude_gate_blocks_only_with_progress_and_cap(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
-            workspace = base / "workspace"
-            workspace.mkdir()
-            state = self.write_state(workspace)
-            args = self.args(workspace, base / "cache", mode="gate", format="claude")
 
-            first, first_diagnostic = MODULE.evaluate_event(args, {"session_id": "session-1"})
-            self.assertEqual("block", first_diagnostic["action"])
-            self.assertEqual("block", json.loads(first)["decision"])
-
-            second, second_diagnostic = MODULE.evaluate_event(args, {"session_id": "session-1"})
-            self.assertEqual("gate_degraded_stall_or_cap", second_diagnostic["action"])
-            self.assertIn("systemMessage", json.loads(second))
-
-            value = json.loads(state.read_text(encoding="utf-8"))
-            value["progress"] = 2
-            state.write_text(json.dumps(value), encoding="utf-8")
-            third, third_diagnostic = MODULE.evaluate_event(args, {"session_id": "session-1"})
-            self.assertEqual("block", third_diagnostic["action"])
-            self.assertEqual("block", json.loads(third)["decision"])
-
-    def test_codex_gate_degrades_to_advisory_and_recursion_never_blocks(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            workspace = Path(directory)
-            self.write_state(workspace)
-            cache = workspace / "cache"
-            codex, _ = MODULE.evaluate_event(self.args(workspace, cache, mode="gate", format="codex"), {})
-            recursive, _ = MODULE.evaluate_event(
-                self.args(workspace, cache, mode="gate", format="claude"),
-                {"stop_hook_active": True},
-            )
-            self.assertIn("systemMessage", json.loads(codex))
-            self.assertIn("systemMessage", json.loads(recursive))
 
     def test_precompact_only_reminds_for_unrecorded_active_progress(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -137,7 +103,7 @@ class CloseoutHookTest(unittest.TestCase):
             self.assertEqual(0, MODULE.cmd_event(args))
 
     def render_hooks(self, **overrides: object) -> dict:
-        value: dict = {"format": "claude", "mode": "advisory", "python": None, "python_windows": None}
+        value: dict = {"format": "codex", "mode": "advisory", "python": None, "python_windows": None}
         value.update(overrides)
         buffer = io.StringIO()
         with redirect_stdout(buffer):
@@ -145,7 +111,7 @@ class CloseoutHookTest(unittest.TestCase):
         return json.loads(buffer.getvalue())
 
     def test_render_hooks_binds_running_interpreter_without_stale_placeholders(self) -> None:
-        for host_format in ("claude", "codex"):
+        for host_format in ("codex",):
             with self.subTest(format=host_format):
                 fragment = self.render_hooks(format=host_format)
                 precompact = fragment["hooks"]["PreCompact"][0]["hooks"][0]["command"]
@@ -157,24 +123,18 @@ class CloseoutHookTest(unittest.TestCase):
                     self.assertIn("--workspace-from-input", command)
                 self.assertEqual(30, fragment["hooks"]["Stop"][0]["hooks"][0]["timeout"])
 
-    def test_render_hooks_gate_changes_only_the_stop_command(self) -> None:
-        fragment = self.render_hooks(format="claude", mode="gate")
-        precompact = fragment["hooks"]["PreCompact"][0]["hooks"][0]["command"]
-        stop = fragment["hooks"]["Stop"][0]["hooks"][0]["command"]
-        self.assertIn("--mode advisory", precompact)
-        self.assertIn("--mode gate", stop)
 
     def test_render_hooks_codex_keeps_status_message_and_optional_windows_command(self) -> None:
         fragment = self.render_hooks(format="codex", python_windows="C:\\Tools\\python.exe")
         precompact_hook = fragment["hooks"]["PreCompact"][0]["hooks"][0]
         self.assertIn("阿舟 · Super Repo Pedant", precompact_hook["statusMessage"])
         self.assertTrue(precompact_hook["commandWindows"].startswith('"C:\\Tools\\python.exe"'))
-        plain = self.render_hooks(format="claude")
+        plain = self.render_hooks(format="codex")
         self.assertNotIn("commandWindows", plain["hooks"]["PreCompact"][0]["hooks"][0])
-        self.assertNotIn("statusMessage", plain["hooks"]["PreCompact"][0]["hooks"][0])
+        self.assertIn("statusMessage", plain["hooks"]["PreCompact"][0]["hooks"][0])
 
     def test_render_hooks_accepts_explicit_python_override(self) -> None:
-        fragment = self.render_hooks(format="claude", python="/opt/py/bin/python3.11")
+        fragment = self.render_hooks(format="codex", python="/opt/py/bin/python3.11")
         stop = fragment["hooks"]["Stop"][0]["hooks"][0]["command"]
         self.assertTrue(stop.startswith(shlex.quote("/opt/py/bin/python3.11")))
 
@@ -197,12 +157,10 @@ class CloseoutHookTest(unittest.TestCase):
                     "stop",
                     "--workspace",
                     str(workspace),
-                    "--runtime-state-dir",
-                    str(cache),
                     "--mode",
-                    "gate",
+                    "advisory",
                     "--format",
-                    "claude",
+                    "codex",
                     "--max-input-bytes",
                     "256",
                     "--diagnostic",

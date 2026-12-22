@@ -19,7 +19,8 @@ def report() -> dict:
     runs = []
     outcomes = ("tool_failure_signal", "insufficient_evidence", "receipt_emitted")
     invocations = ("explicit_user", "skill_tool", "explicit_user")
-    for index, runtime in enumerate(MODULE.RUNTIMES):
+    runtime_by_outcome = ("codex", "zcode", "codex")
+    for index, runtime in enumerate(runtime_by_outcome):
         runs.append(
             {
                 "run_id": f"{index + 1:016x}",
@@ -52,10 +53,11 @@ def report() -> dict:
             "transcripts_treated_as_untrusted": True,
         },
         "runtime_coverage": {
-            runtime: {"files_scanned": 1, "parse_errors": 0, "runs_found": 1, "limit_per_runtime": 20}
+            runtime: {"files_scanned": runtime_by_outcome.count(runtime), "parse_errors": 0,
+                      "runs_found": runtime_by_outcome.count(runtime), "limit_per_runtime": 20}
             for runtime in MODULE.RUNTIMES
         },
-        "runs_found": 3,
+        "runs_found": len(runs),
         "outcome_counts": {outcome: 1 for outcome in outcomes},
         "runs": runs,
     }

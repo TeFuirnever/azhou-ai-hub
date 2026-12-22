@@ -102,26 +102,15 @@ class SessionInsightsCliTest(unittest.TestCase):
         self.assertNotIn("UnicodeEncodeError", result.stderr)
         self.assertIn(self.benchmark.FIRST_PROMPT_SHARED, result.stdout)
 
-    def test_aggregate_golden_spot_checks(self) -> None:
-        aggregate = self.aggregate()
-        claude = aggregate["harnesses"]["claude-code"]
-        self.assertEqual("ok", claude["status"])
-        self.assertEqual(4, claude["session_count"])
-        self.assertEqual(3, claude["active_days"])
-        self.assertEqual({"Read": 3, "Bash": 2, "Grep": 1}, claude["tool_calls"])
-        self.assertEqual(2, claude["interruptions"])
-        self.assertEqual(0.4, claude["interruption_rate"])
-        self.assertEqual(2, claude["error_count"])
-        self.assertEqual(1, claude["repeated_first_prompt_count"])
-        self.assertEqual(1, claude["skipped_subagent_sessions"])
-        self.assertEqual(1, claude["malformed_lines"])
-        self.assertEqual("2026-09-09T18:05:00+00:00", claude["newest_session_at"])
 
-    def test_window_and_cap_anchor_to_store_not_wall_clock(self) -> None:
-        widened = self.aggregate("--days", "60")["harnesses"]["claude-code"]
-        self.assertEqual(5, widened["session_count"])
-        capped = self.aggregate("--max-sessions", "2")["harnesses"]["claude-code"]
-        self.assertEqual(2, capped["session_count"])
+
+    def test_claude_store_is_not_an_active_target(self) -> None:
+        for command in ("detect", "discover", "metadata", "aggregate"):
+            with self.subTest(command=command):
+                result = run_cli(command, "--harness", "claude-code", "--store-root", str(self.store))
+                self.assertEqual(2, result.returncode)
+                self.assertIn("invalid choice", result.stderr)
+        self.assertNotIn("claude-code", self.aggregate()["harnesses"])
 
     def test_fail_closed_holds_for_unsupported_harnesses(self) -> None:
         aggregate = self.aggregate()
@@ -201,35 +190,14 @@ class SessionInsightsCliTest(unittest.TestCase):
         capped = self.aggregate("--harness", "codex", "--max-sessions", "1")["harnesses"]["codex"]
         self.assertEqual(1, capped["session_count"])
 
-    def test_mixed_run_keeps_per_harness_accounting_separate(self) -> None:
-        aggregate = self.aggregate()
-        claude = aggregate["harnesses"]["claude-code"]
-        codex = aggregate["harnesses"]["codex"]
-        self.assertEqual("2026-09-09T18:05:00+00:00", claude["newest_session_at"])
-        self.assertEqual("2026-09-06T20:16:00+00:00", codex["newest_session_at"])
-        self.assertNotIn("browser.click", claude["tool_calls"])
-        self.assertNotIn("Grep", codex["tool_calls"])
 
     def test_detect_and_metadata_surfaces(self) -> None:
         detected = run_cli("detect", "--harness", "all", "--store-root", str(self.store))
         self.assertEqual(0, detected.returncode, detected.stderr)
         payload = json.loads(detected.stdout)
-        self.assertEqual("available", payload["harnesses"]["claude-code"]["status"])
-        self.assertEqual(6, payload["harnesses"]["claude-code"]["session_files"])
         self.assertEqual("available", payload["harnesses"]["codex"]["status"])
         self.assertEqual(7, payload["harnesses"]["codex"]["session_files"])
         self.assertEqual("unsupported", payload["harnesses"]["zcode"]["status"])
-
-        metadata = run_cli(
-            "metadata", "--harness", "claude-code", "--store-root", str(self.store)
-        )
-        self.assertEqual(0, metadata.returncode, metadata.stderr)
-        sessions = json.loads(metadata.stdout)["sessions"]
-        self.assertEqual(5, len(sessions))
-        for session in sessions:
-            prompt = session.get("first_prompt")
-            if prompt:
-                self.assertLessEqual(len(prompt), 200)
 
         codex_metadata = run_cli(
             "metadata", "--harness", "codex", "--store-root", str(self.store)
@@ -270,7 +238,7 @@ class SessionInsightsCliTest(unittest.TestCase):
     def test_report_default_output_lands_in_azhou_namespace(self) -> None:
         aggregate_path = self.work / "aggregate.json"
         result = run_cli(
-            "aggregate", "--harness", "claude-code", "--store-root", str(self.store),
+            "aggregate", "--harness", "codex", "--store-root", str(self.store),
             "--out", str(aggregate_path),
         )
         self.assertEqual(0, result.returncode, result.stderr)
@@ -278,7 +246,7 @@ class SessionInsightsCliTest(unittest.TestCase):
             "report", "--aggregate", str(aggregate_path), cwd=self.work
         )
         self.assertEqual(0, result.returncode, result.stderr)
-        expected = self.work / ".azhou" / "super-session-insights" / "report-2026-09-09.md"
+        expected = self.work / ".azhou" / "super-session-insights" / "report-2026-09-06.md"
         self.assertTrue(expected.is_file())
 
     def test_report_rejects_foreign_schema(self) -> None:
@@ -397,14 +365,14 @@ class SessionInsightsCacheTest(unittest.TestCase):
 
     def aggregate(self, *extra: str) -> dict:
         result = run_cli(
-            "aggregate", "--harness", "claude-code", "--store-root", str(self.store),
+            "aggregate", "--harness", "codex", "--store-root", str(self.store),
             *extra, cwd=self.cwd,
         )
         self.assertEqual(0, result.returncode, result.stderr)
         return json.loads(result.stdout)
 
-    def claude(self, payload: dict) -> dict:
-        return payload["harnesses"]["claude-code"]
+    def codex(self, payload: dict) -> dict:
+        return payload["harnesses"]["codex"]
 
     def test_warm_and_deleted_cache_match_cold_output(self) -> None:
         cold = self.aggregate()
@@ -442,50 +410,29 @@ class SessionInsightsCacheTest(unittest.TestCase):
             self.assertNotIn(needle, blob)
 
     def test_changed_added_removed_sessions_rescan(self) -> None:
-        base = self.claude(self.aggregate())
+        base = self.codex(self.aggregate())
 
-        alpha = self.store / "projects" / self.benchmark.ALPHA
-        s1 = alpha / f"{self.benchmark.S1}.jsonl"
-        with s1.open("a", encoding="utf-8") as handle:
-            handle.write(
-                self.benchmark.line(
-                    {
-                        "type": "user",
-                        "timestamp": "2026-09-08T10:04:00Z",
-                        "message": {"role": "user", "content": "cache invalidation probe"},
-                    }
-                )
-                + "\n"
-            )
-        changed = self.claude(self.aggregate())
-        self.assertEqual(base["turns"] + 1, changed["turns"])
+        baseline = self.store / "sessions/2026/09/05/rollout-2026-09-05T08-00-00-bbbbbbbb.jsonl"
+        with baseline.open("a", encoding="utf-8") as handle:
+            handle.write(self.benchmark.codex_message(
+                "2026-09-05T08:05:00Z", "user", "cache invalidation probe"
+            ) + "\n")
+        self.assertEqual(base["turns"] + 1, self.codex(self.aggregate())["turns"])
 
-        s7_id = "77777777-7777-7777-7777-777777777777"
-        added_file = self.store / "projects" / self.benchmark.BETA / f"{s7_id}.jsonl"
-        added_file.write_text(
-            self.benchmark.session_lines(
-                s7_id,
-                [
-                    {
-                        "type": "user",
-                        "timestamp": "2026-09-08T12:00:00Z",
-                        "message": {"role": "user", "content": "added session probe"},
-                    }
-                ],
-            ),
-            encoding="utf-8",
-        )
-        added = self.claude(self.aggregate())
-        self.assertEqual(base["session_count"] + 1, added["session_count"])
+        added_file = baseline.with_name("rollout-2026-09-05T12-00-00-11111111.jsonl")
+        added_file.write_text("\n".join((
+            self.benchmark.codex_meta("2026-09-05T12:00:00Z", "session-new", "/Users/test/dev/alpha", "user"),
+            self.benchmark.codex_message("2026-09-05T12:00:01Z", "user", "added session probe"),
+        )) + "\n", encoding="utf-8")
+        self.assertEqual(base["session_count"] + 1, self.codex(self.aggregate())["session_count"])
 
-        (alpha / f"{self.benchmark.S4}.jsonl").unlink()
-        removed = self.claude(self.aggregate())
-        self.assertEqual(base["session_count"], removed["session_count"])
+        added_file.unlink()
+        self.assertEqual(base["session_count"], self.codex(self.aggregate())["session_count"])
 
     def test_excerpt_runs_bypass_cache(self) -> None:
         payload = self.aggregate("--include-excerpts")
         self.assertFalse(self.cache_file.exists())
-        excerpts = self.claude(payload)["excerpts"]
+        excerpts = self.codex(payload)["excerpts"]
         self.assertTrue(
             any(self.benchmark.FIRST_PROMPT_SHARED in entry["first_prompt"] for entry in excerpts)
         )
@@ -518,7 +465,7 @@ class SessionInsightsPrivateStateTest(unittest.TestCase):
     def write_aggregate(self) -> Path:
         aggregate_path = self.work / "aggregate.json"
         result = run_cli(
-            "aggregate", "--harness", "claude-code", "--store-root", str(self.store),
+            "aggregate", "--harness", "codex", "--store-root", str(self.store),
             "--out", str(aggregate_path),
         )
         self.assertEqual(0, result.returncode, result.stderr)
@@ -540,7 +487,7 @@ class SessionInsightsPrivateStateTest(unittest.TestCase):
     def test_private_modes_hold_under_umask_022(self) -> None:
         aggregate_path = self.write_aggregate()
         cached = self.run_cli_with_umask(
-            0o022, "aggregate", "--harness", "claude-code", "--store-root", str(self.store), cwd=self.cwd
+            0o022, "aggregate", "--harness", "codex", "--store-root", str(self.store), cwd=self.cwd
         )
         self.assertEqual(0, cached.returncode, cached.stderr)
         reported = self.run_cli_with_umask(
@@ -553,7 +500,7 @@ class SessionInsightsPrivateStateTest(unittest.TestCase):
         self.assertEqual(
             0o600, (namespace / "super-session-insights" / "metadata-cache.json").stat().st_mode & 0o777
         )
-        report_path = namespace / "super-session-insights" / "report-2026-09-09.md"
+        report_path = namespace / "super-session-insights" / "report-2026-09-06.md"
         self.assertEqual(0o600, report_path.stat().st_mode & 0o777)
         report_path.chmod(0o644)
         overwrote = self.run_cli_with_umask(
