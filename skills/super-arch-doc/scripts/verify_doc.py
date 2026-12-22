@@ -132,13 +132,14 @@ def main() -> int:
                         errors.append(f"plantuml render failed: diagram #{i}")
 
     if errors:
-        print(f"❌ 验证失败 — {len(errors)} 项：")
+        print(f"FAIL 验证失败 — {len(errors)} 项：")
         for e in errors:
             print(f"  - {e}")
         return 1
-    print("✅ 验证通过 — 配平/链接/图注入账/changelog 有序/空白 全部通过")
+    print("PASS 验证通过 — 配平/链接/图注入账/changelog 有序/空白 全部通过")
     return 0
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main())
