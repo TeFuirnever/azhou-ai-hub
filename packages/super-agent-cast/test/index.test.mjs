@@ -85,7 +85,7 @@ test("provider+model configure exact lookup without primary inheritance or host 
 });
 
 test("cancel and session switch abort a child without exposing stale output", async () => {
-    for (const event of ["cancel", "session_before_switch", "session_shutdown"]) {
+    for (const event of ["cancel", "session_before_switch", "session_before_fork", "session_before_tree", "session_shutdown"]) {
         let settle;
         const h = make({ result: () => new Promise((resolve) => { settle = resolve; }) });
         await h.dispatch();
@@ -108,12 +108,33 @@ test("wrong-model, tool call, failed and empty responses never pass as reviewer 
         { provider: identity.provider, model: identity.id, stopReason: "toolUse", content: [{ type: "toolCall", name: "bash" }] },
         { provider: identity.provider, model: identity.id, stopReason: "error", content: [], errorMessage: "private provider text" },
         { provider: identity.provider, model: identity.id, stopReason: "stop", content: [] },
+        { provider: identity.provider, model: identity.id, stopReason: "length", content: [{ type: "text", text: "partial private output" }] },
+        { provider: identity.provider, model: identity.id, stopReason: "stop", content: [{ type: "text", text: "x".repeat(6001) }] },
     ]) {
         const h = make({ result: () => Promise.resolve(response) });
         await h.dispatch();
         await h.flush();
         const last = h.notices.at(-1)[0];
         assert.match(last, /handoff, not completed delegation/i);
-        assert.doesNotMatch(last, /private provider text|not ok|bash/);
+        assert.doesNotMatch(last, /private provider text|not ok|bash|partial private output|xxxx/);
     }
+});
+
+
+test("a thrown provider error discloses no details, and a later request can complete", async () => {
+    let calls = 0;
+    const result = () => {
+        if (++calls === 1) throw new Error("private provider failure");
+        return Promise.resolve({ provider: identity.provider, model: identity.id, stopReason: "stop",
+            content: [{ type: "text", text: "A current review." }] });
+    };
+    const h = make({ result });
+    await h.dispatch();
+    await h.flush();
+    assert.match(h.notices.at(-1)[0], /handoff, not completed delegation.*could not be reached/);
+    assert.doesNotMatch(h.notices.at(-1)[0], /private provider failure/);
+    await h.dispatch();
+    await h.flush();
+    assert.equal(h.requests.length, 2);
+    assert.match(h.notices.at(-1)[0], /unverified review\nA current review\./);
 });

@@ -21,7 +21,9 @@ The route uses the exact configured reviewer, never the active model or an impli
 
 ## Verify
 
-    node --test packages/super-agent-cast/test/index.test.mjs
+    node --test packages/super-agent-cast/test/index.test.mjs packages/super-agent-cast/test/dispatch-contract.test.mjs
     python3 -B packages/super-agent-cast/test/pi_native_smoke.py "$(command -v pi)"
 
 The native test uses a disposable profile and loopback service. It verifies project install/removal, trust gating and one exact tool-free request with no project instructions. It does not verify a live provider.
+
+The packaged dispatch contract correlates each terminal receipt to the current request generation, planned role, and exact route. A receiver identity is bound only when the native host supplies one; the Pi text-only path does not supply a native child identity. Receipts are in memory, not a persisted review or provider-identity claim. The contract tests exercise wrong correlation, duplicate delivery, cancellation, stale completion, and ordered role receipts without enabling multi-role dispatch.
