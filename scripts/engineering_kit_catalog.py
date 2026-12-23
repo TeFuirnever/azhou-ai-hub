@@ -192,14 +192,14 @@ PSTACK_PORTABLE_PACKAGED = (
     "thermo-nuclear-review", "typescript-best-practices", "unslop", "what-did-i-get-done", "why",
 )
 PSTACK_PORTABLE_ADAPTER_REQUIRED = (
-    "architect", "figure-it-out", "automate-me", "recall", "reflect", "show-me-your-work",
+    "architect", "figure-it-out", "automate-me", "recall", "reflect",
     "babysit", "create-formal-verification-skill", "maintain-formal-verification-skill", "statechart",
     "ketchup", "ketchup-video", "make-bot-ui", "no-prose", "poteto-help", "poteto-mode", "setup-pstack",
     "teach",
 )
 PSTACK_PORTABLE_DISPATCH_REQUIRED = (
     "arena", "blast-radius", "how", "interrogate", "maintain-verification-skill", "no-comments", "swarm",
-    "thermos",
+    "show-me-your-work", "thermos",
 )
 TOOLKIT_COLLISIONS = frozenset({"thermos", "thermo-nuclear-review", "thermo-nuclear-code-quality-review"})
 _TOOLKIT_PORTABLE_PACKAGED = {
@@ -222,6 +222,13 @@ SCANNER = SkillId("agent-compatibility", "", "scan-agent-compatibility")
 _TOOLKIT_THERMOS = _toolkit("thermos", "thermos")
 
 _HARD_DEPENDENCIES = {
+    _pstack("figure-it-out"): (
+        _pstack("poteto-mode"), _pstack("show-me-your-work"),
+        _pstack("principle-prove-it-works"), _pstack("principle-foundational-thinking"),
+        _pstack("principle-sequence-verifiable-units"),
+    ),
+    _pstack("poteto-mode"): (_pstack("unslop"),),
+    _pstack("show-me-your-work"): (_pstack("poteto-mode"), _pstack("unslop")),
     _pstack("typescript-best-practices"): (_pstack("principle-type-system-discipline"),),
     _pstack("principle-explain-the-number"): (_pstack("benchmark-checklist"),),
     _pstack("technical-writing"): (_pstack("unslop"),),
@@ -236,6 +243,13 @@ _HARD_DEPENDENCIES = {
                       _toolkit("thermos", "thermo-nuclear-code-quality-review")),
 }
 _OPTIONAL_DEPENDENCIES = {
+    _pstack("figure-it-out"): (_pstack("architect"), _pstack("arena")),
+    _pstack("poteto-mode"): (
+        _pstack("architect"), _pstack("swarm"), _pstack("arena"), _pstack("interrogate"),
+        _pstack("technical-writing"), _pstack("no-comments"), _pstack("benchmark-checklist"),
+        _pstack("show-me-your-work"), _pstack("figure-it-out"), _pstack("setup-pstack"),
+        _toolkit("cursor-team-kit", "control-ui"), _toolkit("cursor-team-kit", "control-cli"),
+    ),
     _pstack("architect"): (_pstack("arena"),),
     _pstack("create-verification-skill"): (_pstack("maintain-verification-skill"),),
     _pstack("create-formal-verification-skill"): (_pstack("maintain-formal-verification-skill"),),
