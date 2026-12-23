@@ -36,7 +36,7 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         self.assertEqual(integration_common.plan_digest(lock), plan["source_lock_sha256"])
         self.assertEqual({
             "README.md", "hub-package.json", "plugins/pi/LICENSE",
-            "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts",
+            "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts", "plugins/pi/route-contract.ts",
         }, set(lock["files"]))
 
         native = json.loads((package / "package.json").read_text(encoding="utf-8"))

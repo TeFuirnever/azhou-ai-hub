@@ -40,10 +40,12 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
-def probe(pi, root, profile, trust, selector, expected, *, direct=False):
+def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_extension=None):
     env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb"}
     flags = ["--azhou-cast-reviewer", selector] if selector else []
     explicit = ["--no-extensions", "--extension", str(EXTENSION)] if direct else []
+    if extra_extension is not None:
+        explicit.extend(["--extension", str(extra_extension)])
     args = [pi, "--agent-dir", str(profile), "--mode", "rpc", "--offline", "--no-session",
             "--no-tools", "--no-mcp", *explicit, "--provider", "cast-loopback", "--model", "primary-fixture",
             trust, *flags]
@@ -143,7 +145,27 @@ def main():
             probe(pi, project, profile, "--no-approve", route, "not trusted", direct=True)
             probe(pi, project, profile, "--approve", None, "No allowed named reviewer")
             probe(pi, project, profile, "--approve", "cast-loopback/unlisted", "exact reviewer is unavailable")
+            probe(pi, project, profile, "--approve", "other-provider/" + MODEL, "exact reviewer is unavailable")
+            probe(pi, project, profile, "--approve", "cast-loopback/primary-fixture", "exact reviewer is unavailable")
             assert REQUESTS == [], REQUESTS
+            router_log = root / "virtual-router-invoked.json"
+            virtual_extension = root / "virtual-test.ts"
+            virtual_extension.write_text(
+                'import { writeFileSync } from "node:fs";\n'
+                'export default (pi) => pi.registerVirtualModel({\n'
+                '  provider: "cast-virtual", id: "review-selector", name: "Synthetic reviewer router",\n'
+                '  route(request, ctx) {\n'
+                f'    writeFileSync({json.dumps(str(router_log))}, JSON.stringify(request.messages));\n'
+                '    return {model: ctx.modelRegistry.find("cast-loopback", "primary-fixture"), thinkingLevel: "off"};\n'
+                '  }\n'
+                '});\n',
+                encoding="utf-8",
+            )
+            probe(pi, project, profile, "--approve", "cast-virtual/review-selector",
+                  "handoff, not completed delegation", direct=True, extra_extension=virtual_extension)
+            assert not router_log.exists() and not REQUESTS, (
+                "virtual route reached router or provider before rejection", router_log.exists(),
+                [request.get("model") for request in REQUESTS])
             probe(pi, project, profile, "--approve", route, REPLY)
             assert len(REQUESTS) == 1
             request = REQUESTS[0]
@@ -158,7 +180,7 @@ def main():
         assert not discover(pi, project, profile, env, "--approve")
         assert (PACKAGE / "index.ts").is_file()
         assert user_settings.read_bytes() == immutable_settings
-    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, three blocked cases sent zero requests.")
+    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, six blocked cases sent zero requests.")
 
 
 if __name__ == "__main__":
