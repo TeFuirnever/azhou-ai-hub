@@ -9,6 +9,11 @@ import heapq
 import re
 from typing import Iterable, Mapping
 
+try:
+    from .engineering_kit_workflow_projection import WORKFLOWS
+except ImportError:
+    from engineering_kit_workflow_projection import WORKFLOWS
+
 
 class CatalogError(ValueError):
     pass
@@ -220,6 +225,8 @@ _HARD_DEPENDENCIES = {
     _pstack("typescript-best-practices"): (_pstack("principle-type-system-discipline"),),
     _pstack("principle-explain-the-number"): (_pstack("benchmark-checklist"),),
     _pstack("technical-writing"): (_pstack("unslop"),),
+    _pstack("ketchup"): (_pstack("bro"),),
+    _pstack("ketchup-video"): (_pstack("ketchup"),),
     _pstack("blast-radius"): (_pstack("arena"), _pstack("unslop")),
     _pstack("teach"): (_pstack("how"), _pstack("why"), _pstack("unslop")),
     _pstack("thermos"): (_pstack("thermo-nuclear-review"), _pstack("thermo-nuclear-code-quality-review")),
@@ -228,6 +235,8 @@ _HARD_DEPENDENCIES = {
 }
 _OPTIONAL_DEPENDENCIES = {
     _pstack("create-verification-skill"): (_pstack("maintain-verification-skill"),),
+    _pstack("create-formal-verification-skill"): (_pstack("maintain-formal-verification-skill"),),
+    _pstack("maintain-formal-verification-skill"): (_pstack("create-formal-verification-skill"),),
     _pstack("typescript-best-practices"): (_pstack("principle-boundary-discipline"),),
     _toolkit("cursor-team-kit", "verify-this"): (
         _toolkit("cursor-team-kit", "control-cli"), _toolkit("cursor-team-kit", "control-ui")),
@@ -283,6 +292,8 @@ def codex_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
 
 def pi_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
     gates = _reviewed_portable_gates()
+    for name in WORKFLOWS:
+        gates[_pstack(name)] = Gate.PACKAGED
     return tuple(Projection(entry.id, _native_name(entry.id), gates[entry.id]) for entry in entries)
 
 def antigravity_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
