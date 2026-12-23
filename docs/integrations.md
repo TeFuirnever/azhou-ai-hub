@@ -41,7 +41,7 @@ The [native build candidate](super-engineering-kit.md) assembles pstack, Cursor 
 
 ## Super Agent Cast
 
-The [optional Pi reviewer](../packages/super-agent-cast/README.md) adds a native user-invoked, text-only route to the canonical Super Agent Cast workflow. Its integration plan is read-only; Pi owns project installation. It does not install a second Skill or run automatically.
+The [optional Pi reviewer](../packages/super-agent-cast/README.md) adds explicit text review and experimental macOS isolated snapshot review/build previews to the canonical Super Agent Cast workflow. The builder writes only approved basenames in private scratch and never applies an artifact to the project. Its integration plan is read-only; Pi owns project installation. It does not install a second Skill or run automatically.
 
 ## pstack: local source to native plugin
 

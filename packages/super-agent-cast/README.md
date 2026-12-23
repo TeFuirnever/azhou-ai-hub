@@ -1,4 +1,4 @@
-# Super Agent Cast: Pi reviewer
+# Super Agent Cast: Pi reviewer and builder
 
 This is the optional Pi projection of the [canonical Super Agent Cast Skill](../../skills/super-agent-cast/SKILL.md), not a second Skill or a general subagent system. The same approved-brief and handoff contract applies. The Hub-authored adapter uses Pi's extension command and model registry APIs. It does not copy Pi's subprocess example or the upstream Agent Cast bridge. This package registers no Skill, model-callable tool, provider or MCP server.
 
@@ -15,7 +15,7 @@ The plan fingerprints the local runtime but doesn't write files; Pi owns the pro
 
 ### Optional project role selection
 
-The text reviewer can instead use a reviewed, user-owned project role sheet. On the tested POSIX host, place the following JSON in the selected project's `.pi/azhou-cast-roles.json` (example identity only; use an actual entitled physical route):
+The text reviewer, native reviewer and native builder share a reviewed, user-owned project role sheet. On the tested POSIX host, place the following JSON in the selected project's `.pi/azhou-cast-roles.json` (example identity only; use an actual entitled physical route):
 
 ```json
 {"schema":"azhou-cast.roles.v1","roles":[{"id":"reviewer","transport":"text","route":"provider/model","effort":"off"}]}
@@ -25,11 +25,11 @@ The project, directory and file must be owned by the local user and not writable
 
     pi --azhou-cast-role reviewer=provider/model
 
-Do not also pass `--azhou-cast-reviewer`. A missing or invalid role sheet, changed selection that no longer matches the exact pin, untrusted project, unsupported role or effort, virtual route, and unavailable exact model all fail closed. The factory registers the text reviewer and the bounded native reviewer with off effort (no reasoning override sent, not a guarantee of provider-internal reasoning); a role sheet alone cannot enable any role or an unattended provider call. The two commands accept only their own transport. The explicit user command and approved brief are still required. On hosts without verified local ownership checks the role-sheet path holds; the existing explicit direct reviewer route remains separate.
+Do not also pass `--azhou-cast-reviewer`. A missing or invalid role sheet, changed selection that no longer matches the exact pin, untrusted project, unsupported role or effort, virtual route, and unavailable exact model all fail closed. The factory registers the text reviewer, the bounded native reviewer and the bounded native builder with off effort (no reasoning override sent, not a guarantee of provider-internal reasoning); a role sheet alone cannot enable any role or an unattended provider call. Each command accepts only its own transport. The explicit user command and approved brief are still required. On hosts without verified local ownership checks the role-sheet path holds; the existing explicit direct reviewer route remains separate.
 
 ### Optional experimental isolated native reviewer (macOS)
 
-The same role sheet can include a second row, initially inactive:
+The same role sheet can include another row, initially inactive:
 
 ```json
 {"id":"native-reviewer","transport":"native","route":"provider/model","effort":"off"}
@@ -45,17 +45,31 @@ After reviewing the brief and every exact snapshot byte to disclose, issue a sep
 
 This starts a deny-default, network-disabled native Pi child only after the current project is trusted and the exact reviewer route is authorized. The parent rechecks the exact route before each of at most five requests to the approved configured provider/model and sends only the approved brief, names and actually read snapshot content. These requests can consume model quota or incur charges. The child receives only the approved snapshots and has no credentials. No current-session transcript, automatic file collection, writes to the selected project, or general worker dispatch is provided. A native completion requires every approved snapshot to have been read and the correlated child to complete; the returned review remains unverified semantic evidence. This advanced opt-in re-stages the reviewed runtime tree and native launcher privately for every review; it has no reusable runtime cache. The measured macOS fixture used about 408 MiB of temporary space, including about 289 MiB for the launcher. The actual footprint varies with the reviewed installation. Scratch is removed after the child process group exits; if it cannot be stopped, the operation fails and scratch is retained rather than deleting state still in use. The host Node executable and native launcher dependencies are trusted installations, not authenticated by the Pi tree digest. Native staging is bounded to 60 seconds and the isolated worker to 30 seconds, with a 95-second outer cancellation guard; the text-only reviewer keeps its 30-second timeout. Missing launch pins or unavailable isolation fail closed. Other hosts are not supported for this transport. The text-only `/azhou-cast` command cannot invoke the native role, and the native command cannot invoke the text role.
 
+### Optional experimental isolated native builder (macOS)
+
+Use the same reviewed role sheet and native launcher pins, with an explicit builder role:
+
+```json
+{"id":"native-builder","transport":"native-build","route":"provider/model","effort":"off"}
+```
+
+Start Pi with `--azhou-cast-role native-builder=provider/model` and the same four reviewed native launcher flags. After reviewing the exact brief, source bytes and permitted output basenames, issue:
+
+    /azhou-cast-build {"brief":"Draft a result from this snapshot.","sources":[{"name":"fixture.txt","text":"Approved source"}],"outputs":["result.txt"]}
+
+The child reads approved snapshots and writes each explicitly permitted artifact only in its private scratch. The parent verifies the completed child and returned bytes, and shows a bounded JSON preview with the exact artifact names, text, SHA-256 and dispatch identity. Nothing is applied or written to the user's project. A handoff, partial result or canceled request does not return a preview. Up to four approved source names and four distinct output basenames are allowed, with at most 16,384 UTF-8 bytes per artifact and 48,000 total artifact bytes. The parent can make at most nine bounded requests to the exact selected provider/model (four reads, four writes, completion); synthetic loopback tests are not live provider or semantic result evidence. The role uses the same denied network and private staging/timeout boundary as the reviewer; no shell, general file editor, compiler, or arbitrary task execution is provided. Use the resulting preview as unverified evidence and evaluate it separately before any manual application. No model request is made without the explicit approved invocation.
+
 Installing the package doesn't call a model. Check that /azhou-cast appears in Pi's slash-command picker before entering any evidence. If it is absent, stop and use the handoff instead. After reviewing what will be sent, enter /azhou-cast followed by the approved brief. It sends that text to the configured provider and can incur provider charges. Include only the goal and evidence you approve sharing. It does not expand @file references, open a diff or collect context. Use /azhou-cast-cancel to abort; switching, forking or closing the session also cancels a pending review. Remove the registration with:
 
     pi remove /absolute/path/to/azhou-ai-hub/packages/super-agent-cast/plugins/pi --local
 
-The shared route preflight uses the exact configured provider and model, rejects mismatched identities, Pi virtual routers and registry errors before dispatch, and never falls back to the active model. For the text role, it passes a fresh tool-free context to Pi's registry without workspace contents, other skills, MCP or previous dialogue. Denied trust, missing or retired routes, errors and timeouts produce a handoff rather than a completion. The extension shows returned text as unverified evidence, not as instructions or a model turn. The operator's provider owns its own back-end routing and data handling. No write delegation or general Pi subagent support is claimed.
+The shared route preflight uses the exact configured provider and model, rejects mismatched identities, Pi virtual routers and registry errors before dispatch, and never falls back to the active model. For the text role, it passes a fresh tool-free context to Pi's registry without workspace contents, other skills, MCP or previous dialogue. Denied trust, missing or retired routes, errors and timeouts produce a handoff rather than a completion. The extension shows returned text as unverified evidence, not as instructions or a model turn. The operator's provider owns its own back-end routing and data handling. The optional builder returns only bounded artifact previews; no project write delegation or general Pi subagent support is claimed.
 
 ## Verify
 
     node --test packages/super-agent-cast/test/index.test.mjs packages/super-agent-cast/test/dispatch-contract.test.mjs
     python3 -B packages/super-agent-cast/test/pi_native_smoke.py "$(command -v pi)"
 
-The native test uses a disposable profile and loopback service. It verifies project install/removal, trust gating and one exact tool-free request with no project instructions, plus denied routes including a synthetic virtual router that must never receive the brief. The explicit opt-in native command fixture also verifies that seven denied invocations send no requests and that the positive case sends exactly two parent loopback requests, disclosing only the approved brief and actually read snapshot. It does not verify a live provider.
+The native test uses a disposable profile and loopback service. It verifies project install/removal, trust gating and one exact tool-free request with no project instructions, plus denied routes including a synthetic virtual router that must never receive the brief. The explicit opt-in native command fixture also verifies that seven denied invocations send no requests and that the positive case sends exactly two parent loopback requests, disclosing only the approved brief and actually read snapshot. The builder fixture checks a real isolated Pi read/write/completion sequence via three exact synthetic loopback requests, rejects seven denied invocations without a provider request, rejects early completion, and verifies no project artifact is written. Neither fixture verifies a live provider or independently evaluates semantic quality.
 
 The packaged dispatch contract correlates each terminal receipt to the current request generation, planned role, and exact route. A receiver identity is bound only when the native host supplies one; the Pi text-only path does not supply a native child identity. Receipts are in memory, not a persisted review or provider-identity claim. The contract tests exercise wrong correlation, duplicate delivery, cancellation, stale completion, and ordered role receipts without enabling multi-role dispatch.

@@ -1,7 +1,7 @@
 {
   "name": "azhou-super-agent-cast",
   "version": "0.1.0",
-  "description": "Opt-in text-only Super Agent Cast reviewer for Pi",
+  "description": "Opt-in Super Agent Cast reviewer and experimental isolated builder for Pi",
   "private": true,
   "type": "module",
   "license": "MIT",
