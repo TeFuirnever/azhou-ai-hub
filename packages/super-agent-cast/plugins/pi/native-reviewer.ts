@@ -256,7 +256,7 @@ async function exactArtifact(path:string,expected:string):Promise<string> {
 export async function runNativeReviewer(request:NativeReviewerRequest,options:NativeReviewerOptions):Promise<DispatchOutcome> {
     const outcome=await runNativeTransport({...request,outputs:[]},{...options,bridge:(request,history,signal)=>{
         const {outputs,...brief}=request;
-        return options.bridge(brief,history.map(({id,name,text})=>({id,name,text})),signal);
+        return options.bridge(Object.freeze(brief),Object.freeze(history.map(({id,name,text})=>Object.freeze({id,name,text}))),signal);
     }});
     return outcome.kind==="completed"?{kind:"completed",text:outcome.text}:outcome;
 }

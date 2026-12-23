@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {createReadStream} from "node:fs";
+import {mkdtemp,readdir,readFile,writeFile,rmdir} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {runNativeBuilder,nativeRuntimeDigest} from "../plugins/pi/native-reviewer.ts";
 
 const [piPath,sandboxPath]=process.argv.slice(2);
@@ -45,6 +48,29 @@ assert.deepEqual(await runNativeBuilder(request,{...options,signal:cancelled.sig
     cancelled.abort();
     return completed;
 }}),{kind:"cancelled"});
+const fixture=await mkdtemp(join(tmpdir(),"azhou-builder-tamper-"));
+const previousTmpdir=process.env.TMPDIR;
+try {
+    process.env.TMPDIR=fixture;
+    const drifted=await runNativeBuilder(request,{...options,async bridge(_actual,history){
+        if(!history.length)return read;
+        if(history.length===1)return write;
+        if(history.length===2)return escaped;
+        const roots=await readdir(fixture,{withFileTypes:true});
+        assert.equal(roots.length,1);
+        assert.ok(roots[0].isDirectory() && roots[0].name.startsWith("azhou-native-review-"));
+        const target=join(fixture,roots[0].name,"artifacts","output-0.txt");
+        assert.equal(await readFile(target,"utf8"),write.text);
+        await writeFile(target,"2401\n");
+        return completed;
+    }});
+    assert.deepEqual(drifted,{kind:"failed"});
+} finally {
+    if(previousTmpdir===undefined)delete process.env.TMPDIR;
+    else process.env.TMPDIR=previousTmpdir;
+    assert.deepEqual(await readdir(fixture),[]);
+    await rmdir(fixture);
+}
 let calls=0;
 assert.deepEqual(await runNativeBuilder(request,{...options,sandboxSha256:"0".repeat(64),async bridge(){calls++;return completed;}}),{kind:"handoff"});
 assert.equal(calls,0);
