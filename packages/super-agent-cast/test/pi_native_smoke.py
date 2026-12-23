@@ -232,6 +232,11 @@ def main():
                           message=message)
                     probe(pi, project, profile, "--approve", None, "snapshots violate", role_selector=selector, launch_flags=launch,
                           message="/azhou-cast-native " + json.dumps({**approved, "sources":[{"name":"../secret","text":"denied"}]}))
+                    probe(pi, project, profile, "--no-approve", None, "not trusted", direct=True,
+                          role_selector=selector, launch_flags=launch, message=message)
+                    for invalid in ["{", json.dumps({**approved, "path":"unapproved.txt"})]:
+                        probe(pi, project, profile, "--approve", None, "reviewed inline JSON", role_selector=selector,
+                              launch_flags=launch, message="/azhou-cast-native " + invalid)
                     wrong = launch[:-1] + ["0"*64]
                     probe(pi, project, profile, "--approve", None, "handoff, not completed delegation", role_selector=selector,
                           launch_flags=wrong, message=message)
@@ -247,7 +252,7 @@ def main():
                     assert inputs[0]["verifiedReads"] == []
                     assert inputs[1]["verifiedReads"] == approved["sources"]
                     assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS)
-                    print("PASS: explicit native role command, four denied invocations sent zero requests; two exact approved snapshot loopback calls.")
+                    print("PASS: explicit native role command, seven denied invocations sent zero requests; two exact approved snapshot loopback calls.")
                     REQUESTS.clear()
                 role_path.unlink()
             probe(pi, project, profile, "--approve", route, REPLY)
