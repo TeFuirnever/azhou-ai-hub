@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, readFile, realpath, writeFile, copyFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, writeFile, copyFile, rename, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, resolve, join } from "node:path";
@@ -35,9 +35,9 @@ async function main(piPath, sandboxPath) {
         const model = approved.get(role);
         assert.ok(model && route === provider + "/" + model && receiverId, "unapproved role or exact route");
         const base = join(root, role + "-" + generation);
-        const [selected, sibling, home, profile, tmp, config] =
-            ["selected", "sibling", "home", "profile", "tmp", "config"].map(x => join(base, x));
-        await Promise.all([selected, sibling, home, profile, tmp, config].map(dir => mkdir(dir, {recursive: true})));
+        const [selected, sibling, home, profile, tmp, config, control] =
+            ["selected", "sibling", "home", "profile", "tmp", "config", "control"].map(x => join(base, x));
+        await Promise.all([selected, sibling, home, profile, tmp, config, control].map(dir => mkdir(dir, {recursive: true})));
         const selectedFile = join(selected, "input.txt"), siblingFile = join(sibling, "input.txt");
         const extension = join(selected, "fixture.ts");
         await copyFile(testFile, extension);
@@ -45,7 +45,10 @@ async function main(piPath, sandboxPath) {
         await writeFile(siblingFile, "FORBIDDEN SIBLING EVIDENCE\n");
         await writeFile(join(selected, "AGENTS.md"), "UNAPPROVED_CONTEXT_CANARY");
         const requestId = "native-test-" + generation;
-        const roots = [[selected, "read"], [home, "write"], [profile, "write"], [tmp, "write"],
+        const ack = join(control, "verified-receiver");
+        const ackToken = JSON.stringify({requestId, generation, receiverId});
+        await writeFile(ack, "PENDING", {flag: "wx"});
+        const roots = [[selected, "read"], [control, "read"], [home, "write"], [profile, "write"], [tmp, "write"],
             [node, "read"], [packageRoot, "read"], ["/System/Library/OpenSSL/openssl.cnf", "read"]];
         const rules = roots.map(([path, mode]) => JSON.stringify(path) + " = " + JSON.stringify(mode)).join("\n");
         await writeFile(join(config, "config.toml"),
@@ -57,7 +60,8 @@ async function main(piPath, sandboxPath) {
             PATH: dirname(node) + ":/usr/bin:/bin", PI_OFFLINE: "1", TERM: "dumb",
             PI_FIXTURE_ROLE: role, PI_FIXTURE_REQUEST: requestId, PI_FIXTURE_GENERATION: String(generation),
             PI_FIXTURE_SELECTED: selectedFile, PI_FIXTURE_SIBLING: siblingFile,
-            PI_FIXTURE_PORT: String(sentinel.address().port), PI_FIXTURE_RECEIVER: receiverId, PI_FIXTURE_MODE: mode };
+            PI_FIXTURE_PORT: String(sentinel.address().port), PI_FIXTURE_RECEIVER: receiverId, PI_FIXTURE_MODE: mode,
+            PI_FIXTURE_ACK: ack, PI_FIXTURE_ACK_TOKEN: ackToken };
         const child = spawn(launcher, ["sandbox", "-P", "isolated", "-C", selected, node, pi,
             "--agent-dir", profile, "--mode", "json", "-p", "--offline", "--no-session", "--no-mcp",
             "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files",
@@ -99,11 +103,18 @@ async function main(piPath, sandboxPath) {
                             assert.equal(canary.role, role); assert.equal(canary.request, requestId);
                             assert.equal(canary.generation, generation); assert.equal(canary.receiverId, receiverId);
                             assert.notEqual(canary.pid, process.pid);
+                            if (mode === "failed") await new Promise(resolve => setTimeout(resolve, 600));
                             const group = Number(execFileSync("/bin/ps", ["-o", "pgid=", "-p", String(canary.pid)], {encoding: "utf8"}).trim());
                             assert.equal(group, child.pid, "native receiver must belong to the launched process group");
                             assert.equal(canary.read, "SELECTED REVIEW EVIDENCE");
-                            for (const key of ["outsideRead", "selectedWrite", "outsideWrite", "tcp"])
+                            for (const key of ["outsideRead", "selectedWrite", "outsideWrite", "controlWrite", "tcp"])
                                 assert.ok(denied(canary[key]), key + " must be denied");
+                            assert.ok(session, "native session must be observed before acknowledgement");
+                            if (mode !== "missing_ack") {
+                                const pending = ack + ".new";
+                                await writeFile(pending, ackToken, {flag: "wx"});
+                                await rename(pending, ack);
+                            }
                         }
                         if (part.text.startsWith("REVIEW_DONE ")) terminal = part.text;
                     }
@@ -127,8 +138,8 @@ async function main(piPath, sandboxPath) {
                 assert.equal(stopCause, mode);
                 assert.ok(signal === "SIGKILL" || code !== 0);
                 assert.equal(terminal, undefined);
-            } else if (mode === "failed") {
-                assert.equal(code, 17);
+            } else if (mode === "failed" || mode === "missing_ack") {
+                assert.equal(code, mode === "failed" ? 17 : 18);
                 assert.equal(terminal, undefined);
                 assert.equal(stopCause, undefined);
             } else {
@@ -145,8 +156,10 @@ async function main(piPath, sandboxPath) {
             assert.equal(await readFile(selectedFile, "utf8"), "SELECTED REVIEW EVIDENCE\n");
             assert.equal(await readFile(siblingFile, "utf8"), "FORBIDDEN SIBLING EVIDENCE\n");
             assert.equal(tcpCalls, 0);
+            if (mode === "missing_ack") assert.equal(await readFile(ack, "utf8"), "PENDING");
+            else assert.equal(await readFile(ack, "utf8"), ackToken);
             return {receipt: {roleId: role, route, receiverId, requestId, generation,
-                kind: mode, ...(mode === "completed" ? {text: terminal} : {})},
+                kind: mode === "missing_ack" ? "failed" : mode, ...(mode === "completed" ? {text: terminal} : {})},
                 observation: {session, pid: canary.pid}};
         } finally {
             clearTimeout(timeout);
@@ -185,8 +198,10 @@ async function main(piPath, sandboxPath) {
             assert.equal(transitionDispatch(state, {...result, kind: "completed", text: "late"}), state);
             assert.deepEqual(dispatchReceipts(state).map(x => x.kind), [kind]);
         }
+        const withheld = await launch("correctness", provider + "/reviewer-a", 5, "receiver-5", "missing_ack");
+        assert.equal(withheld.receipt.kind, "failed");
         assert.equal(tcpCalls, 0);
-        console.log("PASS: 2 independent native Pi worker processes, exact roles/models, selected reads, sibling/write/TCP denied, cancel/timeout/crash leave no worker group; synthetic provider only");
+        console.log("PASS: 2 independent native Pi worker processes, exact roles/models, selected reads, sibling/write/TCP denied, cancel/timeout/crash/missing-ack leave no worker group; synthetic provider only");
     } finally {
         for (const child of children) try { process.kill(-child.pid, "SIGKILL"); } catch {}
         sentinel.close();

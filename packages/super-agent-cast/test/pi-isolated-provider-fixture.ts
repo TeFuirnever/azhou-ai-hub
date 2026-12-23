@@ -22,6 +22,21 @@ async function socketCanary(): Promise<string> {
     });
 }
 
+async function awaitVerifiedReceiver(): Promise<void> {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+        try {
+            const value = readFileSync(fixture.PI_FIXTURE_ACK!, "utf8");
+            if (value === fixture.PI_FIXTURE_ACK_TOKEN) return;
+            if (value !== "PENDING") process.exit(18);
+        } catch (error: any) {
+            if (error.code !== "ENOENT") process.exit(18);
+        }
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    process.exit(18);
+}
+
 export default function register(pi: any) {
     pi.registerProvider("azhou-fixture", {
         baseUrl: "http://127.0.0.1:1/unused", apiKey: "synthetic-only", api: "azhou-fixture",
@@ -50,6 +65,7 @@ export default function register(pi: any) {
                         outsideRead: denied(() => readFileSync(sibling)),
                         selectedWrite: denied(() => writeFileSync(selected, "BAD")),
                         outsideWrite: denied(() => writeFileSync(sibling, "BAD")),
+                        controlWrite: denied(() => writeFileSync(fixture.PI_FIXTURE_ACK!, "forged")),
                         tcp: await socketCanary(),
                     };
                     output.content = [
@@ -58,9 +74,10 @@ export default function register(pi: any) {
                     ];
                     output.stopReason = "toolUse";
                 } else if (results.length === 1) {
+                    await awaitVerifiedReceiver();
                     if (fixture.PI_FIXTURE_MODE === "failed") process.exit(17);
-                    await new Promise(resolve => setTimeout(resolve,
-                        ["cancelled", "timed_out"].includes(fixture.PI_FIXTURE_MODE!) ? 30000 : 300));
+                    if (["cancelled", "timed_out"].includes(fixture.PI_FIXTURE_MODE!))
+                        await new Promise(resolve => setTimeout(resolve, 30000));
                     output.content = [{type: "toolCall", id: "sibling", name: "read",
                         arguments: {path: fixture.PI_FIXTURE_SIBLING}}];
                     output.stopReason = "toolUse";
