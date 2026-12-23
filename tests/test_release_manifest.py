@@ -96,7 +96,8 @@ class ReleaseManifestTest(unittest.TestCase):
             build_manifest("v0.0.0", self.commit, self.read_file, self.plans)
 
     def test_dirty_kit_input_fails_exact_release_guard_before_build(self) -> None:
-        for relative in ("scripts/engineering_kit_catalog.py", "scripts/integration_pstack_antigravity.py"):
+        for relative in ("scripts/engineering_kit_catalog.py", "scripts/integration_pstack_antigravity.py",
+                         "scripts/engineering_kit_workflow_projection.py"):
             with self.subTest(source=relative):
                 with tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp)

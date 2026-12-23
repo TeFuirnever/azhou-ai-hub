@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import engineering_kit_catalog as catalog
+from scripts import engineering_kit_workflow_projection as workflows
 from scripts import integration_common as common
 from scripts import integration_engineering_kit as kit
 
@@ -65,7 +66,7 @@ class EngineeringKitTest(unittest.TestCase):
         codex = kit.plan("codex", common.ROOT)
         pi = kit.plan("pi", common.ROOT)
         antigravity = kit.plan("antigravity", common.ROOT)
-        for plan, count in ((codex, 79), (pi, 52), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
+        for plan, count in ((codex, 79), (pi, 56), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
             with self.subTest(host=plan["host"]):
                 receipt = plan["catalog"]
                 rows = receipt["skills"]
@@ -83,8 +84,10 @@ class EngineeringKitTest(unittest.TestCase):
                 aliases = {row["id"]: row["native_name"] for row in rows}
                 self.assertEqual(aliases["pstack/thermos"], "thermos")
                 self.assertEqual(aliases["cursor-toolkit/thermos/thermos"], "cursor-toolkit-thermos")
+        self.assertEqual(pi["workflow_projection_sha256"],
+                         hashlib.sha256(Path(workflows.__file__).read_bytes()).hexdigest())
         pi_rows = {row["id"]: row for row in pi["catalog"]["skills"]}
-        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 18)
+        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 14)
         self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 10)
         self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
         self.assertEqual(pi_rows["pstack/blast-radius"]["blocked_by"], ["pstack/arena"])
@@ -139,7 +142,7 @@ class EngineeringKitTest(unittest.TestCase):
             with patch.object(kit.PiKit, "project_skills", staticmethod(project)):
                 result = kit.build("pi", output, common.ROOT)
             installed = {p.parent.name for p in (output / "skills").glob("*/SKILL.md")}
-            self.assertEqual(len(installed), 49)
+            self.assertEqual(len(installed), 53)
             self.assertFalse(installed & exclusions)
             gates = {row["native_name"]: row["gate"] for row in result["catalog"]["skills"]}
             for excluded in exclusions:
@@ -241,7 +244,7 @@ class EngineeringKitTest(unittest.TestCase):
             "sharpen",
             "unslop",
         }
-        expected.update(PI_ADAPTER_TRANCHE)
+        expected.update(PI_ADAPTER_TRANCHE | workflows.WORKFLOWS)
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "pi-kit"
             plan = kit.plan("pi", common.ROOT)
@@ -314,6 +317,9 @@ class EngineeringKitTest(unittest.TestCase):
                         observed.pop(doc)
                         original.pop(doc)
                         self.assertEqual(len(original), 3)
+                    if name in workflows.WORKFLOWS:
+                        doc = Path("SKILL.md")
+                        self.assertEqual(observed.pop(doc), workflows.project(name, original.pop(doc), frozenset(expected)))
                     self.assertEqual(observed, original)
             for name, (component, original) in portable_toolkit.items():
                 with self.subTest(skill=name):
@@ -390,7 +396,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
                              Path(found["skill:benchmark-checklist"]["path"]).resolve())
             self.assertIn("skill:pr-review-canvas", set(found))
-            self.assertEqual(len(names), 52)
+            self.assertEqual(len(names), 56)
             self.assertTrue({f"skill:{name}" for name in PI_ADAPTER_TRANCHE} <= set(found))
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
@@ -476,7 +482,7 @@ class EngineeringKitTest(unittest.TestCase):
                 base = ("--offline", "--no-session", "--no-tools", "--no-extensions",
                         "--no-mcp", "--no-context-files", "--provider", "pi-loopback",
                         "--model", "fixture", "--print")
-                for name in sorted(PI_ADAPTER_TRANCHE):
+                for name in sorted(PI_ADAPTER_TRANCHE | workflows.WORKFLOWS):
                     argument = f"PI_KIT_NATIVE_{name}"
                     command = f"/skill:{name} {argument}"
                     with self.subTest(skill=name):

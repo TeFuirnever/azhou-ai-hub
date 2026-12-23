@@ -14,12 +14,14 @@ import uuid
 
 try:
     from . import engineering_kit_catalog as catalog
+    from . import engineering_kit_workflow_projection as workflows
     from . import integration_agent_compatibility as compatibility
     from . import integration_common as common
     from . import integration_cursor_toolkit as toolkit
     from . import integration_pstack_antigravity as antigravity
 except ImportError:
     import engineering_kit_catalog as catalog
+    import engineering_kit_workflow_projection as workflows
     import integration_agent_compatibility as compatibility
     import integration_common as common
     import integration_cursor_toolkit as toolkit
@@ -222,6 +224,11 @@ class PiKit(PortableKit):
     def populate_pstack(self, pstack: Path, output: Path,
                         projected: tuple[catalog.Projection, ...]) -> None:
         super().populate_pstack(pstack, output, projected)
+        names = frozenset(item.id.name for item in projected if item.id.component == "pstack")
+        for item in projected:
+            if item.id.component == "pstack" and item.id.name in workflows.WORKFLOWS:
+                skill = output / "skills" / item.native_name / "SKILL.md"
+                skill.write_bytes(workflows.project(item.id.name, skill.read_bytes(), names))
         guide = output / "docs/harness/skills-root.md"
         guide.parent.mkdir(parents=True)
         guide.write_text(
@@ -433,6 +440,7 @@ def _plan(adapter: KitAdapter, root: Path,
             **component_plans,
         },
         "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "workflow_projection_sha256": hashlib.sha256(Path(workflows.__file__).read_bytes()).hexdigest(),
         "catalog": {
             "schema": "azhou-hub.engineering-kit-catalog.v1",
             "implementation_sha256": hashlib.sha256(Path(catalog.__file__).read_bytes()).hexdigest(),
