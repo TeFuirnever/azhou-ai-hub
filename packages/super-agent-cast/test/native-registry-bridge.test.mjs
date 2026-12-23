@@ -39,3 +39,27 @@ test("bridge fails closed on mismatched route, alias, virtual route, arbitrary t
     f.ctx.modelRegistry.find=()=>({...model,api:"pi-virtual"});
     assert.deepEqual(await bridge(request,[],signal),{kind:"handoff"});assert.equal(f.calls.length,0);
 });
+
+test("native bridge refuses selected compatibility endpoint or backend identity drift before another request",async()=>{
+    const approved={provider:"compat-fixture",id:"fixture/GLM-5.3-Flash",api:"anthropic-messages",baseUrl:"http://127.0.0.1:12345/v1"};
+    const requestCompat={...request,route:approved.provider+"/"+approved.id};
+    const completed={provider:approved.provider,model:approved.id,stopReason:"stop",content:[{type:"text",text:"done"}]};
+    const fixture=context(completed);
+    let current=approved;
+    fixture.ctx.modelRegistry.find=()=>current;
+    const bridge=createNativeRegistryBridge(fixture.ctx,requestCompat.route,approved);
+    assert.equal((await bridge(requestCompat,[],signal)).kind,"completed");
+    assert.equal(fixture.calls.length,1);
+    current={...approved,baseUrl:"http://127.0.0.1:12346/v1"};
+    assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff"});
+    assert.equal(fixture.calls.length,1);
+    current={...approved,api:"openai-completions"};
+    assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff"});
+    assert.equal(fixture.calls.length,1);
+    current=approved;
+    for(const responseModel of ["fallback",""]){
+        const wrong=context({...completed,responseModel});
+        wrong.ctx.modelRegistry.find=()=>approved;
+        assert.deepEqual(await createNativeRegistryBridge(wrong.ctx,requestCompat.route,approved)(requestCompat,[],signal),{kind:"handoff"});
+    }
+});

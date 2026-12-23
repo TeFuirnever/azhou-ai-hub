@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, linkSync, c
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import activate from "../plugins/pi/index.ts";
-import { parseExactRoute, resolveExactRoute } from "../plugins/pi/route-contract.ts";
+import { parseExactRoute, resolveExactRoute, compatibilityRequestOptions } from "../plugins/pi/route-contract.ts";
 
 const selection = "review-provider/review-model";
 const identity = { provider: "review-provider", id: "review-model", api: "openai-completions" };
@@ -89,6 +89,100 @@ test("provider+model configure exact lookup without primary inheritance or host 
         assert.equal(blocked.requests.length, 0);
         assert.match(blocked.notices.at(-1)[0], /handoff, not completed delegation/i);
     }
+});
+
+test("the explicitly selected non-Claude GLM Flash loopback messages route is admitted narrowly",async()=>{
+    const route={provider:"compat-fixture",id:"fixture/GLM-5.3-Flash",api:"anthropic-messages",
+        name:"GLM-5.3-Flash",baseUrl:"http://127.0.0.1:12345/v1"};
+    const flag=route.provider+"/"+route.id;
+    const reply={provider:route.provider,model:route.id,stopReason:"stop",content:[{type:"text",text:"reviewed"}]};
+    const accepted=make({flag,route,result:()=>Promise.resolve(reply)});
+    await accepted.dispatch();
+    await accepted.flush();
+    assert.equal(accepted.requests.length,1);
+    assert.match(accepted.notices.at(-1)[0],/reviewed/);
+    for(const candidate of [
+        {...route,api:"pi-virtual"},
+        {...route,name:"Claude fallback"},
+        {...route,baseUrl:"https://api.anthropic.com"},
+        {...route,baseUrl:"http://evil.example/v1"},
+        {...route,baseUrl:"http://127.1/v1"},
+        {...route,baseUrl:"http://localhost/v1"},
+        {...route,baseUrl:"http://[::ffff:127.0.0.1]/v1"},
+        {...route,baseUrl:"http://2130706433/v1"},
+        {...route,baseUrl:"http://127.0.0.1:12345@evil.example/v1"},
+        {...route,baseUrl:"http://127.0.0.1:12345/v1?route=other"},
+        {...route,baseUrl:"http://127.0.0.1:12345/v1#other"},
+        {...route,baseUrl:"http://127.0.0.1:12345/v1/../other"},
+        {...route,baseUrl:"http://127.0.0.1:12345/v1/%2e%2e/other"},
+        {...route,compat:{allowedFallbackModels:[{model:"other"}]}},
+        {...route,compat:{allowedFallbackModels:{model:"other"}}},
+        {...route,baseUrl:undefined},
+    ]){
+        const blocked=make({flag,route:candidate,result:()=>Promise.resolve(reply)});
+        await blocked.dispatch();
+        assert.equal(blocked.requests.length,0,JSON.stringify(candidate));
+    }
+    for(const settings of [
+        {flag,route,current:route},{flag,route,auth:false},{flag,route:null},
+        {flag,route,scopedModels:[{model:primary}]},
+        {flag:route.provider+"/other-model",route:{...route,id:"other-model"}},
+        {flag:route.provider+"/fixture/../GLM-5.3-Flash",route:{...route,id:"fixture/../GLM-5.3-Flash"}},
+        {flag:route.provider+"/fixture//GLM-5.3-Flash",route:{...route,id:"fixture//GLM-5.3-Flash"}},
+        {flag:route.provider+"/glm-5.3-flash",route:{...route,id:"glm-5.3-flash"}},
+        {flag:"anthropic-fixture/"+route.id,route:{...route,provider:"anthropic-fixture"}},
+        {flag:route.provider+"/claude-fixture",route:{...route,id:"claude-fixture"}},
+        {flag:selection,route:{...identity,baseUrl:"https://api.anthropic.com/v1"}},
+        {flag:selection,route:{...identity,baseUrl:"https://api.claude.ai./v1"}},
+    ]){
+        const blocked=make(settings);
+        await blocked.dispatch();
+        assert.equal(blocked.requests.length,0);
+    }
+    for(const responseModel of ["other-model",""]){
+        const mismatch=make({flag,route,result:()=>Promise.resolve({...reply,responseModel})});
+        await mismatch.dispatch();await mismatch.flush();
+        assert.doesNotMatch(mismatch.notices.at(-1)[0],/reviewed/);
+        assert.match(mismatch.notices.at(-1)[0],/handoff, not completed delegation/i);
+    }
+});
+
+test("ordinary text reviewer retains existing non-retired version alias behavior",async()=>{
+    const response={provider:identity.provider,model:identity.id,stopReason:"stop",content:[{type:"text",text:"legacy alias review"}]};
+    const ordinary=make({result:()=>Promise.resolve({...response,responseModel:"review-model-version"})});
+    await ordinary.dispatch();await ordinary.flush();
+    assert.match(ordinary.notices.at(-1)[0],/legacy alias review/);
+    const retired=make({result:()=>Promise.resolve({...response,responseModel:"claude-fallback"})});
+    await retired.dispatch();await retired.flush();
+    assert.doesNotMatch(retired.notices.at(-1)[0],/legacy alias review/);
+    assert.match(retired.notices.at(-1)[0],/handoff, not completed delegation/i);
+});
+
+test("Messages compatibility fetch rejects route or payload substitution before HTTP and permits one redirect-free request",async(t)=>{
+    const model={api:"anthropic-messages",id:"fixture/GLM-5.3-Flash",baseUrl:"http://127.0.0.1:12345/compat"};
+    const fetch=compatibilityRequestOptions(model).fetch;
+    const observed=[];
+    t.mock.method(globalThis,"fetch",async request=>{observed.push(request);return new Response("ok");});
+    const path=model.baseUrl+"/v1/messages?beta=true";
+    const body=JSON.stringify({model:model.id,messages:[]});
+    const post={method:"POST",body};
+    for(const [url,options] of [
+        [model.baseUrl+"/other",post],["http://127.0.0.1:12346/compat/v1/messages",post],
+        [path,{method:"GET"}],[path,{...post,body:JSON.stringify({model:"other"})}],
+        [path,{...post,body:JSON.stringify({model:model.id,fallbacks:[{model:"other"}]})}],
+    ])await assert.rejects(fetch(url,options),/Compatibility route/);
+    assert.equal(observed.length,0);
+    await fetch(path,post);
+    assert.equal(observed.length,1);
+    assert.equal(observed[0].redirect,"error");
+    assert.equal(observed[0].url,path);
+    assert.equal((await observed[0].json()).model,model.id);
+    await assert.rejects(fetch(path,post),/request limit/);
+    assert.equal(observed.length,1);
+    const concurrent=compatibilityRequestOptions(model).fetch;
+    const outcomes=await Promise.allSettled([concurrent(path,post),concurrent(path,post)]);
+    assert.equal(outcomes.filter(outcome=>outcome.status==="fulfilled").length,1);
+    assert.equal(observed.length,2);
 });
 
 test("cancel and session switch abort a child without exposing stale output", async () => {

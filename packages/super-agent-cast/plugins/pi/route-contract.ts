@@ -15,6 +15,19 @@ export function parseExactRoute(value: boolean | string | undefined): ExactRoute
 
 type RouteContext = Pick<ExtensionContext, "isProjectTrusted" | "modelRegistry" | "model" | "scopedModels">;
 
+function exactGlmLoopback(modelId:string,baseUrl:string):boolean {
+    if (!/^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*GLM-5\.3-Flash$/.test(modelId)) return false;
+    const literal = /^https?:\/\/(?:127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?(\/[A-Za-z0-9._~/-]*)?$/.exec(baseUrl);
+    if (!literal || literal[1]?.includes("//")) return false;
+    const url = new URL(baseUrl);
+    return url.pathname === (literal[1] ?? "/") && !url.username && !url.password && !url.search && !url.hash;
+}
+
+function retiredEndpoint(value:string):boolean {
+    const host = new URL(value).hostname.toLowerCase().replace(/\.+$/,"");
+    return /(?:^|\.)(?:anthropic\.com|claude\.ai)$/.test(host);
+}
+
 export function resolveExactRoute(route: ExactRoute, ctx: RouteContext) {
     try {
         if (!ctx.isProjectTrusted()) return undefined;
@@ -23,7 +36,13 @@ export function resolveExactRoute(route: ExactRoute, ctx: RouteContext) {
         const model = ctx.modelRegistry.find(route.provider, route.model);
         if (!model || model.provider !== route.provider || model.id !== route.model ||
             (ctx.model?.provider === route.provider && ctx.model.id === route.model) ||
-            model.api === "pi-virtual" || /anthropic|claude/i.test(model.api) ||
+            model.api === "pi-virtual" || /anthropic|claude/i.test(model.name ?? "") ||
+            (model.baseUrl && retiredEndpoint(model.baseUrl)) ||
+            (model.api === "anthropic-messages" ? !exactGlmLoopback(model.id,model.baseUrl) :
+                /anthropic|claude/i.test(model.api)) ||
+            (model.compat && "allowedFallbackModels" in model.compat &&
+                model.compat.allowedFallbackModels !== undefined &&
+                (!Array.isArray(model.compat.allowedFallbackModels) || model.compat.allowedFallbackModels.length !== 0)) ||
             (ctx.scopedModels.length && !ctx.scopedModels.some(({ model: allowed }) =>
                 allowed.provider === route.provider && allowed.id === route.model)) ||
             !ctx.modelRegistry.hasConfiguredAuth(model)) return undefined;
@@ -31,4 +50,28 @@ export function resolveExactRoute(route: ExactRoute, ctx: RouteContext) {
     } catch {
         return undefined;
     }
+}
+
+export function compatibilityRequestOptions(model:Readonly<{api:string;id:string;baseUrl:string}>):{fetch?:typeof globalThis.fetch} {
+    if(model.api !== "anthropic-messages") return {};
+    const baseUrl=model.baseUrl;
+    const base=new URL(baseUrl);
+    const path=base.pathname.replace(/\/$/,"")+"/v1/messages";
+    const modelId=model.id;
+    let requested=false;
+    return {fetch:async(input,init)=>{
+        if(requested)throw new Error("Compatibility route request limit");
+        const request=new Request(input,{...init,redirect:"error"});
+        const url=new URL(request.url);
+        if(!exactGlmLoopback(modelId,baseUrl)||url.origin!==base.origin||url.pathname!==path||
+            (url.search!==""&&url.search!=="?beta=true")||url.username||url.password||url.hash||
+            request.method!=="POST")throw new Error("Compatibility route endpoint changed");
+        const payload=await request.clone().json();
+        if(!payload||typeof payload!=="object"||payload.model!==modelId||
+            (Object.hasOwn(payload,"fallbacks")&&(!Array.isArray(payload.fallbacks)||payload.fallbacks.length!==0)))
+            throw new Error("Compatibility route model changed");
+        if(requested)throw new Error("Compatibility route request limit");
+        requested=true;
+        return globalThis.fetch(request);
+    }};
 }
