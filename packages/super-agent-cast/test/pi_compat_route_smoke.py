@@ -32,7 +32,12 @@ class Provider(BaseHTTPRequestHandler):
             self.send_header("Location", self.server.redirect)
             self.end_headers()
             return
-        approved = json.loads(payload["messages"][-1]["content"]) if payload.get("tools") else {}
+        try:
+            approved = json.loads(payload["messages"][-1]["content"])
+        except (ValueError, TypeError):
+            approved = {}
+        if not isinstance(approved, dict) or "verifiedReads" not in approved:
+            approved = {}
         mode = self.server.failure if approved.get("verifiedReads") else None
         if mode == "http":
             self.send_response(503)
@@ -47,8 +52,10 @@ class Provider(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         calls = []
-        if approved and not approved["verifiedReads"]:
-            calls = [("read_snapshot", {"name": "fixture.txt"})]
+        remaining = [name for name in approved.get("approvedNames", []) if name not in
+                     {item["name"] for item in approved.get("verifiedReads", [])}]
+        if remaining:
+            calls = [("read_snapshot", {"name": remaining[0]})]
         elif mode == "repeated":
             calls = [("read_snapshot", {"name": "fixture.txt"})]
         elif mode == "multiple":
@@ -65,14 +72,14 @@ class Provider(BaseHTTPRequestHandler):
         ]
         if calls:
             for index, call in enumerate(calls):
-                block = {"type":"tool_use", "id":"fixture-tool-"+call[0]+str(index), "name":call[0], "input":{}}
+                block = {"type":"tool_use", "id":"fixture-tool-"+call[0]+str(len(approved.get("verifiedReads", [])))+str(index), "name":call[0], "input":{}}
                 delta = {"type":"input_json_delta", "partial_json":json.dumps(call[1])}
                 events.extend([("content_block_start", {"index": index, "content_block": block}),
                                ("content_block_delta", {"index": index, "delta": delta}),
                                ("content_block_stop", {"index": index})])
         elif mode != "empty":
             events.extend([("content_block_start", {"index": 0, "content_block": {"type":"text", "text":""}}),
-                           ("content_block_delta", {"index": 0, "delta": {"type":"text_delta", "text":REPLY}}),
+                           ("content_block_delta", {"index": 0, "delta": {"type":"text_delta", "text":"4" if approved.get("brief") == "Read each approved snapshot and report the sum." else REPLY}}),
                            ("content_block_stop", {"index": 0})])
         events.extend([("message_delta", {"delta": {"stop_reason": "tool_use" if calls else "end_turn", "stop_sequence": None},
              "usage": {"output_tokens": 1}}), ("message_stop", {})])
@@ -113,8 +120,9 @@ def run_native_roles(pi, project, profile, provider, trap):
         calls = provider.requests[before:]
         assert len(calls) == count
         assert all(path == "/compat/v1/messages?beta=true" and payload["model"] == MODEL and not payload.get("fallbacks")
-                   and {tool["name"] for tool in payload["tools"]} == ({"read_snapshot","write_artifact"} if build else {"read_snapshot"})
                    for path,payload in calls), calls
+        assert [[tool["name"] for tool in payload.get("tools", [])] for _, payload in calls] == (
+            [["read_snapshot","write_artifact"]]*3 if build else [["read_snapshot"], []])
         inputs = [json.loads(payload["messages"][-1]["content"]) for _,payload in calls]
         assert inputs[0]["verifiedReads"] == [] and all(item["verifiedReads"] == approved["sources"] for item in inputs[1:])
         assert "COMPAT_PROJECT_CANARY_NEVER_SEND" not in json.dumps(calls)
@@ -137,6 +145,29 @@ def run_native_roles(pi, project, profile, provider, trap):
         provider.redirect = None
     native_tmp = project.parent / "native-failure-tmp"
     native_tmp.mkdir()
+    for names in [("fixture.txt",), ("fixture.txt", "second.txt")]:
+        task = {"brief":"Read each approved snapshot and report the sum.",
+                "sources":[{"name":name,"text":"2 + 2" if len(names)==1 else "2"} for name in names]}
+        before = len(provider.requests)
+        notices = probe(pi, project, profile, "--approve", None, "isolated native unverified review\n4",
+                        direct=True, role_selector="native-reviewer="+ROUTE, launch_flags=launch,
+                        message="/azhou-cast-native "+json.dumps(task), native_tmp=native_tmp)
+        calls = provider.requests[before:]
+        assert len(calls) == len(names)+1
+        assert [[tool["name"] for tool in payload.get("tools", [])] for _,payload in calls] == [
+            ["read_snapshot"] for _ in names]+[[]]
+        for _,payload in calls:
+            system = payload.get("system","")
+            prompt = system if isinstance(system,str) else "".join(part.get("text","") for part in system)
+            assert "Use read_snapshot exactly once for each named source not yet present in verifiedReads." in prompt
+            assert "When all named sources are verified, return bounded findings directly without tools." in prompt
+        inputs = [json.loads(payload["messages"][-1]["content"]) for _,payload in calls]
+        assert all(item["verifiedReads"] == task["sources"][:index] for index,item in enumerate(inputs))
+        assert all(item["approvedNames"] == list(names) for item in inputs)
+        assert all(path == "/compat/v1/messages?beta=true" and payload["model"] == MODEL
+                   and not payload.get("fallbacks") for path,payload in calls)
+        assert "COMPAT_PROJECT_CANARY_NEVER_SEND" not in json.dumps(calls)
+        assert not list(native_tmp.glob("azhou-native-review-*"))
     for mode, code in [("alias","reported_model_mismatch"), ("repeated","invalid_tool"),
                        ("multiple","invalid_tool"), ("invalid","invalid_tool"),
                        ("empty","invalid_response"), ("http","provider_error"),
@@ -155,8 +186,8 @@ def run_native_roles(pi, project, profile, provider, trap):
         calls = provider.requests[before:]
         assert len(calls) == 2, (mode, len(calls))
         assert all(path == "/compat/v1/messages?beta=true" and payload["model"] == MODEL
-                   and not payload.get("fallbacks") and {tool["name"] for tool in payload["tools"]} == {"read_snapshot"}
-                   for path, payload in calls), mode
+                   and not payload.get("fallbacks") for path, payload in calls), mode
+        assert [[tool["name"] for tool in payload.get("tools", [])] for _, payload in calls] == [["read_snapshot"], []], mode
         inputs = [json.loads(payload["messages"][-1]["content"]) for _,payload in calls]
         assert inputs[0]["verifiedReads"] == [] and inputs[1]["verifiedReads"] == approved["sources"], mode
         assert "COMPAT_PROJECT_CANARY_NEVER_SEND" not in json.dumps(calls), mode
