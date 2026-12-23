@@ -22,7 +22,8 @@ test("exact parent bridge forwards no unreviewed source bytes and uses only read
     assert.deepEqual(JSON.parse(call.context.messages[0].content).verifiedReads,[]);
     assert.equal(call.options.maxRetries,0);assert.equal(call.options.signal,signal);
     const result=await bridge(request,[{id:"read-1",name:"invoice.py",text:"subtotal=2400"}],signal);
-    assert.equal(result.kind,"read");
+    assert.deepEqual(result,{kind:"handoff",failureCode:"invalid_tool"});
+    assert.deepEqual(fixture.calls[1].context.tools,[]);
     assert.deepEqual(JSON.parse(fixture.calls[1].context.messages[0].content).verifiedReads,[{name:"invoice.py",text:"subtotal=2400"}]);
 });
 test("bridge fails closed on mismatched route, alias, virtual route, arbitrary tool and multi-tool result",async()=>{
@@ -93,4 +94,24 @@ test("queued cancellation prevents provider invocation, not merely receipt accep
     controller.abort();
     assert.deepEqual(await pending,{kind:"handoff",failureCode:"provider_error"});
     assert.equal(fixture.calls.length,0);
+});
+
+test("Reviewer only offers reading while approved sources remain, then answers without tools",async()=>{
+    const approved={...request,sources:[{name:"invoice.py"},{name:"total.txt"}]};
+    const toolCall=name=>({provider:"fixture",model:"reviewer",stopReason:"toolUse",
+        content:[{type:"toolCall",name:"read_snapshot",id:"read-next",arguments:{name}}]});
+    const history=[{id:"read-1",name:"invoice.py",text:"2400"}];
+    for(const [name,kind] of [["invoice.py","handoff"],["not-approved","handoff"],["total.txt","read"]]){
+        const f=context(toolCall(name));
+        const result=await createNativeRegistryBridge(f.ctx,approved.route)(approved,history,signal);
+        assert.equal(result.kind,kind);
+        assert.deepEqual(f.calls[0].context.tools.map(t=>t.name),["read_snapshot"]);
+    }
+    const all=[...history,{id:"read-2",name:"total.txt",text:"2400"}];
+    const f=context({provider:"fixture",model:"reviewer",stopReason:"stop",content:[{type:"text",text:"The totals match."}]});
+    assert.deepEqual(await createNativeRegistryBridge(f.ctx,approved.route)(approved,all,signal),{kind:"completed",text:"The totals match."});
+    assert.deepEqual(f.calls[0].context.tools,[]);
+    assert.match(f.calls[0].context.systemPrompt,/without tools/);
+    const unexpected=context(toolCall("total.txt"));
+    assert.deepEqual(await createNativeRegistryBridge(unexpected.ctx,approved.route)(approved,all,signal),{kind:"handoff",failureCode:"invalid_tool"});
 });

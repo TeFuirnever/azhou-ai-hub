@@ -31,7 +31,12 @@ class Provider(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        approved = json.loads(payload["messages"][-1]["content"]) if payload.get("tools") else {}
+        try:
+            approved = json.loads(payload["messages"][-1]["content"])
+        except (ValueError, TypeError):
+            approved = {}
+        if not isinstance(approved, dict) or "verifiedReads" not in approved:
+            approved = {}
         if payload.get("tools") and not approved.get("verifiedReads"):
             events = [
                 ({"role":"assistant","tool_calls":[{"index":0,"id":"native-read-1","type":"function",
@@ -274,8 +279,8 @@ def main():
                           launch_flags=launch, message=message)
                     assert len(REQUESTS) == 2, REQUESTS
                     inputs = [json.loads(request["messages"][-1]["content"]) for request in REQUESTS]
-                    assert all(request["model"] == MODEL and len(request.get("tools",[])) == 1
-                               and request["tools"][0]["function"]["name"] == "read_snapshot" for request in REQUESTS)
+                    assert all(request["model"] == MODEL for request in REQUESTS)
+                    assert [[tool["function"]["name"] for tool in request.get("tools", [])] for request in REQUESTS] == [["read_snapshot"], []]
                     assert inputs[0]["brief"] == inputs[1]["brief"] == approved["brief"]
                     assert inputs[0]["approvedNames"] == inputs[1]["approvedNames"] == ["fixture.txt"]
                     assert inputs[0]["verifiedReads"] == []
@@ -315,7 +320,8 @@ def main():
                     assert receipt["artifacts"] == [{"name":"result.txt","text":BUILT,"sha256":hashlib.sha256(BUILT.encode()).hexdigest()}], receipt
                     assert len(REQUESTS) == 3, REQUESTS
                     build_inputs = [json.loads(request["messages"][-1]["content"]) for request in REQUESTS]
-                    assert all(request["model"] == MODEL and {tool["function"]["name"] for tool in request.get("tools", [])} == {"read_snapshot","write_artifact"} for request in REQUESTS)
+                    assert all(request["model"] == MODEL for request in REQUESTS)
+                    assert all({tool["function"]["name"] for tool in request.get("tools", [])} == {"read_snapshot","write_artifact"} for request in REQUESTS)
                     assert all(item["brief"] == build["brief"] and item["approvedNames"] == ["fixture.txt"] and item["approvedOutputs"] == ["result.txt"] for item in build_inputs)
                     assert build_inputs[0]["verifiedReads"] == [] and build_inputs[1]["verifiedReads"] == build["sources"] and build_inputs[2]["verifiedReads"] == build["sources"]
                     assert build_inputs[0]["verifiedWrites"] == build_inputs[1]["verifiedWrites"] == [] and build_inputs[2]["verifiedWrites"] == [{"name":"result.txt","text":BUILT}]

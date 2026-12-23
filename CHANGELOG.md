@@ -47,6 +47,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Fixed
 
+- Super Agent Cast: limit native Reviewer snapshot-reading affordance to unread approved inputs and use a tool-free final answer. Unsolicited calls stay rejected.
+
 - Super Agent Cast: report bounded failure reason codes through correlated receipts without exposing raw provider errors, endpoints or credentials.
 
 - Super Agent Cast distinguishes the Messages-compatible wire protocol from retired Claude identities. An explicitly selected declared GLM-5.3-Flash route is accepted only at a canonical numeric loopback endpoint; exact API/endpoint, payload and response identity, no fallback and no redirect are enforced. Only synthetic loopback behavior is verified. The proxy's real back end is not attested.
