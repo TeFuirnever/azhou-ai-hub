@@ -169,6 +169,7 @@ def main():
                 "virtual route reached router or provider before rejection", router_log.exists(),
                 [request.get("model") for request in REQUESTS])
             if hasattr(os, "getuid"):
+                before_role_settings = settings_path.read_bytes()
                 role_path = project / ".pi" / "azhou-cast-roles.json"
                 role = {"id": "reviewer", "transport": "text", "route": route, "effort": "off"}
                 role_selector = "reviewer=" + route
@@ -192,6 +193,9 @@ def main():
                 assert REQUESTS[0]["model"] == MODEL
                 assert not REQUESTS[0].get("tools")
                 assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS[0])
+                assert [message["role"] for message in REQUESTS[0]["messages"]] == ["system", "user"]
+                assert REQUESTS[0]["messages"][1]["content"] == "Approved brief: verify two plus two."
+                assert settings_path.read_bytes() == before_role_settings
                 role_path.unlink()
                 REQUESTS.clear()
             probe(pi, project, profile, "--approve", route, REPLY)
