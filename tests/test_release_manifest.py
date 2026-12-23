@@ -47,7 +47,7 @@ class ReleaseManifestTest(unittest.TestCase):
             kit["builds"],
             {plan["host"]: {"input_sha256": plan["fingerprint"]} for plan in self.plans},
         )
-        self.assertEqual(set(kit["builds"]), {"codex", "pi", "antigravity"})
+        self.assertEqual(set(kit["builds"]), {"codex", "pi", "antigravity", "zcode"})
         self.assertEqual(set(kit["sources"]), {"pstack", "cursor-toolkit", "agent-compatibility"})
         self.assertEqual(kit["sources"]["pstack"]["version"], components["pstack"]["version"])
         self.assertEqual(kit["sources"]["pstack"]["source_commit"], components["pstack"]["upstream_commit"])

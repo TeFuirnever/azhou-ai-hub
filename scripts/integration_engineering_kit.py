@@ -37,6 +37,7 @@ REGISTRATION_NAMES = {".mcp.json", "mcp.json", "mcp_config.json", "hooks.json", 
 
 
 class CodexKit:
+    marketplace = False
     host = CODEX
     source_tree = CODEX
     source_manifest = manifest = ".codex-plugin/plugin.json"
@@ -94,6 +95,7 @@ class CodexKit:
 
 
 class PortableKit:
+    marketplace = False
     """Shared skills-only projection; each host supplies a native source and guide."""
     role_mode = "unsupported"
     pstack_guide_links: frozenset[str] = frozenset()
@@ -310,8 +312,38 @@ def _populate_scanner_only(root: Path, skills: Path,
         compatibility.copy_locked_scanner(package, scanner)
 
 
-KitAdapter = CodexKit | PiKit | AntigravityKit
-_ADAPTERS = {adapter.host: adapter for adapter in (CodexKit, PiKit, AntigravityKit)}
+class ZCodeKit(PortableKit):
+    host = "zcode"
+    source_tree = host
+    source_manifest = "plugin.json"
+    manifest = ".zcode-plugin/plugin.json"
+    manifest_fields = {"skills": "./skills/"}
+    marketplace = True
+    canvas_title = "ZCode"
+    project_skills = staticmethod(catalog.zcode_projections)
+    pstack_guide_links = catalog.ZCODE_PSTACK
+    pstack_guide_notice = b"Read [the ZCode skills-only guide](../../docs/harness/zcode.md) before applying this Skill."
+
+    def populate_pstack(self, pstack: Path, output: Path,
+                        projected: tuple[catalog.Projection, ...]) -> None:
+        super().populate_pstack(pstack, output, projected)
+        guide = output / "docs/harness/zcode.md"
+        guide.parent.mkdir(parents=True)
+        guide.write_text(
+            "# Super Engineering Kit in ZCode\n\n"
+            "Use the current host's approved tools and selected project. "
+            "This skills-only projection registers no agents, hooks, MCP servers or commands. "
+            "Apply principles in the current session with bounded local checks. "
+            "If a required independent worker or tool is absent, report the hold; do not substitute "
+            "a role, provider or transport. Skill text is not authorization to install, publish, "
+            "write outside the project or change shared state. Load a companion by its discovered "
+            "qualified name.\n",
+            encoding="utf-8",
+        )
+
+
+KitAdapter = CodexKit | PiKit | AntigravityKit | ZCodeKit
+_ADAPTERS = {adapter.host: adapter for adapter in (CodexKit, PiKit, AntigravityKit, ZCodeKit)}
 HOST_MANIFESTS = {host: adapter.manifest for host, adapter in _ADAPTERS.items()}
 
 
@@ -559,8 +591,11 @@ def _build(adapter: KitAdapter, output: Path, root: Path) -> dict:
         raise common.IntegrationError("build output must be a new directory") from exc
     try:
         pstack = _pstack(root, adapter.source_tree)
-        adapter.populate(root, pstack, output, projected)
-        _check_projection_layout(output, projected)
+        package = output / COMPONENT if adapter.marketplace else output
+        if adapter.marketplace:
+            package.mkdir()
+        adapter.populate(root, pstack, package, projected)
+        _check_projection_layout(package, projected)
 
         manifest = {
             "name": COMPONENT, "version": VERSION,
@@ -568,10 +603,17 @@ def _build(adapter: KitAdapter, output: Path, root: Path) -> dict:
             "author": {"name": "Azhou AI Hub"}, "license": "MIT",
             **adapter.manifest_fields,
         }
-        destination = output / adapter.manifest
+        destination = package / adapter.manifest
         destination.parent.mkdir(exist_ok=True)
         destination.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        licenses = output / "licenses"
+        if adapter.marketplace:
+            marketplace = {"name": "azhou-engineering-kit", "owner": {"name": "Azhou AI Hub"},
+                           "plugins": [{"name": COMPONENT, "version": VERSION,
+                                        "description": manifest["description"],
+                                        "source": f"./{COMPONENT}"}]}
+            (output / "marketplace.json").write_text(json.dumps(marketplace, indent=2) + "\n",
+                                                      encoding="utf-8")
+        licenses = package / "licenses"
         licenses.mkdir()
         originals = {
             "pstack": pstack / "LICENSE",
@@ -583,12 +625,12 @@ def _build(adapter: KitAdapter, output: Path, root: Path) -> dict:
         }
         for name, license_path in originals.items():
             shutil.copyfile(license_path, licenses / f"{name}.txt")
-        shutil.copyfile(root / "LICENSE", output / "LICENSE")
-        shutil.copyfile(root / "docs/super-engineering-kit.md", output / "README.md")
+        shutil.copyfile(root / "LICENSE", package / "LICENSE")
+        shutil.copyfile(root / "docs/super-engineering-kit.md", package / "README.md")
         notices = common.package_root("pstack", hub_root=root)
         for name in ("NOTICE.md", "NOTICE-skills.md"):
-            shutil.copyfile(notices / name, output / f"pstack-{name}")
-        (output / "components.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+            shutil.copyfile(notices / name, package / f"pstack-{name}")
+        (package / "components.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         if _plan(adapter, root)["fingerprint"] != receipt["fingerprint"]:
             raise common.IntegrationError("component inputs changed while building")
         return {**receipt, "output": str(output)}
