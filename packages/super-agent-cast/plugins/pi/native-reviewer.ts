@@ -184,10 +184,10 @@ function groupExists(pid: number): boolean {
 
 export async function runNativeReviewer(request: NativeReviewerRequest,
     options: NativeReviewerOptions): Promise<DispatchOutcome> {
-    if (!validateNativeRequest(request) || process.platform !== "darwin" ||
-        !isAbsolute(options.piPath) || !isAbsolute(options.sandboxPath) ||
-        !/^[a-f0-9]{64}$/.test(options.piSha256) || !/^[a-f0-9]{64}$/.test(options.sandboxSha256)) return {kind:"handoff"};
+    if (!validateNativeRequest(request)) return {kind:"handoff"};
     if (options.signal.aborted) return {kind:"cancelled"};
+    if (process.platform !== "darwin" || !isAbsolute(options.piPath) || !isAbsolute(options.sandboxPath) ||
+        !/^[a-f0-9]{64}$/.test(options.piSha256) || !/^[a-f0-9]{64}$/.test(options.sandboxSha256)) return {kind:"handoff"};
     const {requestId,generation,roleId,receiverId,route} = request;
     const correlation = {requestId,generation,roleId,receiverId,route};
     const snapshot = Object.freeze({...correlation, brief: request.brief,

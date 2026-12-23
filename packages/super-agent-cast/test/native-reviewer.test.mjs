@@ -36,9 +36,26 @@ test("bridge can read only exact approved names and unique bounded tool IDs",()=
 test("invalid and aborted native requests cause zero process or bridge work",async()=>{
     let calls=0;
     const controller=new AbortController();controller.abort();
-    const options={piPath:"/missing",piSha256:"a".repeat(64),sandboxPath:"/missing",sandboxSha256:"b".repeat(64),bridge:async()=>{calls++; return {kind:"completed",text:"bad"}},signal:controller.signal};
+    const options={piPath:join(tmpdir(),"missing"),piSha256:"a".repeat(64),sandboxPath:join(tmpdir(),"missing"),sandboxSha256:"b".repeat(64),bridge:async()=>{calls++; return {kind:"completed",text:"bad"}},signal:controller.signal};
     assert.deepEqual(await runNativeReviewer({...request,receiverId:undefined},options),{kind:"handoff"});
     assert.deepEqual(await runNativeReviewer(request,options),{kind:"cancelled"});
+    assert.equal(calls,0);
+});
+
+test("unsupported hosts hand off active native requests but cancel pre-aborted ones",async()=>{
+    let calls=0;
+    const active=new AbortController();
+    const cancelled=new AbortController();cancelled.abort();
+    const options={piPath:join(tmpdir(),"missing"),piSha256:"a".repeat(64),sandboxPath:join(tmpdir(),"missing"),sandboxSha256:"b".repeat(64),bridge:async()=>{calls++;return {kind:"handoff"}},signal:active.signal};
+    for(const platform of ["linux","win32"]){
+        const original=Object.getOwnPropertyDescriptor(process,"platform");
+        Object.defineProperty(process,"platform",{...original,value:platform});
+        try {
+            assert.deepEqual(await runNativeReviewer(request,options),{kind:"handoff"});
+            assert.deepEqual(await runNativeReviewer(request,{...options,signal:cancelled.signal}),{kind:"cancelled"});
+            assert.deepEqual(await runNativeReviewer({...request,receiverId:undefined},{...options,signal:cancelled.signal}),{kind:"handoff"});
+        } finally {Object.defineProperty(process,"platform",original);}
+    }
     assert.equal(calls,0);
 });
 
