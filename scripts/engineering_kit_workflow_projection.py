@@ -1,9 +1,11 @@
 """Pi-only workflow projections derived from the locked pstack source."""
 from __future__ import annotations
 
+import re
+
 WORKFLOWS = frozenset({
     "create-formal-verification-skill", "maintain-formal-verification-skill",
-    "ketchup", "ketchup-video", "architect",
+    "ketchup", "ketchup-video", "architect", "poteto-help",
 })
 
 NOTICES = {
@@ -41,6 +43,34 @@ NOTICES = {
 }
 
 
+def _help_projection(header: bytes, body: bytes, packaged: frozenset[str]) -> bytes:
+    """Route only to catalog-approved Pi Skills, using the pinned upstream question map."""
+    start = b"## Pick a skill"
+    end = b"If a skill directory next to this one"
+    if body.count(start) != 1 or body.count(end) != 1:
+        raise ValueError("unexpected help routing table")
+    table = body.split(start, 1)[1].split(end, 1)[0]
+    rows = re.findall(rb"^\| ([^|\n]+) \| \[`/([a-z0-9-]+)`\]\(\.\./\2/SKILL\.md\) \|$", table, re.MULTILINE)
+    if len(rows) < 20 or len({name for _, name in rows}) != len(rows):
+        raise ValueError("unexpected help routing rows")
+    title = b"description: Guides users through pstack setup, /poteto-mode, and picking the skill, playbook, or principle for a task. Type /poteto-help with a question."
+    if header.count(title) != 1:
+        raise ValueError("unexpected help description")
+    header = header.replace(title, b"description: Find a packaged Pi engineering Skill for a task without starting the work. Use /skill:poteto-help with a question.")
+    available = [b"| " + question + b" | [`/skill:" + name + b"`](../" + name + b"/SKILL.md) |"
+                 for question, name in rows if name.decode() in packaged]
+    blocked = [b"`" + name + b"`" for _, name in rows if name.decode() not in packaged]
+    body = [
+        b"# Poteto help for Pi",
+        b"Read [the Pi skills-only guide](../../docs/harness/skills-root.md). Answer the question, give one prompt the user can send and link the packaged Skill you actually read. Do not start work, launch another agent, choose a model, install anything or change configuration. This is a help router, not a workflow runner.",
+        b"Use the current trusted project catalog only. Recommend the commands in this table; a matching Skill still requires its own prerequisites and the user's authorization. Do not use the historical bundled reference files as Pi setup or invocation instructions.",
+        b"| The user wants to | Available Skill |\n|---|---|\n" + b"\n".join(available),
+        b"Unavailable in this package: " + b", ".join(blocked) + b"." if blocked else b"No unavailable entries in this map.",
+        b"Principles: read the matching principle leaf from the current package before applying it. For a requested workflow not in the table, report unavailable rather than offering a substitute or presenting a foreign-host invocation.",
+    ]
+    return header + b"\n---\n\n" + b"\n\n".join(body) + b"\n"
+
+
 def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
     if name not in WORKFLOWS:
         raise ValueError("unknown workflow projection")
@@ -51,6 +81,8 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
     header, body = clean.split(b"\n---\n", 1)
     if b"name: " + name.encode() + b"\n" not in header + b"\n":
         raise ValueError("unexpected workflow name")
+    if name == "poteto-help":
+        return _help_projection(header, body, packaged).replace(b"\n", newline)
     if name == "architect":
         marker = b"For a large or contested design, run the **arena** skill instead of sketching alone."
         if body.count(marker) != 1:

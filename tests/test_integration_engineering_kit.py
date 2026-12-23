@@ -66,7 +66,7 @@ class EngineeringKitTest(unittest.TestCase):
         codex = kit.plan("codex", common.ROOT)
         pi = kit.plan("pi", common.ROOT)
         antigravity = kit.plan("antigravity", common.ROOT)
-        for plan, count in ((codex, 79), (pi, 57), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
+        for plan, count in ((codex, 79), (pi, 58), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
             with self.subTest(host=plan["host"]):
                 receipt = plan["catalog"]
                 rows = receipt["skills"]
@@ -87,8 +87,9 @@ class EngineeringKitTest(unittest.TestCase):
         self.assertEqual(pi["workflow_projection_sha256"],
                          hashlib.sha256(Path(workflows.__file__).read_bytes()).hexdigest())
         pi_rows = {row["id"]: row for row in pi["catalog"]["skills"]}
-        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 13)
+        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 12)
         self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 10)
+        self.assertEqual(pi_rows["pstack/make-bot-ui"]["gate"], "adapter-required")
         self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
         self.assertEqual(pi_rows["pstack/architect"]["missing_optional"], ["pstack/arena"])
         self.assertEqual(pi_rows["pstack/blast-radius"]["blocked_by"], ["pstack/arena"])
@@ -143,8 +144,14 @@ class EngineeringKitTest(unittest.TestCase):
             with patch.object(kit.PiKit, "project_skills", staticmethod(project)):
                 result = kit.build("pi", output, common.ROOT)
             installed = {p.parent.name for p in (output / "skills").glob("*/SKILL.md")}
-            self.assertEqual(len(installed), 54)
+            self.assertEqual(len(installed), 55)
             self.assertFalse(installed & exclusions)
+            help_path = output / "skills/poteto-help/SKILL.md"
+            help_text = help_path.read_text(encoding="utf-8")
+            self.assertNotIn("/skill:create-verification-skill", help_text)
+            self.assertNotIn("../create-verification-skill/SKILL.md", help_text)
+            for link in re.findall(r"\]\((\.\./[^)]+)\)", help_text):
+                self.assertTrue((help_path.parent / link).is_file(), link)
             gates = {row["native_name"]: row["gate"] for row in result["catalog"]["skills"]}
             for excluded in exclusions:
                 self.assertEqual(gates[excluded], "adapter-required")
@@ -261,6 +268,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(json.loads((output / "components.json").read_bytes()), plan)
             manifest = json.loads((output / "package.json").read_bytes())
             self.assertEqual(manifest["pi"], {"skills": ["./skills"]})
+            self.assertFalse((output / "skills/make-bot-ui").exists())
             self.assertNotIn("scripts", manifest)
             self.assertNotIn("dependencies", manifest)
             self.assertEqual({p.parent.name for p in output.glob("skills/*/SKILL.md")}, expected)
@@ -397,7 +405,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
                              Path(found["skill:benchmark-checklist"]["path"]).resolve())
             self.assertIn("skill:pr-review-canvas", set(found))
-            self.assertEqual(len(names), 57)
+            self.assertEqual(len(names), 58)
             self.assertTrue({f"skill:{name}" for name in PI_ADAPTER_TRANCHE} <= set(found))
             self.assertEqual(set(found), set(names))
             for name, source in found.items():

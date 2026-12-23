@@ -24,6 +24,24 @@ class WorkflowProjectionTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "missing hard dependency"):
                         workflows.project(name, data, frozenset())
 
+    def test_help_routes_only_packaged_pi_commands(self):
+        source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
+        data = (source / "skills/poteto-help/SKILL.md").read_bytes()
+        packaged = frozenset({"poteto-help", "why", "bro", "principle-prove-it-works"})
+        projected = workflows.project("poteto-help", data, packaged)
+        self.assertIn(b"/skill:why", projected)
+        self.assertIn(b"/skill:bro", projected)
+        self.assertIn(b"../why/SKILL.md", projected)
+        self.assertNotIn(b"../teach/SKILL.md", projected)
+        self.assertNotIn(b"/skill:teach", projected)
+        self.assertNotIn(b"/skill:poteto-mode", projected)
+        self.assertNotIn(b"~/.cursor/", projected)
+        self.assertNotIn(b"Custom Mode", projected)
+        self.assertIn(b"Unavailable", projected)
+        self.assertIn(b"Do not start work", projected)
+        with self.assertRaisesRegex(ValueError, "unexpected help"):
+            workflows.project("poteto-help", data.replace(b"## Pick a skill", b"## Lost table"), packaged)
+
     def test_architect_preserves_design_and_refuses_unavailable_arena(self):
         source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
         data = (source / "skills" / "architect" / "SKILL.md").read_bytes()
