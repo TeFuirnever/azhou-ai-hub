@@ -46,7 +46,7 @@ function createRegistryBridge(ctx: ExtensionContext, approvedRoute: string,build
         if (!route || !model || (pinned && (model.api!==pinned.api || model.baseUrl!==pinned.baseUrl)))
             return {kind:"handoff",failureCode:"route_unavailable"};
         pinned??={api:model.api,baseUrl:model.baseUrl};
-        const result = await Promise.resolve().then(()=>ctx.modelRegistry.streamSimple(model, {
+        const result = await Promise.resolve().then(()=>{signal.throwIfAborted();return ctx.modelRegistry.streamSimple(model, {
             systemPrompt:builder?builderPrompt:systemPrompt,
             messages:[{role:"user",content:JSON.stringify({
                 role:request.roleId, brief:request.brief, approvedNames:request.sources.map(source=>source.name),
@@ -54,10 +54,11 @@ function createRegistryBridge(ctx: ExtensionContext, approvedRoute: string,build
                 ...(builder?{approvedOutputs:request.outputs,verifiedWrites:history.filter(receipt=>receipt.kind==="write").map(({name,text})=>({name,text}))}:{}),
             }),timestamp:Date.now()}],
             tools:builder?[tool,writeTool]:[tool],
-        }, {...compatibilityRequestOptions(model),signal,maxTokens:builder?4096:600,maxRetries:0,timeoutMs:30_000,cacheRetention:"none",disableContinuation:true}).result()).catch(()=>undefined);
+        }, {...compatibilityRequestOptions(model),signal,maxTokens:builder?4096:600,maxRetries:0,timeoutMs:30_000,cacheRetention:"none",disableContinuation:true}).result();}).catch(()=>undefined);
         if(signal.aborted || !result || result.stopReason==="error" || result.stopReason==="aborted")return {kind:"handoff",failureCode:"provider_error"};
         if(result.provider!==route.provider || result.model!==route.model)return {kind:"handoff",failureCode:"response_identity_mismatch"};
         if(result.responseModel!==undefined && result.responseModel!==route.model)return {kind:"handoff",failureCode:"reported_model_mismatch"};
+        if(!Array.isArray(result.content))return {kind:"handoff",failureCode:"invalid_response"};
         const calls=result.content.filter(part=>part.type==="toolCall");
         if(result.stopReason==="toolUse" && calls.length===1) {
             const call=calls[0];

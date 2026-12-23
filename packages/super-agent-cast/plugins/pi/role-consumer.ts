@@ -83,14 +83,14 @@ const textReviewer: RoleConsumer = {
     async run(ctx, role, model, invocation, signal) {
         if (invocation.sources.length || invocation.outputs !== undefined || invocation.native) return { outcome: { kind: "handoff" } };
         const brief = invocation.brief;
-        const result = await Promise.resolve().then(()=>ctx.modelRegistry.streamSimple(model, {
+        const result = await Promise.resolve().then(()=>{signal.throwIfAborted();return ctx.modelRegistry.streamSimple(model, {
             systemPrompt: SYSTEM_PROMPT,
             messages: [{ role: "user", content: brief, timestamp: Date.now() }],
             tools: [],
         }, {
             ...compatibilityRequestOptions(model),signal, maxTokens: 600, maxRetries: 0, timeoutMs: TIMEOUT_MS,
             cacheRetention: "none", disableContinuation: true,
-        }).result()).catch(()=>undefined);
+        }).result();}).catch(()=>undefined);
         if(!result || result.stopReason==="error" || result.stopReason==="aborted")
             return {outcome:{kind:"handoff",failureCode:"provider_error"}};
         if(result.provider!==role.route.provider || result.model!==role.route.model)
@@ -98,6 +98,7 @@ const textReviewer: RoleConsumer = {
         if(model.api==="anthropic-messages"?result.responseModel!==undefined && result.responseModel!==role.route.model:
             result.responseModel && /anthropic|claude/i.test(result.responseModel))
             return {outcome:{kind:"handoff",failureCode:"reported_model_mismatch"}};
+        if(!Array.isArray(result.content))return {outcome:{kind:"handoff",failureCode:"invalid_response"}};
         if(result.content.some(part=>part.type==="toolCall") || result.stopReason==="toolUse")
             return {outcome:{kind:"handoff",failureCode:"invalid_tool"}};
         if(result.stopReason!=="stop")

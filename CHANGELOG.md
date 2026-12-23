@@ -4,8 +4,6 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
-- Super Agent Cast: report bounded failure reason codes through correlated receipts without exposing raw provider errors, endpoints or credentials.
-
 ### Removed
 
 - **Breaking:** Claude host support is retired. Prior release receipts and upstream attribution remain historical; no existing user installation is removed automatically.
@@ -48,6 +46,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 **从 v4.0.0 升级：**ZCode 不再提供旧 `/dashboard` 或兼容别名；点击输入框下方的生成速度，在同一工作台查看历史和本机资源。缓存命中率缺失时不显示，实测零显示 `0%`，很小的正值显示 `<0.1%`。Pi 不再提供旧 `examples/pi-workbench.ts` 预览入口；移除原来的 `-e` 参数，按[项目级原生安装与回退指引](packages/azhou-agent-inspector/README.md#pi-terminal-workbench)操作，缓存率仅对应最近一次请求。Antigravity 仍为实验性，整轮读数需要可选用量 Hook。Super Maker’s Mark 可按需预览 AI 协助署名，不覆盖人类作者署名。
 
 ### Fixed
+
+- Super Agent Cast: report bounded failure reason codes through correlated receipts without exposing raw provider errors, endpoints or credentials.
 
 - Super Agent Cast distinguishes the Messages-compatible wire protocol from retired Claude identities. An explicitly selected declared GLM-5.3-Flash route is accepted only at a canonical numeric loopback endpoint; exact API/endpoint, payload and response identity, no fallback and no redirect are enforced. Only synthetic loopback behavior is verified. The proxy's real back end is not attested.
 

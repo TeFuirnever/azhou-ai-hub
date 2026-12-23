@@ -85,3 +85,12 @@ test("SDK exceptions and terminal error details are never propagated",async()=>{
     fixture.ctx.modelRegistry.streamSimple=()=>{throw new Error("private token");};
     assert.deepEqual(await bridge(request,[],signal),{kind:"handoff",failureCode:"provider_error"});
 });
+
+test("queued cancellation prevents provider invocation, not merely receipt acceptance",async()=>{
+    const fixture=context({provider:"fixture",model:"reviewer",stopReason:"stop",content:[{type:"text",text:"late"}]});
+    const controller=new AbortController();
+    const pending=createNativeRegistryBridge(fixture.ctx,request.route)(request,[],controller.signal);
+    controller.abort();
+    assert.deepEqual(await pending,{kind:"handoff",failureCode:"provider_error"});
+    assert.equal(fixture.calls.length,0);
+});
