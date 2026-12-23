@@ -23,7 +23,7 @@ export function resolveExactRoute(route: ExactRoute, ctx: RouteContext) {
         const model = ctx.modelRegistry.find(route.provider, route.model);
         if (!model || model.provider !== route.provider || model.id !== route.model ||
             (ctx.model?.provider === route.provider && ctx.model.id === route.model) ||
-            /anthropic|claude/i.test(model.api) ||
+            model.api === "pi-virtual" || /anthropic|claude/i.test(model.api) ||
             (ctx.scopedModels.length && !ctx.scopedModels.some(({ model: allowed }) =>
                 allowed.provider === route.provider && allowed.id === route.model)) ||
             !ctx.modelRegistry.hasConfiguredAuth(model)) return undefined;

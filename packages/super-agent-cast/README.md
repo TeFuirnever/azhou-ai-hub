@@ -17,13 +17,13 @@ Installing the package doesn't call a model. Check that /azhou-cast appears in P
 
     pi remove /absolute/path/to/azhou-ai-hub/packages/super-agent-cast/plugins/pi --local
 
-The shared route preflight uses the exact configured provider and model, rejects mismatched identities and registry errors before dispatch, and never falls back to the active model. It passes a fresh tool-free context to Pi's registry without workspace contents, other skills, MCP or previous dialogue. Denied trust, missing or retired routes, errors and timeouts produce a handoff rather than a completion. The extension shows returned text as unverified evidence, not as instructions or a model turn. The operator's provider owns its own back-end routing and data handling. No write delegation or general Pi subagent support is claimed.
+The shared route preflight uses the exact configured provider and model, rejects mismatched identities, Pi virtual routers and registry errors before dispatch, and never falls back to the active model. It passes a fresh tool-free context to Pi's registry without workspace contents, other skills, MCP or previous dialogue. Denied trust, missing or retired routes, errors and timeouts produce a handoff rather than a completion. The extension shows returned text as unverified evidence, not as instructions or a model turn. The operator's provider owns its own back-end routing and data handling. No write delegation or general Pi subagent support is claimed.
 
 ## Verify
 
     node --test packages/super-agent-cast/test/index.test.mjs packages/super-agent-cast/test/dispatch-contract.test.mjs
     python3 -B packages/super-agent-cast/test/pi_native_smoke.py "$(command -v pi)"
 
-The native test uses a disposable profile and loopback service. It verifies project install/removal, trust gating and one exact tool-free request with no project instructions. It does not verify a live provider.
+The native test uses a disposable profile and loopback service. It verifies project install/removal, trust gating and one exact tool-free request with no project instructions, plus denied routes including a synthetic virtual router that must never receive the brief. It does not verify a live provider.
 
 The packaged dispatch contract correlates each terminal receipt to the current request generation, planned role, and exact route. A receiver identity is bound only when the native host supplies one; the Pi text-only path does not supply a native child identity. Receipts are in memory, not a persisted review or provider-identity claim. The contract tests exercise wrong correlation, duplicate delivery, cancellation, stale completion, and ordered role receipts without enabling multi-role dispatch.

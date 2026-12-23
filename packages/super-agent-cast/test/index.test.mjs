@@ -77,6 +77,7 @@ test("provider+model configure exact lookup without primary inheritance or host 
         { flag: "anthropic/model" },
         { flag: "review-provider/claude-sonnet" },
         { route: { ...identity, api: "anthropic-messages" } },
+        { route: { ...identity, api: "pi-virtual" } },
     ]) {
         const blocked = make(settings);
         await blocked.dispatch();
