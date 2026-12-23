@@ -135,7 +135,7 @@ async function boundedJson(path: string): Promise<unknown> {
 export async function copyPinnedLauncher(source:string,destination:string,expected:string,signal?:AbortSignal):Promise<boolean> {
     if(!/^[a-f0-9]{64}$/.test(expected))return false;
     const stat=await lstat(source);
-    if(!stat.isFile()||stat.nlink!==1||stat.size<4||stat.size>256*1024*1024||!(stat.mode&0o111))return false;
+    if(!stat.isFile()||stat.nlink!==1||stat.size<4||stat.size>384*1024*1024||!(stat.mode&0o111))return false;
     const input=await open(source,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
     try {
         const before=await input.stat();
