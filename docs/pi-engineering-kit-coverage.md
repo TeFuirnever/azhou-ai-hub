@@ -4,12 +4,12 @@ This is an availability inventory, not a live-model acceptance claim. It compare
 
 | Source | Packaged source Skills | Require an adapter or dependency check | Gated on independent dispatch |
 | --- | ---: | ---: | ---: |
-| pstack | 50 | 12 | 8 |
+| pstack | 52 | 10 | 8 |
 | Cursor Engineering Toolkit | 7 | 0 | 1 |
 | Agent Compatibility | 0 | 0 | 1 |
-| Total | 57 | 12 | 10 |
+| Total | 59 | 10 | 10 |
 
-The package also includes the narrower `scan-agent-compatibility` projection, so Pi packages 58 Skills. The scanner does not replace the full four-role compatibility review.
+The package also includes the narrower `scan-agent-compatibility` projection, so Pi packages 60 Skills. The scanner does not replace the full four-role compatibility review.
 
 On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 52 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Five additions were also invoked by explicit slash command: `technical-writing`, `principle-build-the-lever`, `principle-guard-the-context-window`, `principle-never-block-on-the-human`, and `create-verification-skill`. The loopback fixture checked exact Skill paths, body and arguments, with no tools or external provider. The untrusted command did not expand. The writing Skill links to the Pi guide and names the included `unslop` companion; the guide keeps optional worker steps local and requires explicit approval for external or shared-state actions. A hand-authored counter fixture followed the Pi verification recipe: project-local discovery with trust, a real CLI side effect, rejection of an invalid command without changing the count, and retained evidence after scratch state cleanup. The fixture does not prove model-generated verification quality. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
 
@@ -19,13 +19,16 @@ The architect projection adds a local two-sketch design workflow with explicit w
 
 The Pi-only poteto-help router derives its available command list from the resolved package, gives help without starting work, and explicitly marks omitted workflows unavailable. Full poteto-mode, no-prose ablation and teach remain gated. Native expansion proves transport, not live model routing quality.
 
+The Pi babysit projection reuses the locked watcher runtime without its automatic dependency bootstrap. A synthetic gh executable tests status, required reviews, cancellation and command boundaries. The package does not authorize repairs, commits, pushes, reruns or merges. Bun and exact commander 14.0.0 must be present explicitly.
+
+Pi `reflect` requires a user-authorized already-redacted complete active conversation bundle and the separately installed current Session Insights reflection validator. The optional complete-conversation gate validates the declared source and coverage without writing or opening session stores; completeness and redaction are not independently verified. Project-local proposals require approval before editing. No automatic transcript mining, global writes or provider calls are claimed.
+
 ## Adapter or dependency checks
 
 | Skills | Gap and release check |
 | --- | --- |
 | figure-it-out | Give Pi a native plan/approval mapping and keep cross-worker steps conditional; use a scoped file-edit fixture. |
-| automate-me, recall, reflect, show-me-your-work | Replace Cursor-specific Skill and transcript paths with the selected Pi project/session. Test path containment, consent, one-project isolation, and no writes during review. |
-| babysit | Use the checked-in `watch-pr` runtime and a fake `gh` CLI on Pi; do not rely on a foreign loop Skill. Verify required reviews, read-vs-write boundaries, and cancellation. |
+| automate-me, recall, show-me-your-work | Replace Cursor-specific Skill and transcript paths with the selected Pi project/session. Test path containment, consent, one-project isolation, and no writes during review. |
 | statechart | Project `.agents/skills` destination plus explicit Bun/Lean/TLC/browser/CLI prerequisites as appropriate. Prove success and deliberate failure on a disposable verifier, not just discovery. |
 | make-bot-ui | Needs the supported endpoint/browser/Tailscale route reviewed separately. Do not encode Cursor webhook defaults or expose a service by installing the kit. [Hold evidence](../evidence/pi-make-bot-ui-hold-2026-12-23.md). |
 | no-prose, poteto-mode | Resolve full related Skill, setup and eval references; use Pi-native Skill invocations and explicit capability checks. No Claude/current-model fallback. |

@@ -229,6 +229,17 @@ class PiKit(PortableKit):
             if item.id.component == "pstack" and item.id.name in workflows.WORKFLOWS:
                 skill = output / "skills" / item.native_name / "SKILL.md"
                 skill.write_bytes(workflows.project(item.id.name, skill.read_bytes(), names))
+        if "babysit" in names:
+            scripts = output / "skills/babysit/scripts"
+            scripts.mkdir()
+            source = pstack / "skills/poteto-mode/scripts"
+            watcher = scripts / "watch-pr"
+            watcher.mkdir()
+            for filename in ("cli.ts", "github.ts", "policy.ts", "render.ts", "types.ts"):
+                shutil.copy2(source / "watch-pr" / filename, watcher / filename)
+            for filename in ("package.json", "bun.lock"):
+                shutil.copy2(source / filename, scripts / filename)
+            (scripts / "observe.ts").write_text(workflows.BABYSIT_ENTRYPOINT, encoding="utf-8")
         guide = output / "docs/harness/skills-root.md"
         guide.parent.mkdir(parents=True)
         guide.write_text(

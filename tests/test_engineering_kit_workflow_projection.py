@@ -42,6 +42,19 @@ class WorkflowProjectionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected help"):
             workflows.project("poteto-help", data.replace(b"## Pick a skill", b"## Lost table"), packaged)
 
+    def test_reflect_requires_selected_redacted_complete_material(self):
+        source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
+        data = (source / "skills" / "reflect" / "SKILL.md").read_bytes()
+        projected = workflows.project("reflect", data, workflows.WORKFLOWS)
+        self.assertIn(b"complete, already-redacted active conversation", projected)
+        self.assertIn(b"validate-evidence", projected)
+        self.assertIn(b"Never scan or read session stores", projected)
+        self.assertIn(b"wait for approval before editing", projected)
+        self.assertIn(b"no global or plugin-cache changes", projected)
+        self.assertNotIn(b".cursor/skills", projected)
+        with self.assertRaisesRegex(ValueError, "unexpected reflection workflow source"):
+            workflows.project("reflect", data.replace(b"Read the whole transcript.", b"Read anything."), workflows.WORKFLOWS)
+
     def test_architect_preserves_design_and_refuses_unavailable_arena(self):
         source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
         data = (source / "skills" / "architect" / "SKILL.md").read_bytes()

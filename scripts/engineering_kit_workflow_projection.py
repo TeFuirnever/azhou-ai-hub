@@ -5,10 +5,19 @@ import re
 
 WORKFLOWS = frozenset({
     "create-formal-verification-skill", "maintain-formal-verification-skill",
-    "ketchup", "ketchup-video", "architect", "poteto-help",
+    "ketchup", "ketchup-video", "architect", "poteto-help", "babysit", "reflect",
 })
 
 NOTICES = {
+    "reflect": (
+        "Proceed only with the user's explicitly approved complete, already-redacted active conversation "
+        "bundle. Local readability is not consent to model-visible processing. Never scan or read session stores. "
+        "Use the project's separately installed Super Session Insights reflection contract and run its "
+        "reflection.py validate-evidence --input <approved-bundle> --require-complete-conversation before analysis. "
+        "If absent, incomplete, redaction uncertain, or its actual tool policy unknown, hold. The result "
+        "validates structure and user-declared completeness only, not source discovery, redaction or permission. "
+        "Make no file writes during review or proposal."
+    ),
     "architect": (
         "Read only the selected trusted Pi project. Show the two local design alternatives "
         "and the chosen ownership before implementation; keep the plan read-only until "
@@ -27,6 +36,11 @@ NOTICES = {
         "Confirm write scope and reject symlinked or outside-project paths. Never advance the "
         "sync commit for a blocked check; an unavailable verifier is blocked. "
         "Use the paired formal creation workflow only when packaged."
+    ),
+    "babysit": (
+        "Watch only the explicitly authorized single GitHub pull request. The bundled watcher "
+        "is read-only; it does not authorize PR writes, merge, rerun, or push. Stop on missing "
+        "tools, dependencies, permission, or user cancellation. No independent dispatch."
     ),
     "ketchup": (
         "Use only this Pi conversation and already authorized evidence. Never read another "
@@ -92,6 +106,23 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
             b"Report that step as blocked and hand off the two local sketches for review; "
             b"do not substitute a self-review for independent candidates."
         ))
+    if name == "reflect":
+        description = b"description: Mine the active transcript for durable learnings and route each to a concrete edit on an existing skill. Use when the user says reflect."
+        if header.count(description) != 1:
+            raise ValueError("unexpected reflection workflow source")
+        header = header.replace(description, b"description: Propose durable improvements to existing project Skills from an explicitly approved, complete redacted active conversation. Use when the user says reflect.")
+        original = b"Read the whole transcript."
+        replacement = b"Use the complete approved bundle described above; never recover missing transcript material."
+        destination = b"Never edit a skill under `plugins/cache/`. Before approval, show its destination, `.cursor/skills/<skill>/` or `~/.cursor/skills/<skill>/`. After approval, copy the skill folder there and edit the copy. Never open a PR or push."
+        adapted = (b"Show the existing Skill and the proposed destination under the selected Pi project's "
+                   b"`.agents/skills/<skill>/` before approval. After approval, copy the Skill folder into "
+                   b"that project or edit the previously approved project-owned copy. Reject existing unowned "
+                   b"destinations, linked files or ancestors, and paths outside the selected project; "
+                   b"no global or plugin-cache changes. Never open a PR or push.")
+        if body.count(original) != 1 or body.count(destination) != 1:
+            raise ValueError("unexpected reflection workflow source")
+        body = body.replace(original, replacement).replace(destination, adapted)
+        body = body.replace(b"Mine this conversation for durable learnings", b"Mine only the approved bundle for durable learnings")
     if name == "create-formal-verification-skill":
         start = b"If the check is a TLA+ model,"
         end = b"## Prove it before you hand off"
@@ -102,6 +133,37 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
         body = prefix + (b"If using TLA+, interpret the installed checker result directly. "
                          b"The standalone statechart workflow is not packaged for Pi. "
                          b"Do not claim unavailable visualisation.\n\n") + end + suffix
+    if name == "babysit":
+        body = b"""# Babysit a PR in Pi
+
+Use this only when the user requests a specific PR watch. Declare the selected repository
+and PR number. First check that Bun, gh and the exact locked dependencies are available.
+Do not install missing dependencies without explicit authorization. Use the bundled
+read-only watcher, not the upstream automatic dependency bootstrap:
+
+```bash
+bun --no-install <this-skill>/scripts/observe.ts --owner <owner> --repo <repo> --pr <number>
+```
+
+For a bounded watch add `--watch`; otherwise one status snapshot is returned. The watcher
+reports CI, mergeability and review threads. A zero exit from a status-only query is not
+evidence of merge readiness. Inspect the verdict, unresolved reviews, exact head and
+required checks. A timeout, pending approval or unknown query is not a passing result.
+
+Stop on a conflict, unresolved human decision, unavailable dependency or cancelled watch.
+Consider a scoped repair only when independently authorized; verify the real defect and
+rerun the checks. Never alter history, skip checks, dismiss security findings or infer
+permission to merge. Do not contact reviewers, reply, push or rerun CI without authorization.
+Stop after three authorized repair rounds and report remaining blockers and commit SHAs.
+Use /skill:unslop for concise reports when available.
+
+The watcher runtime is copied byte-for-byte from the locked pstack poteto-mode scripts;
+the Pi entrypoint is a bounded read-only adapter. No startup hooks, role or foreign loop
+Skill are supplied.
+"""
+        if b"# Babysit a PR" not in clean or b"## Provenance" not in clean:
+            raise ValueError("unexpected babysit source")
+        body += b"\n## Provenance" + clean.split(b"## Provenance", 1)[1]
     for companion in ("create-formal-verification-skill", "maintain-formal-verification-skill"):
         marker = ("/" + companion).encode()
         replacement = ("/skill:" + companion).encode() if companion in packaged else b"the unavailable companion workflow"
@@ -112,3 +174,25 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
             raise ValueError("missing hard dependency")
         body = body.replace(marker, ("[`/skill:" + companion + "`](../" + companion + "/SKILL.md)").encode())
     return (header + b"\n---\n\n> " + NOTICES[name].encode() + b"\n" + body).replace(b"\n", newline)
+
+
+BABYSIT_ENTRYPOINT = """import { readFileSync } from "node:fs";
+import { join } from "node:path";
+let version;
+try { version = JSON.parse(readFileSync(join(import.meta.dir, "node_modules/commander/package.json"), "utf8")).version; }
+catch { console.error("Locked commander 14.0.0 is required; no dependency was installed."); process.exit(78); }
+if (version !== "14.0.0") { console.error("Locked commander 14.0.0 is required."); process.exit(78); }
+const { main } = await import("./watch-pr/cli.ts");
+const argv = process.argv.slice(2);
+const watch = argv.at(-1) === "--watch";
+if (watch) argv.pop();
+const tokens = ["--owner", "--repo", "--pr"];
+if (argv.length !== 6 || tokens.some((token, i) => argv[i*2] !== token)
+    || !/^[A-Za-z0-9_.-]+$/.test(argv[1]) || !/^[A-Za-z0-9_.-]+$/.test(argv[3])
+    || !/^[1-9][0-9]*$/.test(argv[5])) {
+  console.error("Specify --owner OWNER --repo REPO --pr NUMBER [--watch].");
+  process.exit(64);
+}
+process.exitCode = await main([...argv, "--timeout", "300", "--interval", "15",
+    ...(watch ? [] : ["--status-only"])]);
+"""
