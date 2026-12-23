@@ -14,6 +14,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Added
 
+- Added a bounded ZCode native marketplace Engineering Kit candidate of 31 selected pstack Skills. CLI registration and removal are verified in a disposable profile; no Desktop invocation, project-scoped installation, roles, hooks, MCP, or independent dispatch is claimed.
+
 - Super Agent Cast adds a separate, opt-in [native Pi reviewer](packages/super-agent-cast/README.md). It sends only the approved text brief to the explicitly selected provider/model when the user runs `/azhou-cast`; the provider may charge for that request. There is no automatic dispatch, and the Skill keeps its handoff when no authorized route is available.
 - On macOS, Pi 1.11.0 [acceptance](evidence/pi-native-skills-acceptance-2026-12-22.md) verified all 25 canonical Hub Skills in a trusted project: managed package copies, native discovery, and explicit slash expansion against a loopback fixture. Project trust declined exposed none. Real provider and model-task results are not claimed.
 - Session Insights adds an opt-in Pi v3 linear snapshot preview for an explicit store root. A native Pi 1.11.0 SDK fixture and the installed Hub CLI verified synthetic input. It does not discover the default store, cache or excerpt prompts, or count unknown or forked histories. [Evidence](evidence/pi-session-insights-preview-2026-12-22.md)

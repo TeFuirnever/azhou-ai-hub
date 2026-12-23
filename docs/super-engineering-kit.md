@@ -58,6 +58,28 @@ trust or independent review. Do not treat candidate validation as authorizing
 changes to a daily profile. For exact evidence, see the
 [native receipt](../evidence/super-engineering-kit-antigravity-2026-12-22.md).
 
+## ZCode: native Skills-only marketplace build candidate
+
+Build and inspect the local marketplace containing one plugin with 31 selected
+pstack Skills. The CLI registration and removal do not establish Desktop invocation,
+independent reviewer dispatch, or project-scoped installation.
+
+~~~bash
+python scripts/azhou_hub.py integrations super-engineering-kit plan --host zcode
+python scripts/azhou_hub.py integrations super-engineering-kit build --host zcode --output /absolute/path/to/new-zcode-kit
+zcode plugins validate /absolute/path/to/new-zcode-kit/super-engineering-kit --json
+zcode plugins marketplace add /absolute/path/to/new-zcode-kit
+zcode plugins install super-engineering-kit@azhou-engineering-kit
+zcode skills list --json
+~~~
+
+ZCode CLI 0.18.4 registers this as user-scoped; the builder never changes your
+installation. Inspect the qualified names and the nested plugin receipt first.
+Remove only this plugin via native uninstall and remove its marketplace separately.
+No agent roles, Hook, MCP, slash-command or live model invocation is claimed.
+The Toolkit and scanner are retained upstream but not exposed in this bounded
+ZCode projection. See the [native receipt](../evidence/super-engineering-kit-zcode-2026-12-23.md).
+
 ## Enable reviewer roles in one Codex project
 
 Codex 0.177.1 loads Super Engineering Kit Skills from the native plugin but does not discover the bundled role assets as host agents. Use this explicit step only for a project that needs the two Toolkit reviewers or the four Agent Compatibility roles. pstack keeps its existing Codex ad-hoc dispatch; its Markdown role references are not registered. Preview the destination and filenames first:
@@ -76,4 +98,4 @@ Use the `plan_id` from the first command in the second. The command only populat
 - pstack's SessionStart is not registered by this candidate. Its sources remain in the upstream package for explicit, separately validated opt-in.
 - Super Workbench is an independent plugin. Its existing installation IDs and feature connections are not part of the combined plugin.
 
-The candidate covers the three Hub-maintained component surfaces, not every entry in the upstream Cursor marketplace. See the [support matrix](support-matrix.md#optional-integrations) for the bounded host evidence. The tested Codex surface is native Skill discovery plus explicit project role discovery; no new live reviewer-model turn is claimed there. ZCode, Antigravity Desktop runtime workflows, and migration of daily installs are not claimed by this candidate.
+The candidate covers the three Hub-maintained component surfaces, not every entry in the upstream Cursor marketplace. See the [support matrix](support-matrix.md#optional-integrations) for the bounded host evidence. The tested Codex surface is native Skill discovery plus explicit project role discovery; no new live reviewer-model turn is claimed there. ZCode Desktop and Antigravity Desktop runtime workflows, and migration of daily installs are not claimed by this candidate.

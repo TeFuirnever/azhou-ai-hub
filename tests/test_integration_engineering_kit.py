@@ -65,7 +65,7 @@ class EngineeringKitTest(unittest.TestCase):
         codex = kit.plan("codex", common.ROOT)
         pi = kit.plan("pi", common.ROOT)
         antigravity = kit.plan("antigravity", common.ROOT)
-        for plan, count in ((codex, 79), (pi, 52), (antigravity, 52)):
+        for plan, count in ((codex, 79), (pi, 52), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
             with self.subTest(host=plan["host"]):
                 receipt = plan["catalog"]
                 rows = receipt["skills"]
@@ -79,7 +79,7 @@ class EngineeringKitTest(unittest.TestCase):
                 by_id = {row["id"]: row for row in rows}
                 scanner = by_id["agent-compatibility/scan-agent-compatibility"]
                 self.assertEqual(scanner["derived_from"], "agent-compatibility/check-agent-compatibility")
-                self.assertEqual(scanner["gate"], "not-projected" if plan["host"] == "codex" else "packaged")
+                self.assertEqual(scanner["gate"], {"codex": "not-projected", "zcode": "adapter-required"}.get(plan["host"], "packaged"))
                 aliases = {row["id"]: row["native_name"] for row in rows}
                 self.assertEqual(aliases["pstack/thermos"], "thermos")
                 self.assertEqual(aliases["cursor-toolkit/thermos/thermos"], "cursor-toolkit-thermos")

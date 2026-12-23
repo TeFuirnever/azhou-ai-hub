@@ -289,3 +289,47 @@ def antigravity_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
     """Reviewed CLI registration on agy 1.6.1; not invocation or dispatch."""
     gates = _reviewed_portable_gates()
     return tuple(Projection(entry.id, _native_name(entry.id), gates[entry.id]) for entry in entries)
+
+
+ZCODE_PSTACK = frozenset({
+    "benchmark-checklist",
+    "bro",
+    "principle-attack-the-premise",
+    "principle-boundary-discipline",
+    "principle-build-the-lever",
+    "principle-encode-lessons-in-structure",
+    "principle-exhaust-the-design-space",
+    "principle-experience-first",
+    "principle-explain-the-number",
+    "principle-fix-root-causes",
+    "principle-foundational-thinking",
+    "principle-guard-the-context-window",
+    "principle-laziness-protocol",
+    "principle-make-operations-idempotent",
+    "principle-migrate-callers-then-delete-legacy-apis",
+    "principle-minimize-reader-load",
+    "principle-model-the-domain",
+    "principle-never-block-on-the-human",
+    "principle-outcome-oriented-execution",
+    "principle-prove-it-works",
+    "principle-redesign-from-first-principles",
+    "principle-separate-before-serializing-shared-state",
+    "principle-sequence-verifiable-units",
+    "principle-subtract-before-you-add",
+    "principle-test-behavior-not-implementation",
+    "principle-type-system-discipline",
+    "reframe",
+    "sharpen",
+    "tdd",
+    "technical-writing",
+    "unslop",
+})
+
+
+def zcode_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
+    gates = _reviewed_portable_gates()
+    return tuple(Projection(entry.id, _native_name(entry.id),
+                            Gate.ADAPTER_REQUIRED
+                            if gates[entry.id] == Gate.PACKAGED and not
+                            (entry.id.component == "pstack" and entry.id.name in ZCODE_PSTACK)
+                            else gates[entry.id]) for entry in entries)
