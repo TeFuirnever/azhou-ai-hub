@@ -41,7 +41,6 @@ class Provider(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"error": {"type": "overloaded_error", "message": PRIVATE_CANARY}}).encode())
             return
         if mode == "cancel":
-            # Parent cancellation must finish cleanup while this request is deliberately held.
             self.server.release_cancel.wait(timeout=25)
             return
         self.send_response(200)
@@ -136,7 +135,6 @@ def run_native_roles(pi, project, profile, provider, trap):
                         role_selector=role+"="+ROUTE, launch_flags=launch, message=command+" "+json.dumps(request))
         assert len(provider.requests) == before + 1 and not trap.requests and not any("artifact preview" in notice for notice in notices)
         provider.redirect = None
-    # Every failure occurs after a genuine first-step read; no success receipt or raw provider body.
     native_tmp = project.parent / "native-failure-tmp"
     native_tmp.mkdir()
     for mode, code in [("alias","reported_model_mismatch"), ("repeated","invalid_tool"),
