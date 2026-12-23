@@ -295,6 +295,7 @@ def main():
                     assert len(previews) == 1, notices
                     receipt = json.loads(previews[0])
                     assert receipt["receiverId"] and receipt["requestId"] and receipt["generation"] >= 1
+                    assert receipt["roleId"] == "native-builder" and receipt["route"] == route
                     assert receipt["artifacts"] == [{"name":"result.txt","text":BUILT,"sha256":hashlib.sha256(BUILT.encode()).hexdigest()}], receipt
                     assert len(REQUESTS) == 3, REQUESTS
                     build_inputs = [json.loads(request["messages"][-1]["content"]) for request in REQUESTS]

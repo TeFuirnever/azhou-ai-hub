@@ -133,7 +133,7 @@ export default function activate(pi: ExtensionAPI): void {
                 if (receipt?.kind === "completed") {
                     ctx.ui.notify("Super Agent Cast · " + receipt.route + " · " + (isBuild ? "isolated native unverified build" : (isNative ? "isolated native " : "") + "unverified review") + "\n" + receipt.text);
                     if (isBuild && result.artifacts) {
-                        const artifacts = JSON.stringify({requestId:receipt.requestId,generation:receipt.generation,receiverId:receipt.receiverId,artifacts:result.artifacts})
+                        const artifacts = JSON.stringify({requestId:receipt.requestId,generation:receipt.generation,roleId:receipt.roleId,receiverId:receipt.receiverId,route:receipt.route,artifacts:result.artifacts})
                             .replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0"));
                         ctx.ui.notify("Super Agent Cast · artifact preview (not applied)\n" + artifacts);
                     }
