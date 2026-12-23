@@ -19,7 +19,7 @@ The architect projection adds a local two-sketch design workflow with explicit w
 
 The Pi-only poteto-help router derives its available command list from the resolved package, gives help without starting work, and explicitly marks omitted workflows unavailable. Full poteto-mode, no-prose ablation and teach remain gated. Native expansion proves transport, not live model routing quality.
 
-The Pi babysit projection reuses the locked watcher runtime without its automatic dependency bootstrap. A synthetic gh executable tests status, required reviews, cancellation and command boundaries. The package does not authorize repairs, commits, pushes, reruns or merges. Bun and exact commander 14.0.0 must be present explicitly.
+The Pi babysit projection reuses the locked watcher runtime without its automatic dependency bootstrap. The adapter pins github.com and the selected repository, rejecting conflicting host/repository overrides. A synthetic gh executable tests status, required reviews, cancellation and command boundaries. The package does not authorize repairs, commits, pushes, reruns or merges. Bun and exact commander 14.0.0 must be present explicitly.
 
 Pi `reflect` requires a user-authorized already-redacted complete active conversation bundle and the separately installed current Session Insights reflection validator. The optional complete-conversation gate validates the declared source and coverage without writing or opening session stores; completeness and redaction are not independently verified. Project-local proposals require approval before editing. No automatic transcript mining, global writes or provider calls are claimed.
 

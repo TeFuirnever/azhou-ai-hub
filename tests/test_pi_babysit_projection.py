@@ -29,6 +29,8 @@ import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["LOG"], "a", encoding="utf-8") as stream:
     stream.write(json.dumps(args) + "\\n")
+assert os.environ.get("GH_HOST") == "github.com", "unexpected GitHub host"
+assert os.environ.get("GH_REPO") == "github.com/fixture/repo", "unexpected GitHub repository"
 mode = os.environ["MODE"]
 if args[:2] == ["pr", "view"]:
     value = dict(mergeable="MERGEABLE", mergeStateStatus="BLOCKED" if mode == "review" else "CLEAN", reviewDecision="REVIEW_REQUIRED" if mode == "review" else "APPROVED", headRefOid="a"*40, headRefName="feature", baseRefName="main", state="OPEN", mergedAt=None, isDraft=False)
@@ -55,6 +57,12 @@ print(json.dumps(value))
             invalid = subprocess.run(cmd + ["--stack"], cwd=base, env=env, capture_output=True, timeout=10)
             self.assertEqual(invalid.returncode, 64)
             self.assertFalse(log.exists())
+            for conflict in ({"GH_HOST": "enterprise.invalid"}, {"GH_REPO": "enterprise.invalid/fixture/repo"},
+                             {"GH_REPO": "github.com/other/repo"}, {"GH_REPO": "fixture/other"}):
+                foreign = subprocess.run(cmd, cwd=base, env={**env, **conflict},
+                                         capture_output=True, timeout=10)
+                self.assertEqual(foreign.returncode, 64)
+                self.assertFalse(log.exists())
             ready = subprocess.run(cmd, cwd=base, env=env, text=True, encoding="utf-8",
                                    capture_output=True, timeout=10)
             self.assertEqual(ready.returncode, 0, ready.stderr)

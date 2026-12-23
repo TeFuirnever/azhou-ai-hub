@@ -137,7 +137,8 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
         body = b"""# Babysit a PR in Pi
 
 Use this only when the user requests a specific PR watch. Declare the selected repository
-and PR number. First check that Bun, gh and the exact locked dependencies are available.
+and PR number on github.com. First check that Bun, gh and the exact locked dependencies are available.
+The adapter rejects conflicting GH_HOST or GH_REPO settings; it pins the selected GitHub scope.
 Do not install missing dependencies without explicit authorization. Use the bundled
 read-only watcher, not the upstream automatic dependency bootstrap:
 
@@ -182,7 +183,6 @@ let version;
 try { version = JSON.parse(readFileSync(join(import.meta.dir, "node_modules/commander/package.json"), "utf8")).version; }
 catch { console.error("Locked commander 14.0.0 is required; no dependency was installed."); process.exit(78); }
 if (version !== "14.0.0") { console.error("Locked commander 14.0.0 is required."); process.exit(78); }
-const { main } = await import("./watch-pr/cli.ts");
 const argv = process.argv.slice(2);
 const watch = argv.at(-1) === "--watch";
 if (watch) argv.pop();
@@ -193,6 +193,16 @@ if (argv.length !== 6 || tokens.some((token, i) => argv[i*2] !== token)
   console.error("Specify --owner OWNER --repo REPO --pr NUMBER [--watch].");
   process.exit(64);
 }
+const selected = `github.com/${argv[1]}/${argv[3]}`;
+const host = process.env.GH_HOST;
+const repo = process.env.GH_REPO;
+if ((host && host !== "github.com") || (repo && repo !== selected && repo !== selected.slice(11))) {
+  console.error("Conflicting GitHub host or repository; no query was sent.");
+  process.exit(64);
+}
+process.env.GH_HOST = "github.com";
+process.env.GH_REPO = selected;
+const { main } = await import("./watch-pr/cli.ts");
 process.exitCode = await main([...argv, "--timeout", "300", "--interval", "15",
     ...(watch ? [] : ["--status-only"])]);
 """
