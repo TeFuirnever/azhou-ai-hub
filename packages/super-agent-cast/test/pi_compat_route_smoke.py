@@ -17,6 +17,7 @@ ROUTE = "cast-loopback/" + MODEL
 REPLY = "Synthetic GLM compatibility reply."
 ARTIFACT = "Verified synthetic artifact.\n"
 HANDOFF = "handoff, not completed delegation"
+PRIVATE_CANARY = "PROVIDER_RAW_FAILURE_NEVER_EMIT"
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -31,28 +32,51 @@ class Provider(BaseHTTPRequestHandler):
             self.send_header("Location", self.server.redirect)
             self.end_headers()
             return
+        approved = json.loads(payload["messages"][-1]["content"]) if payload.get("tools") else {}
+        mode = self.server.failure if approved.get("verifiedReads") else None
+        if mode == "http":
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": {"type": "overloaded_error", "message": PRIVATE_CANARY}}).encode())
+            return
+        if mode == "cancel":
+            # Parent cancellation must finish cleanup while this request is deliberately held.
+            self.server.release_cancel.wait(timeout=25)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        approved = json.loads(payload["messages"][-1]["content"]) if payload.get("tools") else {}
-        call = None
+        calls = []
         if approved and not approved["verifiedReads"]:
-            call = ("read_snapshot", {"name": "fixture.txt"})
+            calls = [("read_snapshot", {"name": "fixture.txt"})]
+        elif mode == "repeated":
+            calls = [("read_snapshot", {"name": "fixture.txt"})]
+        elif mode == "multiple":
+            calls = [("read_snapshot", {"name": "fixture.txt"}), ("read_snapshot", {"name": "private.txt"})]
+        elif mode == "invalid":
+            calls = [("read_snapshot", {"name": "../private.txt"})]
         elif approved.get("approvedOutputs") and not approved["verifiedWrites"]:
-            call = ("write_artifact", {"name": "result.txt", "text": ARTIFACT})
-        block = {"type":"tool_use", "id":"fixture-tool-"+call[0], "name":call[0], "input":{}} if call else {"type":"text", "text":""}
-        delta = {"type":"input_json_delta", "partial_json":json.dumps(call[1])} if call else {"type":"text_delta", "text":REPLY}
+            calls = [("write_artifact", {"name": "result.txt", "text": ARTIFACT})]
         events = [
             ("message_start", {"message": {"id": "fixture", "type": "message", "role": "assistant",
-             "model": self.server.response_model, "content": [], "stop_reason": None, "stop_sequence": None,
+             "model": "other-model" if mode == "alias" else self.server.response_model,
+             "content": [], "stop_reason": None, "stop_sequence": None,
              "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-            ("content_block_start", {"index": 0, "content_block": block}),
-            ("content_block_delta", {"index": 0, "delta": delta}),
-            ("content_block_stop", {"index": 0}),
-            ("message_delta", {"delta": {"stop_reason": "tool_use" if call else "end_turn", "stop_sequence": None},
-             "usage": {"output_tokens": 1}}),
-            ("message_stop", {}),
         ]
+        if calls:
+            for index, call in enumerate(calls):
+                block = {"type":"tool_use", "id":"fixture-tool-"+call[0]+str(index), "name":call[0], "input":{}}
+                delta = {"type":"input_json_delta", "partial_json":json.dumps(call[1])}
+                events.extend([("content_block_start", {"index": index, "content_block": block}),
+                               ("content_block_delta", {"index": index, "delta": delta}),
+                               ("content_block_stop", {"index": index})])
+        elif mode != "empty":
+            events.extend([("content_block_start", {"index": 0, "content_block": {"type":"text", "text":""}}),
+                           ("content_block_delta", {"index": 0, "delta": {"type":"text_delta", "text":REPLY}}),
+                           ("content_block_stop", {"index": 0})])
+        events.extend([("message_delta", {"delta": {"stop_reason": "tool_use" if calls else "end_turn", "stop_sequence": None},
+             "usage": {"output_tokens": 1}}), ("message_stop", {})])
         for kind, data in events:
             self.wfile.write(("event: " + kind + "\ndata: " + json.dumps({"type": kind, **data}) + "\n\n").encode())
             self.wfile.flush()
@@ -112,6 +136,38 @@ def run_native_roles(pi, project, profile, provider, trap):
                         role_selector=role+"="+ROUTE, launch_flags=launch, message=command+" "+json.dumps(request))
         assert len(provider.requests) == before + 1 and not trap.requests and not any("artifact preview" in notice for notice in notices)
         provider.redirect = None
+    # Every failure occurs after a genuine first-step read; no success receipt or raw provider body.
+    native_tmp = project.parent / "native-failure-tmp"
+    native_tmp.mkdir()
+    for mode, code in [("alias","reported_model_mismatch"), ("repeated","invalid_tool"),
+                       ("multiple","invalid_tool"), ("invalid","invalid_tool"),
+                       ("empty","invalid_response"), ("http","provider_error"),
+                       ("cancel","cancelled")]:
+        provider.failure = mode
+        before = len(provider.requests)
+        provider.release_cancel.clear()
+        try:
+            notices = probe(pi, project, profile, "--approve", None, HANDOFF, direct=True,
+                            role_selector="native-reviewer="+ROUTE, launch_flags=launch,
+                            message="/azhou-cast-native "+json.dumps(approved), native_tmp=native_tmp,
+                            cancel_when=(lambda: len(provider.requests) == before + 2) if mode == "cancel" else None)
+        finally:
+            provider.release_cancel.set()
+            provider.failure = None
+        calls = provider.requests[before:]
+        assert len(calls) == 2, (mode, len(calls))
+        assert all(path == "/compat/v1/messages?beta=true" and payload["model"] == MODEL
+                   and not payload.get("fallbacks") and {tool["name"] for tool in payload["tools"]} == {"read_snapshot"}
+                   for path, payload in calls), mode
+        inputs = [json.loads(payload["messages"][-1]["content"]) for _,payload in calls]
+        assert inputs[0]["verifiedReads"] == [] and inputs[1]["verifiedReads"] == approved["sources"], mode
+        assert "COMPAT_PROJECT_CANARY_NEVER_SEND" not in json.dumps(calls), mode
+        assert not trap.requests and not list(native_tmp.glob("azhou-native-review-*")), mode
+        terminal = [notice for notice in notices if HANDOFF in notice]
+        assert len(terminal) == 1 and code in terminal[0], (mode, terminal)
+        assert PRIVATE_CANARY not in json.dumps(notices), mode
+        assert not any("isolated native unverified review" in n or "artifact preview" in n for n in notices), mode
+    print("PASS: native failure receipts after verified read: alias, repeated/multiple/invalid tool, empty stop, HTTP and real RPC cancellation")
     print("PASS: native GLM-compatible Reviewer and Builder real Pi RPC; 2/3 exact requests, verified artifact, alias/redirect denied")
 
 
@@ -130,6 +186,8 @@ def main():
                 server.requests = []
                 server.redirect = None
                 server.response_model = MODEL
+                server.failure = None
+                server.release_cancel = threading.Event()
                 threading.Thread(target=server.serve_forever, daemon=True).start()
             config = {"baseUrl": f"http://127.0.0.1:{provider.server_port}/compat",
                       "api": "anthropic-messages", "apiKey": "synthetic-fixture",
