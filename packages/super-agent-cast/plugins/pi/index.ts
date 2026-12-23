@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { createDispatch, transitionDispatch, dispatchReceipts } from "./dispatch-contract.ts";
 import { createRoleFactory } from "./role-consumer.ts";
 import type { NativeLaunchPins, RoleInvocation } from "./role-consumer.ts";
-import { validateNativeRequest } from "./native-reviewer.ts";
+import { NATIVE_REVIEW_TIMEOUT_MS, validateNativeRequest } from "./native-reviewer.ts";
 import type { DispatchCorrelation, DispatchOutcome, DispatchState } from "./dispatch-contract.ts";
 
 const FLAG = "azhou-cast-reviewer";
@@ -15,7 +15,7 @@ const NATIVE_FLAGS = {
 } as const;
 const MAX_BRIEF_BYTES = 12_000;
 const TEXT_TIMEOUT_MS = 30_000;
-const NATIVE_TIMEOUT_MS = 95_000;
+const NATIVE_TIMEOUT_MS = NATIVE_REVIEW_TIMEOUT_MS + 5_000;
 const HANDOFF = "Super Agent Cast: handoff, not completed delegation. ";
 
 type Run = {
