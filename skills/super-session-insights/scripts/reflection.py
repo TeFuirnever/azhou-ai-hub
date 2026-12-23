@@ -163,6 +163,29 @@ def require_complete_conversation(e, sources, segments):
     require(e['authorization']['tool_boundary'] != UNKNOWN, 'known tool boundary required')
 
 
+def require_project_conversations(e, sources, segments, project_id):
+    require(isinstance(project_id, str) and project_id.casefold() != UNKNOWN
+            and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', project_id),
+            'invalid selected project identifier')
+    require(e['scope'].get('project_id') == project_id and 1 <= len(sources) <= 2,
+            'selected project and one or two conversations required')
+    origins = set()
+    for source in sources.values():
+        require(source['type'] == 'conversation' and source.get('project_id') == project_id
+                and source['completeness'] == 'complete'
+                and source['origin_id'].casefold() != UNKNOWN
+                and source['origin_id'].strip() == source['origin_id']
+                and source['origin_id'] not in origins,
+                'foreign or duplicate conversation declaration')
+        origins.add(source['origin_id'])
+    require(e['scope']['omissions'] == e['coverage']['omissions'] == 'none'
+            and e['coverage']['selected'] == e['coverage']['processed'] == len(segments)
+            and bool(segments) and {row['container_source_id'] for row in segments.values()} == set(sources)
+            and all(row['content_source_id'] == row['container_source_id'] for row in segments.values()),
+            'missing or mixed conversation coverage')
+    require(e['authorization']['tool_boundary'] != UNKNOWN, 'known tool boundary required')
+
+
 def check_refs(refs, segments, required=False):
     require(isinstance(refs, list) and (refs or not required), 'missing evidence references')
     for ref in refs:
@@ -588,7 +611,9 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('validate-evidence')
     p.add_argument('--input', required=True)
-    p.add_argument('--require-complete-conversation', action='store_true')
+    gates = p.add_mutually_exclusive_group()
+    gates.add_argument('--require-complete-conversation', action='store_true')
+    gates.add_argument('--require-project-conversations')
     for command in ('validate-reflection', 'review-citations', 'render'):
         p = sub.add_parser(command)
         p.add_argument('--evidence', required=True)
@@ -604,6 +629,9 @@ def main():
             if args.require_complete_conversation:
                 require_complete_conversation(e, sources, segments)
                 print('completeness=user_declared')
+            if args.require_project_conversations is not None:
+                require_project_conversations(e, sources, segments, args.require_project_conversations)
+                print('project_selection=user_declared')
         else:
             e, result = read_json(args.evidence), read_json(args.input)
             if args.command == 'render':

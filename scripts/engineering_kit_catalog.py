@@ -225,6 +225,8 @@ _HARD_DEPENDENCIES = {
     _pstack("typescript-best-practices"): (_pstack("principle-type-system-discipline"),),
     _pstack("principle-explain-the-number"): (_pstack("benchmark-checklist"),),
     _pstack("technical-writing"): (_pstack("unslop"),),
+    _pstack("recall"): (_pstack("unslop"),),
+    _pstack("automate-me"): (_pstack("unslop"),),
     _pstack("ketchup"): (_pstack("bro"),),
     _pstack("ketchup-video"): (_pstack("ketchup"),),
     _pstack("blast-radius"): (_pstack("arena"), _pstack("unslop")),

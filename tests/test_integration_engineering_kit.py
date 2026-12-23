@@ -66,7 +66,7 @@ class EngineeringKitTest(unittest.TestCase):
         codex = kit.plan("codex", common.ROOT)
         pi = kit.plan("pi", common.ROOT)
         antigravity = kit.plan("antigravity", common.ROOT)
-        for plan, count in ((codex, 79), (pi, 61), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
+        for plan, count in ((codex, 79), (pi, 63), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
             with self.subTest(host=plan["host"]):
                 receipt = plan["catalog"]
                 rows = receipt["skills"]
@@ -87,7 +87,7 @@ class EngineeringKitTest(unittest.TestCase):
         self.assertEqual(pi["workflow_projection_sha256"],
                          hashlib.sha256(Path(workflows.__file__).read_bytes()).hexdigest())
         pi_rows = {row["id"]: row for row in pi["catalog"]["skills"]}
-        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 9)
+        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 7)
         self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 10)
         self.assertEqual(pi_rows["pstack/make-bot-ui"]["gate"], "adapter-required")
         self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
@@ -144,7 +144,7 @@ class EngineeringKitTest(unittest.TestCase):
             with patch.object(kit.PiKit, "project_skills", staticmethod(project)):
                 result = kit.build("pi", output, common.ROOT)
             installed = {p.parent.name for p in (output / "skills").glob("*/SKILL.md")}
-            self.assertEqual(len(installed), 57)
+            self.assertEqual(len(installed), 59)
             self.assertFalse(installed & exclusions)
             help_path = output / "skills/poteto-help/SKILL.md"
             help_text = help_path.read_text(encoding="utf-8")
@@ -435,7 +435,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
                              Path(found["skill:benchmark-checklist"]["path"]).resolve())
             self.assertIn("skill:pr-review-canvas", set(found))
-            self.assertEqual(len(names), 61)
+            self.assertEqual(len(names), 63)
             self.assertTrue({f"skill:{name}" for name in PI_ADAPTER_TRANCHE} <= set(found))
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
@@ -452,6 +452,31 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(set(source_info), {"skill:verify-counter"})
             self.assertEqual(Path(source_info["skill:verify-counter"]["path"]).resolve(), generated)
             self.assertEqual(skills("--no-approve"), {})
+            mode = project / ".agents/skills/fixture-mode"
+            recipe = mode / "SKILL.md"
+            def author_mode(explicitly_approved):
+                if not explicitly_approved:
+                    return False
+                mode.mkdir()
+                with recipe.open("x", encoding="utf-8") as stream:
+                    stream.write("---\nname: fixture-mode\ndescription: Apply the fixture mode.\n"
+                                 "disable-model-invocation: true\n---\n\nOnly use confirmed preferences.\n")
+                return True
+            self.assertFalse(author_mode(False))
+            self.assertFalse(mode.exists())
+            self.assertNotIn("skill:fixture-mode", skills("--approve"))
+            self.assertTrue(author_mode(True))
+            sibling = base / "foreign/.agents/skills/fixture-mode"
+            sibling.mkdir(parents=True)
+            foreign = sibling / "SKILL.md"
+            foreign.write_text("---\nname: fixture-mode\ndescription: Foreign project.\n---\nForeign.\n", encoding="utf-8")
+            before = recipe.read_bytes(), foreign.read_bytes()
+            with self.assertRaises(FileExistsError):
+                author_mode(True)
+            found_mode = skills("--approve")["skill:fixture-mode"]
+            self.assertEqual(Path(found_mode["path"]).resolve(), recipe)
+            self.assertEqual(skills("--no-approve"), {})
+            self.assertEqual((recipe.read_bytes(), foreign.read_bytes()), before)
 
     def exercise_generated_cli_fixture(self, project, base, profile, env):
         skill = project / ".agents/skills/verify-counter"
