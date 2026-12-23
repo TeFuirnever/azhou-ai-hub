@@ -65,7 +65,7 @@ def run_native_roles(pi, project, profile, provider, trap):
         ["node", "--input-type=module", "-e", "import {nativeRuntimeDigest} from "
          + json.dumps((PACKAGE / "native-runtime-pin.ts").as_uri())
          + "; console.log(await nativeRuntimeDigest(process.argv[1]));", str(runtime)],
-        text=True, timeout=30,
+        text=True, encoding="utf-8", timeout=30,
     ).strip()
     launch = ["--azhou-cast-native-pi", str(runtime), "--azhou-cast-native-pi-sha256", pin,
               "--azhou-cast-native-sandbox", str(sandbox), "--azhou-cast-native-sandbox-sha256",
