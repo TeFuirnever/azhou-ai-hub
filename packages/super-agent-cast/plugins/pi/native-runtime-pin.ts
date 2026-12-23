@@ -73,12 +73,12 @@ async function packageRoot(piPath:string):Promise<string>{
         basename(dirname(dirname(root)))!=="node_modules") throw new Error("not an installed Pi package");
     const manifest=join(root,"package.json");
     const stat=await lstat(manifest);
-    if(pi!==join(root,"dist/bundle/cli.js") || !stat.isFile() || stat.size>32_768)
+    if(pi!==join(root,"dist/bundle/cli.js") || !stat.isFile() || stat.nlink!==1 || stat.size>32_768)
         throw new Error("not a native Pi package");
-    const file=await open(manifest,constants.O_RDONLY|constants.O_NOFOLLOW);
+    const file=await open(manifest,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
     try {
         const before=await file.stat();
-        if(!before.isFile() || before.dev!==stat.dev || before.ino!==stat.ino || before.size!==stat.size)
+        if(!before.isFile() || before.nlink!==1 || before.dev!==stat.dev || before.ino!==stat.ino || before.size!==stat.size)
             throw new Error("runtime manifest changed");
         const buffer=Buffer.alloc(stat.size+1);
         let count=0;

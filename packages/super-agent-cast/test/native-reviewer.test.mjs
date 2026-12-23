@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import {mkdtemp,mkdir,writeFile,rm,readFile,chmod,symlink} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {nativeRuntimeDigest,copyPinnedNativeRuntime} from "../plugins/pi/native-runtime-pin.ts";
-import { validateNativeRequest, validateBridgeReply, matchesNativeMailbox, runNativeReviewer } from "../plugins/pi/native-reviewer.ts";
+import { validateNativeRequest, validateBridgeReply, matchesNativeMailbox, copyPinnedLauncher, runNativeReviewer } from "../plugins/pi/native-reviewer.ts";
 
 const request = {
     requestId:"native-1",generation:1,roleId:"native-reviewer",receiverId:"receiver-1",route:"fixture/reviewer",
@@ -16,7 +18,8 @@ test("native review accepts exact bounded source snapshots only",()=>{
         {receiverId:undefined},{generation:0},{route:"parent"},{brief:""},{sources:[]},
         {sources:[{name:"../outside",text:"x"}]},{sources:[{name:".env",text:"x"}]},
         {sources:[{name:"invoice.py",text:"x"},{name:"INVOICE.PY",text:"y"}]},
-        {sources:[{name:"invoice.py",text:"x".repeat(16385)}]},
+        {sources:[{name:"invoice.py",text:"x".repeat(16385)}]},{brief:"\ud800"},
+        {sources:[{name:"invoice.py",text:"\udc00"}]},
     ]) assert.equal(validateNativeRequest({...request,...invalid}),false);
 });
 test("bridge can read only exact approved names and unique bounded tool IDs",()=>{
@@ -49,7 +52,7 @@ test("foreign nonce, role, generation, receiver or replay cannot cross the mailb
         assert.equal(matchesNativeMailbox({...payload,...bad},correlation,"private-token",1),false);
 });
 
-test("runtime pin covers loader targets and copied bytes, not only 160-byte CLI",async()=>{
+test("runtime pin covers loader targets and copied bytes, not only 160-byte CLI",{skip:process.platform==="win32"},async()=>{
     const root=await mkdtemp(join(tmpdir(),"azhou-pin-test-"));
     try {
         const source=join(root,"node_modules","@earendil-works","pi-coding-agent"),bundle=join(source,"dist/bundle");
@@ -85,4 +88,23 @@ test("max escaped source bytes remain valid within exact mailbox envelope bound"
     assert.equal(Buffer.byteLength(source.text),16384);
     assert.equal(validateNativeRequest({...request,sources:[source]}),true);
     assert.equal(validateNativeRequest({...request,sources:[{...source,text:source.text+"x"}]}),false);
+});
+
+test("launcher pin rejects nonregular paths and never reopens swapped source after copy",{skip:process.platform==="win32"},async()=>{
+    const root=await mkdtemp(join(tmpdir(),"azhou-launcher-pin-"));
+    try {
+        const binary=join(root,"launcher"),copy=join(root,"copy");
+        const bytes=Buffer.from("cffaedfe001122334455","hex");
+        const expected=createHash("sha256").update(bytes).digest("hex");
+        await writeFile(binary,bytes,{mode:0o700});
+        assert.equal(await copyPinnedLauncher(binary,copy,expected),true);
+        await writeFile(binary,Buffer.from("cffaedfe00000000","hex"));
+        assert.deepEqual(await readFile(copy),bytes);
+        assert.equal(await copyPinnedLauncher(binary,join(root,"changed"),expected),false);
+        if(process.platform==="darwin"){
+            const fifo=join(root,"fifo");
+            execFileSync("/usr/bin/mkfifo",[fifo]);
+            assert.equal(await copyPinnedLauncher(fifo,join(root,"forbidden"),expected),false);
+        }
+    } finally {await rm(root,{recursive:true,force:true});}
 });

@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
-import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -16,11 +16,20 @@ export {nativeRuntimeDigest};
 const MAX_SOURCE_BYTES = 16_384;
 const MAX_READS = 4;
 const MAX_REQUEST_BYTES = 6 * MAX_SOURCE_BYTES + 2048;
+const STAGING_TIMEOUT_MS = 60_000;
 const TIMEOUT_MS = 30_000;
+export const NATIVE_REVIEW_TIMEOUT_MS = STAGING_TIMEOUT_MS + TIMEOUT_MS;
 const MAX_STDOUT = 1_000_000;
 const provider = "azhou-worker-bridge";
 const model = "scoped-reviewer";
 const encoder = new TextEncoder();
+function exactUtf8(value:string):boolean {
+    for(const char of value) {
+        const unit=char.charCodeAt(0);
+        if(char.length===1 && unit>=0xd800 && unit<=0xdfff)return false;
+    }
+    return true;
+}
 const boundedId = (value: unknown): value is string =>
     typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -46,7 +55,7 @@ export function validateNativeRequest(value: unknown): value is NativeReviewerRe
     if (!record(value) || !boundedId(value.requestId) || !boundedId(value.roleId) ||
         !boundedId(value.receiverId) || !Number.isSafeInteger(value.generation) || Number(value.generation) < 1 ||
         !parseExactRoute(typeof value.route === "string" ? value.route : undefined) ||
-        typeof value.brief !== "string" || !value.brief.trim() || encoder.encode(value.brief).length > 12_000 ||
+        typeof value.brief !== "string" || !exactUtf8(value.brief) || !value.brief.trim() || encoder.encode(value.brief).length > 12_000 ||
         !Array.isArray(value.sources) || value.sources.length < 1 || value.sources.length > MAX_READS) return false;
     const names = new Set<string>();
     let bytes = 0;
@@ -54,7 +63,7 @@ export function validateNativeRequest(value: unknown): value is NativeReviewerRe
         if (!record(source) || !fields(source, ["name", "text"]) || typeof source.name !== "string" ||
             !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(source.name) ||
             /^(?:agents|claude)\.md$/i.test(source.name) || names.has(source.name.toLowerCase()) ||
-            typeof source.text !== "string" || source.text.includes("\0") ||
+            typeof source.text !== "string" || !exactUtf8(source.text) || source.text.includes("\0") ||
             source.text.split("\n").length > 2000) return false;
         const size = encoder.encode(source.text).length;
         if (!size || size > MAX_SOURCE_BYTES) return false;
@@ -123,20 +132,48 @@ async function boundedJson(path: string): Promise<unknown> {
     } finally { await handle.close(); }
 }
 
-async function fileSha256(path:string):Promise<string> {
-    const hash=createHash("sha256");
-    for await(const chunk of createReadStream(path)) hash.update(chunk);
-    return hash.digest("hex");
-}
-
-async function nativeExecutable(path:string):Promise<boolean> {
-    const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
+export async function copyPinnedLauncher(source:string,destination:string,expected:string,signal?:AbortSignal):Promise<boolean> {
+    if(!/^[a-f0-9]{64}$/.test(expected))return false;
+    const stat=await lstat(source);
+    if(!stat.isFile()||stat.nlink!==1||stat.size<4||stat.size>256*1024*1024||!(stat.mode&0o111))return false;
+    const input=await open(source,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
     try {
-        const stat=await file.stat();
+        const before=await input.stat();
+        if(!before.isFile()||before.nlink!==1||before.dev!==stat.dev||before.ino!==stat.ino||before.size!==stat.size)return false;
         const header=Buffer.alloc(4);
-        const {bytesRead}=await file.read(header,0,4,0);
-        return stat.isFile() && bytesRead===4 && ["cffaedfe","feedfacf","cafebabe","bebafeca","cafebabf","bfbafeca"].includes(header.toString("hex"));
-    } finally {await file.close();}
+        if((await input.read(header,0,4,0)).bytesRead!==4 ||
+            !["cffaedfe","feedfacf","cafebabe","bebafeca","cafebabf","bfbafeca"].includes(header.toString("hex")))return false;
+        const output=await open(destination,constants.O_CREAT|constants.O_EXCL|constants.O_RDWR|constants.O_NOFOLLOW|constants.O_NONBLOCK,0o700);
+        try {
+            const bytes=Buffer.alloc(1024*1024);
+            const hash=createHash("sha256");
+            let offset=0;
+            while(offset<stat.size){
+                signal?.throwIfAborted();
+                const {bytesRead}=await input.read(bytes,0,Math.min(bytes.length,stat.size-offset),offset);
+                if(bytesRead<=0)return false;
+                hash.update(bytes.subarray(0,bytesRead));
+                let written=0;
+                while(written<bytesRead){
+                    const result=await output.write(bytes,written,bytesRead-written,offset+written);
+                    if(!result.bytesWritten)return false;
+                    written+=result.bytesWritten;
+                }
+                offset+=bytesRead;
+            }
+            const after=await input.stat();
+            if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||hash.digest("hex")!==expected)return false;
+            const copyHash=createHash("sha256");
+            offset=0;
+            while(offset<stat.size){
+                signal?.throwIfAborted();
+                const {bytesRead}=await output.read(bytes,0,Math.min(bytes.length,stat.size-offset),offset);
+                if(bytesRead<=0)return false;
+                copyHash.update(bytes.subarray(0,bytesRead));offset+=bytesRead;
+            }
+            return (await output.stat()).size===stat.size && copyHash.digest("hex")===expected;
+        } finally {await output.close();}
+    } finally {await input.close();}
 }
 
 function groupExists(pid: number): boolean {
@@ -166,7 +203,7 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
     let timedOut = false;
     const cancel = ()=>controller.abort();
     options.signal.addEventListener("abort",cancel,{once:true});
-    let timer:ReturnType<typeof setTimeout>|undefined=setTimeout(()=>{timedOut=true;cancel();},60_000);
+    let timer:ReturnType<typeof setTimeout>|undefined=setTimeout(()=>{timedOut=true;cancel();},STAGING_TIMEOUT_MS);
     let root: string | undefined, child: ReturnType<typeof spawn> | undefined, pid: number | undefined;
     let close: Promise<{code:number|null; sig:NodeJS.Signals|null}> | undefined;
     let ended = false, broken = false, tcpCalls = 0;
@@ -180,13 +217,11 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
     signal.addEventListener("abort",kill,{once:true});
     try {
         const [launcher, node] = await Promise.all([realpath(options.sandboxPath),realpath(process.execPath)]);
-        if(!await nativeExecutable(launcher))return finish({kind:"handoff"});
+
         root = await mkdtemp(join(await realpath(tmpdir()),"azhou-native-review-"));
         const pinnedLauncher=join(root,"sandbox-launcher");
-        await copyFile(launcher,pinnedLauncher,constants.COPYFILE_EXCL);
-        if(await fileSha256(pinnedLauncher)!==options.sandboxSha256 || !await nativeExecutable(pinnedLauncher))
+        if(!await copyPinnedLauncher(launcher,pinnedLauncher,options.sandboxSha256,signal))
             return finish({kind:"handoff"});
-        await chmod(pinnedLauncher,0o700);
         const packageRoot=join(root,"pi-runtime");
         const pi=await copyPinnedNativeRuntime(options.piPath,packageRoot,options.piSha256,signal);
         if(!pi || JSON.parse(await readFile(join(packageRoot,"package.json"),"utf8")).name!=="@earendil-works/pi-coding-agent")
@@ -303,7 +338,8 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
             }
             await unlink(join(requests,name));
             if(signal.aborted || broken || ended) throw new Error("worker ended");
-            const reply=validateBridgeReply(snapshot,history,await wait(Promise.resolve().then(()=>options.bridge(bridgeRequest,Object.freeze([...history]),signal)),signal));
+            const reply=validateBridgeReply(snapshot,history,await wait(Promise.resolve().then(()=>{signal.throwIfAborted();if(broken||ended)throw new Error("worker ended");
+                return options.bridge(bridgeRequest,Object.freeze([...history]),signal);}),signal));
             if(!reply || reply.kind==="handoff") return finish({kind:"handoff"});
             if(signal.aborted || broken || ended) throw new Error("worker ended");
             pending=reply.kind==="read"?reply:undefined;
