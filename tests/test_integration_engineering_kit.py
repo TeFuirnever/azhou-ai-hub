@@ -202,6 +202,21 @@ class EngineeringKitTest(unittest.TestCase):
                     self.assertEqual(skill.read_bytes(),
                                      original.replace(b"name: review", b"name: toolkit-review", 1))
 
+    def test_pi_babysit_entrypoint_is_canonical_under_crlf_text_defaults(self):
+        write_text = Path.write_text
+
+        def crlf_default(path, data, *args, **kwargs):
+            if path.name == "observe.ts" and kwargs.get("newline") is None:
+                kwargs["newline"] = "\r\n"
+            return write_text(path, data, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "kit"
+            with patch.object(Path, "write_text", crlf_default):
+                kit.build("pi", output, common.ROOT)
+            actual = output / "skills/babysit/scripts/observe.ts"
+            self.assertEqual(actual.read_bytes(), workflows.BABYSIT_ENTRYPOINT.encode("utf-8"))
+
     def test_pi_is_a_skills_only_native_package(self):
         expected = {
             "principle-boundary-discipline",

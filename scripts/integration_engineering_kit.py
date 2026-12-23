@@ -239,7 +239,7 @@ class PiKit(PortableKit):
                 shutil.copy2(source / "watch-pr" / filename, watcher / filename)
             for filename in ("package.json", "bun.lock"):
                 shutil.copy2(source / filename, scripts / filename)
-            (scripts / "observe.ts").write_text(workflows.BABYSIT_ENTRYPOINT, encoding="utf-8")
+            (scripts / "observe.ts").write_bytes(workflows.BABYSIT_ENTRYPOINT.encode("utf-8"))
         guide = output / "docs/harness/skills-root.md"
         guide.parent.mkdir(parents=True)
         guide.write_text(
