@@ -234,6 +234,7 @@ _HARD_DEPENDENCIES = {
                       _toolkit("thermos", "thermo-nuclear-code-quality-review")),
 }
 _OPTIONAL_DEPENDENCIES = {
+    _pstack("architect"): (_pstack("arena"),),
     _pstack("create-verification-skill"): (_pstack("maintain-verification-skill"),),
     _pstack("create-formal-verification-skill"): (_pstack("maintain-formal-verification-skill"),),
     _pstack("maintain-formal-verification-skill"): (_pstack("create-formal-verification-skill"),),

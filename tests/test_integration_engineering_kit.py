@@ -66,7 +66,7 @@ class EngineeringKitTest(unittest.TestCase):
         codex = kit.plan("codex", common.ROOT)
         pi = kit.plan("pi", common.ROOT)
         antigravity = kit.plan("antigravity", common.ROOT)
-        for plan, count in ((codex, 79), (pi, 56), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
+        for plan, count in ((codex, 79), (pi, 60), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
             with self.subTest(host=plan["host"]):
                 receipt = plan["catalog"]
                 rows = receipt["skills"]
@@ -87,9 +87,11 @@ class EngineeringKitTest(unittest.TestCase):
         self.assertEqual(pi["workflow_projection_sha256"],
                          hashlib.sha256(Path(workflows.__file__).read_bytes()).hexdigest())
         pi_rows = {row["id"]: row for row in pi["catalog"]["skills"]}
-        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 14)
+        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 10)
         self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 10)
+        self.assertEqual(pi_rows["pstack/make-bot-ui"]["gate"], "adapter-required")
         self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
+        self.assertEqual(pi_rows["pstack/architect"]["missing_optional"], ["pstack/arena"])
         self.assertEqual(pi_rows["pstack/blast-radius"]["blocked_by"], ["pstack/arena"])
         self.assertEqual(pi_rows["pstack/create-verification-skill"]["missing_optional"],
                          ["pstack/maintain-verification-skill"])
@@ -130,7 +132,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(preserved.read_text(), "unchanged")
 
     def test_pi_special_projection_gates_control_file_emission(self):
-        exclusions = {"create-verification-skill", "pr-review-canvas", "scan-agent-compatibility"}
+        exclusions = {"create-verification-skill", "pr-review-canvas", "scan-agent-compatibility", "babysit"}
 
         def project(entries):
             return tuple(catalog.Projection(item.id, item.native_name, catalog.Gate.ADAPTER_REQUIRED)
@@ -142,8 +144,20 @@ class EngineeringKitTest(unittest.TestCase):
             with patch.object(kit.PiKit, "project_skills", staticmethod(project)):
                 result = kit.build("pi", output, common.ROOT)
             installed = {p.parent.name for p in (output / "skills").glob("*/SKILL.md")}
-            self.assertEqual(len(installed), 53)
+            self.assertEqual(len(installed), 56)
             self.assertFalse(installed & exclusions)
+            help_path = output / "skills/poteto-help/SKILL.md"
+            help_text = help_path.read_text(encoding="utf-8")
+            self.assertNotIn("/skill:create-verification-skill", help_text)
+            self.assertNotIn("../create-verification-skill/SKILL.md", help_text)
+            self.assertNotIn("/skill:babysit", help_text)
+            self.assertNotIn("../babysit/SKILL.md", help_text)
+            for link in re.findall(r"\]\((\.\./[^)]+)\)", help_text):
+                self.assertTrue((help_path.parent / link).is_file(), link)
+            linked = set(re.findall(r"\[`/skill:([a-z0-9-]+)`\]\(\.\./[a-z0-9-]+/SKILL\.md\)", help_text))
+            expected_links = {row["native_name"] for row in result["catalog"]["skills"]
+                              if row["id"].startswith("pstack/") and row["gate"] == "packaged"} - {"poteto-help"}
+            self.assertEqual(linked, expected_links)
             gates = {row["native_name"]: row["gate"] for row in result["catalog"]["skills"]}
             for excluded in exclusions:
                 self.assertEqual(gates[excluded], "adapter-required")
@@ -193,6 +207,21 @@ class EngineeringKitTest(unittest.TestCase):
                         kit._rename_header(skill, "review", "toolkit-review")
                     self.assertEqual(skill.read_bytes(),
                                      original.replace(b"name: review", b"name: toolkit-review", 1))
+
+    def test_pi_babysit_entrypoint_is_canonical_under_crlf_text_defaults(self):
+        write_text = Path.write_text
+
+        def crlf_default(path, data, *args, **kwargs):
+            if path.name == "observe.ts" and kwargs.get("newline") is None:
+                kwargs["newline"] = "\r\n"
+            return write_text(path, data, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "kit"
+            with patch.object(Path, "write_text", crlf_default):
+                kit.build("pi", output, common.ROOT)
+            actual = output / "skills/babysit/scripts/observe.ts"
+            self.assertEqual(actual.read_bytes(), workflows.BABYSIT_ENTRYPOINT.encode("utf-8"))
 
     def test_pi_is_a_skills_only_native_package(self):
         expected = {
@@ -260,6 +289,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(json.loads((output / "components.json").read_bytes()), plan)
             manifest = json.loads((output / "package.json").read_bytes())
             self.assertEqual(manifest["pi"], {"skills": ["./skills"]})
+            self.assertFalse((output / "skills/make-bot-ui").exists())
             self.assertNotIn("scripts", manifest)
             self.assertNotIn("dependencies", manifest)
             self.assertEqual({p.parent.name for p in output.glob("skills/*/SKILL.md")}, expected)
@@ -319,7 +349,14 @@ class EngineeringKitTest(unittest.TestCase):
                         self.assertEqual(len(original), 3)
                     if name in workflows.WORKFLOWS:
                         doc = Path("SKILL.md")
-                        self.assertEqual(observed.pop(doc), workflows.project(name, original.pop(doc), frozenset(expected)))
+                        resolved_pstack = frozenset(item for item in expected if (pstack / item / "SKILL.md").is_file())
+                        self.assertEqual(observed.pop(doc), workflows.project(name, original.pop(doc), resolved_pstack))
+                    if name == "babysit":
+                        watcher_source = pstack / "poteto-mode/scripts"
+                        self.assertEqual(observed.pop(Path("scripts/observe.ts")), workflows.BABYSIT_ENTRYPOINT.encode())
+                        for file in ("watch-pr/cli.ts", "watch-pr/github.ts", "watch-pr/policy.ts",
+                                     "watch-pr/render.ts", "watch-pr/types.ts", "package.json", "bun.lock"):
+                            self.assertEqual(observed.pop(Path("scripts") / file), (watcher_source / file).read_bytes())
                     self.assertEqual(observed, original)
             for name, (component, original) in portable_toolkit.items():
                 with self.subTest(skill=name):
@@ -396,7 +433,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
                              Path(found["skill:benchmark-checklist"]["path"]).resolve())
             self.assertIn("skill:pr-review-canvas", set(found))
-            self.assertEqual(len(names), 56)
+            self.assertEqual(len(names), 60)
             self.assertTrue({f"skill:{name}" for name in PI_ADAPTER_TRANCHE} <= set(found))
             self.assertEqual(set(found), set(names))
             for name, source in found.items():

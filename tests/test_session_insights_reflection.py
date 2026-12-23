@@ -65,6 +65,28 @@ class ReflectionTest(unittest.TestCase):
     def render(self, target='run'):
         return self.run_cli('render', '--evidence', 'evidence.json', '--input', 'reflection.json', '--out-dir', target)
 
+    def test_complete_conversation_gate_does_not_claim_transcript_discovery(self):
+        def check():
+            self.ev['digest'] = digest({k: v for k, v in self.ev.items() if k != 'digest'})
+            self.write()
+            before = (self.root / 'evidence.json').read_bytes()
+            result = self.run_cli('validate-evidence', '--input', 'evidence.json', '--require-complete-conversation')
+            self.assertEqual((self.root / 'evidence.json').read_bytes(), before)
+            self.assertEqual(set(p.name for p in self.root.iterdir()), {'evidence.json', 'reflection.json'})
+            self.assertNotIn(self.ev['segments'][0]['text'], result.stdout + result.stderr)
+            return result
+        self.assertEqual(1, check().returncode)
+        self.ev['sources'][0]['completeness'] = 'complete'
+        self.ev['scope']['omissions'] = self.ev['coverage']['omissions'] = 'none'
+        result = check()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('completeness=user_declared', result.stdout)
+        self.ev['coverage']['selected'] = 2
+        self.assertEqual(1, check().returncode)
+        self.ev['coverage']['selected'] = 1
+        self.ev['authorization']['tool_boundary'] = 'unknown'
+        self.assertEqual(1, check().returncode)
+
     @unittest.skipUnless(os.name == 'nt', 'requires native Windows')
     def test_valid_input_cannot_publish_to_a_windows_device_path(self):
         validated = self.run_cli('validate-reflection', '--evidence', 'evidence.json', '--input', 'reflection.json')

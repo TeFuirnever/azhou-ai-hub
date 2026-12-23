@@ -1,12 +1,29 @@
 """Pi-only workflow projections derived from the locked pstack source."""
 from __future__ import annotations
 
+import re
+
 WORKFLOWS = frozenset({
     "create-formal-verification-skill", "maintain-formal-verification-skill",
-    "ketchup", "ketchup-video",
+    "ketchup", "ketchup-video", "architect", "poteto-help", "babysit", "reflect",
 })
 
 NOTICES = {
+    "reflect": (
+        "Proceed only with the user's explicitly approved complete, already-redacted active conversation "
+        "bundle. Local readability is not consent to model-visible processing. Never scan or read session stores. "
+        "Use the project's separately installed Super Session Insights reflection contract and run its "
+        "reflection.py validate-evidence --input <approved-bundle> --require-complete-conversation before analysis. "
+        "If absent, incomplete, redaction uncertain, or its actual tool policy unknown, hold. The result "
+        "validates structure and user-declared completeness only, not source discovery, redaction or permission. "
+        "Make no file writes during review or proposal."
+    ),
+    "architect": (
+        "Read only the selected trusted Pi project. Show the two local design alternatives "
+        "and the chosen ownership before implementation; keep the plan read-only until "
+        "explicit user authorization for scoped edits. Project trust is not write authorization. "
+        "Do not start another session or dispatch a worker."
+    ),
     "create-formal-verification-skill": (
         "Use only the selected trusted Pi project. Confirm the write scope before creating "
         "a new project Skill under .agents/skills. Reject existing or symlinked destinations, "
@@ -19,6 +36,11 @@ NOTICES = {
         "Confirm write scope and reject symlinked or outside-project paths. Never advance the "
         "sync commit for a blocked check; an unavailable verifier is blocked. "
         "Use the paired formal creation workflow only when packaged."
+    ),
+    "babysit": (
+        "Watch only the explicitly authorized single GitHub pull request. The bundled watcher "
+        "is read-only; it does not authorize PR writes, merge, rerun, or push. Stop on missing "
+        "tools, dependencies, permission, or user cancellation. No independent dispatch."
     ),
     "ketchup": (
         "Use only this Pi conversation and already authorized evidence. Never read another "
@@ -35,6 +57,43 @@ NOTICES = {
 }
 
 
+def _help_projection(header: bytes, body: bytes, packaged: frozenset[str]) -> bytes:
+    """Route only to catalog-approved Pi Skills, using the pinned upstream question map."""
+    start = b"## Pick a skill"
+    end = b"If a skill directory next to this one"
+    if body.count(start) != 1 or body.count(end) != 1:
+        raise ValueError("unexpected help routing table")
+    table = body.split(start, 1)[1].split(end, 1)[0]
+    rows = re.findall(rb"^\| ([^|\n]+) \| \[`/([a-z0-9-]+)`\]\(\.\./\2/SKILL\.md\) \|$", table, re.MULTILINE)
+    if len(rows) < 20 or len({name for _, name in rows}) != len(rows):
+        raise ValueError("unexpected help routing rows")
+    title = b"description: Guides users through pstack setup, /poteto-mode, and picking the skill, playbook, or principle for a task. Type /poteto-help with a question."
+    if header.count(title) != 1:
+        raise ValueError("unexpected help description")
+    header = header.replace(title, b"description: Find a packaged Pi engineering Skill for a task without starting the work. Use /skill:poteto-help with a question.")
+    available = [b"| " + question + b" | [`/skill:" + name + b"`](../" + name + b"/SKILL.md) |"
+                 for question, name in rows if name.decode() in packaged]
+    blocked = [b"`" + name + b"`" for _, name in rows if name.decode() not in packaged]
+    mapped = {name.decode() for _, name in rows}
+    if not all(re.fullmatch(r"[a-z0-9-]+", name) for name in packaged):
+        raise ValueError("unexpected packaged Skill name")
+    additional = sorted(packaged - mapped - {"poteto-help"})
+    fallback = [b"- [`/skill:" + name.encode("utf-8") + b"`](../" + name.encode("utf-8") + b"/SKILL.md)"
+                for name in additional]
+    body = [
+        b"# Poteto help for Pi",
+        b"Read [the Pi skills-only guide](../../docs/harness/skills-root.md). Answer the question, give one prompt the user can send and link the packaged Skill you actually read. Do not start work, launch another agent, choose a model, install anything or change configuration. This is a help router, not a workflow runner.",
+        b"Use the current trusted project catalog only. Recommend only the packaged pstack commands in the table or additional list below; a matching Skill still requires its own prerequisites and the user's authorization. Do not use the historical bundled reference files as Pi setup or invocation instructions.",
+        b"| The user wants to | Available Skill |\n|---|---|\n" + b"\n".join(available),
+        b"Unavailable in this package: " + b", ".join(blocked) + b"." if blocked else b"No unavailable entries in this map.",
+        b"## Additional packaged Skills",
+        b"Read the linked SKILL.md frontmatter description and its constraints before recommending an additional workflow or principle. This help Skill answers navigation questions itself.",
+        b"\n".join(fallback) if fallback else b"No additional packaged Skills.",
+        b"For a requested pstack workflow absent from the resolved package list, report unavailable rather than offering a substitute or presenting a foreign-host invocation.",
+    ]
+    return header + b"\n---\n\n" + b"\n\n".join(body) + b"\n"
+
+
 def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
     if name not in WORKFLOWS:
         raise ValueError("unknown workflow projection")
@@ -45,6 +104,34 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
     header, body = clean.split(b"\n---\n", 1)
     if b"name: " + name.encode() + b"\n" not in header + b"\n":
         raise ValueError("unexpected workflow name")
+    if name == "poteto-help":
+        return _help_projection(header, body, packaged).replace(b"\n", newline)
+    if name == "architect":
+        marker = b"For a large or contested design, run the **arena** skill instead of sketching alone."
+        if body.count(marker) != 1:
+            raise ValueError("unexpected architect source")
+        body = body.replace(marker, (
+            b"For a large or contested design, independent arena dispatch is unavailable in Pi. "
+            b"Report that step as blocked and hand off the two local sketches for review; "
+            b"do not substitute a self-review for independent candidates."
+        ))
+    if name == "reflect":
+        description = b"description: Mine the active transcript for durable learnings and route each to a concrete edit on an existing skill. Use when the user says reflect."
+        if header.count(description) != 1:
+            raise ValueError("unexpected reflection workflow source")
+        header = header.replace(description, b"description: Propose durable improvements to existing project Skills from an explicitly approved, complete redacted active conversation. Use when the user says reflect.")
+        original = b"Read the whole transcript."
+        replacement = b"Use the complete approved bundle described above; never recover missing transcript material."
+        destination = b"Never edit a skill under `plugins/cache/`. Before approval, show its destination, `.cursor/skills/<skill>/` or `~/.cursor/skills/<skill>/`. After approval, copy the skill folder there and edit the copy. Never open a PR or push."
+        adapted = (b"Show the existing Skill and the proposed destination under the selected Pi project's "
+                   b"`.agents/skills/<skill>/` before approval. After approval, copy the Skill folder into "
+                   b"that project or edit the previously approved project-owned copy. Reject existing unowned "
+                   b"destinations, linked files or ancestors, and paths outside the selected project; "
+                   b"no global or plugin-cache changes. Never open a PR or push.")
+        if body.count(original) != 1 or body.count(destination) != 1:
+            raise ValueError("unexpected reflection workflow source")
+        body = body.replace(original, replacement).replace(destination, adapted)
+        body = body.replace(b"Mine this conversation for durable learnings", b"Mine only the approved bundle for durable learnings")
     if name == "create-formal-verification-skill":
         start = b"If the check is a TLA+ model,"
         end = b"## Prove it before you hand off"
@@ -55,6 +142,38 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
         body = prefix + (b"If using TLA+, interpret the installed checker result directly. "
                          b"The standalone statechart workflow is not packaged for Pi. "
                          b"Do not claim unavailable visualisation.\n\n") + end + suffix
+    if name == "babysit":
+        body = b"""# Babysit a PR in Pi
+
+Use this only when the user requests a specific PR watch. Declare the selected repository
+and PR number on github.com. First check that Bun, gh and the exact locked dependencies are available.
+The adapter rejects conflicting GH_HOST or GH_REPO settings; it pins the selected GitHub scope.
+Do not install missing dependencies without explicit authorization. Use the bundled
+read-only watcher, not the upstream automatic dependency bootstrap:
+
+```bash
+bun --no-install <this-skill>/scripts/observe.ts --owner <owner> --repo <repo> --pr <number>
+```
+
+For a bounded watch add `--watch`; otherwise one status snapshot is returned. The watcher
+reports CI, mergeability and review threads. A zero exit from a status-only query is not
+evidence of merge readiness. Inspect the verdict, unresolved reviews, exact head and
+required checks. A timeout, pending approval or unknown query is not a passing result.
+
+Stop on a conflict, unresolved human decision, unavailable dependency or cancelled watch.
+Consider a scoped repair only when independently authorized; verify the real defect and
+rerun the checks. Never alter history, skip checks, dismiss security findings or infer
+permission to merge. Do not contact reviewers, reply, push or rerun CI without authorization.
+Stop after three authorized repair rounds and report remaining blockers and commit SHAs.
+Use /skill:unslop for concise reports when available.
+
+The watcher runtime is copied byte-for-byte from the locked pstack poteto-mode scripts;
+the Pi entrypoint is a bounded read-only adapter. No startup hooks, role or foreign loop
+Skill are supplied.
+"""
+        if b"# Babysit a PR" not in clean or b"## Provenance" not in clean:
+            raise ValueError("unexpected babysit source")
+        body += b"\n## Provenance" + clean.split(b"## Provenance", 1)[1]
     for companion in ("create-formal-verification-skill", "maintain-formal-verification-skill"):
         marker = ("/" + companion).encode()
         replacement = ("/skill:" + companion).encode() if companion in packaged else b"the unavailable companion workflow"
@@ -65,3 +184,34 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
             raise ValueError("missing hard dependency")
         body = body.replace(marker, ("[`/skill:" + companion + "`](../" + companion + "/SKILL.md)").encode())
     return (header + b"\n---\n\n> " + NOTICES[name].encode() + b"\n" + body).replace(b"\n", newline)
+
+
+BABYSIT_ENTRYPOINT = """import { readFileSync } from "node:fs";
+import { join } from "node:path";
+let version;
+try { version = JSON.parse(readFileSync(join(import.meta.dir, "node_modules/commander/package.json"), "utf8")).version; }
+catch { console.error("Locked commander 14.0.0 is required; no dependency was installed."); process.exit(78); }
+if (version !== "14.0.0") { console.error("Locked commander 14.0.0 is required."); process.exit(78); }
+const argv = process.argv.slice(2);
+const watch = argv.at(-1) === "--watch";
+if (watch) argv.pop();
+const tokens = ["--owner", "--repo", "--pr"];
+if (argv.length !== 6 || tokens.some((token, i) => argv[i*2] !== token)
+    || !/^[A-Za-z0-9_.-]+$/.test(argv[1]) || !/^[A-Za-z0-9_.-]+$/.test(argv[3])
+    || !/^[1-9][0-9]*$/.test(argv[5])) {
+  console.error("Specify --owner OWNER --repo REPO --pr NUMBER [--watch].");
+  process.exit(64);
+}
+const selected = `github.com/${argv[1]}/${argv[3]}`;
+const host = process.env.GH_HOST;
+const repo = process.env.GH_REPO;
+if ((host && host !== "github.com") || (repo && repo !== selected && repo !== selected.slice(11))) {
+  console.error("Conflicting GitHub host or repository; no query was sent.");
+  process.exit(64);
+}
+process.env.GH_HOST = "github.com";
+process.env.GH_REPO = selected;
+const { main } = await import("./watch-pr/cli.ts");
+process.exitCode = await main([...argv, "--timeout", "300", "--interval", "15",
+    ...(watch ? [] : ["--status-only"])]);
+"""

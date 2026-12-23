@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -22,6 +23,85 @@ class WorkflowProjectionTest(unittest.TestCase):
                 if name in ("ketchup", "ketchup-video"):
                     with self.assertRaisesRegex(ValueError, "missing hard dependency"):
                         workflows.project(name, data, frozenset())
+
+    def test_help_routes_only_packaged_pi_commands(self):
+        source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
+        data = (source / "skills/poteto-help/SKILL.md").read_bytes()
+        packaged = frozenset({"poteto-help", "why", "bro", "principle-prove-it-works",
+                              "babysit", "fix-ci", "get-pr-comments"})
+        projected = workflows.project("poteto-help", data, packaged)
+        self.assertIn(b"/skill:why", projected)
+        self.assertIn(b"/skill:bro", projected)
+        self.assertIn(b"../why/SKILL.md", projected)
+        for name in (b"babysit", b"fix-ci", b"get-pr-comments", b"principle-prove-it-works"):
+            self.assertIn(b"[`/skill:" + name + b"`](../" + name + b"/SKILL.md)", projected)
+        self.assertIn(b"frontmatter", projected)
+        for name in ("babysit", "fix-ci", "get-pr-comments"):
+            withheld = workflows.project("poteto-help", data, packaged - {name})
+            self.assertNotIn(("/skill:" + name).encode("utf-8"), withheld)
+            self.assertNotIn(("../" + name + "/SKILL.md").encode("utf-8"), withheld)
+        with self.assertRaisesRegex(ValueError, "unexpected packaged Skill name"):
+            workflows.project("poteto-help", data, packaged | {"../outside"})
+
+        self.assertNotIn(b"/skill:arena", projected)
+        self.assertNotIn(b"../teach/SKILL.md", projected)
+        self.assertNotIn(b"/skill:teach", projected)
+        self.assertNotIn(b"/skill:poteto-mode", projected)
+        self.assertNotIn(b"~/.cursor/", projected)
+        self.assertNotIn(b"Custom Mode", projected)
+        self.assertIn(b"Unavailable", projected)
+        self.assertIn(b"Do not start work", projected)
+        with self.assertRaisesRegex(ValueError, "unexpected help"):
+            workflows.project("poteto-help", data.replace(b"## Pick a skill", b"## Lost table"), packaged)
+
+    def test_reflect_requires_selected_redacted_complete_material(self):
+        source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
+        data = (source / "skills" / "reflect" / "SKILL.md").read_bytes()
+        projected = workflows.project("reflect", data, workflows.WORKFLOWS)
+        self.assertIn(b"complete, already-redacted active conversation", projected)
+        self.assertIn(b"validate-evidence", projected)
+        self.assertIn(b"Never scan or read session stores", projected)
+        self.assertIn(b"wait for approval before editing", projected)
+        self.assertIn(b"no global or plugin-cache changes", projected)
+        self.assertNotIn(b".cursor/skills", projected)
+        with self.assertRaisesRegex(ValueError, "unexpected reflection workflow source"):
+            workflows.project("reflect", data.replace(b"Read the whole transcript.", b"Read anything."), workflows.WORKFLOWS)
+
+    def test_architect_preserves_design_and_refuses_unavailable_arena(self):
+        source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
+        data = (source / "skills" / "architect" / "SKILL.md").read_bytes()
+        projected = workflows.project("architect", data, frozenset({"architect"}))
+        self.assertIn(b"sketch two different shapes", projected)
+        self.assertIn(b"one owner", projected)
+        self.assertIn(b"selected trusted Pi project", projected)
+        self.assertIn(b"explicit user authorization", projected)
+        self.assertIn(b"large or contested design", projected)
+        self.assertIn(b"blocked", projected)
+        self.assertNotIn(b"run the **arena** skill", projected)
+        with self.assertRaisesRegex(ValueError, "unexpected architect source"):
+            workflows.project("architect", data.replace(b"run the **arena** skill", b"dispatch workers"), frozenset({"architect"}))
+
+    def test_local_architecture_sketch_single_state_owner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            selected = root / "project"
+            selected.mkdir()
+            sibling = root / "unselected"
+            sibling.write_bytes(b"protected")
+            baseline = selected / "counter.py"
+            baseline.write_text("a=0;b=0\nfor _ in range(2):\n a+=1\nprint(a,b)\n", encoding="utf-8")
+            def run(path):
+                return subprocess.check_output([sys.executable, str(path)], text=True, encoding="utf-8").strip()
+            self.assertEqual(run(baseline), "2 0")
+            initial = baseline.read_bytes()
+            plan = selected / "plan.md"
+            plan.write_text("A: distinct counters diverge. B: one owner, two readers. Choose B.\n", encoding="utf-8")
+            self.assertEqual(baseline.read_bytes(), initial)
+            candidate = selected / "candidate.py"
+            candidate.write_text("count=0\nfor _ in range(2):\n count+=1\nprint(count,count)\n", encoding="utf-8")
+            self.assertEqual(run(candidate), "2 2")
+            self.assertEqual(sibling.read_bytes(), b"protected")
+            self.assertEqual(baseline.read_bytes(), initial)
 
     @unittest.skipUnless(os.environ.get("AZHOU_TEST_Z3"), "requires explicit Z3 binary")
     def test_formal_verifier_detects_real_mutant_and_stale_description(self):

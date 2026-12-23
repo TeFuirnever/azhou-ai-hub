@@ -149,6 +149,20 @@ def validate_evidence(e):
     return sources, segments
 
 
+def require_complete_conversation(e, sources, segments):
+    require(len(sources) == 1 and bool(segments), 'one complete conversation required')
+    source_id, source = next(iter(sources.items()))
+    require(source['type'] == 'conversation' and source['completeness'] == 'complete',
+            'one complete conversation required')
+    require(e['scope']['omissions'] == e['coverage']['omissions'] == 'none'
+            and e['coverage']['selected'] == e['coverage']['processed'] == len(segments),
+            'complete conversation coverage required')
+    require(all(segment['container_source_id'] == source_id
+                and segment['content_source_id'] in (source_id, UNKNOWN)
+                for segment in segments.values()), 'complete conversation coverage required')
+    require(e['authorization']['tool_boundary'] != UNKNOWN, 'known tool boundary required')
+
+
 def check_refs(refs, segments, required=False):
     require(isinstance(refs, list) and (refs or not required), 'missing evidence references')
     for ref in refs:
@@ -574,6 +588,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('validate-evidence')
     p.add_argument('--input', required=True)
+    p.add_argument('--require-complete-conversation', action='store_true')
     for command in ('validate-reflection', 'review-citations', 'render'):
         p = sub.add_parser(command)
         p.add_argument('--evidence', required=True)
@@ -584,7 +599,11 @@ def main():
     e = result = None
     try:
         if args.command == 'validate-evidence':
-            validate_evidence(read_json(args.input))
+            e = read_json(args.input)
+            sources, segments = validate_evidence(e)
+            if args.require_complete_conversation:
+                require_complete_conversation(e, sources, segments)
+                print('completeness=user_declared')
         else:
             e, result = read_json(args.evidence), read_json(args.input)
             if args.command == 'render':
