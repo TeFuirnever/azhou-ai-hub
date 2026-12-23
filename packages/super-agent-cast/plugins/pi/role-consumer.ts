@@ -1,10 +1,13 @@
 import { constants, openSync, closeSync, fstatSync, lstatSync, realpathSync, readSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { DispatchOutcome } from "./dispatch-contract.ts";
+import type { DispatchOutcome, DispatchCorrelation } from "./dispatch-contract.ts";
 import { MAX_RESPONSE_CHARS } from "./dispatch-contract.ts";
 import { parseExactRoute, resolveExactRoute } from "./route-contract.ts";
 import type { ExactRoute } from "./route-contract.ts";
+import { runNativeReviewer } from "./native-reviewer.ts";
+import type { NativeSource, NativeReviewerOptions } from "./native-reviewer.ts";
+import { createNativeRegistryBridge } from "./native-registry-bridge.ts";
 
 const MAX_ROLE_BYTES = 16_384;
 const TIMEOUT_MS = 30_000;
@@ -16,10 +19,15 @@ const SYSTEM_PROMPT =
 type RouteModel = NonNullable<ReturnType<typeof resolveExactRoute>>;
 export type RoleSpec = Readonly<{ roleId: string; transport: string; route: ExactRoute; effort: "off" }>;
 type RoleResult = { outcome: DispatchOutcome; reason?: string };
+export type NativeLaunchPins = Pick<NativeReviewerOptions, "piPath" | "piSha256" | "sandboxPath" | "sandboxSha256">;
+export type RoleInvocation = Readonly<{
+    correlation: DispatchCorrelation; brief: string; sources: readonly NativeSource[];
+    native?: NativeLaunchPins;
+}>;
 export type RoleConsumer = Readonly<{
     roleId: string;
     transport: string;
-    run(ctx: ExtensionContext, role: RoleSpec, model: RouteModel, brief: string, signal: AbortSignal): Promise<RoleResult>;
+    run(ctx: ExtensionContext, role: RoleSpec, model: RouteModel, invocation: RoleInvocation, signal: AbortSignal): Promise<RoleResult>;
 }>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -71,7 +79,9 @@ function readOwnedRoleSheet(cwd: string): unknown {
 
 const textReviewer: RoleConsumer = {
     roleId: "reviewer", transport: "text",
-    async run(ctx, role, model, brief, signal) {
+    async run(ctx, role, model, invocation, signal) {
+        if (invocation.sources.length) return { outcome: { kind: "handoff" } };
+        const brief = invocation.brief;
         const result = await ctx.modelRegistry.streamSimple(model, {
             systemPrompt: SYSTEM_PROMPT,
             messages: [{ role: "user", content: brief, timestamp: Date.now() }],
@@ -95,7 +105,19 @@ const textReviewer: RoleConsumer = {
     },
 };
 
-export function createRoleFactory(consumers: readonly RoleConsumer[] = [textReviewer]) {
+const nativeReviewer: RoleConsumer = {
+    roleId: "native-reviewer", transport: "native",
+    async run(ctx, role, _model, invocation, signal) {
+        const { correlation, brief, sources, native } = invocation;
+        if (!native || !correlation.receiverId) return { outcome: {kind: "handoff"} };
+        const outcome = await runNativeReviewer({ ...correlation, receiverId: correlation.receiverId, brief, sources }, {
+            ...native, signal, bridge: createNativeRegistryBridge(ctx, role.route.label),
+        });
+        return { outcome, ...(outcome.kind === "completed" ? {} : { reason: "The isolated native reviewer did not complete." }) };
+    },
+};
+
+export function createRoleFactory(consumers: readonly RoleConsumer[] = [textReviewer, nativeReviewer]) {
     const byId = new Map<string, RoleConsumer>();
     for (const consumer of consumers) {
         if (byId.has(consumer.roleId)) throw new Error("Duplicate role consumer");
@@ -126,7 +148,7 @@ export function createRoleFactory(consumers: readonly RoleConsumer[] = [textRevi
         return role?.route.label === route.label ? role : undefined;
     }
 
-    function select(ctx: ExtensionContext, legacy: boolean | string | undefined, selector: boolean | string | undefined) {
+    function select(ctx: ExtensionContext, legacy: boolean | string | undefined, selector: boolean | string | undefined, expectedTransport: "text" | "native" = "text") {
         try {
             if (!ctx.isProjectTrusted()) return { kind: "unconfigured" } as const;
             let role: RoleSpec | undefined;
@@ -138,7 +160,7 @@ export function createRoleFactory(consumers: readonly RoleConsumer[] = [textRevi
                 if (route) role = { roleId: "reviewer", transport: "text", route, effort: "off" };
             }
             const consumer = role && byId.get(role.roleId);
-            if (!role || !consumer || consumer.transport !== role.transport) return { kind: "unconfigured" } as const;
+            if (!role || !consumer || consumer.transport !== role.transport || role.transport !== expectedTransport) return { kind: "unconfigured" } as const;
             const model = resolveExactRoute(role.route, ctx);
             return model ? { kind: "selected", role, consumer, model } as const : { kind: "unavailable" } as const;
         } catch {

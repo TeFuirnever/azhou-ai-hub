@@ -86,3 +86,17 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("synthetic bridge", result.stdout)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" and shutil.which("node")
+        and os.environ.get("AZHOU_TEST_PI") and os.environ.get("AZHOU_TEST_NATIVE_SANDBOX"),
+        "requires explicit native Pi and actual Mach-O sandbox launcher",
+    )
+    def test_native_reviewer_explicit_role_command(self):
+        fixture = ROOT / "packages" / COMPONENT / "test" / "pi_native_smoke.py"
+        result = subprocess.run(
+            [sys.executable, str(fixture), os.environ["AZHOU_TEST_PI"]],
+            capture_output=True, text=True, encoding="utf-8", check=False, timeout=180,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("PASS: explicit native role command", result.stdout)
