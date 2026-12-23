@@ -451,18 +451,26 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(source_info["skill:verify-counter"]["path"]).resolve(), generated)
             self.assertEqual(skills("--no-approve"), {})
             mode = project / ".agents/skills/fixture-mode"
-            mode.mkdir()
             recipe = mode / "SKILL.md"
-            recipe.write_text("---\nname: fixture-mode\ndescription: Apply the fixture mode.\n"
-                              "disable-model-invocation: true\n---\n\nOnly use confirmed preferences.\n",
-                              encoding="utf-8")
+            def author_mode(explicitly_approved):
+                if not explicitly_approved:
+                    return False
+                mode.mkdir()
+                with recipe.open("x", encoding="utf-8") as stream:
+                    stream.write("---\nname: fixture-mode\ndescription: Apply the fixture mode.\n"
+                                 "disable-model-invocation: true\n---\n\nOnly use confirmed preferences.\n")
+                return True
+            self.assertFalse(author_mode(False))
+            self.assertFalse(mode.exists())
+            self.assertNotIn("skill:fixture-mode", skills("--approve"))
+            self.assertTrue(author_mode(True))
             sibling = base / "foreign/.agents/skills/fixture-mode"
             sibling.mkdir(parents=True)
             foreign = sibling / "SKILL.md"
             foreign.write_text("---\nname: fixture-mode\ndescription: Foreign project.\n---\nForeign.\n", encoding="utf-8")
             before = recipe.read_bytes(), foreign.read_bytes()
             with self.assertRaises(FileExistsError):
-                mode.mkdir()
+                author_mode(True)
             found_mode = skills("--approve")["skill:fixture-mode"]
             self.assertEqual(Path(found_mode["path"]).resolve(), recipe)
             self.assertEqual(skills("--no-approve"), {})

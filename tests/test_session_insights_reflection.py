@@ -84,6 +84,9 @@ class ReflectionTest(unittest.TestCase):
             self.assertEqual(set(p.name for p in self.root.iterdir()), {'evidence.json', 'reflection.json'})
             self.assertNotIn(segment['text'], result.stdout + result.stderr)
             return result
+        self.assertEqual(1, check().returncode)
+        self.ev['sources'][0]['completeness'] = other['completeness'] = 'complete'
+        self.ev['scope']['omissions'] = self.ev['coverage']['omissions'] = 'none'
         result = check()
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn('project_selection=user_declared', result.stdout)

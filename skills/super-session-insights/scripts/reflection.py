@@ -171,10 +171,12 @@ def require_project_conversations(e, sources, segments, project_id):
     origins = set()
     for source in sources.values():
         require(source['type'] == 'conversation' and source.get('project_id') == project_id
+                and source['completeness'] == 'complete'
                 and source['origin_id'] != UNKNOWN and source['origin_id'] not in origins,
                 'foreign or duplicate conversation declaration')
         origins.add(source['origin_id'])
-    require(e['coverage']['selected'] == e['coverage']['processed'] == len(segments)
+    require(e['scope']['omissions'] == e['coverage']['omissions'] == 'none'
+            and e['coverage']['selected'] == e['coverage']['processed'] == len(segments)
             and bool(segments) and {row['container_source_id'] for row in segments.values()} == set(sources)
             and all(row['content_source_id'] == row['container_source_id'] for row in segments.values()),
             'missing or mixed conversation coverage')
