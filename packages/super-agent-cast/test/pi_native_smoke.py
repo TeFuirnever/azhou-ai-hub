@@ -40,9 +40,11 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
-def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_extension=None):
+def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_extension=None, role_selector=None):
     env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb"}
     flags = ["--azhou-cast-reviewer", selector] if selector else []
+    if role_selector is not None:
+        flags.extend(["--azhou-cast-role", role_selector])
     explicit = ["--no-extensions", "--extension", str(EXTENSION)] if direct else []
     if extra_extension is not None:
         explicit.extend(["--extension", str(extra_extension)])
@@ -166,6 +168,32 @@ def main():
             assert not router_log.exists() and not REQUESTS, (
                 "virtual route reached router or provider before rejection", router_log.exists(),
                 [request.get("model") for request in REQUESTS])
+            if hasattr(os, "getuid"):
+                role_path = project / ".pi" / "azhou-cast-roles.json"
+                role = {"id": "reviewer", "transport": "text", "route": route, "effort": "off"}
+                role_selector = "reviewer=" + route
+                def write_role(value):
+                    role_path.write_text(json.dumps({"schema": "azhou-cast.roles.v1", "roles": [value]}), encoding="utf-8")
+                    role_path.chmod(0o600)
+                write_role(role)
+                probe(pi, project, profile, "--approve", None, "No allowed named reviewer")
+                probe(pi, project, profile, "--approve", route, "No allowed named reviewer", role_selector=role_selector)
+                probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector="unknown=" + route)
+                probe(pi, project, profile, "--no-approve", None, "not trusted", direct=True, role_selector=role_selector)
+                for value in [{**role, "route": "cast-loopback/primary-fixture"},
+                              {**role, "transport": "native"},
+                              {**role, "effort": "high"}]:
+                    write_role(value)
+                    probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector=role_selector)
+                assert not REQUESTS, REQUESTS
+                write_role(role)
+                probe(pi, project, profile, "--approve", None, REPLY, role_selector=role_selector)
+                assert len(REQUESTS) == 1, REQUESTS
+                assert REQUESTS[0]["model"] == MODEL
+                assert not REQUESTS[0].get("tools")
+                assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS[0])
+                role_path.unlink()
+                REQUESTS.clear()
             probe(pi, project, profile, "--approve", route, REPLY)
             assert len(REQUESTS) == 1
             request = REQUESTS[0]
@@ -180,7 +208,7 @@ def main():
         assert not discover(pi, project, profile, env, "--approve")
         assert (PACKAGE / "index.ts").is_file()
         assert user_settings.read_bytes() == immutable_settings
-    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, six blocked cases sent zero requests.")
+    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, six baseline blocked cases, plus project role opt-in with seven blocked selections on POSIX.")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,20 @@ The plan fingerprints the local runtime but doesn't write files; Pi owns the pro
 
     pi --azhou-cast-reviewer provider/model
 
+### Optional project role selection
+
+The text reviewer can instead use a reviewed, user-owned project role sheet. On the tested POSIX host, place the following JSON in the selected project's `.pi/azhou-cast-roles.json` (example identity only; use an actual entitled physical route):
+
+```json
+{"schema":"azhou-cast.roles.v1","roles":[{"id":"reviewer","transport":"text","route":"provider/model","effort":"off"}]}
+```
+
+The project, directory and file must be owned by the local user and not writable by group/others; the file must be independent and regular, not symlinked or hardlinked. The sheet is never written by Cast or loaded by installation/startup. Select the role and the exact matching route explicitly for the session:
+
+    pi --azhou-cast-role reviewer=provider/model
+
+Do not also pass `--azhou-cast-reviewer`. A missing, changed, invalid or mismatched role sheet, untrusted project, unsupported role or effort, virtual route, and unavailable exact model all fail closed. The current factory registers only the text reviewer with off effort (no reasoning override sent, not a guarantee of provider-internal reasoning); a role sheet cannot enable independent native dispatch, additional roles or an unattended provider call. The explicit user command and approved brief are still required. On hosts without verified local ownership checks the role-sheet path holds; the existing explicit direct reviewer route remains separate.
+
 Installing the package doesn't call a model. Check that /azhou-cast appears in Pi's slash-command picker before entering any evidence. If it is absent, stop and use the handoff instead. After reviewing what will be sent, enter /azhou-cast followed by the approved brief. It sends that text to the configured provider and can incur provider charges. Include only the goal and evidence you approve sharing. It does not expand @file references, open a diff or collect context. Use /azhou-cast-cancel to abort; switching, forking or closing the session also cancels a pending review. Remove the registration with:
 
     pi remove /absolute/path/to/azhou-ai-hub/packages/super-agent-cast/plugins/pi --local
