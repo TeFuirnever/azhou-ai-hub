@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createDispatch, transitionDispatch, dispatchReceipts, MAX_RESPONSE_CHARS } from "./dispatch-contract.ts";
+import { parseExactRoute, resolveExactRoute } from "./route-contract.ts";
 import type { DispatchCorrelation, DispatchOutcome, DispatchState } from "./dispatch-contract.ts";
 
 const FLAG = "azhou-cast-reviewer";
@@ -18,16 +19,6 @@ type Run = {
     state: DispatchState;
 };
 
-function routeOf(value: boolean | string | undefined) {
-    if (typeof value !== "string" || value.length > 180 || /anthropic|claude/i.test(value)) return undefined;
-    const split = value.indexOf("/");
-    if (split < 1) return undefined;
-    const provider = value.slice(0, split);
-    const model = value.slice(split + 1);
-    if (!/^[A-Za-z\d][A-Za-z\d._-]*$/.test(provider) ||
-        !/^[A-Za-z\d][A-Za-z\d._:+/-]*$/.test(model)) return undefined;
-    return { provider, model, label: value };
-}
 
 export default function activate(pi: ExtensionAPI): void {
     let active: Run | undefined;
@@ -59,7 +50,7 @@ export default function activate(pi: ExtensionAPI): void {
     pi.registerCommand("azhou-cast", {
         description: "Send only the supplied review brief to the configured Pi reviewer.",
         async handler(args, ctx) {
-            const route = routeOf(pi.getFlag(FLAG));
+            const route = parseExactRoute(pi.getFlag(FLAG));
             if (!ctx.isProjectTrusted()) return handoff(ctx, "This project is not trusted.");
             if (!route) return handoff(ctx, "No allowed named reviewer is configured.");
             if (active || !ctx.isIdle()) return handoff(ctx, "Wait for the current review or turn.");
@@ -67,13 +58,8 @@ export default function activate(pi: ExtensionAPI): void {
             if (!brief || new TextEncoder().encode(brief).length > MAX_BRIEF_BYTES)
                 return handoff(ctx, "Supply a nonempty, reviewed brief of at most 12,000 bytes.");
 
-            const model = ctx.modelRegistry.find(route.provider, route.model);
-            if (!model || model.provider !== route.provider || model.id !== route.model ||
-                (ctx.model?.provider === route.provider && ctx.model.id === route.model) ||
-                /anthropic|claude/i.test(model.api) ||
-                (ctx.scopedModels.length && !ctx.scopedModels.some(({ model: allowed }) =>
-                    allowed.provider === route.provider && allowed.id === route.model)) ||
-                !ctx.modelRegistry.hasConfiguredAuth(model)) {
+            const model = resolveExactRoute(route, ctx);
+            if (!model) {
                 return handoff(ctx, "The exact reviewer is unavailable or not allowed in this Pi session.");
             }
 

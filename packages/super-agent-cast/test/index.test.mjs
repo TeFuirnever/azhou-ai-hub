@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import activate from "../plugins/pi/index.ts";
+import { parseExactRoute, resolveExactRoute } from "../plugins/pi/route-contract.ts";
 
 const selection = "review-provider/review-model";
 const identity = { provider: "review-provider", id: "review-model", api: "openai-completions" };
 const primary = { provider: "primary", id: "primary-model", api: "openai-completions" };
 
-function make({ flag = selection, trusted = true, route = identity, result, scopedModels = [], current = primary } = {}) {
+function make({ flag = selection, trusted = true, route = identity, result, scopedModels = [], current = primary, auth = true, failAt } = {}) {
     const commands = new Map();
     const hooks = new Map();
     const requests = [];
@@ -29,8 +30,8 @@ function make({ flag = selection, trusted = true, route = identity, result, scop
         scopedModels,
         ui: { notify: (...args) => notices.push(args) },
         modelRegistry: {
-            find: (...args) => { searched.push(args); return route; },
-            hasConfiguredAuth: () => true,
+            find: (...args) => { searched.push(args); if (failAt === "find") throw new Error("private registry failure"); return route; },
+            hasConfiguredAuth: () => { if (failAt === "auth") throw new Error("private auth failure"); return auth; },
             streamSimple: (...args) => {
                 requests.push(args);
                 return { result: () => result?.(args[2].signal) ?? Promise.resolve(response) };
@@ -76,6 +77,7 @@ test("provider+model configure exact lookup without primary inheritance or host 
         { flag: "anthropic/model" },
         { flag: "review-provider/claude-sonnet" },
         { route: { ...identity, api: "anthropic-messages" } },
+        { route: { ...identity, api: "pi-virtual" } },
     ]) {
         const blocked = make(settings);
         await blocked.dispatch();
@@ -137,4 +139,35 @@ test("a thrown provider error discloses no details, and a later request can comp
     await h.flush();
     assert.equal(h.requests.length, 2);
     assert.match(h.notices.at(-1)[0], /unverified review\nA current review\./);
+});
+
+test("registry failures, unavailable exact identities and absent configured auth fail closed", async () => {
+    for (const settings of [
+        { route: null },
+        { route: { ...identity, provider: "different-provider" } },
+        { auth: false },
+        { failAt: "find" },
+        { failAt: "auth" },
+        { scopedModels: [{ model: { ...identity, provider: "different-provider" } }] },
+    ]) {
+        const h = make(settings);
+        await h.dispatch();
+        assert.deepEqual(h.searched, [[identity.provider, identity.id]]);
+        assert.equal(h.requests.length, 0);
+        assert.match(h.notices.at(-1)[0], /handoff, not completed delegation/i);
+        assert.doesNotMatch(h.notices.at(-1)[0], /private registry failure|private auth failure/);
+    }
+});
+
+test("shared route preflight rejects forged or retired route data before registry lookup", () => {
+    const { ctx, searched } = make();
+    for (const route of [
+        { provider: identity.provider, model: identity.id, label: "other-provider/review-model" },
+        { provider: "anthropic", model: "model", label: "anthropic/model" },
+        { provider: identity.provider, model: identity.id, label: "auto" },
+    ]) assert.equal(resolveExactRoute(route, ctx), undefined);
+    assert.deepEqual(searched, []);
+    const exact = parseExactRoute(selection);
+    assert.deepEqual(resolveExactRoute(exact, ctx), identity);
+    assert.deepEqual(searched, [[identity.provider, identity.id]]);
 });
