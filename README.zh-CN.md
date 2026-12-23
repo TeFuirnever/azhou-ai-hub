@@ -119,7 +119,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 ## 集成
 
 - [Super Workbench](packages/azhou-agent-inspector/README.md) 可在 ChatGPT Desktop、ZCode 和已信任的 Pi 项目中查看单轮指标。
-- [Super Engineering Kit](docs/super-engineering-kit.md) 将三个工程组件组成 Codex 引擎的原生候选插件，为 ZCode 提供含 31 个 Skills 的 CLI 市场候选包，为 Pi 提供含 60 个 Skills 的原生候选包，并为 Antigravity 提供仅经 CLI 验证、含 52 个 Skills 的实验性原生候选插件。ZCode、Pi 和 Antigravity 不注册审查角色、不启用调度、Hook 或 MCP；Antigravity Desktop 中的 Skill 调用尚未验证，现有独立安装不受影响。
+- [Super Engineering Kit](docs/super-engineering-kit.md) 将三个工程组件组成 Codex 引擎的原生候选插件，为 ZCode 提供含 31 个 Skills 的 CLI 市场候选包，为 Pi 提供含 62 个 Skills 的原生候选包，并为 Antigravity 提供仅经 CLI 验证、含 52 个 Skills 的实验性原生候选插件。ZCode、Pi 和 Antigravity 不注册审查角色、不启用调度、Hook 或 MCP；Antigravity Desktop 中的 Skill 调用尚未验证，现有独立安装不受影响。
 - [阿舟鼠标指针](assets/cursors/azhou-double-hug/README.md)是独立的 macOS Mousecape 主题，悬停在链接上时显示手形指针。
 - [阿舟跟随挂件](packages/azhou-cursor-pendant/README.md)在 macOS 上跨应用跟随鼠标。鼠标停稳后偶尔眨眼，松开拖拽时抱一下尾巴。可从仓库本地构建体验。
 
@@ -131,7 +131,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/refactoring.
 | `azhou-agent-inspector` | [Super Workbench](packages/azhou-agent-inspector/README.md) | ChatGPT Desktop 可打开会话侧栏；ZCode 从输入框进入，在同一面板展开历史和本机资源。[安装 Pi 原生包](packages/azhou-agent-inspector/README.md#pi-terminal-workbench)后，在已信任项目的输入框下方查看单轮指标。macOS 上的 Pi 1.11.0 已用模拟用量验证，未测试真实供应商。Antigravity 仍为实验性支持。[各版本验收记录](docs/support-matrix.md#azhou-agent-workbench)。 |
 | `pstack` | [pstack-agent-harness](packages/pstack-agent-harness/README.md) | `pstack-azhouzhou` 0.15.51 **候选版**：Codex 原生插件，以及自带捆绑 Skills 的 ZCode 插件。带日期的证据与限制：[支持矩阵](docs/support-matrix.md#optional-integrations)。 |
 | `agent-compatibility` | [Agent Compatibility 试点](packages/agent-compatibility/README.md) | 固定上游与扫描器，提供四项仓库检查。可为 ZCode、Codex 和实验性的 Antigravity 生成项目包与用户级原生插件；Codex 个人角色需单独安装。 |
-| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | Codex 组合插件、ZCode 的 31 个 Skills CLI 市场候选包、Pi 的 60 个 Skills 原生候选包，以及通过原生 CLI 注册与移除验证、含 52 个 Skill 名称的 Antigravity 实验性候选插件。ZCode、Pi 和 Antigravity 不注册角色或启用调度；所有候选包均不注册 Hook 或 MCP。Antigravity Desktop 中的 Skill 调用尚未验证。 |
+| `super-engineering-kit` | [Super Engineering Kit](docs/super-engineering-kit.md) | Codex 组合插件、ZCode 的 31 个 Skills CLI 市场候选包、Pi 的 62 个 Skills 原生候选包，以及通过原生 CLI 注册与移除验证、含 52 个 Skill 名称的 Antigravity 实验性候选插件。ZCode、Pi 和 Antigravity 不注册角色或启用调度；所有候选包均不注册 Hook 或 MCP。Antigravity Desktop 中的 Skill 调用尚未验证。 |
 | `cursor-toolkit` | [Cursor Engineering Toolkit](packages/cursor-toolkit/README.md) | 固定上游的 Thermos、CLI 设计指导及选定的 Team Kit 验证流程。宿主安装包为候选版；请查看 [ZCode 只读审查的记忆边界](packages/cursor-toolkit/README.md#zcode-read-only-reviews)。 [四宿主浏览器实测](evidence/cursor-toolkit-followup-2026-12-12.md)覆盖 PR 差异画布。 |
 
 </details>

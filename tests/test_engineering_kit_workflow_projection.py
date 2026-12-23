@@ -16,7 +16,7 @@ class WorkflowProjectionTest(unittest.TestCase):
         for name in workflows.WORKFLOWS:
             data = (source / "skills" / name / "SKILL.md").read_bytes()
             with self.subTest(name=name):
-                projected = workflows.project(name, data, workflows.WORKFLOWS | {"bro"})
+                projected = workflows.project(name, data, workflows.WORKFLOWS | {"bro", "unslop"})
                 self.assertIn(("name: " + name).encode(), projected)
                 self.assertNotIn(b"../statechart/SKILL.md", projected)
                 self.assertNotIn(b".cursor/skills", projected)
@@ -53,6 +53,20 @@ class WorkflowProjectionTest(unittest.TestCase):
         self.assertIn(b"Do not start work", projected)
         with self.assertRaisesRegex(ValueError, "unexpected help"):
             workflows.project("poteto-help", data.replace(b"## Pick a skill", b"## Lost table"), packaged)
+
+    def test_session_projection_keeps_scope_and_mandatory_holds(self):
+        source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
+        for name, expected in (("recall", (b"--require-project-conversations", b"no named target", b"hold", b"## Output contract")),
+                               ("automate-me", (b"direct user answers", b".agents/skills/<handle>-mode/", b"unslop", b"explicit approval"))):
+            data = (source / "skills" / name / "SKILL.md").read_bytes()
+            projected = workflows.project(name, data, workflows.WORKFLOWS | {"unslop"})
+            with self.assertRaisesRegex(ValueError, "missing hard dependency"):
+                workflows.project(name, data, workflows.WORKFLOWS)
+            for token in expected:
+                self.assertIn(token, projected)
+            for forbidden in (b"~/.cursor", b"agent-transcripts/", b"AskQuestion", b"spawn parallel subagents"):
+                self.assertNotIn(forbidden, projected)
+        self.assertNotIn("show-me-your-work", workflows.WORKFLOWS)
 
     def test_reflect_requires_selected_redacted_complete_material(self):
         source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
