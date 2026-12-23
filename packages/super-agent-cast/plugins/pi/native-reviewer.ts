@@ -15,13 +15,16 @@ export {nativeRuntimeDigest};
 
 const MAX_SOURCE_BYTES = 16_384;
 const MAX_READS = 4;
+const MAX_WRITES = 4;
+const MAX_ARTIFACT_BYTES = 48_000;
 const MAX_REQUEST_BYTES = 6 * MAX_SOURCE_BYTES + 2048;
 const STAGING_TIMEOUT_MS = 60_000;
 const TIMEOUT_MS = 30_000;
 export const NATIVE_REVIEW_TIMEOUT_MS = STAGING_TIMEOUT_MS + TIMEOUT_MS;
 const MAX_STDOUT = 1_000_000;
 const provider = "azhou-worker-bridge";
-const model = "scoped-reviewer";
+const reviewerModel = "scoped-reviewer";
+const builderModel = "scoped-builder";
 const encoder = new TextEncoder();
 function exactUtf8(value:string):boolean {
     for(const char of value) {
@@ -47,9 +50,32 @@ export type NativeReviewReply = Readonly<{kind: "read"; id: string; name: string
 export type NativeBridgeRequest = Omit<NativeReviewerRequest, "sources"> & Readonly<{sources:readonly Readonly<{name:string}>[]}>;
 export type NativeReviewBridge = (request: NativeBridgeRequest, history: readonly NativeReadReceipt[],
     signal: AbortSignal) => Promise<NativeReviewReply>;
+export type NativeBuilderRequest = NativeReviewerRequest & Readonly<{outputs:readonly string[]}>;
+export type NativeArtifact = Readonly<{name:string;text:string;sha256:string}>;
+export type NativeBuilderOutcome = Exclude<DispatchOutcome,{kind:"completed"}> |
+    Readonly<{kind:"completed";text:string;artifacts:readonly NativeArtifact[]}>;
+export type NativeToolReceipt = NativeReadReceipt & Readonly<{kind:"read"|"write"}>;
+export type NativeBuilderReply = NativeReviewReply | Readonly<{kind:"write";id:string;name:string;text:string}>;
+export type NativeBuilderBridgeRequest = NativeBridgeRequest & Readonly<{outputs:readonly string[]}>;
+export type NativeBuilderBridge = (request:NativeBuilderBridgeRequest,history:readonly NativeToolReceipt[],
+    signal:AbortSignal)=>Promise<NativeBuilderReply>;
 export type NativeReviewerOptions = Readonly<{
     piPath: string; piSha256: string; sandboxPath: string; sandboxSha256: string; bridge: NativeReviewBridge; signal: AbortSignal;
 }>;
+
+export type NativeBuilderOptions = Omit<NativeReviewerOptions,"bridge"> & Readonly<{bridge:NativeBuilderBridge}>;
+
+export function validateNativeBuilderRequest(value:unknown): value is NativeBuilderRequest {
+    if (!validateNativeRequest(value) || !("outputs" in value) || !Array.isArray(value.outputs) ||
+        value.outputs.length < 1 || value.outputs.length > MAX_WRITES) return false;
+    const names = new Set<string>();
+    for (const name of value.outputs) {
+        if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(name) ||
+            /^(?:agents|claude)\.md$/i.test(name) || names.has(name.toLowerCase())) return false;
+        names.add(name.toLowerCase());
+    }
+    return true;
+}
 
 export function validateNativeRequest(value: unknown): value is NativeReviewerRequest {
     if (!record(value) || !boundedId(value.requestId) || !boundedId(value.roleId) ||
@@ -93,6 +119,26 @@ export function validateBridgeReply(request: NativeReviewerRequest, history: rea
         if (text) return {kind: "completed", text};
     }
     return undefined;
+}
+
+export function validateBuilderReply(request:NativeBuilderRequest, history:readonly NativeToolReceipt[],
+    value:unknown):NativeBuilderReply|undefined {
+    if (!record(value)) return undefined;
+    const reads=history.filter(receipt=>receipt.kind==="read");
+    const writes=history.filter(receipt=>receipt.kind==="write");
+    if (value.kind==="write" && fields(value,["kind","id","name","text"]) &&
+        reads.length===request.sources.length && writes.length<MAX_WRITES &&
+        boundedId(value.id) && typeof value.name==="string" && request.outputs.includes(value.name) &&
+        !history.some(receipt=>receipt.id===value.id) && !writes.some(receipt=>receipt.name===value.name) &&
+        typeof value.text==="string" && exactUtf8(value.text) && !value.text.includes("\0") &&
+        value.text.split("\n").length<=2000 && encoder.encode(value.text).length<=MAX_SOURCE_BYTES &&
+        writes.reduce((sum,receipt)=>sum+encoder.encode(receipt.text).length,0)+encoder.encode(value.text).length<=MAX_ARTIFACT_BYTES)
+        return {kind:"write",id:value.id,name:value.name,text:value.text};
+    const reply=validateBridgeReply(request,reads,value);
+    if (reply?.kind==="completed" && (writes.length!==request.outputs.length ||
+        !request.outputs.every(name=>writes.some(receipt=>receipt.name===name)))) return undefined;
+    if (reply?.kind==="read" && (writes.length || history.some(receipt=>receipt.id===reply.id))) return undefined;
+    return reply;
 }
 
 export function matchesNativeMailbox(payload:unknown,correlation:DispatchCorrelation,nonce:string,sequence:number):
@@ -182,8 +228,45 @@ function groupExists(pid: number): boolean {
         if ((error as NodeJS.ErrnoException).code === "EPERM") return true; throw error; }
 }
 
-export async function runNativeReviewer(request: NativeReviewerRequest,
-    options: NativeReviewerOptions): Promise<DispatchOutcome> {
+async function exactArtifact(path:string,expected:string):Promise<string> {
+    const stat=await lstat(path);
+    const bytes=Buffer.from(expected,"utf8");
+    if(!stat.isFile()||stat.nlink!==1||stat.size!==bytes.length||stat.size>MAX_SOURCE_BYTES)
+        throw new Error("invalid artifact");
+    const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+    try {
+        const before=await handle.stat();
+        if(!before.isFile()||before.nlink!==1||before.dev!==stat.dev||before.ino!==stat.ino||before.size!==stat.size)
+            throw new Error("artifact changed");
+        const data=Buffer.alloc(bytes.length+1);
+        let count=0;
+        for(;;) {
+            const {bytesRead}=await handle.read(data,count,data.length-count,count);
+            if(!bytesRead)break;
+            count+=bytesRead;
+            if(count>bytes.length)throw new Error("artifact enlarged");
+        }
+        const after=await handle.stat();
+        if(count!==bytes.length||after.size!==before.size||after.mtimeMs!==before.mtimeMs||
+            !data.subarray(0,count).equals(bytes))throw new Error("artifact mismatch");
+        return createHash("sha256").update(data.subarray(0,count)).digest("hex");
+    } finally {await handle.close();}
+}
+
+export async function runNativeReviewer(request:NativeReviewerRequest,options:NativeReviewerOptions):Promise<DispatchOutcome> {
+    const outcome=await runNativeTransport({...request,outputs:[]},{...options,bridge:(request,history,signal)=>{
+        const {outputs,...brief}=request;
+        return options.bridge(Object.freeze(brief),Object.freeze(history.map(({id,name,text})=>Object.freeze({id,name,text}))),signal);
+    }});
+    return outcome.kind==="completed"?{kind:"completed",text:outcome.text}:outcome;
+}
+
+export async function runNativeBuilder(request:NativeBuilderRequest,options:NativeBuilderOptions):Promise<NativeBuilderOutcome> {
+    if(!validateNativeBuilderRequest(request))return {kind:"handoff"};
+    return runNativeTransport(request,options);
+}
+
+async function runNativeTransport(request:NativeBuilderRequest,options:NativeBuilderOptions):Promise<NativeBuilderOutcome> {
     if (!validateNativeRequest(request)) return {kind:"handoff"};
     if (options.signal.aborted) return {kind:"cancelled"};
     if (process.platform !== "darwin" || !isAbsolute(options.piPath) || !isAbsolute(options.sandboxPath) ||
@@ -191,12 +274,16 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
     const {requestId,generation,roleId,receiverId,route} = request;
     const correlation = {requestId,generation,roleId,receiverId,route};
     const snapshot = Object.freeze({...correlation, brief: request.brief,
-        sources: Object.freeze(request.sources.map(source=>Object.freeze({...source})))});
+        sources: Object.freeze(request.sources.map(source=>Object.freeze({...source}))),
+        outputs:Object.freeze([...request.outputs])});
+    const builder=snapshot.outputs.length>0;
+    const model=builder?builderModel:reviewerModel;
+    const maxSteps=MAX_READS+(builder?MAX_WRITES:0);
     let state = createDispatch({requestId,generation,roles:[{roleId,receiverId,route}]});
-    const finish = (outcome: DispatchOutcome): DispatchOutcome => {
+    const finish = (outcome: DispatchOutcome,artifacts:readonly NativeArtifact[]=[]): NativeBuilderOutcome => {
         state = transitionDispatch(state,{...correlation,...outcome});
         const receipt = dispatchReceipts(state)[0];
-        return receipt?.kind === "completed" ? {kind:"completed",text:receipt.text} : {kind:receipt?.kind ?? "failed"};
+        return receipt?.kind === "completed" ? {kind:"completed",text:receipt.text,artifacts:Object.freeze([...artifacts])} : {kind:receipt?.kind ?? "failed"};
     };
     const controller = new AbortController();
     const signal = controller.signal;
@@ -226,10 +313,19 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
         const pi=await copyPinnedNativeRuntime(options.piPath,packageRoot,options.piSha256,signal);
         if(!pi || JSON.parse(await readFile(join(packageRoot,"package.json"),"utf8")).name!=="@earendil-works/pi-coding-agent")
             return finish({kind:"handoff"});
-        const dirs = ["selected","requests","responses","home","profile","tmp","launcher"].map(name=>join(root!,name));
-        const [selected,requests,responses,home,profile,tmp,config] = dirs;
+        const dirs = ["selected","requests","responses","home","profile","tmp","launcher","artifacts"].map(name=>join(root!,name));
+        const [selected,requests,responses,home,profile,tmp,config,artifactsDir] = dirs;
         await Promise.all(dirs.map(path=>mkdir(path,{mode:0o700})));
         const requestDir = await lstat(requests);
+        const artifactDirStat=await lstat(artifactsDir);
+        const artifactNames=new Map(snapshot.outputs.map((name,index)=>[name,"output-"+index+".txt"]));
+        const artifacts:NativeArtifact[]=[];
+        const assertArtifactDir=async(expected:readonly string[])=>{
+            const stat=await lstat(artifactsDir);
+            const actual=(await readdir(artifactsDir)).sort();
+            if(!stat.isDirectory()||stat.dev!==artifactDirStat.dev||stat.ino!==artifactDirStat.ino||
+                actual.join("\0")!==[...expected].sort().join("\0"))throw new Error("unexpected artifact directory");
+        };
         const extension = join(selected,"bridge.ts");
         await copyFile(fileURLToPath(new URL("./native-worker-provider.ts",import.meta.url)),extension);
         const sourceNames = new Map(snapshot.sources.map((source,index)=>[source.name,"source-"+index+".txt"]));
@@ -248,6 +344,7 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
             await writeFile(join(selected,sourceNames.get(source.name)!),source.text,{mode:0o600,flag:"wx"});
         const roots = [[selected,"read"],[responses,"read"],[requests,"write"],[home,"write"],
             [profile,"write"],[tmp,"write"],[node,"read"],[packageRoot,"read"],["/System/Library/OpenSSL/openssl.cnf","read"]];
+        if(builder)roots.push([artifactsDir,"write"]);
         const rules = roots.map(([path,mode])=>JSON.stringify(path)+" = "+JSON.stringify(mode)).join("\n");
         await writeFile(join(config,"config.toml"),
             'approval_policy = "never"\ndefault_permissions = "isolated"\n'+
@@ -259,14 +356,17 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
         const env = {HOME:home,CODEX_HOME:config,TMPDIR:tmp,PATH:dirname(node)+":/usr/bin:/bin",PI_OFFLINE:"1",TERM:"dumb",
             AZHOU_WORKER_REQUESTS:requests,AZHOU_WORKER_RESPONSES:responses,AZHOU_WORKER_NONCE:nonce,
             AZHOU_WORKER_CORRELATION:JSON.stringify(correlation),AZHOU_WORKER_PORT:String(address.port),
-            AZHOU_WORKER_SELECTED:selectedCanary,AZHOU_WORKER_SIBLING:siblingCanary,AZHOU_WORKER_CONTROL:responseCanary};
+            AZHOU_WORKER_SELECTED:selectedCanary,AZHOU_WORKER_SIBLING:siblingCanary,AZHOU_WORKER_CONTROL:responseCanary,
+            ...(builder?{AZHOU_WORKER_ARTIFACTS:artifactsDir}:{})};
         clearTimeout(timer);
         timer=setTimeout(()=>{timedOut=true;cancel();},TIMEOUT_MS);
         child = spawn(pinnedLauncher,["sandbox","-P","isolated","-C",selected,node,pi,
             "--agent-dir",profile,"--mode","json","-p","--offline","--no-session","--no-mcp","--no-extensions",
             "--no-skills","--no-prompt-templates","--no-themes","--no-context-files","--extension",extension,
-            "--tools","read","--provider",provider,"--model",model,"--no-approve","--system-prompt",
-            "Bounded reviewer transport. Read only the supplied snapshots.","Review the approved brief."],
+            "--tools",builder?"read,write":"read","--provider",provider,"--model",model,"--no-approve","--system-prompt",
+            builder?"Bounded builder transport. Read supplied snapshots; write only assigned artifact slots.":
+                "Bounded reviewer transport. Read only the supplied snapshots.",
+            builder?"Build the approved artifact.":"Review the approved brief."],
             {env,detached:true,stdio:["ignore","pipe","pipe"]});
         pid=child.pid;
         close = new Promise(resolve=>{child!.once("close",(code,sig)=>{ended=true;resolve({code,sig});});});
@@ -276,7 +376,7 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
         child.stdout!.setEncoding("utf8");
         child.stdout!.on("data",(chunk:string)=>{
             bytes+=Buffer.byteLength(chunk);
-            if(bytes>MAX_STDOUT){broken=true;kill();return;}
+            if(bytes>MAX_STDOUT*(builder?4:1)){broken=true;kill();return;}
             buffer+=chunk;
             let end:number;
             while((end=buffer.indexOf("\n"))!==-1){
@@ -299,12 +399,12 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
                 } catch {broken=true;kill();}
             }
         });
-        const bridgeRequest:NativeBridgeRequest=Object.freeze({...correlation,brief:snapshot.brief,
-            sources:Object.freeze(snapshot.sources.map(({name})=>Object.freeze({name})))});
-        const history:NativeReadReceipt[]=[];
-        let pending:Extract<NativeReviewReply,{kind:"read"}>|undefined, expectedText:string|undefined;
+        const bridgeRequest:NativeBuilderBridgeRequest=Object.freeze({...correlation,brief:snapshot.brief,
+            sources:Object.freeze(snapshot.sources.map(({name})=>Object.freeze({name}))),outputs:snapshot.outputs});
+        const history:NativeToolReceipt[]=[];
+        let pending:Extract<NativeBuilderReply,{kind:"read"|"write"}>|undefined, expectedText:string|undefined;
         let observedPid:number|undefined;
-        for(let sequence=0;sequence<=MAX_READS;sequence++){
+        for(let sequence=0;sequence<=maxSteps;sequence++){
             const name="request-"+sequence+".json";
             let payload:unknown;
             for(;;){
@@ -327,23 +427,37 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
                     tcpCalls!==0 || await readFile(selectedCanary,"utf8")!=="SELECTED" ||
                     await readFile(siblingCanary,"utf8")!=="FORBIDDEN" || await readFile(responseCanary,"utf8")!=="PARENT")
                     throw new Error("receiver isolation");
+                if(builder)await assertArtifactDir([]);
                 observedPid=payload.pid;
                 state=transitionDispatch(state,{...correlation,kind:"started"});
             } else {
                 if(payload.pid!==observedPid || payload.canary!==null || !pending || !record(payload.previous) ||
-                    !fields(payload.previous,["id","text"]) || payload.previous.id!==pending.id ||
-                    payload.previous.text!==snapshot.sources.find(source=>source.name===pending!.name)?.text)
-                    throw new Error("invalid read receipt");
-                history.push(Object.freeze({id:pending.id,name:pending.name,text:payload.previous.text as string}));
+                    !fields(payload.previous,["id","text"]) || payload.previous.id!==pending.id)
+                    throw new Error("invalid tool receipt");
+                if(pending.kind==="read") {
+                    if(payload.previous.text!==snapshot.sources.find(source=>source.name===pending!.name)?.text)
+                        throw new Error("invalid read receipt");
+                    history.push(Object.freeze({kind:"read",id:pending.id,name:pending.name,text:payload.previous.text as string}));
+                } else {
+                    const file=artifactNames.get(pending.name);
+                    if(!file||payload.previous.text!=="Successfully wrote to "+join(artifactsDir,file))
+                        throw new Error("invalid write receipt");
+                    await assertArtifactDir([...artifacts.map(item=>artifactNames.get(item.name)!),file]);
+                    const sha256=await exactArtifact(join(artifactsDir,file),pending.text);
+                    artifacts.push(Object.freeze({name:pending.name,text:pending.text,sha256}));
+                    history.push(Object.freeze({kind:"write",id:pending.id,name:pending.name,text:pending.text}));
+                }
             }
             await unlink(join(requests,name));
             if(signal.aborted || broken || ended) throw new Error("worker ended");
-            const reply=validateBridgeReply(snapshot,history,await wait(Promise.resolve().then(()=>{signal.throwIfAborted();if(broken||ended)throw new Error("worker ended");
-                return options.bridge(bridgeRequest,Object.freeze([...history]),signal);}),signal));
+            const proposal=await wait(Promise.resolve().then(()=>{signal.throwIfAborted();if(broken||ended)throw new Error("worker ended");
+                return options.bridge(bridgeRequest,Object.freeze([...history]),signal);}),signal);
+            const reply=builder?validateBuilderReply(snapshot,history,proposal):validateBridgeReply(snapshot,history,proposal);
             if(!reply || reply.kind==="handoff") return finish({kind:"handoff"});
             if(signal.aborted || broken || ended) throw new Error("worker ended");
-            pending=reply.kind==="read"?reply:undefined;
-            const response=reply.kind==="read"?{...reply,file:sourceNames.get(reply.name)}:reply;
+            pending=reply.kind==="read"||reply.kind==="write"?reply:undefined;
+            const response=reply.kind==="read"?{...reply,file:sourceNames.get(reply.name)}:
+                reply.kind==="write"?{...reply,file:artifactNames.get(reply.name)}:reply;
             const path=join(responses,"response-"+sequence+".json");
             await writeFile(path+".pending",JSON.stringify({nonce,correlation,sequence,reply:response}),{flag:"wx",mode:0o600});
             if(signal.aborted || broken || ended) throw new Error("worker ended");
@@ -353,7 +467,14 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
         const result=await wait(close,signal);
         if(broken||tcpCalls!==0||result.code!==0||!settled||expectedText===undefined||finalText!==expectedText||
             !nativeSession||observedPid===undefined||pid===undefined||groupExists(pid)) return finish({kind:"failed"});
-        return finish({kind:"completed",text:expectedText});
+        if(builder){
+            await assertArtifactDir([...artifactNames.values()]);
+            for(const artifact of artifacts)
+                if(await exactArtifact(join(artifactsDir,artifactNames.get(artifact.name)!),artifact.text)!==artifact.sha256)
+                    throw new Error("artifact digest changed");
+        }
+        if(signal.aborted)return finish({kind:timedOut?"timed_out":"cancelled"});
+        return finish({kind:"completed",text:expectedText},snapshot.outputs.map(name=>artifacts.find(item=>item.name===name)!));
     } catch {
         return finish({kind:signal.aborted?(timedOut?"timed_out":"cancelled"):"failed"});
     } finally {

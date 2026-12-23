@@ -23,7 +23,7 @@ See the [support matrix](support-matrix.md) for the evidence and limits of each 
 
 On macOS, use the Hub [checkout installer](#checkout-assisted-setup) to copy only `super-agent-cast` into the destination project's `.agents/skills`. Start Pi in that project and review the trust prompt. With trust declined, Pi does not expose the project Skill.
 
-Ask for a second opinion with `/skill:super-agent-cast` and name the reviewer. Use only approved material. Without an authorized named route, the result is a brief you can hand off, not a completed dispatch. The Skill itself installs no runtime, MCP server, provider or credential. For a deliberately enabled reviewer, see the [optional native Pi package](../packages/super-agent-cast/README.md). It is text-only; other Pi requests still return a handoff.
+Ask for a second opinion with `/skill:super-agent-cast` and name the reviewer. Use only approved material. Without an authorized named route, the result is a brief you can hand off, not a completed dispatch. The Skill itself installs no runtime, MCP server, provider or credential. For a deliberately enabled reviewer, see the [optional native Pi package](../packages/super-agent-cast/README.md). The optional text reviewer and experimental macOS isolated snapshot reviewer/builder use explicit approved routes; the builder returns a preview without applying it to the project. Other Pi requests still return a handoff.
 
 ## Try Antigravity Desktop
 
