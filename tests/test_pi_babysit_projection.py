@@ -81,7 +81,7 @@ print(json.dumps(value))
             self.assertIn("review-required", stopped.stdout)
             env["MODE"] = "pending"
             child = subprocess.Popen(cmd + ["--watch"], cwd=base, env=env,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
             try:
                 import time
                 time.sleep(1)
