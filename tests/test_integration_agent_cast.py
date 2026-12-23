@@ -50,6 +50,6 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
     def test_reviewer_dispatch_contract(self):
         fixture = ROOT / "packages" / COMPONENT / "test"
         result = subprocess.run(
-            ["node", "--test", str(fixture / "index.test.mjs"), str(fixture / "dispatch-contract.test.mjs")], capture_output=True, text=True, encoding="utf-8", check=False, timeout=20
+            ["node", "--test", str(fixture / "index.test.mjs"), str(fixture / "dispatch-contract.test.mjs"), str(fixture / "dispatch-replay.test.mjs")], capture_output=True, text=True, encoding="utf-8", check=False, timeout=20
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
