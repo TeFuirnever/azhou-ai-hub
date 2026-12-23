@@ -103,6 +103,8 @@ export function validateNativeRequest(value: unknown): value is NativeReviewerRe
     return bytes <= 48_000;
 }
 
+const cleanReviewText=(text:string)=>text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+
 export function validateBridgeReply(request: NativeReviewerRequest, history: readonly NativeReadReceipt[],
     value: unknown): NativeReviewReply | undefined {
     if (!record(value)) return undefined;
@@ -119,7 +121,7 @@ export function validateBridgeReply(request: NativeReviewerRequest, history: rea
     if (value.kind === "completed" && fields(value, ["kind", "text"]) && typeof value.text === "string" &&
         value.text.length <= MAX_RESPONSE_CHARS && history.length === request.sources.length &&
         request.sources.every(source=>history.some(receipt=>receipt.name===source.name))) {
-        const text = value.text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+        const text = cleanReviewText(value.text);
         if (text) return {kind: "completed", text};
     }
     return undefined;
@@ -456,10 +458,11 @@ async function runNativeTransport(request:NativeBuilderRequest,options:NativeBui
             if(signal.aborted || broken || ended) throw new Error("worker ended");
             const proposal=await wait(Promise.resolve().then(()=>{signal.throwIfAborted();if(broken||ended)throw new Error("worker ended");
                 return options.bridge(bridgeRequest,Object.freeze([...history]),signal);}),signal);
+            if(signal.aborted || broken || ended) throw new Error("worker ended");
             const reply=builder?validateBuilderReply(snapshot,history,proposal):validateBridgeReply(snapshot,history,proposal);
             if(!reply) {
                 const failureCode=record(proposal) && (proposal.kind==="read"||proposal.kind==="write")?"invalid_tool":
-                    record(proposal) && proposal.kind==="completed" && fields(proposal,["kind","text"]) && typeof proposal.text==="string" && proposal.text.trim() && proposal.text.length<=MAX_RESPONSE_CHARS && (history.filter(item=>item.kind==="read").length!==snapshot.sources.length ||
+                    record(proposal) && proposal.kind==="completed" && fields(proposal,["kind","text"]) && typeof proposal.text==="string" && cleanReviewText(proposal.text) && proposal.text.length<=MAX_RESPONSE_CHARS && (history.filter(item=>item.kind==="read").length!==snapshot.sources.length ||
                         (builder && history.filter(item=>item.kind==="write").length!==snapshot.outputs.length))?"incomplete_evidence":"invalid_response";
                 return finish({kind:"handoff",failureCode});
             }
