@@ -5,10 +5,16 @@ import re
 
 WORKFLOWS = frozenset({
     "create-formal-verification-skill", "maintain-formal-verification-skill",
-    "ketchup", "ketchup-video", "architect", "poteto-help", "babysit", "reflect",
+    "ketchup", "ketchup-video", "architect", "poteto-help", "babysit", "reflect", "statechart",
 })
 
 NOTICES = {
+    "statechart": (
+        "Use only an explicitly approved disposable model, config and optional executable view module. "
+        "Use the installed Node and Java and the exact pinned TLC jar. No automatic dependency installation. "
+        "Lean checking and image rendering through Pele are not available in this Pi workflow; "
+        "report these branches as blocked rather than substituting another checker or renderer."
+    ),
     "reflect": (
         "Proceed only with the user's explicitly approved complete, already-redacted active conversation "
         "bundle. Local readability is not consent to model-visible processing. Never scan or read session stores. "
@@ -106,6 +112,35 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
         raise ValueError("unexpected workflow name")
     if name == "poteto-help":
         return _help_projection(header, body, packaged).replace(b"\n", newline)
+    if name == "statechart":
+        old_description = b'description: "Check a TLA+ model with TLC or a Lean 4 proof and draw it as Mermaid. Report shortest bug paths for TLA+, and plain-English lemma graphs, proof trees, gaps, failing steps, native code, and custom axioms for Lean 4. Use for /statechart."'
+        start, end = b"## Run", b"## TLA+ workflow"
+        lean, chart = b"## Lean 4 workflow", b"## Show the chart"
+        if any(body.count(x) != 1 for x in (start, end, lean, chart)) or header.count(old_description) != 1:
+            raise ValueError("unexpected statechart source")
+        header = header.replace(old_description, b'description: "Check an approved disposable TLA+ model with the pinned TLC tool and draw its Mermaid state chart, with shortest violation paths. Use for /skill:statechart. Lean and image rendering are not supported."')
+        prefix, remaining = body.split(start, 1)
+        _, remaining = remaining.split(end, 1)
+        tla, _ = remaining.split(lean, 1)
+        handoff = b"""## Show the chart
+
+Show chart.mmd and report.md as appropriate. TLA+ charts above 500 states draw only bug paths and may emit no chart when no rule breaks; report that limit and the state count. Image rendering and Lean are held.
+
+## Hand off
+
+Give each chart, its Mermaid text, and the exact command to regenerate into a new --out folder. Report every broken rule with the operator's sentence and numbered path from report.md, omissions, and steps hidden by --view. When a TLA+ model describes code, replay each bug path against the real code as a test or live repro, one step per action. If a bug does not occur, treat the model as wrong until you prove otherwise.
+"""
+        body = prefix.replace(b" or how a Lean 4 proof works", b"") + b"""## Run
+
+Use Node 22.18 to 22.x or 23.6+, Java 11+, and the upstream-pinned TLC 1.7.4 jar. Set JAVA and TLA2TOOLS to absolute paths to the already available executable and jar. Do not install dependencies. Use a scratch directory outside the selected project, a fresh output path, and the user's approved model and config only. A view is executable code; use it only if reviewed and approved.
+
+```sh
+node <skill-dir>/scripts/check-tla.mjs SPEC.tla [--config FILE] [--view FILE] --out NEW_DIR
+```
+
+The adapter verifies the exact pinned TLC jar SHA-256 and requires an explicit Java path. Missing dependencies fail closed. Exit 0 means all checked rules hold, 1 means a finding, and 2 means invalid inputs or unavailable tooling. Inspect report.md for skipped rules: incomplete checks are not a pass. Lean and Pele rendering are held, not replaced.
+
+""" + end + tla + handoff
     if name == "architect":
         marker = b"For a large or contested design, run the **arena** skill instead of sketching alone."
         if body.count(marker) != 1:
@@ -139,9 +174,8 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
             raise ValueError("unexpected formal workflow source")
         prefix, tail = body.split(start, 1)
         _, suffix = tail.split(end, 1)
-        body = prefix + (b"If using TLA+, interpret the installed checker result directly. "
-                         b"The standalone statechart workflow is not packaged for Pi. "
-                         b"Do not claim unavailable visualisation.\n\n") + end + suffix
+        body = prefix + (b"If using TLA+, interpret the installed checker result directly. " +
+                         (b"Use /skill:statechart for approved disposable TLA+ checks only, if its explicit prerequisites are available. Lean and image rendering remain held.\n\n" if "statechart" in packaged else b"The standalone statechart workflow is not packaged for Pi. Do not claim unavailable visualisation.\n\n")) + end + suffix
     if name == "babysit":
         body = b"""# Babysit a PR in Pi
 
@@ -214,4 +248,31 @@ process.env.GH_REPO = selected;
 const { main } = await import("./watch-pr/cli.ts");
 process.exitCode = await main([...argv, "--timeout", "300", "--interval", "15",
     ...(watch ? [] : ["--status-only"])]);
+"""
+
+# The adapter only gates prerequisites and TLA+ scope; the pinned upstream runtime
+# performs the actual checking, charting, cancellation and verdict generation.
+STATECHART_ENTRYPOINT = """import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { parseArgs } from "node:util";
+const die = (message) => { console.error(message); process.exit(2); };
+let args;
+try { args = parseArgs({ allowPositionals: true, options: {
+  config: { type: "string" }, view: { type: "string" }, out: { type: "string" }
+}}); } catch (error) { die(String(error)); }
+if (args.positionals.length !== 1 || !args.positionals[0].endsWith(".tla") || !args.values.out)
+  die("TLA+ only: give SPEC.tla and --out NEW_DIR.");
+const { TLA2TOOLS, JAVA } = process.env;
+if (!TLA2TOOLS || !path.isAbsolute(TLA2TOOLS) || !fs.existsSync(TLA2TOOLS)
+    || !fs.statSync(TLA2TOOLS).isFile())
+  die("Explicit absolute path to the pinned TLA2TOOLS jar is required.");
+if (createHash("sha256").update(fs.readFileSync(TLA2TOOLS)).digest("hex")
+    !== "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88")
+  die("TLC 1.7.4 checksum mismatch; no verifier ran.");
+if (!JAVA || !path.isAbsolute(JAVA) || !fs.existsSync(JAVA) || !fs.statSync(JAVA).isFile())
+  die("Explicit absolute path to an installed JAVA executable is required.");
+if (fs.lstatSync(args.values.out, {throwIfNoEntry:false}))
+  die("Output must be a new directory.");
+await import("./statechart.ts");
 """

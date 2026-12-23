@@ -18,7 +18,8 @@ class WorkflowProjectionTest(unittest.TestCase):
             with self.subTest(name=name):
                 projected = workflows.project(name, data, workflows.WORKFLOWS | {"bro"})
                 self.assertIn(("name: " + name).encode(), projected)
-                self.assertNotIn(b"../statechart/SKILL.md", projected)
+                if name != "poteto-help":
+                    self.assertNotIn(b"../statechart/SKILL.md", projected)
                 self.assertNotIn(b".cursor/skills", projected)
                 if name in ("ketchup", "ketchup-video"):
                     with self.assertRaisesRegex(ValueError, "missing hard dependency"):

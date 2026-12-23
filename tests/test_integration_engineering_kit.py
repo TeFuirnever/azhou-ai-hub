@@ -66,7 +66,7 @@ class EngineeringKitTest(unittest.TestCase):
         codex = kit.plan("codex", common.ROOT)
         pi = kit.plan("pi", common.ROOT)
         antigravity = kit.plan("antigravity", common.ROOT)
-        for plan, count in ((codex, 79), (pi, 60), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
+        for plan, count in ((codex, 79), (pi, 61), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
             with self.subTest(host=plan["host"]):
                 receipt = plan["catalog"]
                 rows = receipt["skills"]
@@ -87,7 +87,7 @@ class EngineeringKitTest(unittest.TestCase):
         self.assertEqual(pi["workflow_projection_sha256"],
                          hashlib.sha256(Path(workflows.__file__).read_bytes()).hexdigest())
         pi_rows = {row["id"]: row for row in pi["catalog"]["skills"]}
-        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 10)
+        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 9)
         self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 10)
         self.assertEqual(pi_rows["pstack/make-bot-ui"]["gate"], "adapter-required")
         self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
@@ -144,7 +144,7 @@ class EngineeringKitTest(unittest.TestCase):
             with patch.object(kit.PiKit, "project_skills", staticmethod(project)):
                 result = kit.build("pi", output, common.ROOT)
             installed = {p.parent.name for p in (output / "skills").glob("*/SKILL.md")}
-            self.assertEqual(len(installed), 56)
+            self.assertEqual(len(installed), 57)
             self.assertFalse(installed & exclusions)
             help_path = output / "skills/poteto-help/SKILL.md"
             help_text = help_path.read_text(encoding="utf-8")
@@ -351,6 +351,8 @@ class EngineeringKitTest(unittest.TestCase):
                         doc = Path("SKILL.md")
                         resolved_pstack = frozenset(item for item in expected if (pstack / item / "SKILL.md").is_file())
                         self.assertEqual(observed.pop(doc), workflows.project(name, original.pop(doc), resolved_pstack))
+                    if name == "statechart":
+                        self.assertEqual(observed.pop(Path("scripts/check-tla.mjs")), workflows.STATECHART_ENTRYPOINT.encode())
                     if name == "babysit":
                         watcher_source = pstack / "poteto-mode/scripts"
                         self.assertEqual(observed.pop(Path("scripts/observe.ts")), workflows.BABYSIT_ENTRYPOINT.encode())
@@ -433,7 +435,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
                              Path(found["skill:benchmark-checklist"]["path"]).resolve())
             self.assertIn("skill:pr-review-canvas", set(found))
-            self.assertEqual(len(names), 60)
+            self.assertEqual(len(names), 61)
             self.assertTrue({f"skill:{name}" for name in PI_ADAPTER_TRANCHE} <= set(found))
             self.assertEqual(set(found), set(names))
             for name, source in found.items():
