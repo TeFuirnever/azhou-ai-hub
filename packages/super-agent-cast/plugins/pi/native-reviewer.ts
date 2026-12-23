@@ -5,15 +5,17 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpa
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDispatch, dispatchReceipts, MAX_RESPONSE_CHARS, transitionDispatch } from "./dispatch-contract.ts";
 import type { DispatchCorrelation, DispatchOutcome } from "./dispatch-contract.ts";
 import { parseExactRoute } from "./route-contract.ts";
+import { copyPinnedNativeRuntime, nativeRuntimeDigest } from "./native-runtime-pin.ts";
+export {nativeRuntimeDigest};
 
 const MAX_SOURCE_BYTES = 16_384;
 const MAX_READS = 4;
-const MAX_REQUEST_BYTES = 32_768;
+const MAX_REQUEST_BYTES = 6 * MAX_SOURCE_BYTES + 2048;
 const TIMEOUT_MS = 30_000;
 const MAX_STDOUT = 1_000_000;
 const provider = "azhou-worker-bridge";
@@ -56,6 +58,10 @@ export function validateNativeRequest(value: unknown): value is NativeReviewerRe
             source.text.split("\n").length > 2000) return false;
         const size = encoder.encode(source.text).length;
         if (!size || size > MAX_SOURCE_BYTES) return false;
+        const envelope = {nonce:"x".repeat(36),correlation:{
+            requestId:value.requestId,generation:value.generation,roleId:value.roleId,receiverId:value.receiverId,route:value.route},
+            sequence:MAX_READS,pid:Number.MAX_SAFE_INTEGER,previous:{id:"x".repeat(128),text:source.text},canary:null};
+        if(encoder.encode(JSON.stringify(envelope)).length>MAX_REQUEST_BYTES)return false;
         bytes += size;
         names.add(source.name.toLowerCase());
     }
@@ -160,7 +166,7 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
     let timedOut = false;
     const cancel = ()=>controller.abort();
     options.signal.addEventListener("abort",cancel,{once:true});
-    const timer = setTimeout(()=>{timedOut=true;cancel();},TIMEOUT_MS);
+    let timer:ReturnType<typeof setTimeout>|undefined=setTimeout(()=>{timedOut=true;cancel();},60_000);
     let root: string | undefined, child: ReturnType<typeof spawn> | undefined, pid: number | undefined;
     let close: Promise<{code:number|null; sig:NodeJS.Signals|null}> | undefined;
     let ended = false, broken = false, tcpCalls = 0;
@@ -173,18 +179,18 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
     };
     signal.addEventListener("abort",kill,{once:true});
     try {
-        const [pi, launcher, node] = await Promise.all([realpath(options.piPath),realpath(options.sandboxPath),realpath(process.execPath)]);
-        const packageRoot = resolve(dirname(pi),"../..");
-        if (pi !== join(packageRoot,"dist/bundle/cli.js") ||
-            JSON.parse(await readFile(join(packageRoot,"package.json"),"utf8")).name !== "@earendil-works/pi-coding-agent" ||
-            await fileSha256(pi)!==options.piSha256 || !await nativeExecutable(launcher))
-            return finish({kind:"handoff"});
+        const [launcher, node] = await Promise.all([realpath(options.sandboxPath),realpath(process.execPath)]);
+        if(!await nativeExecutable(launcher))return finish({kind:"handoff"});
         root = await mkdtemp(join(await realpath(tmpdir()),"azhou-native-review-"));
         const pinnedLauncher=join(root,"sandbox-launcher");
         await copyFile(launcher,pinnedLauncher,constants.COPYFILE_EXCL);
         if(await fileSha256(pinnedLauncher)!==options.sandboxSha256 || !await nativeExecutable(pinnedLauncher))
             return finish({kind:"handoff"});
         await chmod(pinnedLauncher,0o700);
+        const packageRoot=join(root,"pi-runtime");
+        const pi=await copyPinnedNativeRuntime(options.piPath,packageRoot,options.piSha256,signal);
+        if(!pi || JSON.parse(await readFile(join(packageRoot,"package.json"),"utf8")).name!=="@earendil-works/pi-coding-agent")
+            return finish({kind:"handoff"});
         const dirs = ["selected","requests","responses","home","profile","tmp","launcher"].map(name=>join(root!,name));
         const [selected,requests,responses,home,profile,tmp,config] = dirs;
         await Promise.all(dirs.map(path=>mkdir(path,{mode:0o700})));
@@ -219,6 +225,8 @@ export async function runNativeReviewer(request: NativeReviewerRequest,
             AZHOU_WORKER_REQUESTS:requests,AZHOU_WORKER_RESPONSES:responses,AZHOU_WORKER_NONCE:nonce,
             AZHOU_WORKER_CORRELATION:JSON.stringify(correlation),AZHOU_WORKER_PORT:String(address.port),
             AZHOU_WORKER_SELECTED:selectedCanary,AZHOU_WORKER_SIBLING:siblingCanary,AZHOU_WORKER_CONTROL:responseCanary};
+        clearTimeout(timer);
+        timer=setTimeout(()=>{timedOut=true;cancel();},TIMEOUT_MS);
         child = spawn(pinnedLauncher,["sandbox","-P","isolated","-C",selected,node,pi,
             "--agent-dir",profile,"--mode","json","-p","--offline","--no-session","--no-mcp","--no-extensions",
             "--no-skills","--no-prompt-templates","--no-themes","--no-context-files","--extension",extension,

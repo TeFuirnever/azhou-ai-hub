@@ -38,7 +38,7 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
             "README.md", "hub-package.json", "plugins/pi/LICENSE",
             "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts", "plugins/pi/route-contract.ts",
             "plugins/pi/role-consumer.ts", "plugins/pi/native-reviewer.ts", "plugins/pi/native-worker-provider.ts",
-            "plugins/pi/native-registry-bridge.ts",
+            "plugins/pi/native-registry-bridge.ts", "plugins/pi/native-runtime-pin.ts",
         }, set(lock["files"]))
 
         native = json.loads((package / "package.json").read_text(encoding="utf-8"))

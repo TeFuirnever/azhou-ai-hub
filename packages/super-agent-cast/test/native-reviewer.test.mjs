@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {mkdtemp,mkdir,writeFile,rm,readFile,chmod,symlink} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {nativeRuntimeDigest,copyPinnedNativeRuntime} from "../plugins/pi/native-runtime-pin.ts";
 import { validateNativeRequest, validateBridgeReply, matchesNativeMailbox, runNativeReviewer } from "../plugins/pi/native-reviewer.ts";
 
 const request = {
@@ -43,4 +47,42 @@ test("foreign nonce, role, generation, receiver or replay cannot cross the mailb
         {correlation:{...correlation,receiverId:"other"}},{correlation:{...correlation,generation:2}},
         {correlation:{...correlation,route:"fixture/other"}},{correlation:{...correlation,roleId:"other"}}])
         assert.equal(matchesNativeMailbox({...payload,...bad},correlation,"private-token",1),false);
+});
+
+test("runtime pin covers loader targets and copied bytes, not only 160-byte CLI",async()=>{
+    const root=await mkdtemp(join(tmpdir(),"azhou-pin-test-"));
+    try {
+        const source=join(root,"node_modules","@earendil-works","pi-coding-agent"),bundle=join(source,"dist/bundle");
+        await mkdir(bundle,{recursive:true});
+        await writeFile(join(source,"package.json"),JSON.stringify({name:"@earendil-works/pi-coding-agent"}));
+        const pi=join(bundle,"cli.js"),runtime=join(bundle,"cli-runtime.js");
+        await writeFile(pi,'import "./cli-runtime.js";');
+        await writeFile(runtime,"export const review=1;");
+        await symlink("cli-runtime.js",join(bundle,"runtime-link"));
+        const approved=await nativeRuntimeDigest(pi);
+        await chmod(runtime,0o700);
+        assert.notEqual(await nativeRuntimeDigest(pi),approved);
+        await chmod(runtime,0o600);
+        assert.equal(await nativeRuntimeDigest(pi),approved);
+        const copyRoot=join(root,"copy","node_modules","@earendil-works","pi-coding-agent");
+        await mkdir(join(copyRoot,".."),{recursive:true});
+        const copied=await copyPinnedNativeRuntime(pi,copyRoot,approved);
+        assert.equal(await readFile(join(copyRoot,"dist","bundle","runtime-link"),"utf8"),"export const review=1;");
+        assert.ok(copied);
+        assert.equal(await nativeRuntimeDigest(copied),approved);
+        await writeFile(join(copyRoot,"dist","bundle","cli-runtime.js"),"export const review=3;");
+        assert.notEqual(await nativeRuntimeDigest(copied),approved);
+        await writeFile(runtime,"export const review=2;");
+        assert.notEqual(await nativeRuntimeDigest(pi),approved);
+        assert.equal(await copyPinnedNativeRuntime(pi,join(root,"rejected"),approved),undefined);
+        assert.equal(await readFile(pi,"utf8"),'import "./cli-runtime.js";');
+        await symlink(join(root,"not-private"),join(bundle,"escape"));
+        await assert.rejects(nativeRuntimeDigest(pi),/link escapes package/);
+    } finally {await rm(root,{recursive:true,force:true});}
+});
+test("max escaped source bytes remain valid within exact mailbox envelope bound",()=>{
+    const source={name:"escaped.txt",text:"\\".repeat(16384)};
+    assert.equal(Buffer.byteLength(source.text),16384);
+    assert.equal(validateNativeRequest({...request,sources:[source]}),true);
+    assert.equal(validateNativeRequest({...request,sources:[{...source,text:source.text+"x"}]}),false);
 });
