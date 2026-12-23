@@ -3,10 +3,16 @@ from __future__ import annotations
 
 WORKFLOWS = frozenset({
     "create-formal-verification-skill", "maintain-formal-verification-skill",
-    "ketchup", "ketchup-video",
+    "ketchup", "ketchup-video", "architect",
 })
 
 NOTICES = {
+    "architect": (
+        "Read only the selected trusted Pi project. Show the two local design alternatives "
+        "and the chosen ownership before implementation; keep the plan read-only until "
+        "explicit user authorization for scoped edits. Project trust is not write authorization. "
+        "Do not start another session or dispatch a worker."
+    ),
     "create-formal-verification-skill": (
         "Use only the selected trusted Pi project. Confirm the write scope before creating "
         "a new project Skill under .agents/skills. Reject existing or symlinked destinations, "
@@ -45,6 +51,15 @@ def project(name: str, source: bytes, packaged: frozenset[str]) -> bytes:
     header, body = clean.split(b"\n---\n", 1)
     if b"name: " + name.encode() + b"\n" not in header + b"\n":
         raise ValueError("unexpected workflow name")
+    if name == "architect":
+        marker = b"For a large or contested design, run the **arena** skill instead of sketching alone."
+        if body.count(marker) != 1:
+            raise ValueError("unexpected architect source")
+        body = body.replace(marker, (
+            b"For a large or contested design, independent arena dispatch is unavailable in Pi. "
+            b"Report that step as blocked and hand off the two local sketches for review; "
+            b"do not substitute a self-review for independent candidates."
+        ))
     if name == "create-formal-verification-skill":
         start = b"If the check is a TLA+ model,"
         end = b"## Prove it before you hand off"

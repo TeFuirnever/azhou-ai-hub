@@ -66,7 +66,7 @@ class EngineeringKitTest(unittest.TestCase):
         codex = kit.plan("codex", common.ROOT)
         pi = kit.plan("pi", common.ROOT)
         antigravity = kit.plan("antigravity", common.ROOT)
-        for plan, count in ((codex, 79), (pi, 56), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
+        for plan, count in ((codex, 79), (pi, 57), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
             with self.subTest(host=plan["host"]):
                 receipt = plan["catalog"]
                 rows = receipt["skills"]
@@ -87,9 +87,10 @@ class EngineeringKitTest(unittest.TestCase):
         self.assertEqual(pi["workflow_projection_sha256"],
                          hashlib.sha256(Path(workflows.__file__).read_bytes()).hexdigest())
         pi_rows = {row["id"]: row for row in pi["catalog"]["skills"]}
-        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 14)
+        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 13)
         self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 10)
         self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
+        self.assertEqual(pi_rows["pstack/architect"]["missing_optional"], ["pstack/arena"])
         self.assertEqual(pi_rows["pstack/blast-radius"]["blocked_by"], ["pstack/arena"])
         self.assertEqual(pi_rows["pstack/create-verification-skill"]["missing_optional"],
                          ["pstack/maintain-verification-skill"])
@@ -142,7 +143,7 @@ class EngineeringKitTest(unittest.TestCase):
             with patch.object(kit.PiKit, "project_skills", staticmethod(project)):
                 result = kit.build("pi", output, common.ROOT)
             installed = {p.parent.name for p in (output / "skills").glob("*/SKILL.md")}
-            self.assertEqual(len(installed), 53)
+            self.assertEqual(len(installed), 54)
             self.assertFalse(installed & exclusions)
             gates = {row["native_name"]: row["gate"] for row in result["catalog"]["skills"]}
             for excluded in exclusions:
@@ -396,7 +397,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
                              Path(found["skill:benchmark-checklist"]["path"]).resolve())
             self.assertIn("skill:pr-review-canvas", set(found))
-            self.assertEqual(len(names), 56)
+            self.assertEqual(len(names), 57)
             self.assertTrue({f"skill:{name}" for name in PI_ADAPTER_TRANCHE} <= set(found))
             self.assertEqual(set(found), set(names))
             for name, source in found.items():

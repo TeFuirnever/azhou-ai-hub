@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -22,6 +23,42 @@ class WorkflowProjectionTest(unittest.TestCase):
                 if name in ("ketchup", "ketchup-video"):
                     with self.assertRaisesRegex(ValueError, "missing hard dependency"):
                         workflows.project(name, data, frozenset())
+
+    def test_architect_preserves_design_and_refuses_unavailable_arena(self):
+        source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
+        data = (source / "skills" / "architect" / "SKILL.md").read_bytes()
+        projected = workflows.project("architect", data, frozenset({"architect"}))
+        self.assertIn(b"sketch two different shapes", projected)
+        self.assertIn(b"one owner", projected)
+        self.assertIn(b"selected trusted Pi project", projected)
+        self.assertIn(b"explicit user authorization", projected)
+        self.assertIn(b"large or contested design", projected)
+        self.assertIn(b"blocked", projected)
+        self.assertNotIn(b"run the **arena** skill", projected)
+        with self.assertRaisesRegex(ValueError, "unexpected architect source"):
+            workflows.project("architect", data.replace(b"run the **arena** skill", b"dispatch workers"), frozenset({"architect"}))
+
+    def test_local_architecture_sketch_single_state_owner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            selected = root / "project"
+            selected.mkdir()
+            sibling = root / "unselected"
+            sibling.write_bytes(b"protected")
+            baseline = selected / "counter.py"
+            baseline.write_text("a=0;b=0\nfor _ in range(2):\n a+=1\nprint(a,b)\n", encoding="utf-8")
+            def run(path):
+                return subprocess.check_output([sys.executable, str(path)], text=True, encoding="utf-8").strip()
+            self.assertEqual(run(baseline), "2 0")
+            initial = baseline.read_bytes()
+            plan = selected / "plan.md"
+            plan.write_text("A: distinct counters diverge. B: one owner, two readers. Choose B.\n", encoding="utf-8")
+            self.assertEqual(baseline.read_bytes(), initial)
+            candidate = selected / "candidate.py"
+            candidate.write_text("count=0\nfor _ in range(2):\n count+=1\nprint(count,count)\n", encoding="utf-8")
+            self.assertEqual(run(candidate), "2 2")
+            self.assertEqual(sibling.read_bytes(), b"protected")
+            self.assertEqual(baseline.read_bytes(), initial)
 
     @unittest.skipUnless(os.environ.get("AZHOU_TEST_Z3"), "requires explicit Z3 binary")
     def test_formal_verifier_detects_real_mutant_and_stale_description(self):
