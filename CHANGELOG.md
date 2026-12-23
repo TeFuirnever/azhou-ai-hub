@@ -14,6 +14,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Added
 
+- Pi Engineering Kit: add a bounded TLA+ statechart projection using checksum-pinned upstream TLC, explicit Java and Node, real pass/finding fixtures, and no automatic installs. Lean and Pele rendering remain held.
+
 - Added a bounded ZCode native marketplace Engineering Kit candidate of 31 selected pstack Skills. CLI registration and removal are verified in a disposable profile; no Desktop invocation, project-scoped installation, roles, hooks, MCP, or independent dispatch is claimed.
 
 - Super Agent Cast adds a separate, opt-in [native Pi reviewer](packages/super-agent-cast/README.md). It sends only the approved text brief to the explicitly selected provider/model when the user runs `/azhou-cast`; the provider may charge for that request. There is no automatic dispatch, and the Skill keeps its handoff when no authorized route is available.
@@ -23,6 +25,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 - Pi can install Super Workbench natively in a trusted project with `pi install <package> --local`. The inline summary shows timing and corroborated usage after a completed turn. Pi 1.11.0 on macOS passed native install, upgrade, rollback and removal with a disposable project and loopback usage; live-provider metrics were not exercised. [Pi installation, upgrade and removal](packages/azhou-agent-inspector/README.md#pi-terminal-workbench).
 - Super Engineering Kit is available as an opt-in native Pi project package candidate with 52 Skills and no reviewer roles, independent dispatch, hooks, or MCP. Pi 1.11.0 on macOS discovered all 52 Skills in an approved temporary project and none when approval was denied or after native removal. Five additions package technical writing, bounded engineering principles, and project-local verification; their explicit native Skill expansion was loopback-tested. No live model was called. PR Review Canvas renders complete saved pages to offline HTML; it does not fetch or publish. [Installation and limitations](docs/super-engineering-kit.md).
 - Pi Engineering Kit adds a bounded local architect workflow with independent arena explicitly held; native discovery and tool-free expansion cover the 60-Skill candidate.
+- Pi Engineering Kit adds bounded recall from explicitly approved project evidence and automate-me from direct user answers, with no automatic session mining, write authorization or independent dispatch.
 - Pi Engineering Kit adds selected-material reflect requiring user-approved redacted active conversation evidence and the separately installed Session Insights validator; no automatic transcript mining.
 - Pi Engineering Kit adds a bounded read-only babysit watcher reusing locked pstack watch-pr; explicit local dependencies are required.
 - Pi Engineering Kit adds a read-only poteto-help router with packaged-only Pi commands. Full dispatch-dependent workflows remain gated.

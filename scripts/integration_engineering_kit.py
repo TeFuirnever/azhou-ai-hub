@@ -229,6 +229,9 @@ class PiKit(PortableKit):
             if item.id.component == "pstack" and item.id.name in workflows.WORKFLOWS:
                 skill = output / "skills" / item.native_name / "SKILL.md"
                 skill.write_bytes(workflows.project(item.id.name, skill.read_bytes(), names))
+        if "statechart" in names:
+            entry = output / "skills/statechart/scripts/check-tla.mjs"
+            entry.write_bytes(workflows.STATECHART_ENTRYPOINT.encode("utf-8"))
         if "babysit" in names:
             scripts = output / "skills/babysit/scripts"
             scripts.mkdir()

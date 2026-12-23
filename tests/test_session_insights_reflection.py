@@ -65,6 +65,47 @@ class ReflectionTest(unittest.TestCase):
     def render(self, target='run'):
         return self.run_cli('render', '--evidence', 'evidence.json', '--input', 'reflection.json', '--out-dir', target)
 
+    def test_recall_project_gate_rejects_foreign_or_missing_conversation_evidence(self):
+        self.ev['scope']['project_id'] = 'project-synthetic'
+        self.ev['sources'][0].update(project_id='project-synthetic', origin_id='chat-a')
+        self.ev['coverage']['selected'] = self.ev['coverage']['processed'] = 2
+        other = json.loads(json.dumps(self.ev['sources'][0]))
+        other.update(id='s2', origin_id='chat-b')
+        self.ev['sources'].append(other)
+        segment = json.loads(json.dumps(self.ev['segments'][0]))
+        segment.update(id='e2', container_source_id='s2', content_source_id='s2')
+        self.ev['segments'].append(segment)
+        def check():
+            self.ev['digest'] = digest({k: v for k, v in self.ev.items() if k != 'digest'})
+            self.write()
+            before = (self.root / 'evidence.json').read_bytes()
+            result = self.run_cli('validate-evidence', '--input', 'evidence.json', '--require-project-conversations', 'project-synthetic')
+            self.assertEqual((self.root / 'evidence.json').read_bytes(), before)
+            self.assertEqual(set(p.name for p in self.root.iterdir()), {'evidence.json', 'reflection.json'})
+            self.assertNotIn(segment['text'], result.stdout + result.stderr)
+            return result
+        self.assertEqual(1, check().returncode)
+        self.ev['sources'][0]['completeness'] = other['completeness'] = 'complete'
+        self.ev['scope']['omissions'] = self.ev['coverage']['omissions'] = 'none'
+        result = check()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('project_selection=user_declared', result.stdout)
+        other['project_id'] = 'foreign'
+        self.assertEqual(1, check().returncode)
+        other['project_id'] = 'project-synthetic'
+        other['origin_id'] = 'chat-a'
+        self.assertEqual(1, check().returncode)
+        other['origin_id'] = ' chat-a'
+        self.assertEqual(1, check().returncode)
+        other['origin_id'] = 'chat-b'
+        self.ev['segments'].pop()
+        self.assertEqual(1, check().returncode)
+        self.ev['sources'].pop()
+        self.ev['coverage']['selected'] = self.ev['coverage']['processed'] = 1
+        self.assertEqual(0, check().returncode)
+        self.ev['authorization']['tool_boundary'] = 'unknown'
+        self.assertEqual(1, check().returncode)
+
     def test_complete_conversation_gate_does_not_claim_transcript_discovery(self):
         def check():
             self.ev['digest'] = digest({k: v for k, v in self.ev.items() if k != 'digest'})

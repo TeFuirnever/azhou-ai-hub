@@ -4,12 +4,12 @@ This is an availability inventory, not a live-model acceptance claim. It compare
 
 | Source | Packaged source Skills | Require an adapter or dependency check | Gated on independent dispatch |
 | --- | ---: | ---: | ---: |
-| pstack | 52 | 10 | 8 |
+| pstack | 55 | 7 | 8 |
 | Cursor Engineering Toolkit | 7 | 0 | 1 |
 | Agent Compatibility | 0 | 0 | 1 |
-| Total | 59 | 10 | 10 |
+| Total | 62 | 7 | 10 |
 
-The package also includes the narrower `scan-agent-compatibility` projection, so Pi packages 60 Skills. The scanner does not replace the full four-role compatibility review.
+The package also includes the narrower `scan-agent-compatibility` projection, so Pi packages 63 Skills. The scanner does not replace the full four-role compatibility review.
 
 On 2026-12-22, the native macOS Pi 1.11.0 acceptance test installed the package in a temporary project, discovered all 52 commands, including the TypeScript Skill and its required type-system principle, at their exact package paths with project approval, found none without approval, and found none after native removal. Five additions were also invoked by explicit slash command: `technical-writing`, `principle-build-the-lever`, `principle-guard-the-context-window`, `principle-never-block-on-the-human`, and `create-verification-skill`. The loopback fixture checked exact Skill paths, body and arguments, with no tools or external provider. The untrusted command did not expand. The writing Skill links to the Pi guide and names the included `unslop` companion; the guide keeps optional worker steps local and requires explicit approval for external or shared-state actions. A hand-authored counter fixture followed the Pi verification recipe: project-local discovery with trust, a real CLI side effect, rejection of an invalid command without changing the count, and retained evidence after scratch state cleanup. The fixture does not prove model-generated verification quality. Re-run `AZHOU_TEST_PI=/absolute/path/to/pi python -m unittest discover -s tests -p test_integration_engineering_kit.py` to exercise that lifecycle in a temporary profile. The package leaves executable extensions, MCP, hooks, and roles unregistered. Skills that call Git, GitHub, browsers, build tools, or scanners still need those tools and the user's authorization. No paid model, real PR mutations, or user configuration changes were part of this check.
 
@@ -23,13 +23,16 @@ The Pi babysit projection reuses the locked watcher runtime without its automati
 
 Pi `reflect` requires a user-authorized already-redacted complete active conversation bundle and the separately installed current Session Insights reflection validator. The optional complete-conversation gate validates the declared source and coverage without writing or opening session stores; completeness and redaction are not independently verified. Project-local proposals require approval before editing. No automatic transcript mining, global writes or provider calls are claimed.
 
+Pi `recall` supports pure activity recall with a selected project state capsule or one or two explicitly authorized complete redacted conversations; the existing validator checks declared project IDs and distinct source IDs, coverage, and known declared tool policy. Named-target shared-record sweeps, one-chat session pickup and larger corpora hold. No automatic history mining is claimed. Pi `automate-me` drafts a project-local mode Skill from direct user answers, applies packaged unslop, and waits for explicit approval before any write or landing; no history scanning or independent workers. A hand-authored approval fixture checks no write before explicit approval, followed by native selected local mode discovery, trust denial and an unchanged colliding foreign-project Skill, not model authoring quality.
+
+Pi statechart supports explicitly approved disposable TLA+ models only. The small Pi entry point checks the upstream-pinned TLC 1.7.4 jar SHA-256 and explicit Java path; the pinned upstream checker and chart generator remain byte-identical. No automatic downloads, Lean mode or image rendering are supported by the reviewed Pi entry point. The preserved upstream raw launcher is not the reviewed entry point; do not use it for Pi. The adapter reserves the output name in a canonical private scratch folder and refuses existing output at entry. Native Pi discovery and expansion, actual Node 24/Java 17/TLC checks of a passing model and invariant violation (exits 0/1, report and Mermaid bug path), plus invalid prerequisites and existing-output rejection establish this bounded scope. See [the exact dependency and fixture evidence](../evidence/pi-statechart-tlc-2026-12-23.md). No model API was invoked.
+
 ## Adapter or dependency checks
 
 | Skills | Gap and release check |
 | --- | --- |
 | figure-it-out | Give Pi a native plan/approval mapping and keep cross-worker steps conditional; use a scoped file-edit fixture. |
-| automate-me, recall, show-me-your-work | Replace Cursor-specific Skill and transcript paths with the selected Pi project/session. Test path containment, consent, one-project isolation, and no writes during review. |
-| statechart | Project `.agents/skills` destination plus explicit Bun/Lean/TLC/browser/CLI prerequisites as appropriate. Prove success and deliberate failure on a disposable verifier, not just discovery. |
+| show-me-your-work | Keep the full transcript audit and independent cross-vendor review gated until both approved inputs and verified independent dispatch exist. |
 | make-bot-ui | Needs the supported endpoint/browser/Tailscale route reviewed separately. Do not encode Cursor webhook defaults or expose a service by installing the kit. [Hold evidence](../evidence/pi-make-bot-ui-hold-2026-12-23.md). |
 | no-prose, poteto-mode | Resolve full related Skill, setup and eval references; use Pi-native Skill invocations and explicit capability checks. No Claude/current-model fallback. |
 | setup-pstack | Review model-sheet fields and Pi provider/model IDs; no writes to Cursor settings, implicit provider or parent fallback. Test a supported mapping, unknown model, and absence of credentials. |
