@@ -5,7 +5,8 @@ import { connect } from "node:net";
 import { join } from "node:path";
 
 const provider = "azhou-worker-bridge";
-const model = "scoped-reviewer";
+const artifacts=process.env.AZHOU_WORKER_ARTIFACTS;
+const model = artifacts?"scoped-builder":"scoped-reviewer";
 const root = process.env.AZHOU_WORKER_REQUESTS;
 const responses = process.env.AZHOU_WORKER_RESPONSES;
 const nonce = process.env.AZHOU_WORKER_NONCE;
@@ -36,10 +37,10 @@ export default function activate(pi: ExtensionAPI) {
     if (!root || !responses || !nonce || !correlationText) throw new Error("No native reviewer transport");
     const correlation = JSON.parse(correlationText);
     let sequence = 0;
-    let pending: string | undefined;
+    let pending: {id:string;tool:"read"|"write"} | undefined;
     pi.registerProvider(provider, {
         baseUrl:"http://127.0.0.1:1/unused",apiKey:"local-bridge",api:provider,
-        models:[{id:model,name:"Scoped Reviewer Bridge",reasoning:false,input:["text"],
+        models:[{id:model,name:artifacts?"Scoped Builder Bridge":"Scoped Reviewer Bridge",reasoning:false,input:["text"],
             contextWindow:32_000,maxTokens:1024,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}],
         streamSimple(actual, context, options) {
             const stream = createAssistantMessageEventStream();
@@ -52,16 +53,16 @@ export default function activate(pi: ExtensionAPI) {
             void (async()=>{
                 try {
                     if(actual.provider!==provider || actual.id!==model ||
-                        getCurrentTools(context.messages).map(tool=>tool.name).join(",")!=="read" ||
-                        sequence>4) throw new Error("invalid worker context");
+                        getCurrentTools(context.messages).map(tool=>tool.name).sort().join(",")!==(artifacts?"read,write":"read") ||
+                        sequence>(artifacts?8:4)) throw new Error("invalid worker context");
                     const results=context.messages.filter(message=>message.role==="toolResult");
                     let previous:{id:string;text:string}|null=null;
                     if(sequence===0) {
                         if(results.length!==0 || pending!==undefined) throw new Error("unexpected history");
                     } else {
                         const result=results.at(-1);
-                        if(results.length!==sequence || !result || result.toolName!=="read" ||
-                            result.toolCallId!==pending || result.isError ||
+                        if(results.length!==sequence || !result || !pending || result.toolName!==pending.tool ||
+                            result.toolCallId!==pending.id || result.isError ||
                             result.content.length!==1 || result.content[0].type!=="text")
                             throw new Error("invalid native read");
                         previous={id:result.toolCallId,text:result.content[0].text};
@@ -82,8 +83,13 @@ export default function activate(pi: ExtensionAPI) {
                         JSON.stringify(response.correlation)!==correlationText) throw new Error("invalid response");
                     const reply=response.reply;
                     if(reply?.kind==="read" && typeof reply.id==="string" && /^source-[0-7]\.txt$/.test(reply.file)){
-                        pending=reply.id;
+                        pending={id:reply.id,tool:"read"};
                         output.content=[{type:"toolCall",name:"read",id:reply.id,arguments:{path:reply.file}}];
+                        output.stopReason="toolUse";
+                    } else if(artifacts && reply?.kind==="write" && typeof reply.id==="string" &&
+                        /^output-[0-3]\.txt$/.test(reply.file) && typeof reply.text==="string") {
+                        pending={id:reply.id,tool:"write"};
+                        output.content=[{type:"toolCall",name:"write",id:reply.id,arguments:{path:join(artifacts,reply.file),content:reply.text}}];
                         output.stopReason="toolUse";
                     } else if(reply?.kind==="completed" && typeof reply.text==="string") {
                         output.content=[{type:"text",text:reply.text}];

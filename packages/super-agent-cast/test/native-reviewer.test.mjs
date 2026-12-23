@@ -6,7 +6,7 @@ import {mkdtemp,mkdir,writeFile,rm,readFile,chmod,symlink} from "node:fs/promise
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {nativeRuntimeDigest,copyPinnedNativeRuntime} from "../plugins/pi/native-runtime-pin.ts";
-import { validateNativeRequest, validateBridgeReply, matchesNativeMailbox, copyPinnedLauncher, runNativeReviewer } from "../plugins/pi/native-reviewer.ts";
+import { validateNativeRequest, validateBridgeReply, matchesNativeMailbox, copyPinnedLauncher, runNativeReviewer, validateNativeBuilderRequest, validateBuilderReply, runNativeBuilder } from "../plugins/pi/native-reviewer.ts";
 
 const request = {
     requestId:"native-1",generation:1,roleId:"native-reviewer",receiverId:"receiver-1",route:"fixture/reviewer",
@@ -124,4 +124,35 @@ test("launcher pin rejects nonregular paths and never reopens swapped source aft
             assert.equal(await copyPinnedLauncher(fifo,join(root,"forbidden"),expected),false);
         }
     } finally {await rm(root,{recursive:true,force:true});}
+});
+
+const buildRequest={...request,roleId:"native-builder",outputs:["result.txt","notes.txt"]};
+const read={kind:"read",id:"read-1",name:"invoice.py",text:"subtotal = 2400\n"};
+const write={kind:"write",id:"write-1",name:"result.txt",text:"2400\n"};
+
+test("builder requires a bounded unambiguous output manifest",()=>{
+    assert.equal(validateNativeBuilderRequest(buildRequest),true);
+    for(const outputs of [[],["../escape"],[".env"],["AGENTS.md"],["x","X"],["a/b"],["a","b","c","d","e"]])
+        assert.equal(validateNativeBuilderRequest({...buildRequest,outputs}),false);
+});
+test("builder reads all sources before one write per approved output and completion",()=>{
+    assert.equal(validateBuilderReply(buildRequest,[],write),undefined);
+    assert.deepEqual(validateBuilderReply(buildRequest,[read],write),write);
+    assert.equal(validateBuilderReply(buildRequest,[read],{...write,name:"elsewhere"}),undefined);
+    assert.equal(validateBuilderReply(buildRequest,[read],{...write,id:"read-1"}),undefined);
+    assert.equal(validateBuilderReply(buildRequest,[read],{...write,text:"x".repeat(16385)}),undefined);
+    assert.equal(validateBuilderReply(buildRequest,[read],{...write,text:"\ud800"}),undefined);
+    assert.equal(validateBuilderReply(buildRequest,[read,write],{...write,id:"write-2"}),undefined);
+    assert.equal(validateBuilderReply(buildRequest,[read,write],{kind:"completed",text:"done"}),undefined);
+    assert.deepEqual(validateBuilderReply(buildRequest,[read,write,{...write,id:"write-2",name:"notes.txt"}],
+        {kind:"completed",text:"done"}),{kind:"completed",text:"done"});
+});
+test("invalid or pre-cancelled builder never starts bridge and returns no artifact",async()=>{
+    const cancelled=new AbortController();cancelled.abort();
+    let calls=0;
+    const options={piPath:join(tmpdir(),"missing"),piSha256:"a".repeat(64),sandboxPath:join(tmpdir(),"missing"),
+        sandboxSha256:"b".repeat(64),bridge:async()=>{calls++;return {kind:"handoff"}},signal:cancelled.signal};
+    assert.deepEqual(await runNativeBuilder({...buildRequest,outputs:[]},options),{kind:"handoff"});
+    assert.deepEqual(await runNativeBuilder(buildRequest,options),{kind:"cancelled"});
+    assert.equal(calls,0);
 });

@@ -92,6 +92,20 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         and os.environ.get("AZHOU_TEST_PI") and os.environ.get("AZHOU_TEST_NATIVE_SANDBOX"),
         "requires explicit native Pi and actual Mach-O sandbox launcher",
     )
+    def test_native_builder_product_transport(self):
+        fixture = ROOT / "packages" / COMPONENT / "test" / "native-builder-smoke.mjs"
+        result = subprocess.run(
+            ["node", str(fixture), os.environ["AZHOU_TEST_PI"], os.environ["AZHOU_TEST_NATIVE_SANDBOX"]],
+            capture_output=True, text=True, encoding="utf-8", check=False, timeout=120,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("native builder mediated read/write", result.stdout)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" and shutil.which("node")
+        and os.environ.get("AZHOU_TEST_PI") and os.environ.get("AZHOU_TEST_NATIVE_SANDBOX"),
+        "requires explicit native Pi and actual Mach-O sandbox launcher",
+    )
     def test_native_reviewer_explicit_role_command(self):
         fixture = ROOT / "packages" / COMPONENT / "test" / "pi_native_smoke.py"
         result = subprocess.run(
