@@ -27,11 +27,23 @@ class WorkflowProjectionTest(unittest.TestCase):
     def test_help_routes_only_packaged_pi_commands(self):
         source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
         data = (source / "skills/poteto-help/SKILL.md").read_bytes()
-        packaged = frozenset({"poteto-help", "why", "bro", "principle-prove-it-works"})
+        packaged = frozenset({"poteto-help", "why", "bro", "principle-prove-it-works",
+                              "babysit", "fix-ci", "get-pr-comments"})
         projected = workflows.project("poteto-help", data, packaged)
         self.assertIn(b"/skill:why", projected)
         self.assertIn(b"/skill:bro", projected)
         self.assertIn(b"../why/SKILL.md", projected)
+        for name in (b"babysit", b"fix-ci", b"get-pr-comments", b"principle-prove-it-works"):
+            self.assertIn(b"[`/skill:" + name + b"`](../" + name + b"/SKILL.md)", projected)
+        self.assertIn(b"frontmatter", projected)
+        for name in ("babysit", "fix-ci", "get-pr-comments"):
+            withheld = workflows.project("poteto-help", data, packaged - {name})
+            self.assertNotIn(("/skill:" + name).encode("utf-8"), withheld)
+            self.assertNotIn(("../" + name + "/SKILL.md").encode("utf-8"), withheld)
+        with self.assertRaisesRegex(ValueError, "unexpected packaged Skill name"):
+            workflows.project("poteto-help", data, packaged | {"../outside"})
+
+        self.assertNotIn(b"/skill:arena", projected)
         self.assertNotIn(b"../teach/SKILL.md", projected)
         self.assertNotIn(b"/skill:teach", projected)
         self.assertNotIn(b"/skill:poteto-mode", projected)

@@ -132,7 +132,7 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertEqual(preserved.read_text(), "unchanged")
 
     def test_pi_special_projection_gates_control_file_emission(self):
-        exclusions = {"create-verification-skill", "pr-review-canvas", "scan-agent-compatibility"}
+        exclusions = {"create-verification-skill", "pr-review-canvas", "scan-agent-compatibility", "babysit"}
 
         def project(entries):
             return tuple(catalog.Projection(item.id, item.native_name, catalog.Gate.ADAPTER_REQUIRED)
@@ -144,14 +144,20 @@ class EngineeringKitTest(unittest.TestCase):
             with patch.object(kit.PiKit, "project_skills", staticmethod(project)):
                 result = kit.build("pi", output, common.ROOT)
             installed = {p.parent.name for p in (output / "skills").glob("*/SKILL.md")}
-            self.assertEqual(len(installed), 57)
+            self.assertEqual(len(installed), 56)
             self.assertFalse(installed & exclusions)
             help_path = output / "skills/poteto-help/SKILL.md"
             help_text = help_path.read_text(encoding="utf-8")
             self.assertNotIn("/skill:create-verification-skill", help_text)
             self.assertNotIn("../create-verification-skill/SKILL.md", help_text)
+            self.assertNotIn("/skill:babysit", help_text)
+            self.assertNotIn("../babysit/SKILL.md", help_text)
             for link in re.findall(r"\]\((\.\./[^)]+)\)", help_text):
                 self.assertTrue((help_path.parent / link).is_file(), link)
+            linked = set(re.findall(r"\[`/skill:([a-z0-9-]+)`\]\(\.\./[a-z0-9-]+/SKILL\.md\)", help_text))
+            expected_links = {row["native_name"] for row in result["catalog"]["skills"]
+                              if row["id"].startswith("pstack/") and row["gate"] == "packaged"} - {"poteto-help"}
+            self.assertEqual(linked, expected_links)
             gates = {row["native_name"]: row["gate"] for row in result["catalog"]["skills"]}
             for excluded in exclusions:
                 self.assertEqual(gates[excluded], "adapter-required")
@@ -343,7 +349,8 @@ class EngineeringKitTest(unittest.TestCase):
                         self.assertEqual(len(original), 3)
                     if name in workflows.WORKFLOWS:
                         doc = Path("SKILL.md")
-                        self.assertEqual(observed.pop(doc), workflows.project(name, original.pop(doc), frozenset(expected)))
+                        resolved_pstack = frozenset(item for item in expected if (pstack / item / "SKILL.md").is_file())
+                        self.assertEqual(observed.pop(doc), workflows.project(name, original.pop(doc), resolved_pstack))
                     if name == "babysit":
                         watcher_source = pstack / "poteto-mode/scripts"
                         self.assertEqual(observed.pop(Path("scripts/observe.ts")), workflows.BABYSIT_ENTRYPOINT.encode())

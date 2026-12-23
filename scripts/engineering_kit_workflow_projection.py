@@ -74,13 +74,22 @@ def _help_projection(header: bytes, body: bytes, packaged: frozenset[str]) -> by
     available = [b"| " + question + b" | [`/skill:" + name + b"`](../" + name + b"/SKILL.md) |"
                  for question, name in rows if name.decode() in packaged]
     blocked = [b"`" + name + b"`" for _, name in rows if name.decode() not in packaged]
+    mapped = {name.decode() for _, name in rows}
+    if not all(re.fullmatch(r"[a-z0-9-]+", name) for name in packaged):
+        raise ValueError("unexpected packaged Skill name")
+    additional = sorted(packaged - mapped - {"poteto-help"})
+    fallback = [b"- [`/skill:" + name.encode("utf-8") + b"`](../" + name.encode("utf-8") + b"/SKILL.md)"
+                for name in additional]
     body = [
         b"# Poteto help for Pi",
         b"Read [the Pi skills-only guide](../../docs/harness/skills-root.md). Answer the question, give one prompt the user can send and link the packaged Skill you actually read. Do not start work, launch another agent, choose a model, install anything or change configuration. This is a help router, not a workflow runner.",
-        b"Use the current trusted project catalog only. Recommend the commands in this table; a matching Skill still requires its own prerequisites and the user's authorization. Do not use the historical bundled reference files as Pi setup or invocation instructions.",
+        b"Use the current trusted project catalog only. Recommend only the packaged pstack commands in the table or additional list below; a matching Skill still requires its own prerequisites and the user's authorization. Do not use the historical bundled reference files as Pi setup or invocation instructions.",
         b"| The user wants to | Available Skill |\n|---|---|\n" + b"\n".join(available),
         b"Unavailable in this package: " + b", ".join(blocked) + b"." if blocked else b"No unavailable entries in this map.",
-        b"Principles: read the matching principle leaf from the current package before applying it. For a requested workflow not in the table, report unavailable rather than offering a substitute or presenting a foreign-host invocation.",
+        b"## Additional packaged Skills",
+        b"Read the linked SKILL.md frontmatter description and its constraints before recommending an additional workflow or principle. This help Skill answers navigation questions itself.",
+        b"\n".join(fallback) if fallback else b"No additional packaged Skills.",
+        b"For a requested pstack workflow absent from the resolved package list, report unavailable rather than offering a substitute or presenting a foreign-host invocation.",
     ]
     return header + b"\n---\n\n" + b"\n\n".join(body) + b"\n"
 
