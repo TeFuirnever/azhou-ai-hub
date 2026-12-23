@@ -38,10 +38,13 @@ class Provider(BaseHTTPRequestHandler):
                   "function":{"name":"read_snapshot","arguments":json.dumps({"name":"fixture.txt"})}}]}, None),
                 ({}, "tool_calls"),
             ]
-        elif approved.get("approvedOutputs") and not approved.get("verifiedWrites") and approved.get("brief") != "Stop before writing the artifact.":
+        elif approved.get("approvedOutputs") and len(approved.get("verifiedWrites", [])) < len(approved["approvedOutputs"]) and approved.get("brief") != "Stop before writing the artifact.":
+            index = len(approved.get("verifiedWrites", []))
+            name = approved["approvedOutputs"][index]
+            text = "\\" * 16_000 if approved.get("brief") == "Maximum aggregate preview." else BUILT
             events = [
-                ({"role":"assistant","tool_calls":[{"index":0,"id":"native-write-1","type":"function",
-                  "function":{"name":"write_artifact","arguments":json.dumps({"name":"result.txt","text":BUILT})}}]}, None),
+                ({"role":"assistant","tool_calls":[{"index":0,"id":f"native-write-{index+1}","type":"function",
+                  "function":{"name":"write_artifact","arguments":json.dumps({"name":name,"text":text})}}]}, None),
                 ({}, "tool_calls"),
             ]
         else:
@@ -306,7 +309,17 @@ def main():
                     notices = probe(pi, project, profile, "--approve", None, "handoff, not completed delegation", role_selector=build_selector,
                                     launch_flags=launch, message="/azhou-cast-build " + json.dumps({**build,"brief":"Stop before writing the artifact."}))
                     assert len(REQUESTS) == 2 and not any("artifact preview" in notice for notice in notices)
-                    print("PASS: explicit native builder command, seven rejections zero requests, actual three-request bounded artifact preview; early completion rejected.")
+                    REQUESTS.clear()
+                    max_names = ["part-one.txt", "part-two.txt", "part-three.txt"]
+                    notices = probe(pi, project, profile, "--approve", None, "artifact preview (not applied)", role_selector=build_selector,
+                                    launch_flags=launch, message="/azhou-cast-build " + json.dumps({**build,"brief":"Maximum aggregate preview.","outputs":max_names}))
+                    previews = [notice.split("\n", 1)[1] for notice in notices if notice.startswith("Super Agent Cast · artifact preview (not applied)\n")]
+                    assert len(previews) == 1
+                    maximum = "\\" * 16_000
+                    assert json.loads(previews[0])["artifacts"] == [{"name":name,"text":maximum,"sha256":hashlib.sha256(maximum.encode()).hexdigest()} for name in max_names]
+                    assert len(REQUESTS) == 5 and len(previews[0].encode()) >= 96_000
+                    assert not any((project / name).exists() for name in max_names)
+                    print("PASS: explicit native builder command, seven rejections zero requests, actual three-request bounded artifact preview; early completion rejected; exact 48,000-byte escaped RPC artifact preview.")
                     REQUESTS.clear()
                 role_path.unlink()
             probe(pi, project, profile, "--approve", route, REPLY)

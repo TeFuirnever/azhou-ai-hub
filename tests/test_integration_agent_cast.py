@@ -114,3 +114,4 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("PASS: explicit native role command", result.stdout)
+        self.assertIn("PASS: explicit native builder command", result.stdout)
