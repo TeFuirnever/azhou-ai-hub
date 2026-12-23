@@ -345,5 +345,5 @@ const reservation = out + ".pi-statechart-lock";
 fs.mkdirSync(reservation);
 process.once("exit", () => { try { fs.rmdirSync(reservation); } catch {} });
 } catch (error) { die("Statechart prerequisite or output reservation failed: " + String(error)); }
-await import("./statechart.ts");
+try { await import("./statechart.ts"); } catch (error) { die("Statechart runtime unavailable: " + String(error)); }
 """

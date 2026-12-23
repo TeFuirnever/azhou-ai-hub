@@ -29,7 +29,7 @@ class StatechartProjectionTest(unittest.TestCase):
             spec.write_text("unused", encoding="utf-8")
             cmd = ["node", str(entry), str(spec), "--out", str(out)]
             def run(argv=cmd):
-                result = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, timeout=10)
+                result = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertFalse(out.exists())
                 return result.stderr
@@ -61,7 +61,7 @@ class StatechartProjectionTest(unittest.TestCase):
             cfg.write_text("INIT Init\nNEXT Next\nINVARIANT Safe\n", encoding="utf-8")
             def rejected(out, argv=()):
                 result = subprocess.run(["node", str(entry), str(spec), "--config", str(cfg), "--out", str(out), *argv],
-                                        cwd=root, env=env, text=True, capture_output=True, timeout=10)
+                                        cwd=root, env=env, text=True, encoding="utf-8", capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             java = env.pop("JAVA")
             blocked = root / "missing-java-output"
@@ -99,7 +99,7 @@ class StatechartProjectionTest(unittest.TestCase):
                 cfg.write_text(f"INIT Init\nNEXT Next\nINVARIANT {name}\n", encoding="utf-8")
                 out = root / name
                 result = subprocess.run(["node", str(entry), str(spec), "--config", str(cfg), "--out", str(out)],
-                                        cwd=root, env=env, text=True, capture_output=True, timeout=90)
+                                        cwd=root, env=env, text=True, encoding="utf-8", capture_output=True, timeout=90)
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
                 report = (out / "report.md").read_text(encoding="utf-8")
                 chart = (out / "chart.mmd").read_text(encoding="utf-8")
@@ -112,7 +112,13 @@ class StatechartProjectionTest(unittest.TestCase):
                     self.assertIn("shortest", report.lower())
                 before = {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()}
                 overwrite = subprocess.run(["node", str(entry), str(spec), "--config", str(cfg), "--out", str(out)],
-                                           cwd=root, env=env, text=True, capture_output=True, timeout=10)
+                                           cwd=root, env=env, text=True, encoding="utf-8", capture_output=True, timeout=10)
                 self.assertEqual(overwrite.returncode, 2)
                 self.assertEqual(before, {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()})
             self.assertEqual(spec.read_bytes(), source)
+            runtime = entry.parent / "statechart.ts"
+            runtime.rename(runtime.with_suffix(".unavailable"))
+            blocked = root / "missing-runtime"
+            rejected(blocked)
+            self.assertFalse(blocked.exists())
+            self.assertFalse(Path(str(blocked) + ".pi-statechart-lock").exists())
