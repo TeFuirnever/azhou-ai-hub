@@ -3,7 +3,7 @@ import { isAbsolute, join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { DispatchOutcome, DispatchCorrelation } from "./dispatch-contract.ts";
 import { MAX_RESPONSE_CHARS } from "./dispatch-contract.ts";
-import { parseExactRoute, resolveExactRoute } from "./route-contract.ts";
+import { parseExactRoute, resolveExactRoute, compatibilityRequestOptions } from "./route-contract.ts";
 import type { ExactRoute } from "./route-contract.ts";
 import { runNativeBuilder, runNativeReviewer } from "./native-reviewer.ts";
 import type { NativeBuilderOutcome, NativeSource, NativeReviewerOptions } from "./native-reviewer.ts";
@@ -88,11 +88,13 @@ const textReviewer: RoleConsumer = {
             messages: [{ role: "user", content: brief, timestamp: Date.now() }],
             tools: [],
         }, {
-            signal, maxTokens: 600, maxRetries: 0, timeoutMs: TIMEOUT_MS,
+            ...compatibilityRequestOptions(model),signal, maxTokens: 600, maxRetries: 0, timeoutMs: TIMEOUT_MS,
             cacheRetention: "none", disableContinuation: true,
         }).result();
         if (result.provider !== role.route.provider || result.model !== role.route.model ||
-            (result.responseModel && /anthropic|claude/i.test(result.responseModel)) ||
+            (model.api === "anthropic-messages" ?
+                result.responseModel !== undefined && result.responseModel !== role.route.model :
+                result.responseModel && /anthropic|claude/i.test(result.responseModel)) ||
             result.stopReason !== "stop" || result.content.some((part) => part.type === "toolCall")) {
             return { outcome: { kind: "handoff" }, reason: "The named reviewer did not return a completed text-only result." };
         }
@@ -108,11 +110,11 @@ const textReviewer: RoleConsumer = {
 
 const nativeReviewer: RoleConsumer = {
     roleId: "native-reviewer", transport: "native",
-    async run(ctx, role, _model, invocation, signal) {
+    async run(ctx, role, model, invocation, signal) {
         const { correlation, brief, sources, native } = invocation;
         if (!native || !correlation.receiverId || invocation.outputs !== undefined) return { outcome: {kind: "handoff"} };
         const outcome = await runNativeReviewer({ ...correlation, receiverId: correlation.receiverId, brief, sources }, {
-            ...native, signal, bridge: createNativeRegistryBridge(ctx, role.route.label),
+            ...native, signal, bridge: createNativeRegistryBridge(ctx, role.route.label, model),
         });
         return { outcome, ...(outcome.kind === "completed" ? {} : { reason: "The isolated native reviewer did not complete." }) };
     },
@@ -120,11 +122,11 @@ const nativeReviewer: RoleConsumer = {
 
 const nativeBuilder: RoleConsumer = {
     roleId: "native-builder", transport: "native-build",
-    async run(ctx, role, _model, invocation, signal) {
+    async run(ctx, role, model, invocation, signal) {
         const { correlation, brief, sources, native, outputs } = invocation;
         if (!native || !correlation.receiverId || !outputs) return { outcome: {kind: "handoff"} };
         const result = await runNativeBuilder({ ...correlation, receiverId: correlation.receiverId, brief, sources, outputs }, {
-            ...native, signal, bridge: createNativeBuilderRegistryBridge(ctx, role.route.label),
+            ...native, signal, bridge: createNativeBuilderRegistryBridge(ctx, role.route.label, model),
         });
         if (result.kind === "completed") return { outcome: {kind:"completed",text:result.text}, artifacts:result.artifacts };
         return { outcome:result, reason:"The isolated native builder did not complete." };

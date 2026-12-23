@@ -52,3 +52,28 @@ test("builder bridge exposes only exact approved read and write artifact tools",
         approvedNames:["invoice.py"],verifiedReads:[{name:"invoice.py",text:"subtotal=2400"}],approvedOutputs:["result.txt"],verifiedWrites:[]});
     assert.deepEqual(await createNativeRegistryBridge(f.ctx,"fixture/reviewer")(request,[],signal),{kind:"handoff"});
 });
+
+for (const [kind,factory] of [["reviewer",createNativeRegistryBridge],["builder",createNativeBuilderRegistryBridge]]) test(`native ${kind} bridge refuses selected compatibility endpoint or backend identity drift before another request`,async()=>{
+    const approved={provider:"compat-fixture",id:"fixture/GLM-5.3-Flash",api:"anthropic-messages",baseUrl:"http://127.0.0.1:12345/v1"};
+    const requestCompat={...request,route:approved.provider+"/"+approved.id,...(kind==="builder"?{roleId:"native-builder",outputs:["result.txt"]}:{})};
+    const completed={provider:approved.provider,model:approved.id,stopReason:"stop",content:[{type:"text",text:"done"}]};
+    const fixture=context(completed);
+    let current=approved;
+    fixture.ctx.modelRegistry.find=()=>current;
+    const bridge=factory(fixture.ctx,requestCompat.route,approved);
+    assert.equal((await bridge(requestCompat,[],signal)).kind,"completed");
+    assert.equal(fixture.calls.length,1);
+    assert.equal(typeof fixture.calls[0].options.fetch,"function");
+    current={...approved,baseUrl:"http://127.0.0.1:12346/v1"};
+    assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff"});
+    assert.equal(fixture.calls.length,1);
+    current={...approved,api:"openai-completions"};
+    assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff"});
+    assert.equal(fixture.calls.length,1);
+    current=approved;
+    for(const responseModel of ["fallback",""]){
+        const wrong=context({...completed,responseModel});
+        wrong.ctx.modelRegistry.find=()=>approved;
+        assert.deepEqual(await factory(wrong.ctx,requestCompat.route,approved)(requestCompat,[],signal),{kind:"handoff"});
+    }
+});

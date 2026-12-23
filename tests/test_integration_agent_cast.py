@@ -45,6 +45,21 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         self.assertEqual(lock["version"], native["version"])
         self.assertEqual({"extensions": ["./index.ts"], "skills": [], "prompts": [], "themes": []}, native["pi"])
 
+    @unittest.skipUnless(
+        sys.platform == "darwin" and os.environ.get("AZHOU_TEST_PI"),
+        "requires explicit native Pi binary",
+    )
+    def test_native_glm_messages_compatibility_loopback(self):
+        fixture = ROOT / "packages" / COMPONENT / "test" / "pi_compat_route_smoke.py"
+        result = subprocess.run(
+            [sys.executable, "-B", str(fixture), os.environ["AZHOU_TEST_PI"]],
+            capture_output=True, text=True, encoding="utf-8", check=False, timeout=180,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("actual Pi GLM Messages-compatibility loopback", result.stdout)
+        if os.environ.get("AZHOU_TEST_NATIVE_SANDBOX"):
+            self.assertIn("native GLM-compatible Reviewer and Builder real Pi RPC", result.stdout)
+
     def test_plan_fails_closed_for_non_pi_harnesses(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
             azhou_integrations.main([COMPONENT, "plan", "--harness", "zcode"])
