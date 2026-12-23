@@ -36,7 +36,9 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         self.assertEqual(integration_common.plan_digest(lock), plan["source_lock_sha256"])
         self.assertEqual({
             "README.md", "hub-package.json", "plugins/pi/LICENSE",
-            "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts", "plugins/pi/route-contract.ts", "plugins/pi/role-consumer.ts",
+            "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts", "plugins/pi/route-contract.ts",
+            "plugins/pi/role-consumer.ts", "plugins/pi/native-reviewer.ts", "plugins/pi/native-worker-provider.ts",
+            "plugins/pi/native-registry-bridge.ts",
         }, set(lock["files"]))
 
         native = json.loads((package / "package.json").read_text(encoding="utf-8"))
@@ -52,7 +54,7 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
     def test_reviewer_dispatch_contract(self):
         fixture = ROOT / "packages" / COMPONENT / "test"
         result = subprocess.run(
-            ["node", "--test", str(fixture / "index.test.mjs"), str(fixture / "dispatch-contract.test.mjs"), str(fixture / "dispatch-replay.test.mjs")], capture_output=True, text=True, encoding="utf-8", check=False, timeout=20
+            ["node", "--test", str(fixture / "index.test.mjs"), str(fixture / "dispatch-contract.test.mjs"), str(fixture / "dispatch-replay.test.mjs"), str(fixture / "native-reviewer.test.mjs"), str(fixture / "native-registry-bridge.test.mjs")], capture_output=True, text=True, encoding="utf-8", check=False, timeout=20
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
@@ -69,3 +71,18 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("synthetic provider only", result.stdout)
+
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" and shutil.which("node")
+        and os.environ.get("AZHOU_TEST_PI") and os.environ.get("AZHOU_TEST_NATIVE_SANDBOX"),
+        "requires explicit native Pi and actual Mach-O sandbox launcher",
+    )
+    def test_native_reviewer_product_transport(self):
+        fixture = ROOT / "packages" / COMPONENT / "test" / "native-reviewer-smoke.mjs"
+        result = subprocess.run(
+            ["node", str(fixture), os.environ["AZHOU_TEST_PI"], os.environ["AZHOU_TEST_NATIVE_SANDBOX"]],
+            capture_output=True, text=True, encoding="utf-8", check=False, timeout=120,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("synthetic bridge", result.stdout)
