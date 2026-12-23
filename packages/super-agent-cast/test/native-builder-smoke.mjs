@@ -52,18 +52,25 @@ const fixture=await mkdtemp(join(tmpdir(),"azhou-builder-tamper-"));
 const previousTmpdir=process.env.TMPDIR;
 try {
     process.env.TMPDIR=fixture;
+    let tamperPerformed=false;
     const drifted=await runNativeBuilder(request,{...options,async bridge(_actual,history){
         if(!history.length)return read;
         if(history.length===1)return write;
         if(history.length===2)return escaped;
+        assert.equal(history.length,3);
+        assert.deepEqual(history[1],write);
+        assert.deepEqual(history[2],escaped);
         const roots=await readdir(fixture,{withFileTypes:true});
         assert.equal(roots.length,1);
         assert.ok(roots[0].isDirectory() && roots[0].name.startsWith("azhou-native-review-"));
         const target=join(fixture,roots[0].name,"artifacts","output-0.txt");
         assert.equal(await readFile(target,"utf8"),write.text);
         await writeFile(target,"2401\n");
+        assert.equal(await readFile(target,"utf8"),"2401\n");
+        tamperPerformed=true;
         return completed;
     }});
+    assert.equal(tamperPerformed,true,"actual equal-length artifact drift must occur after verified writes");
     assert.deepEqual(drifted,{kind:"failed"});
 } finally {
     if(previousTmpdir===undefined)delete process.env.TMPDIR;
