@@ -17,6 +17,8 @@ EXTENSION = PACKAGE / "index.ts"
 REQUESTS = []
 MODEL = "review-fixture"
 REPLY = "Local fixture reviewer found one unchecked assumption."
+BUILT = "Synthetic artifact: two plus two is four.\n"
+BUILD_REPLY = "Local fixture builder wrote the approved artifact."
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -29,14 +31,24 @@ class Provider(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        if payload.get("tools") and not json.loads(payload["messages"][-1]["content"]).get("verifiedReads"):
+        approved = json.loads(payload["messages"][-1]["content"]) if payload.get("tools") else {}
+        if payload.get("tools") and not approved.get("verifiedReads"):
             events = [
                 ({"role":"assistant","tool_calls":[{"index":0,"id":"native-read-1","type":"function",
                   "function":{"name":"read_snapshot","arguments":json.dumps({"name":"fixture.txt"})}}]}, None),
                 ({}, "tool_calls"),
             ]
+        elif approved.get("approvedOutputs") and len(approved.get("verifiedWrites", [])) < len(approved["approvedOutputs"]) and approved.get("brief") != "Stop before writing the artifact.":
+            index = len(approved.get("verifiedWrites", []))
+            name = approved["approvedOutputs"][index]
+            text = "\\" * 16_000 if approved.get("brief") == "Maximum aggregate preview." else BUILT
+            events = [
+                ({"role":"assistant","tool_calls":[{"index":0,"id":f"native-write-{index+1}","type":"function",
+                  "function":{"name":"write_artifact","arguments":json.dumps({"name":name,"text":text})}}]}, None),
+                ({}, "tool_calls"),
+            ]
         else:
-            events = [({"role": "assistant", "content": REPLY}, None), ({}, "stop")]
+            events = [({"role": "assistant", "content": BUILD_REPLY if approved.get("approvedOutputs") else REPLY}, None), ({}, "stop")]
         for delta, finish in events:
             event = {
                 "id": "cast-smoke", "object": "chat.completion.chunk", "created": 1,
@@ -66,7 +78,7 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
             "id": "cast", "type": "prompt", "message": message,
         }).encode() + b"\n")
         proc.stdin.flush()
-        end = time.monotonic() + (100 if message.startswith("/azhou-cast-native ") else 12)
+        end = time.monotonic() + (100 if message.startswith(("/azhou-cast-native ", "/azhou-cast-build ")) else 12)
         buffer = b""
         seen_command = seen_result = False
         notices = []
@@ -89,6 +101,7 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
                         seen_result = True
                 assert event["type"] not in ("tool_execution_start", "agent_start"), event
         assert seen_command and seen_result, (trust, selector, seen_command, seen_result, notices, [r.get("model") for r in REQUESTS])
+        return notices
     finally:
         proc.terminate()
         proc.wait(timeout=5)
@@ -105,7 +118,7 @@ def discover(pi, project, profile, env, trust):
         assert select.select([proc.stdout], [], [], 12)[0], "RPC discovery timed out"
         response = json.loads(proc.stdout.readline())
         assert response.get("id") == "commands" and response.get("success"), response
-        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-cancel", "azhou-cast-native")]
+        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-native")]
     finally:
         proc.terminate()
         proc.wait(timeout=5)
@@ -140,7 +153,7 @@ def main():
         assert [(settings_path.parent / item).resolve() for item in entries] == [PACKAGE]
         assert str(PACKAGE) in native("list", "--approve")
         registered = discover(pi, project, profile, env, "--approve")
-        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-cancel", "azhou-cast-native"], registered
+        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-native"], registered
         assert all(c["source"] == "extension" for c in registered)
         assert not discover(pi, project, profile, env, "--no-approve")
         subprocess.run(["git", "init", "-q", str(project)], check=True)
@@ -253,6 +266,61 @@ def main():
                     assert inputs[1]["verifiedReads"] == approved["sources"]
                     assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS)
                     print("PASS: explicit native role command, seven denied invocations sent zero requests; two exact approved snapshot loopback calls.")
+                    REQUESTS.clear()
+                    builder_role = {**role, "id":"native-builder", "transport":"native-build"}
+                    write_role(builder_role)
+                    build_selector = "native-builder=" + route
+                    build = {**approved, "brief":"Build a synthetic result.", "outputs":["result.txt"]}
+                    build_message = "/azhou-cast-build " + json.dumps(build)
+                    probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector=build_selector,
+                          launch_flags=launch, message=message)
+                    write_role(native_role)
+                    probe(pi, project, profile, "--approve", None, "No allowed named builder", role_selector=selector,
+                          launch_flags=launch, message=build_message)
+                    write_role(builder_role)
+                    probe(pi, project, profile, "--approve", None, "Provide explicit reviewed native launcher", role_selector=build_selector,
+                          message=build_message)
+                    probe(pi, project, profile, "--no-approve", None, "not trusted", direct=True, role_selector=build_selector,
+                          launch_flags=launch, message=build_message)
+                    probe(pi, project, profile, "--approve", None, "native builder limits", role_selector=build_selector,
+                          launch_flags=launch, message="/azhou-cast-build " + json.dumps({**build,"outputs":["../result.txt"]}))
+                    probe(pi, project, profile, "--approve", None, "reviewed inline JSON", role_selector=build_selector,
+                          launch_flags=launch, message="/azhou-cast-build " + json.dumps({**build,"outputPath":str(project)}))
+                    probe(pi, project, profile, "--approve", None, "handoff, not completed delegation", role_selector=build_selector,
+                          launch_flags=wrong, message=build_message)
+                    assert not REQUESTS, REQUESTS
+                    notices = probe(pi, project, profile, "--approve", None, "artifact preview (not applied)", role_selector=build_selector,
+                                    launch_flags=launch, message=build_message)
+                    previews = [notice.split("\n",1)[1] for notice in notices if notice.startswith("Super Agent Cast · artifact preview (not applied)\n")]
+                    assert len(previews) == 1, notices
+                    receipt = json.loads(previews[0])
+                    assert receipt["receiverId"] and receipt["requestId"] and receipt["generation"] >= 1
+                    assert receipt["roleId"] == "native-builder" and receipt["route"] == route
+                    assert receipt["artifacts"] == [{"name":"result.txt","text":BUILT,"sha256":hashlib.sha256(BUILT.encode()).hexdigest()}], receipt
+                    assert len(REQUESTS) == 3, REQUESTS
+                    build_inputs = [json.loads(request["messages"][-1]["content"]) for request in REQUESTS]
+                    assert all(request["model"] == MODEL and {tool["function"]["name"] for tool in request.get("tools", [])} == {"read_snapshot","write_artifact"} for request in REQUESTS)
+                    assert all(item["brief"] == build["brief"] and item["approvedNames"] == ["fixture.txt"] and item["approvedOutputs"] == ["result.txt"] for item in build_inputs)
+                    assert build_inputs[0]["verifiedReads"] == [] and build_inputs[1]["verifiedReads"] == build["sources"] and build_inputs[2]["verifiedReads"] == build["sources"]
+                    assert build_inputs[0]["verifiedWrites"] == build_inputs[1]["verifiedWrites"] == [] and build_inputs[2]["verifiedWrites"] == [{"name":"result.txt","text":BUILT}]
+                    assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS)
+                    assert not (project / "result.txt").exists()
+                    assert (project / "AGENTS.md").read_text(encoding="utf-8") == "PROJECT_FILE_CANARY_NEVER_SEND"
+                    REQUESTS.clear()
+                    notices = probe(pi, project, profile, "--approve", None, "handoff, not completed delegation", role_selector=build_selector,
+                                    launch_flags=launch, message="/azhou-cast-build " + json.dumps({**build,"brief":"Stop before writing the artifact."}))
+                    assert len(REQUESTS) == 2 and not any("artifact preview" in notice for notice in notices)
+                    REQUESTS.clear()
+                    max_names = ["part-one.txt", "part-two.txt", "part-three.txt"]
+                    notices = probe(pi, project, profile, "--approve", None, "artifact preview (not applied)", role_selector=build_selector,
+                                    launch_flags=launch, message="/azhou-cast-build " + json.dumps({**build,"brief":"Maximum aggregate preview.","outputs":max_names}))
+                    previews = [notice.split("\n", 1)[1] for notice in notices if notice.startswith("Super Agent Cast · artifact preview (not applied)\n")]
+                    assert len(previews) == 1
+                    maximum = "\\" * 16_000
+                    assert json.loads(previews[0])["artifacts"] == [{"name":name,"text":maximum,"sha256":hashlib.sha256(maximum.encode()).hexdigest()} for name in max_names]
+                    assert len(REQUESTS) == 5 and len(previews[0].encode()) >= 96_000
+                    assert not any((project / name).exists() for name in max_names)
+                    print("PASS: explicit native builder command, seven rejections zero requests, actual three-request bounded artifact preview; early completion rejected; exact 48,000-byte escaped RPC artifact preview.")
                     REQUESTS.clear()
                 role_path.unlink()
             probe(pi, project, profile, "--approve", route, REPLY)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {createNativeRegistryBridge} from "../plugins/pi/native-registry-bridge.ts";
+import {createNativeRegistryBridge,createNativeBuilderRegistryBridge} from "../plugins/pi/native-registry-bridge.ts";
 const model={provider:"fixture",id:"reviewer",api:"fixture-api"};
 const request={requestId:"r",generation:1,roleId:"native-reviewer",receiverId:"x",route:"fixture/reviewer",
     brief:"Review approved invoice",sources:[{name:"invoice.py"}]};
@@ -40,16 +40,30 @@ test("bridge fails closed on mismatched route, alias, virtual route, arbitrary t
     assert.deepEqual(await bridge(request,[],signal),{kind:"handoff"});assert.equal(f.calls.length,0);
 });
 
-test("native bridge refuses selected compatibility endpoint or backend identity drift before another request",async()=>{
+test("builder bridge exposes only exact approved read and write artifact tools",async()=>{
+    const f=context({provider:"fixture",model:"reviewer",stopReason:"toolUse",
+        content:[{type:"toolCall",name:"write_artifact",id:"write-1",arguments:{name:"result.txt",text:"2400"}}]});
+    const bridge=createNativeBuilderRegistryBridge(f.ctx,"fixture/reviewer");
+    const builder={...request,roleId:"native-builder",outputs:["result.txt"]};
+    assert.deepEqual(await bridge(builder,[{kind:"read",id:"read-1",name:"invoice.py",text:"subtotal=2400"}],signal),
+        {kind:"write",id:"write-1",name:"result.txt",text:"2400"});
+    assert.deepEqual(f.calls[0].context.tools.map(tool=>tool.name),["read_snapshot","write_artifact"]);
+    assert.deepEqual(JSON.parse(f.calls[0].context.messages[0].content),{role:"native-builder",brief:request.brief,
+        approvedNames:["invoice.py"],verifiedReads:[{name:"invoice.py",text:"subtotal=2400"}],approvedOutputs:["result.txt"],verifiedWrites:[]});
+    assert.deepEqual(await createNativeRegistryBridge(f.ctx,"fixture/reviewer")(request,[],signal),{kind:"handoff"});
+});
+
+for (const [kind,factory] of [["reviewer",createNativeRegistryBridge],["builder",createNativeBuilderRegistryBridge]]) test(`native ${kind} bridge refuses selected compatibility endpoint or backend identity drift before another request`,async()=>{
     const approved={provider:"compat-fixture",id:"fixture/GLM-5.3-Flash",api:"anthropic-messages",baseUrl:"http://127.0.0.1:12345/v1"};
-    const requestCompat={...request,route:approved.provider+"/"+approved.id};
+    const requestCompat={...request,route:approved.provider+"/"+approved.id,...(kind==="builder"?{roleId:"native-builder",outputs:["result.txt"]}:{})};
     const completed={provider:approved.provider,model:approved.id,stopReason:"stop",content:[{type:"text",text:"done"}]};
     const fixture=context(completed);
     let current=approved;
     fixture.ctx.modelRegistry.find=()=>current;
-    const bridge=createNativeRegistryBridge(fixture.ctx,requestCompat.route,approved);
+    const bridge=factory(fixture.ctx,requestCompat.route,approved);
     assert.equal((await bridge(requestCompat,[],signal)).kind,"completed");
     assert.equal(fixture.calls.length,1);
+    assert.equal(typeof fixture.calls[0].options.fetch,"function");
     current={...approved,baseUrl:"http://127.0.0.1:12346/v1"};
     assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff"});
     assert.equal(fixture.calls.length,1);
@@ -60,6 +74,6 @@ test("native bridge refuses selected compatibility endpoint or backend identity 
     for(const responseModel of ["fallback",""]){
         const wrong=context({...completed,responseModel});
         wrong.ctx.modelRegistry.find=()=>approved;
-        assert.deepEqual(await createNativeRegistryBridge(wrong.ctx,requestCompat.route,approved)(requestCompat,[],signal),{kind:"handoff"});
+        assert.deepEqual(await factory(wrong.ctx,requestCompat.route,approved)(requestCompat,[],signal),{kind:"handoff"});
     }
 });

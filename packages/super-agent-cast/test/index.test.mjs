@@ -45,9 +45,10 @@ function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = tru
     activate(pi);
     const dispatch = (brief = "Check the supplied claim: two equals three.") => commands.get("azhou-cast")(brief, ctx);
     const nativeDispatch = (input) => commands.get("azhou-cast-native")(input, ctx);
+    const buildDispatch = (input) => commands.get("azhou-cast-build")(input, ctx);
     const cancel = () => commands.get("azhou-cast-cancel")("", ctx);
     const flush = () => new Promise((ok) => setImmediate(ok));
-    return { dispatch, nativeDispatch, cancel, flush, searched, requests, notices, hooks, ctx };
+    return { dispatch, nativeDispatch, buildDispatch, cancel, flush, searched, requests, notices, hooks, ctx };
 }
 
 test("no route, trust denied, or malformed model never contacts the registry", async () => {
@@ -368,5 +369,46 @@ test("native and text entry points cannot consume the other role or invoke witho
         assert.deepEqual(invalid.requests, []);
     } finally {
         rmSync(cwd, {recursive:true,force:true});
+    }
+});
+
+
+test("builder requires its own exact trusted role, reviewed launch pins and bounded output names", {skip:typeof process.getuid!=="function"}, async()=>{
+    const cwd=mkdtempSync(join(tmpdir(),"cast-build-role-"));
+    try {
+        mkdirSync(join(cwd,".pi"),{mode:0o700});
+        const rows=[{id:"reviewer",transport:"text",route:selection,effort:"off"},
+            {id:"native-reviewer",transport:"native",route:selection,effort:"off"},
+            {id:"native-builder",transport:"native-build",route:selection,effort:"off"}];
+        writeFileSync(join(cwd,".pi","azhou-cast-roles.json"),JSON.stringify({schema:"azhou-cast.roles.v1",roles:rows}),{mode:0o600});
+        const flags={"azhou-cast-native-pi":"/nonexistent/pi","azhou-cast-native-sandbox":"/nonexistent/sandbox",
+            "azhou-cast-native-pi-sha256":"0".repeat(64),"azhou-cast-native-sandbox-sha256":"0".repeat(64)};
+        const valid={brief:"Return the approved result",sources:[{name:"fixture.txt",text:"Synthetic"}],outputs:["result.txt"]};
+        const settings={flag:"",cwd,roleFlag:"native-builder="+selection,nativeFlags:flags};
+        for(const [config,payload] of [
+            [{...settings,trusted:false},valid],
+            [{...settings,roleFlag:"reviewer="+selection},valid],
+            [{...settings,roleFlag:"native-reviewer="+selection},valid],
+            [{...settings,roleFlag:"native-builder=other-provider/review-model"},valid],
+            [{...settings,flag:selection},valid],
+            [{...settings,nativeFlags:{}},valid],
+            [settings,{...valid,outputs:["../outside.txt"]}],
+            [settings,{...valid,outputs:["Result.txt","result.txt"]}],
+            [settings,{...valid,outputs:[]}],
+            [settings,{...valid,path:cwd}],
+            [settings,{...valid,sources:[{name:"../outside.txt",text:"Synthetic"}]}],
+        ]) {
+            const h=make(config);
+            await h.buildDispatch(JSON.stringify(payload));
+            assert.equal(h.requests.length,0);
+            assert.match(h.notices.at(-1)[0],/handoff, not completed delegation/);
+        }
+        const cross=make(settings);
+        await cross.dispatch();
+        await cross.nativeDispatch(JSON.stringify({brief:valid.brief,sources:valid.sources}));
+        assert.equal(cross.searched.length,0);
+        assert.equal(cross.requests.length,0);
+    } finally {
+        rmSync(cwd,{recursive:true,force:true});
     }
 });
