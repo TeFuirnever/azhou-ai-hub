@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+- Super Agent Cast: report bounded failure reason codes through correlated receipts without exposing raw provider errors, endpoints or credentials.
+
 ### Removed
 
 - **Breaking:** Claude host support is retired. Prior release receipts and upstream attribution remain historical; no existing user installation is removed automatically.

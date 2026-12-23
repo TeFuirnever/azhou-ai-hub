@@ -37,7 +37,7 @@ test("invalid and aborted native requests cause zero process or bridge work",asy
     let calls=0;
     const controller=new AbortController();controller.abort();
     const options={piPath:join(tmpdir(),"missing"),piSha256:"a".repeat(64),sandboxPath:join(tmpdir(),"missing"),sandboxSha256:"b".repeat(64),bridge:async()=>{calls++; return {kind:"completed",text:"bad"}},signal:controller.signal};
-    assert.deepEqual(await runNativeReviewer({...request,receiverId:undefined},options),{kind:"handoff"});
+    assert.deepEqual(await runNativeReviewer({...request,receiverId:undefined},options),{kind:"handoff",failureCode:"invalid_response"});
     assert.deepEqual(await runNativeReviewer(request,options),{kind:"cancelled"});
     assert.equal(calls,0);
 });
@@ -51,9 +51,9 @@ test("unsupported hosts hand off active native requests but cancel pre-aborted o
         const original=Object.getOwnPropertyDescriptor(process,"platform");
         Object.defineProperty(process,"platform",{...original,value:platform});
         try {
-            assert.deepEqual(await runNativeReviewer(request,options),{kind:"handoff"});
+            assert.deepEqual(await runNativeReviewer(request,options),{kind:"handoff",failureCode:"transport_failure"});
             assert.deepEqual(await runNativeReviewer(request,{...options,signal:cancelled.signal}),{kind:"cancelled"});
-            assert.deepEqual(await runNativeReviewer({...request,receiverId:undefined},{...options,signal:cancelled.signal}),{kind:"handoff"});
+            assert.deepEqual(await runNativeReviewer({...request,receiverId:undefined},{...options,signal:cancelled.signal}),{kind:"handoff",failureCode:"invalid_response"});
         } finally {Object.defineProperty(process,"platform",original);}
     }
     assert.equal(calls,0);
@@ -152,7 +152,16 @@ test("invalid or pre-cancelled builder never starts bridge and returns no artifa
     let calls=0;
     const options={piPath:join(tmpdir(),"missing"),piSha256:"a".repeat(64),sandboxPath:join(tmpdir(),"missing"),
         sandboxSha256:"b".repeat(64),bridge:async()=>{calls++;return {kind:"handoff"}},signal:cancelled.signal};
-    assert.deepEqual(await runNativeBuilder({...buildRequest,outputs:[]},options),{kind:"handoff"});
+    assert.deepEqual(await runNativeBuilder({...buildRequest,outputs:[]},options),{kind:"handoff",failureCode:"invalid_response"});
     assert.deepEqual(await runNativeBuilder(buildRequest,options),{kind:"cancelled"});
     assert.equal(calls,0);
+});
+
+test("bridge handoff forwards only an allowlisted code, not arbitrary provider detail",()=>{
+    assert.deepEqual(validateBridgeReply(request,[],{kind:"handoff",failureCode:"reported_model_mismatch"}),
+        {kind:"handoff",failureCode:"reported_model_mismatch"});
+    for(const value of [{kind:"handoff",failureCode:"secret URL"},{kind:"handoff",failureCode:"provider_error",detail:"private"}]){
+        assert.equal(validateBridgeReply(request,[],value),undefined);
+        assert.equal(validateBuilderReply({...request,outputs:["result.txt"]},[],value),undefined);
+    }
 });

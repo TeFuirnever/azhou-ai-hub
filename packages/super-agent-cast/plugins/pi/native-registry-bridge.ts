@@ -29,7 +29,7 @@ export function createNativeRegistryBridge(ctx:ExtensionContext,approvedRoute:st
     const bridge=createRegistryBridge(ctx,approvedRoute,false,approvedModel);
     return async (request,history,signal)=>{
         const reply=await bridge({...request,outputs:[]},history.map(receipt=>({...receipt,kind:"read"})),signal);
-        return reply.kind==="write"?{kind:"handoff"}:reply;
+        return reply.kind==="write"?{kind:"handoff",failureCode:"invalid_tool"}:reply;
     };
 }
 
@@ -40,13 +40,13 @@ export function createNativeBuilderRegistryBridge(ctx:ExtensionContext,approvedR
 function createRegistryBridge(ctx: ExtensionContext, approvedRoute: string,builder:boolean,approvedModel?:ModelEndpoint): NativeBuilderBridge {
     let pinned=approvedModel?{api:approvedModel.api,baseUrl:approvedModel.baseUrl}:undefined;
     return async (request, history, signal) => {
-        if (signal.aborted || request.route !== approvedRoute) return {kind:"handoff"};
+        if (signal.aborted || request.route !== approvedRoute) return {kind:"handoff",failureCode:"route_unavailable"};
         const route = parseExactRoute(approvedRoute);
         const model = route && resolveExactRoute(route, ctx);
         if (!route || !model || (pinned && (model.api!==pinned.api || model.baseUrl!==pinned.baseUrl)))
-            return {kind:"handoff"};
+            return {kind:"handoff",failureCode:"route_unavailable"};
         pinned??={api:model.api,baseUrl:model.baseUrl};
-        const result = await ctx.modelRegistry.streamSimple(model, {
+        const result = await Promise.resolve().then(()=>ctx.modelRegistry.streamSimple(model, {
             systemPrompt:builder?builderPrompt:systemPrompt,
             messages:[{role:"user",content:JSON.stringify({
                 role:request.roleId, brief:request.brief, approvedNames:request.sources.map(source=>source.name),
@@ -54,9 +54,10 @@ function createRegistryBridge(ctx: ExtensionContext, approvedRoute: string,build
                 ...(builder?{approvedOutputs:request.outputs,verifiedWrites:history.filter(receipt=>receipt.kind==="write").map(({name,text})=>({name,text}))}:{}),
             }),timestamp:Date.now()}],
             tools:builder?[tool,writeTool]:[tool],
-        }, {...compatibilityRequestOptions(model),signal,maxTokens:builder?4096:600,maxRetries:0,timeoutMs:30_000,cacheRetention:"none",disableContinuation:true}).result();
-        if(signal.aborted || result.provider!==route.provider || result.model!==route.model ||
-            (result.responseModel !== undefined && result.responseModel!==route.model)) return {kind:"handoff"};
+        }, {...compatibilityRequestOptions(model),signal,maxTokens:builder?4096:600,maxRetries:0,timeoutMs:30_000,cacheRetention:"none",disableContinuation:true}).result()).catch(()=>undefined);
+        if(signal.aborted || !result || result.stopReason==="error" || result.stopReason==="aborted")return {kind:"handoff",failureCode:"provider_error"};
+        if(result.provider!==route.provider || result.model!==route.model)return {kind:"handoff",failureCode:"response_identity_mismatch"};
+        if(result.responseModel!==undefined && result.responseModel!==route.model)return {kind:"handoff",failureCode:"reported_model_mismatch"};
         const calls=result.content.filter(part=>part.type==="toolCall");
         if(result.stopReason==="toolUse" && calls.length===1) {
             const call=calls[0];
@@ -64,10 +65,11 @@ function createRegistryBridge(ctx: ExtensionContext, approvedRoute: string,build
                 typeof call.arguments.text==="string" && Object.keys(call.arguments).length===2)
                 return {kind:"write",id:call.id,name:call.arguments.name,text:call.arguments.text};
             if(call.name!=="read_snapshot" || typeof call.arguments?.name!=="string" ||
-                Object.keys(call.arguments).length!==1) return {kind:"handoff"};
+                Object.keys(call.arguments).length!==1) return {kind:"handoff",failureCode:"invalid_tool"};
             return {kind:"read",id:call.id,name:call.arguments.name};
         }
-        if(result.stopReason!=="stop" || calls.length!==0) return {kind:"handoff"};
+        if(calls.length!==0 || result.stopReason==="toolUse")return {kind:"handoff",failureCode:"invalid_tool"};
+        if(result.stopReason!=="stop")return {kind:"handoff",failureCode:"invalid_response"};
         return {kind:"completed",text:result.content.filter(part=>part.type==="text").map(part=>part.text).join("\n")};
     };
 }

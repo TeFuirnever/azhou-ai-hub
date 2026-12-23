@@ -8,9 +8,17 @@ export type DispatchPlan = Readonly<{
 }>;
 export type DispatchCorrelation = RolePlan & Pick<DispatchPlan, "requestId" | "generation">;
 
+const failureCodes = ["route_unavailable","response_identity_mismatch","reported_model_mismatch","provider_error",
+    "invalid_tool","invalid_response","incomplete_evidence","transport_failure"] as const;
+export type DispatchFailureCode = typeof failureCodes[number];
+export function isDispatchFailureCode(value:unknown):value is DispatchFailureCode {
+    return typeof value==="string" && (failureCodes as readonly string[]).includes(value);
+}
+export type DispatchFailure = Readonly<{kind:"handoff"|"failed";failureCode?:DispatchFailureCode}>;
+
 export type DispatchOutcome = Readonly<{ kind: "completed"; text: string } | {
-    kind: "handoff" | "failed" | "cancelled" | "timed_out";
-}>;
+    kind: "cancelled" | "timed_out";
+}> | DispatchFailure;
 export type DispatchEvent = DispatchCorrelation & (DispatchOutcome | Readonly<{ kind: "started" }>);
 export type DispatchReceipt = DispatchCorrelation & DispatchOutcome;
 type RoleState = { correlation: DispatchCorrelation; phase: "pending" | "running" } |
@@ -54,6 +62,9 @@ export function transitionDispatch(state: DispatchState, event: DispatchEvent): 
             break;
         case "handoff":
         case "failed":
+            next = { correlation, phase: "terminal", receipt: { ...correlation, kind: event.kind,
+                ...(isDispatchFailureCode(event.failureCode)?{failureCode:event.failureCode}:{}) } };
+            break;
         case "cancelled":
         case "timed_out":
             next = { correlation, phase: "terminal", receipt: { ...correlation, kind: event.kind } };

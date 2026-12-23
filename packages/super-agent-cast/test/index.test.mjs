@@ -233,7 +233,7 @@ test("a thrown provider error discloses no details, and a later request can comp
     const h = make({ result });
     await h.dispatch();
     await h.flush();
-    assert.match(h.notices.at(-1)[0], /handoff, not completed delegation.*could not be reached/);
+    assert.match(h.notices.at(-1)[0], /handoff, not completed delegation.*provider_error/);
     assert.doesNotMatch(h.notices.at(-1)[0], /private provider failure/);
     await h.dispatch();
     await h.flush();

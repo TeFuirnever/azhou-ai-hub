@@ -19,7 +19,7 @@ const SYSTEM_PROMPT =
 type RouteModel = NonNullable<ReturnType<typeof resolveExactRoute>>;
 export type RoleTransport = "text" | "native" | "native-build";
 export type RoleSpec = Readonly<{ roleId: string; transport: RoleTransport; route: ExactRoute; effort: "off" }>;
-type RoleResult = { outcome: DispatchOutcome; reason?: string; artifacts?: Extract<NativeBuilderOutcome, {kind:"completed"}>["artifacts"] };
+type RoleResult = { outcome: DispatchOutcome; artifacts?: Extract<NativeBuilderOutcome, {kind:"completed"}>["artifacts"] };
 export type NativeLaunchPins = Pick<NativeReviewerOptions, "piPath" | "piSha256" | "sandboxPath" | "sandboxSha256">;
 export type RoleInvocation = Readonly<{
     correlation: DispatchCorrelation; brief: string; sources: readonly NativeSource[];
@@ -83,27 +83,31 @@ const textReviewer: RoleConsumer = {
     async run(ctx, role, model, invocation, signal) {
         if (invocation.sources.length || invocation.outputs !== undefined || invocation.native) return { outcome: { kind: "handoff" } };
         const brief = invocation.brief;
-        const result = await ctx.modelRegistry.streamSimple(model, {
+        const result = await Promise.resolve().then(()=>ctx.modelRegistry.streamSimple(model, {
             systemPrompt: SYSTEM_PROMPT,
             messages: [{ role: "user", content: brief, timestamp: Date.now() }],
             tools: [],
         }, {
             ...compatibilityRequestOptions(model),signal, maxTokens: 600, maxRetries: 0, timeoutMs: TIMEOUT_MS,
             cacheRetention: "none", disableContinuation: true,
-        }).result();
-        if (result.provider !== role.route.provider || result.model !== role.route.model ||
-            (model.api === "anthropic-messages" ?
-                result.responseModel !== undefined && result.responseModel !== role.route.model :
-                result.responseModel && /anthropic|claude/i.test(result.responseModel)) ||
-            result.stopReason !== "stop" || result.content.some((part) => part.type === "toolCall")) {
-            return { outcome: { kind: "handoff" }, reason: "The named reviewer did not return a completed text-only result." };
-        }
+        }).result()).catch(()=>undefined);
+        if(!result || result.stopReason==="error" || result.stopReason==="aborted")
+            return {outcome:{kind:"handoff",failureCode:"provider_error"}};
+        if(result.provider!==role.route.provider || result.model!==role.route.model)
+            return {outcome:{kind:"handoff",failureCode:"response_identity_mismatch"}};
+        if(model.api==="anthropic-messages"?result.responseModel!==undefined && result.responseModel!==role.route.model:
+            result.responseModel && /anthropic|claude/i.test(result.responseModel))
+            return {outcome:{kind:"handoff",failureCode:"reported_model_mismatch"}};
+        if(result.content.some(part=>part.type==="toolCall") || result.stopReason==="toolUse")
+            return {outcome:{kind:"handoff",failureCode:"invalid_tool"}};
+        if(result.stopReason!=="stop")
+            return {outcome:{kind:"handoff",failureCode:"invalid_response"}};
         const text = result.content.filter((part) => part.type === "text")
             .map((part) => part.text).join("\n")
             .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "")
             .trim();
         if (!text || text.length > MAX_RESPONSE_CHARS)
-            return { outcome: { kind: "handoff" }, reason: "The reviewer did not return bounded text." };
+            return {outcome:{kind:"handoff",failureCode:"invalid_response"}};
         return { outcome: { kind: "completed", text } };
     },
 };
@@ -116,7 +120,7 @@ const nativeReviewer: RoleConsumer = {
         const outcome = await runNativeReviewer({ ...correlation, receiverId: correlation.receiverId, brief, sources }, {
             ...native, signal, bridge: createNativeRegistryBridge(ctx, role.route.label, model),
         });
-        return { outcome, ...(outcome.kind === "completed" ? {} : { reason: "The isolated native reviewer did not complete." }) };
+        return {outcome};
     },
 };
 
@@ -129,7 +133,7 @@ const nativeBuilder: RoleConsumer = {
             ...native, signal, bridge: createNativeBuilderRegistryBridge(ctx, role.route.label, model),
         });
         if (result.kind === "completed") return { outcome: {kind:"completed",text:result.text}, artifacts:result.artifacts };
-        return { outcome:result, reason:"The isolated native builder did not complete." };
+        return {outcome:result};
     },
 };
 
