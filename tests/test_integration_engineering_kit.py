@@ -81,14 +81,27 @@ class EngineeringKitTest(unittest.TestCase):
                 scanner = by_id["agent-compatibility/scan-agent-compatibility"]
                 self.assertEqual(scanner["derived_from"], "agent-compatibility/check-agent-compatibility")
                 self.assertEqual(scanner["gate"], {"codex": "not-projected", "zcode": "adapter-required"}.get(plan["host"], "packaged"))
+                figure = by_id["pstack/figure-it-out"]
+                trail = by_id["pstack/show-me-your-work"]
+                if plan["host"] == "codex":
+                    self.assertEqual(figure["gate"], "packaged")
+                    self.assertEqual(figure["blocked_by"], [])
+                    self.assertEqual(trail["gate"], "packaged")
+                    self.assertEqual(trail["blocked_by"], [])
+                else:
+                    self.assertEqual(figure["gate"], "adapter-required")
+                    self.assertEqual(figure["blocked_by"],
+                                     ["pstack/poteto-mode", "pstack/show-me-your-work"])
+                    self.assertEqual(trail["gate"], "independent-dispatch-required")
+                    self.assertEqual(trail["blocked_by"], ["pstack/poteto-mode"])
                 aliases = {row["id"]: row["native_name"] for row in rows}
                 self.assertEqual(aliases["pstack/thermos"], "thermos")
                 self.assertEqual(aliases["cursor-toolkit/thermos/thermos"], "cursor-toolkit-thermos")
         self.assertEqual(pi["workflow_projection_sha256"],
                          hashlib.sha256(Path(workflows.__file__).read_bytes()).hexdigest())
         pi_rows = {row["id"]: row for row in pi["catalog"]["skills"]}
-        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 7)
-        self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 10)
+        self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 6)
+        self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 11)
         self.assertEqual(pi_rows["pstack/make-bot-ui"]["gate"], "adapter-required")
         self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
         self.assertEqual(pi_rows["pstack/architect"]["missing_optional"], ["pstack/arena"])
@@ -103,6 +116,32 @@ class EngineeringKitTest(unittest.TestCase):
         self.assertEqual(pi_rows["cursor-toolkit/cursor-team-kit/verify-this"]["optional_dependencies"],
                          ["cursor-toolkit/cursor-team-kit/control-cli",
                           "cursor-toolkit/cursor-team-kit/control-ui"])
+
+    def test_planning_gate_cannot_bypass_mandatory_mode_and_review_trail(self):
+        def force_figure(entries):
+            return tuple(catalog.Projection(item.id, item.native_name, catalog.Gate.PACKAGED)
+                         if item.id.name == "figure-it-out" else item
+                         for item in catalog.pi_projections(entries))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "kit"
+            with patch.object(kit.PiKit, "project_skills", staticmethod(force_figure)):
+                result = kit.build("pi", output, common.ROOT)
+            rows = {row["id"]: row for row in result["catalog"]["skills"]}
+            figure = rows["pstack/figure-it-out"]
+            self.assertEqual(figure["gate"], "dependency-required")
+            self.assertEqual(figure["blocked_by"],
+                             ["pstack/poteto-mode", "pstack/show-me-your-work"])
+            self.assertEqual(rows["pstack/show-me-your-work"]["gate"],
+                             "independent-dispatch-required")
+            self.assertEqual(rows["pstack/show-me-your-work"]["blocked_by"], ["pstack/poteto-mode"])
+            self.assertIn("pstack/arena", figure["missing_optional"])
+            self.assertIn("pstack/show-me-your-work", rows["pstack/poteto-mode"]["missing_optional"])
+            self.assertFalse((output / "skills/figure-it-out").exists())
+            help_text = (output / "skills/poteto-help/SKILL.md").read_bytes()
+            self.assertNotIn(b"/skill:figure-it-out", help_text)
+            self.assertNotIn(b"../figure-it-out/SKILL.md", help_text)
+            self.assertEqual(len(list(output.glob("skills/*/SKILL.md"))), 63)
 
     def test_source_inventory_change_is_not_silently_projected(self):
         names = [path.name for path in (kit._pstack(common.ROOT, "skills-root") / "skills").iterdir()]
@@ -429,7 +468,8 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertIn(prerequisite, set(found), "TypeScript best practices requires the type-system principle")
             principle = Path(found[prerequisite]["path"]).resolve()
             self.assertTrue((principle.parent / "../../docs/harness/skills-root.md").is_file())
-            self.assertFalse({"skill:blast-radius", "skill:arena"} & set(found))
+            self.assertFalse({"skill:blast-radius", "skill:arena", "skill:figure-it-out",
+                              "skill:poteto-mode", "skill:show-me-your-work"} & set(found))
             explain = "skill:principle-explain-the-number"
             self.assertIn(explain, set(found))
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",

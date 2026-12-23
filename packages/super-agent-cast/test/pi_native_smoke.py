@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Native Pi 1.11 Agent Cast RPC smoke. No external providers or existing settings."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import select
@@ -28,10 +29,15 @@ class Provider(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for delta, finish in [
-            ({"role": "assistant", "content": REPLY}, None),
-            ({}, "stop"),
-        ]:
+        if payload.get("tools") and not json.loads(payload["messages"][-1]["content"]).get("verifiedReads"):
+            events = [
+                ({"role":"assistant","tool_calls":[{"index":0,"id":"native-read-1","type":"function",
+                  "function":{"name":"read_snapshot","arguments":json.dumps({"name":"fixture.txt"})}}]}, None),
+                ({}, "tool_calls"),
+            ]
+        else:
+            events = [({"role": "assistant", "content": REPLY}, None), ({}, "stop")]
+        for delta, finish in events:
             event = {
                 "id": "cast-smoke", "object": "chat.completion.chunk", "created": 1,
                 "model": MODEL, "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
@@ -40,9 +46,13 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
-def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_extension=None):
+def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_extension=None, role_selector=None,
+          launch_flags=(), message="/azhou-cast Approved brief: verify two plus two."):
     env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb"}
     flags = ["--azhou-cast-reviewer", selector] if selector else []
+    if role_selector is not None:
+        flags.extend(["--azhou-cast-role", role_selector])
+    flags.extend(launch_flags)
     explicit = ["--no-extensions", "--extension", str(EXTENSION)] if direct else []
     if extra_extension is not None:
         explicit.extend(["--extension", str(extra_extension)])
@@ -53,12 +63,13 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
                             stderr=subprocess.DEVNULL)
     try:
         proc.stdin.write(json.dumps({
-            "id": "cast", "type": "prompt", "message": "/azhou-cast Approved brief: verify two plus two.",
+            "id": "cast", "type": "prompt", "message": message,
         }).encode() + b"\n")
         proc.stdin.flush()
-        end = time.monotonic() + 12
+        end = time.monotonic() + (100 if message.startswith("/azhou-cast-native ") else 12)
         buffer = b""
         seen_command = seen_result = False
+        notices = []
         while time.monotonic() < end and not (seen_command and seen_result):
             if not select.select([proc.stdout], [], [], 1)[0]:
                 continue
@@ -72,10 +83,12 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
                     assert event.get("success"), event
                     assert event["data"]["disposition"] == "handled", event
                     seen_command = True
-                if event.get("method") == "notify" and expected in event.get("message", ""):
-                    seen_result = True
+                if event.get("method") == "notify":
+                    notices.append(event.get("message", ""))
+                    if expected in event.get("message", ""):
+                        seen_result = True
                 assert event["type"] not in ("tool_execution_start", "agent_start"), event
-        assert seen_command and seen_result, (trust, selector, seen_command, seen_result)
+        assert seen_command and seen_result, (trust, selector, seen_command, seen_result, notices, [r.get("model") for r in REQUESTS])
     finally:
         proc.terminate()
         proc.wait(timeout=5)
@@ -92,7 +105,7 @@ def discover(pi, project, profile, env, trust):
         assert select.select([proc.stdout], [], [], 12)[0], "RPC discovery timed out"
         response = json.loads(proc.stdout.readline())
         assert response.get("id") == "commands" and response.get("success"), response
-        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-cancel")]
+        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-cancel", "azhou-cast-native")]
     finally:
         proc.terminate()
         proc.wait(timeout=5)
@@ -127,7 +140,7 @@ def main():
         assert [(settings_path.parent / item).resolve() for item in entries] == [PACKAGE]
         assert str(PACKAGE) in native("list", "--approve")
         registered = discover(pi, project, profile, env, "--approve")
-        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-cancel"], registered
+        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-cancel", "azhou-cast-native"], registered
         assert all(c["source"] == "extension" for c in registered)
         assert not discover(pi, project, profile, env, "--no-approve")
         subprocess.run(["git", "init", "-q", str(project)], check=True)
@@ -166,6 +179,82 @@ def main():
             assert not router_log.exists() and not REQUESTS, (
                 "virtual route reached router or provider before rejection", router_log.exists(),
                 [request.get("model") for request in REQUESTS])
+            if hasattr(os, "getuid"):
+                before_role_settings = settings_path.read_bytes()
+                role_path = project / ".pi" / "azhou-cast-roles.json"
+                role = {"id": "reviewer", "transport": "text", "route": route, "effort": "off"}
+                role_selector = "reviewer=" + route
+                def write_role(value):
+                    role_path.write_text(json.dumps({"schema": "azhou-cast.roles.v1", "roles": [value]}), encoding="utf-8")
+                    role_path.chmod(0o600)
+                write_role(role)
+                probe(pi, project, profile, "--approve", None, "No allowed named reviewer")
+                probe(pi, project, profile, "--approve", route, "No allowed named reviewer", role_selector=role_selector)
+                probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector="unknown=" + route)
+                probe(pi, project, profile, "--no-approve", None, "not trusted", direct=True, role_selector=role_selector)
+                for value in [{**role, "route": "cast-loopback/primary-fixture"},
+                              {**role, "transport": "native"},
+                              {**role, "effort": "high"}]:
+                    write_role(value)
+                    probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector=role_selector)
+                assert not REQUESTS, REQUESTS
+                write_role(role)
+                probe(pi, project, profile, "--approve", None, REPLY, role_selector=role_selector)
+                assert len(REQUESTS) == 1, REQUESTS
+                assert REQUESTS[0]["model"] == MODEL
+                assert not REQUESTS[0].get("tools")
+                assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS[0])
+                assert [message["role"] for message in REQUESTS[0]["messages"]] == ["system", "user"]
+                assert REQUESTS[0]["messages"][1]["content"] == "Approved brief: verify two plus two."
+                assert settings_path.read_bytes() == before_role_settings
+                REQUESTS.clear()
+                if sys.platform == "darwin" and os.environ.get("AZHOU_TEST_NATIVE_SANDBOX"):
+                    native_role = {**role, "id":"native-reviewer", "transport":"native"}
+                    write_role(native_role)
+                    selector = "native-reviewer=" + route
+                    pi_real = Path(pi).resolve(strict=True)
+                    sandbox = Path(os.environ["AZHOU_TEST_NATIVE_SANDBOX"]).resolve(strict=True)
+                    def digest(path):
+                        return hashlib.sha256(path.read_bytes()).hexdigest()
+                    pin_module = (PACKAGE / "native-runtime-pin.ts").as_uri()
+                    pi_tree_sha256 = subprocess.check_output(
+                        ["node", "--input-type=module", "-e", "import {nativeRuntimeDigest} from " + json.dumps(pin_module)
+                         + "; console.log(await nativeRuntimeDigest(process.argv[1]));", str(pi_real)],
+                        env=env, text=True, encoding="utf-8", timeout=30,
+                    ).strip()
+                    launch = ["--azhou-cast-native-pi", str(pi_real), "--azhou-cast-native-pi-sha256", pi_tree_sha256,
+                              "--azhou-cast-native-sandbox", str(sandbox), "--azhou-cast-native-sandbox-sha256", digest(sandbox)]
+                    approved = {"brief":"Approved native fixture brief.", "sources":[{"name":"fixture.txt","text":"NATIVE_SOURCE_CANARY"}]}
+                    message = "/azhou-cast-native " + json.dumps(approved)
+                    probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector=selector,
+                          launch_flags=launch)
+                    probe(pi, project, profile, "--approve", None, "Provide explicit reviewed native launcher", role_selector=selector,
+                          message=message)
+                    probe(pi, project, profile, "--approve", None, "snapshots violate", role_selector=selector, launch_flags=launch,
+                          message="/azhou-cast-native " + json.dumps({**approved, "sources":[{"name":"../secret","text":"denied"}]}))
+                    probe(pi, project, profile, "--no-approve", None, "not trusted", direct=True,
+                          role_selector=selector, launch_flags=launch, message=message)
+                    for invalid in ["{", json.dumps({**approved, "path":"unapproved.txt"})]:
+                        probe(pi, project, profile, "--approve", None, "reviewed inline JSON", role_selector=selector,
+                              launch_flags=launch, message="/azhou-cast-native " + invalid)
+                    wrong = launch[:-1] + ["0"*64]
+                    probe(pi, project, profile, "--approve", None, "handoff, not completed delegation", role_selector=selector,
+                          launch_flags=wrong, message=message)
+                    assert not REQUESTS, REQUESTS
+                    probe(pi, project, profile, "--approve", None, "isolated native unverified review", role_selector=selector,
+                          launch_flags=launch, message=message)
+                    assert len(REQUESTS) == 2, REQUESTS
+                    inputs = [json.loads(request["messages"][-1]["content"]) for request in REQUESTS]
+                    assert all(request["model"] == MODEL and len(request.get("tools",[])) == 1
+                               and request["tools"][0]["function"]["name"] == "read_snapshot" for request in REQUESTS)
+                    assert inputs[0]["brief"] == inputs[1]["brief"] == approved["brief"]
+                    assert inputs[0]["approvedNames"] == inputs[1]["approvedNames"] == ["fixture.txt"]
+                    assert inputs[0]["verifiedReads"] == []
+                    assert inputs[1]["verifiedReads"] == approved["sources"]
+                    assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS)
+                    print("PASS: explicit native role command, seven denied invocations sent zero requests; two exact approved snapshot loopback calls.")
+                    REQUESTS.clear()
+                role_path.unlink()
             probe(pi, project, profile, "--approve", route, REPLY)
             assert len(REQUESTS) == 1
             request = REQUESTS[0]
@@ -180,7 +269,7 @@ def main():
         assert not discover(pi, project, profile, env, "--approve")
         assert (PACKAGE / "index.ts").is_file()
         assert user_settings.read_bytes() == immutable_settings
-    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, six blocked cases sent zero requests.")
+    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, six baseline blocked cases, plus project role opt-in with seven blocked selections on POSIX.")
 
 
 if __name__ == "__main__":

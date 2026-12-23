@@ -31,8 +31,8 @@ class AntigravityKitTest(unittest.TestCase):
             packaged = {row["native_name"] for row in rows if row["gate"] == "packaged"}
             self.assertEqual(len(rows), 80)
             self.assertEqual(len(packaged), 52)
-            self.assertEqual(sum(row["gate"] == "adapter-required" for row in rows), 18)
-            self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in rows), 10)
+            self.assertEqual(sum(row["gate"] == "adapter-required" for row in rows), 17)
+            self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in rows), 11)
             self.assertEqual(plan["activation"], {"hooks": False, "mcp": False, "project_roles": "unsupported"})
             self.assertEqual(kit.build("antigravity", first, common.ROOT), {**plan, "output": str(first)})
             kit.build("antigravity", second, common.ROOT)

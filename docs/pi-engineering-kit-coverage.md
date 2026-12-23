@@ -4,10 +4,10 @@ This is an availability inventory, not a live-model acceptance claim. It compare
 
 | Source | Packaged source Skills | Require an adapter or dependency check | Gated on independent dispatch |
 | --- | ---: | ---: | ---: |
-| pstack | 55 | 7 | 8 |
+| pstack | 55 | 6 | 9 |
 | Cursor Engineering Toolkit | 7 | 0 | 1 |
 | Agent Compatibility | 0 | 0 | 1 |
-| Total | 62 | 7 | 10 |
+| Total | 62 | 6 | 11 |
 
 The package also includes the narrower `scan-agent-compatibility` projection, so Pi packages 63 Skills. The scanner does not replace the full four-role compatibility review.
 
@@ -27,12 +27,13 @@ Pi `recall` supports pure activity recall with a selected project state capsule 
 
 Pi statechart supports explicitly approved disposable TLA+ models only. The small Pi entry point checks the upstream-pinned TLC 1.7.4 jar SHA-256 and explicit Java path; the pinned upstream checker and chart generator remain byte-identical. No automatic downloads, Lean mode or image rendering are supported by the reviewed Pi entry point. The preserved upstream raw launcher is not the reviewed entry point; do not use it for Pi. The adapter reserves the output name in a canonical private scratch folder and refuses existing output at entry. Native Pi discovery and expansion, actual Node 24/Java 17/TLC checks of a passing model and invariant violation (exits 0/1, report and Mermaid bug path), plus invalid prerequisites and existing-output rejection establish this bounded scope. See [the exact dependency and fixture evidence](../evidence/pi-statechart-tlc-2026-12-23.md). No model API was invoked.
 
+The dependency graph now records the required upstream planning/audit edges rather than treating each projected name as independent. Pinned [figure-it-out](../packages/pstack-agent-harness/pstack/skills/figure-it-out/SKILL.md) explicitly requires reading poteto-mode Principles, then the show-me-your-work trail; its framing and execution phases require the named principles. The one-way-door architect/arena path is conditional. Pinned [show-me-your-work](../packages/pstack-agent-harness/pstack/skills/show-me-your-work/SKILL.md) requires unslop and an independent cross-vendor transcript reviewer using the poteto-mode role guidance, so its gate is independent dispatch, not merely an adapter. Pinned [poteto-mode](../packages/pstack-agent-harness/pstack/skills/poteto-mode/SKILL.md) applies unslop to every reply and routes to other Skills depending on the task. Conditional routing is not a mandatory cycle. This is a classification correction, not a support promotion: all 17 held source workflows remain held, and the 63 packaged names do not change.
+
 ## Adapter or dependency checks
 
 | Skills | Gap and release check |
 | --- | --- |
-| figure-it-out | Give Pi a native plan/approval mapping and keep cross-worker steps conditional; use a scoped file-edit fixture. |
-| show-me-your-work | Keep the full transcript audit and independent cross-vendor review gated until both approved inputs and verified independent dispatch exist. |
+| figure-it-out | Hard dependencies: poteto-mode Principles and the show-me-your-work decision trail; foundational framing and per-unit verification principles. One-way-door redesign invokes architect/arena; independent delegated work needs a judge. Keep held until the full dependency closure is proven. A local planning-only fixture is not parity. |
 | make-bot-ui | Needs the supported endpoint/browser/Tailscale route reviewed separately. Do not encode Cursor webhook defaults or expose a service by installing the kit. [Hold evidence](../evidence/pi-make-bot-ui-hold-2026-12-23.md). |
 | no-prose, poteto-mode | Resolve full related Skill, setup and eval references; use Pi-native Skill invocations and explicit capability checks. No Claude/current-model fallback. |
 | setup-pstack | Review model-sheet fields and Pi provider/model IDs; no writes to Cursor settings, implicit provider or parent fallback. Test a supported mapping, unknown model, and absence of credentials. |
@@ -50,7 +51,7 @@ The Pi projection validates the recorded totals against complete saved file and 
 
 ## Independent dispatch gates
 
-- **pstack (8):** `arena`, `blast-radius`, `how`, `interrogate`, `maintain-verification-skill`, `no-comments`, `swarm`, `thermos`. Prove reviewed worker profiles and explicit model paths, isolation and role scopes, cancellation and error handling, and verifiable receipt aggregation. Fail closed rather than relabel a single pass or written rubric as independent review. `blast-radius` is withheld because wide changes require `arena` and independent models.
+- **pstack (9):** `arena`, `blast-radius`, `how`, `interrogate`, `maintain-verification-skill`, `no-comments`, `show-me-your-work`, `swarm`, `thermos`. Prove reviewed worker profiles and explicit model paths, isolation and role scopes, cancellation and error handling, and verifiable receipt aggregation. Fail closed rather than relabel a single pass or written rubric as independent review. `blast-radius` is withheld because wide changes require `arena` and independent models.
 - **Cursor Engineering Toolkit (1):** `thermos`. The two independent rubric Skills are available under distinct names; no reviewer dispatch is present. Verify role-to-rubric identity, output evidence, and no implicit fallback.
 - **Agent Compatibility (1):** `check-agent-compatibility`. Prove all four role outputs and the existing score contract before exposing the combined score. Keep the scanner's report separate.
 

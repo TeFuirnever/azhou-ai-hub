@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, linkSync, chmodSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import activate from "../plugins/pi/index.ts";
 import { parseExactRoute, resolveExactRoute } from "../plugins/pi/route-contract.ts";
 
@@ -7,7 +10,7 @@ const selection = "review-provider/review-model";
 const identity = { provider: "review-provider", id: "review-model", api: "openai-completions" };
 const primary = { provider: "primary", id: "primary-model", api: "openai-completions" };
 
-function make({ flag = selection, trusted = true, route = identity, result, scopedModels = [], current = primary, auth = true, failAt } = {}) {
+function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = true, route = identity, result, scopedModels = [], current = primary, auth = true, failAt } = {}) {
     const commands = new Map();
     const hooks = new Map();
     const requests = [];
@@ -16,7 +19,7 @@ function make({ flag = selection, trusted = true, route = identity, result, scop
     const pi = {
         registerCommand: (name, handler) => commands.set(name, handler.handler),
         registerFlag: () => {},
-        getFlag: () => flag,
+        getFlag: (name) => name === "azhou-cast-role" ? roleFlag : name === "azhou-cast-reviewer" ? flag : nativeFlags[name],
         on: (name, handler) => hooks.set(name, handler),
     };
     const response = {
@@ -24,6 +27,7 @@ function make({ flag = selection, trusted = true, route = identity, result, scop
         content: [{ type: "text", text: "Use a counterexample." }],
     };
     const ctx = {
+        cwd,
         isProjectTrusted: () => trusted,
         isIdle: () => true,
         model: current,
@@ -40,9 +44,10 @@ function make({ flag = selection, trusted = true, route = identity, result, scop
     };
     activate(pi);
     const dispatch = (brief = "Check the supplied claim: two equals three.") => commands.get("azhou-cast")(brief, ctx);
+    const nativeDispatch = (input) => commands.get("azhou-cast-native")(input, ctx);
     const cancel = () => commands.get("azhou-cast-cancel")("", ctx);
     const flush = () => new Promise((ok) => setImmediate(ok));
-    return { dispatch, cancel, flush, searched, requests, notices, hooks, ctx };
+    return { dispatch, nativeDispatch, cancel, flush, searched, requests, notices, hooks, ctx };
 }
 
 test("no route, trust denied, or malformed model never contacts the registry", async () => {
@@ -170,4 +175,104 @@ test("shared route preflight rejects forged or retired route data before registr
     const exact = parseExactRoute(selection);
     assert.deepEqual(resolveExactRoute(exact, ctx), identity);
     assert.deepEqual(searched, [[identity.provider, identity.id]]);
+});
+
+test("explicit trusted project role config is consumed only when exact selector pins the route", { skip: typeof process.getuid !== "function" }, async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cast-role-test-"));
+    try {
+        mkdirSync(join(cwd, ".pi"), { mode: 0o700 });
+        const config = join(cwd, ".pi", "azhou-cast-roles.json");
+        const role = { id: "reviewer", transport: "text", route: selection, effort: "off" };
+        const write = (roles) => writeFileSync(config, JSON.stringify({schema:"azhou-cast.roles.v1", roles}), {mode:0o600});
+        write([role]);
+        const settings = { flag: "", roleFlag: "reviewer=" + selection, cwd };
+        const ok = make(settings);
+        await ok.dispatch();
+        await ok.flush();
+        assert.equal(ok.requests.length, 1);
+        assert.equal(ok.requests[0][2].reasoning, undefined);
+        assert.deepEqual(ok.searched, [[identity.provider, identity.id]]);
+        for (const blocked of [
+            { ...settings, trusted: false }, { ...settings, flag: selection },
+            { ...settings, roleFlag: "unknown=" + selection },
+            { ...settings, roleFlag: "reviewer=other-provider/review-model" },
+            { ...settings, roleFlag: undefined },
+        ]) {
+            const h = make(blocked);
+            await h.dispatch();
+            assert.equal(h.requests.length, 0);
+            assert.equal(h.searched.length, 0);
+        }
+        for (const roles of [
+            [{ ...role, route: "other-provider/review-model" }],
+            [{ ...role, transport: "native" }],
+            [{ ...role, effort: "high" }],
+            [role, role],
+            [{ ...role, unexpected: true }],
+        ]) {
+            write(roles);
+            const h = make(settings);
+            await h.dispatch();
+            assert.equal(h.requests.length, 0);
+            assert.equal(h.searched.length, 0);
+        }
+        write([role]);
+        chmodSync(config, 0o666);
+        const writable = make(settings);
+        await writable.dispatch();
+        assert.equal(writable.requests.length, 0);
+        assert.equal(writable.searched.length, 0);
+        chmodSync(config, 0o600);
+        writeFileSync(config, "x".repeat(16_385));
+        const oversized = make(settings);
+        await oversized.dispatch();
+        assert.equal(oversized.requests.length, 0);
+        assert.equal(oversized.searched.length, 0);
+        rmSync(config);
+        const foreign = join(cwd, "foreign.json");
+        writeFileSync(foreign, JSON.stringify({schema:"azhou-cast.roles.v1",roles:[role]}));
+        symlinkSync(foreign, config);
+        const linked = make(settings);
+        await linked.dispatch();
+        assert.equal(linked.requests.length, 0);
+        assert.equal(linked.searched.length, 0);
+        rmSync(config);
+        linkSync(foreign, config);
+        const hardlinked = make(settings);
+        await hardlinked.dispatch();
+        assert.equal(hardlinked.requests.length, 0);
+        assert.equal(hardlinked.searched.length, 0);
+    } finally {
+        rmSync(cwd, { recursive: true, force: true });
+    }
+});
+
+test("native and text entry points cannot consume the other role or invoke without reviewed launch pins", { skip: typeof process.getuid !== "function" }, async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cast-native-role-"));
+    try {
+        mkdirSync(join(cwd, ".pi"), { mode: 0o700 });
+        const role = { id: "reviewer", transport: "text", route: selection, effort: "off" };
+        const native = { ...role, id: "native-reviewer", transport: "native" };
+        writeFileSync(join(cwd, ".pi", "azhou-cast-roles.json"), JSON.stringify({schema:"azhou-cast.roles.v1", roles:[role,native]}),{mode:0o600});
+        const settings = { flag:"",cwd,roleFlag:"native-reviewer=" + selection };
+        const input=JSON.stringify({brief:"Approved",sources:[{name:"fixture.txt",text:"Synthetic"}]});
+        const h=make(settings);
+        await h.dispatch();
+        await h.nativeDispatch(input);
+        assert.deepEqual(h.searched, []);
+        assert.deepEqual(h.requests, []);
+        const flags = {
+            "azhou-cast-native-pi": "/nonexistent/pi", "azhou-cast-native-sandbox": "/nonexistent/sandbox",
+            "azhou-cast-native-pi-sha256": "0".repeat(64), "azhou-cast-native-sandbox-sha256": "0".repeat(64),
+        };
+        const wrongRole = make({...settings,roleFlag:"reviewer="+selection,nativeFlags:flags});
+        await wrongRole.nativeDispatch(input);
+        assert.deepEqual(wrongRole.searched, []);
+        assert.deepEqual(wrongRole.requests, []);
+        const invalid = make({...settings,nativeFlags:flags});
+        await invalid.nativeDispatch(JSON.stringify({brief:"Approved",sources:[{name:"../outside",text:"Synthetic"}]}));
+        assert.deepEqual(invalid.requests, []);
+    } finally {
+        rmSync(cwd, {recursive:true,force:true});
+    }
 });
