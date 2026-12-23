@@ -18,7 +18,9 @@ NOTICES = {
     "automate-me": (
         "Use direct user answers in this conversation; history mining is unavailable. "
         "Propose one project-local mode Skill only, not a global policy. No writes during discovery or proposal. "
-        "Project trust is not authorization to create, edit, commit or publish a Skill."
+        "Project trust is not authorization to create, edit, commit or publish a Skill. "
+        "Never encode secrets or private transcript evidence. A generated preference guide grants no future "
+        "tool or data access, external writes or spending authorization."
     ),
     "reflect": (
         "Proceed only with the user's explicitly approved complete, already-redacted active conversation "

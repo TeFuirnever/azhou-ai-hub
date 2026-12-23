@@ -95,6 +95,8 @@ class ReflectionTest(unittest.TestCase):
         other['project_id'] = 'project-synthetic'
         other['origin_id'] = 'chat-a'
         self.assertEqual(1, check().returncode)
+        other['origin_id'] = ' chat-a'
+        self.assertEqual(1, check().returncode)
         other['origin_id'] = 'chat-b'
         self.ev['segments'].pop()
         self.assertEqual(1, check().returncode)

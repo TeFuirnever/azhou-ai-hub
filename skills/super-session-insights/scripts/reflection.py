@@ -164,7 +164,8 @@ def require_complete_conversation(e, sources, segments):
 
 
 def require_project_conversations(e, sources, segments, project_id):
-    require(isinstance(project_id, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', project_id),
+    require(isinstance(project_id, str) and project_id.casefold() != UNKNOWN
+            and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', project_id),
             'invalid selected project identifier')
     require(e['scope'].get('project_id') == project_id and 1 <= len(sources) <= 2,
             'selected project and one or two conversations required')
@@ -172,7 +173,9 @@ def require_project_conversations(e, sources, segments, project_id):
     for source in sources.values():
         require(source['type'] == 'conversation' and source.get('project_id') == project_id
                 and source['completeness'] == 'complete'
-                and source['origin_id'] != UNKNOWN and source['origin_id'] not in origins,
+                and source['origin_id'].casefold() != UNKNOWN
+                and source['origin_id'].strip() == source['origin_id']
+                and source['origin_id'] not in origins,
                 'foreign or duplicate conversation declaration')
         origins.add(source['origin_id'])
     require(e['scope']['omissions'] == e['coverage']['omissions'] == 'none'

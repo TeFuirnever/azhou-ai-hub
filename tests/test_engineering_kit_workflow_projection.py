@@ -57,7 +57,7 @@ class WorkflowProjectionTest(unittest.TestCase):
     def test_session_projection_keeps_scope_and_mandatory_holds(self):
         source = kit._pstack(Path(__file__).resolve().parents[1], "skills-root")
         for name, expected in (("recall", (b"--require-project-conversations", b"no named target", b"hold", b"## Output contract")),
-                               ("automate-me", (b"direct user answers", b".agents/skills/<handle>-mode/", b"unslop", b"explicit approval"))):
+                               ("automate-me", (b"direct user answers", b".agents/skills/<handle>-mode/", b"unslop", b"explicit approval", b"spending authorization", b"Never encode secrets"))):
             data = (source / "skills" / name / "SKILL.md").read_bytes()
             projected = workflows.project(name, data, workflows.WORKFLOWS | {"unslop"})
             with self.assertRaisesRegex(ValueError, "missing hard dependency"):
