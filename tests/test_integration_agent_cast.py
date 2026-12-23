@@ -2,9 +2,11 @@
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import unittest
 
 from scripts import azhou_integrations, integration_common
@@ -34,7 +36,7 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         self.assertEqual(integration_common.plan_digest(lock), plan["source_lock_sha256"])
         self.assertEqual({
             "README.md", "hub-package.json", "plugins/pi/LICENSE",
-            "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts",
+            "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts", "plugins/pi/route-contract.ts",
         }, set(lock["files"]))
 
         native = json.loads((package / "package.json").read_text(encoding="utf-8"))
@@ -53,3 +55,17 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
             ["node", "--test", str(fixture / "index.test.mjs"), str(fixture / "dispatch-contract.test.mjs"), str(fixture / "dispatch-replay.test.mjs")], capture_output=True, text=True, encoding="utf-8", check=False, timeout=20
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" and shutil.which("node")
+        and os.environ.get("AZHOU_TEST_PI") and os.environ.get("AZHOU_TEST_CODEX_SANDBOX"),
+        "requires explicit native Pi and macOS sandbox binaries",
+    )
+    def test_native_isolated_worker_receipts(self):
+        fixture = ROOT / "packages" / COMPONENT / "test" / "pi-native-isolated-smoke.mjs"
+        result = subprocess.run(
+            ["node", str(fixture), os.environ["AZHOU_TEST_PI"], os.environ["AZHOU_TEST_CODEX_SANDBOX"]],
+            capture_output=True, text=True, encoding="utf-8", check=False, timeout=75,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("synthetic provider only", result.stdout)
