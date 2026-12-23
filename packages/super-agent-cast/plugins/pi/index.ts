@@ -14,7 +14,8 @@ const NATIVE_FLAGS = {
     sandboxPath: "azhou-cast-native-sandbox", sandboxSha256: "azhou-cast-native-sandbox-sha256",
 } as const;
 const MAX_BRIEF_BYTES = 12_000;
-const TIMEOUT_MS = 30_000;
+const TEXT_TIMEOUT_MS = 30_000;
+const NATIVE_TIMEOUT_MS = 95_000;
 const HANDOFF = "Super Agent Cast: handoff, not completed delegation. ";
 
 type Run = {
@@ -113,7 +114,7 @@ export default function activate(pi: ExtensionAPI): void {
         run.timer = setTimeout(() => {
             if (active !== run || !cancel("timed_out")) return;
             handoff(ctx, "The reviewer timed out.");
-        }, TIMEOUT_MS);
+        }, kind === "native" ? NATIVE_TIMEOUT_MS : TEXT_TIMEOUT_MS);
         const signal = run.controller.signal;
         ctx.ui.notify("Super Agent Cast: reviewing with " + role.route + ".");
         void (async () => {

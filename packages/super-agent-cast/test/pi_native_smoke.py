@@ -66,7 +66,7 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
             "id": "cast", "type": "prompt", "message": message,
         }).encode() + b"\n")
         proc.stdin.flush()
-        end = time.monotonic() + (40 if message.startswith("/azhou-cast-native ") else 12)
+        end = time.monotonic() + (100 if message.startswith("/azhou-cast-native ") else 12)
         buffer = b""
         seen_command = seen_result = False
         notices = []
