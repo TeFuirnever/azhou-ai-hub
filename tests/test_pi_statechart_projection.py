@@ -58,6 +58,43 @@ class StatechartProjectionTest(unittest.TestCase):
             spec.write_text("---- MODULE Counter ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nInc == /\\ x < 2 /\\ x' = x + 1\nDone == /\\ x = 2 /\\ UNCHANGED x\nNext == Inc \\/ Done\nSafe == x <= 2\nBroken == x < 2\n====\n", encoding="utf-8")
             cfg = root / "Counter.cfg"
             source = spec.read_bytes()
+            cfg.write_text("INIT Init\nNEXT Next\nINVARIANT Safe\n", encoding="utf-8")
+            def rejected(out, argv=()):
+                result = subprocess.run(["node", str(entry), str(spec), "--config", str(cfg), "--out", str(out), *argv],
+                                        cwd=root, env=env, text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            java = env.pop("JAVA")
+            blocked = root / "missing-java-output"
+            rejected(blocked)
+            self.assertFalse(blocked.exists())
+            nonexec = root / "nonexec"
+            nonexec.write_bytes(b"not java")
+            nonexec.chmod(0o600)
+            if os.name != "nt":
+                env["JAVA"] = str(nonexec)
+                rejected(blocked)
+                self.assertFalse(blocked.exists())
+            env["JAVA"] = java
+            foreign = root / "foreign"
+            foreign.mkdir()
+            rejected(foreign / "out")
+            self.assertEqual(list(foreign.iterdir()), [])
+            if os.name != "nt":
+                linked = root / "linked"
+                linked.symlink_to(foreign, target_is_directory=True)
+                rejected(linked / "out")
+                self.assertEqual(list(foreign.iterdir()), [])
+            reserved = root / "reserved"
+            reservation = Path(str(reserved) + ".pi-statechart-lock")
+            reservation.mkdir()
+            rejected(reserved)
+            self.assertFalse(reserved.exists())
+            self.assertTrue(reservation.is_dir())
+            rejected(root / "invalid-flag", ("--unknown",))
+            rejected(nonexec / "not-a-directory")
+            missing = root / "missing-config-output"
+            rejected(missing, ("--config", str(root / "missing.cfg")))
+            self.assertFalse(missing.exists())
             for name, code, expected in (("Safe", 0, "Safe"), ("Broken", 1, "Broken")):
                 cfg.write_text(f"INIT Init\nNEXT Next\nINVARIANT {name}\n", encoding="utf-8")
                 out = root / name
@@ -69,6 +106,7 @@ class StatechartProjectionTest(unittest.TestCase):
                 self.assertIn(expected, report)
                 self.assertIn("stateDiagram-v2", chart)
                 self.assertTrue((out / "tlc.out").is_file())
+                self.assertFalse(Path(str(out) + ".pi-statechart-lock").exists())
                 if code == 1:
                     self.assertIn("bugPath", chart)
                     self.assertIn("shortest", report.lower())

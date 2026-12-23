@@ -4,8 +4,6 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
-- Pi Engineering Kit: add a bounded TLA+ statechart projection using checksum-pinned upstream TLC, explicit Java and Node, real pass/finding fixtures, and no automatic installs. Lean and Pele rendering remain held.
-
 ### Removed
 
 - **Breaking:** Claude host support is retired. Prior release receipts and upstream attribution remain historical; no existing user installation is removed automatically.
@@ -15,6 +13,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 - The Pi preview file `examples/pi-workbench.ts` has been removed. Drop any old `-e` argument and follow the [native Pi installation and migration guide](packages/azhou-agent-inspector/README.md#pi-terminal-workbench) before starting a fresh session. Existing installations and user settings are not changed automatically.
 
 ### Added
+
+- Pi Engineering Kit: add a bounded TLA+ statechart projection using checksum-pinned upstream TLC, explicit Java and Node, real pass/finding fixtures, and no automatic installs. Lean and Pele rendering remain held.
 
 - Added a bounded ZCode native marketplace Engineering Kit candidate of 31 selected pstack Skills. CLI registration and removal are verified in a disposable profile; no Desktop invocation, project-scoped installation, roles, hooks, MCP, or independent dispatch is claimed.
 

@@ -25,7 +25,7 @@ NOTICES = {
     "statechart": (
         "Use only an explicitly approved disposable model, config and optional executable view module. "
         "Use the installed Node and Java and the exact pinned TLC jar. No automatic dependency installation. "
-        "Lean checking and image rendering through Pele are not available in this Pi workflow; "
+        "Lean checking and image rendering through Pele are not supported through the reviewed Pi entrypoint; "
         "report these branches as blocked rather than substituting another checker or renderer."
     ),
     "reflect": (
@@ -145,13 +145,13 @@ Give each chart, its Mermaid text, and the exact command to regenerate into a ne
 """
         body = prefix.replace(b" or how a Lean 4 proof works", b"") + b"""## Run
 
-Use Node 22.18 to 22.x or 23.6+, Java 11+, and the upstream-pinned TLC 1.7.4 jar. Set JAVA and TLA2TOOLS to absolute paths to the already available executable and jar. Do not install dependencies. Use a scratch directory outside the selected project, a fresh output path, and the user's approved model and config only. A view is executable code; use it only if reviewed and approved.
+Use Node 22.18 to 22.x or 23.6+, Java 11+, and the upstream-pinned TLC 1.7.4 jar. Set JAVA and TLA2TOOLS to absolute paths to the already available executable and jar. Do not install dependencies. Use a canonical, user-private scratch directory outside the selected project, with the model, config, optional view and fresh output as direct children. On POSIX the scratch directory must be owned by the current user with no group or other permissions. A view is executable code; use it only if reviewed and approved. Do not invoke the preserved raw upstream launcher or statechart.ts directly; those paths can bootstrap dependencies or run Lean.
 
 ```sh
 node <skill-dir>/scripts/check-tla.mjs SPEC.tla [--config FILE] [--view FILE] --out NEW_DIR
 ```
 
-The adapter verifies the exact pinned TLC jar SHA-256 and requires an explicit Java path. Missing dependencies fail closed. Exit 0 means all checked rules hold, 1 means a finding, and 2 means invalid inputs or unavailable tooling. Inspect report.md for skipped rules: incomplete checks are not a pass. Lean and Pele rendering are held, not replaced.
+The adapter verifies the exact pinned TLC jar SHA-256 and requires an explicit Java path. Missing dependencies fail closed. The adapter reserves the reviewed output name against another adapter invocation and refuses any existing output at entry. Keep unrelated writers out of the private scratch directory; this is not a filesystem sandbox. Exit 0 means all checked rules hold, 1 means a finding, and 2 means invalid inputs or unavailable tooling. Inspect report.md for skipped rules: incomplete checks are not a pass. Lean and Pele rendering are held, not replaced.
 
 """ + end + tla + handoff
     if name == "architect":
@@ -304,9 +304,7 @@ process.exitCode = await main([...argv, "--timeout", "300", "--interval", "15",
     ...(watch ? [] : ["--status-only"])]);
 """
 
-# The adapter only gates prerequisites and TLA+ scope; the pinned upstream runtime
-# performs the actual checking, charting, cancellation and verdict generation.
-STATECHART_ENTRYPOINT = """import fs from "node:fs";
+STATECHART_ENTRYPOINT = r"""import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
@@ -317,6 +315,7 @@ try { args = parseArgs({ allowPositionals: true, options: {
 }}); } catch (error) { die(String(error)); }
 if (args.positionals.length !== 1 || !args.positionals[0].endsWith(".tla") || !args.values.out)
   die("TLA+ only: give SPEC.tla and --out NEW_DIR.");
+try {
 const { TLA2TOOLS, JAVA } = process.env;
 if (!TLA2TOOLS || !path.isAbsolute(TLA2TOOLS) || !fs.existsSync(TLA2TOOLS)
     || !fs.statSync(TLA2TOOLS).isFile())
@@ -326,7 +325,25 @@ if (createHash("sha256").update(fs.readFileSync(TLA2TOOLS)).digest("hex")
   die("TLC 1.7.4 checksum mismatch; no verifier ran.");
 if (!JAVA || !path.isAbsolute(JAVA) || !fs.existsSync(JAVA) || !fs.statSync(JAVA).isFile())
   die("Explicit absolute path to an installed JAVA executable is required.");
-if (fs.lstatSync(args.values.out, {throwIfNoEntry:false}))
-  die("Output must be a new directory.");
+fs.accessSync(JAVA, fs.constants.X_OK);
+const spec = path.resolve(args.positionals[0]);
+const parent = path.dirname(spec);
+const parentStat = fs.lstatSync(parent);
+if (!parentStat.isDirectory() || fs.realpathSync(parent) !== parent ||
+    (process.platform !== "win32" && (parentStat.uid !== process.getuid() || (parentStat.mode & 0o077))))
+  die("Use a canonical private scratch directory owned by you.");
+const inputs = [spec, path.resolve(args.values.config ?? spec.replace(/\.tla$/, ".cfg")),
+    ...(args.values.view ? [path.resolve(args.values.view)] : [])];
+for (const input of inputs) {
+  if (path.dirname(input) !== parent || !fs.lstatSync(input).isFile() || fs.realpathSync(input) !== input)
+    die("Model, config and optional view must be real files in the private scratch directory.");
+}
+const out = path.resolve(args.values.out);
+if (path.dirname(out) !== parent || fs.lstatSync(out, {throwIfNoEntry:false}))
+  die("Output must be a new directory directly in the private scratch directory.");
+const reservation = out + ".pi-statechart-lock";
+fs.mkdirSync(reservation);
+process.once("exit", () => { try { fs.rmdirSync(reservation); } catch {} });
+} catch (error) { die("Statechart prerequisite or output reservation failed: " + String(error)); }
 await import("./statechart.ts");
 """

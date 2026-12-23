@@ -17,7 +17,7 @@ Test the candidate in a disposable Codex profile before changing any existing in
 
 ## Build and try the Pi Skills-only package
 
-Pi uses its own native package format. The kit exposes 62 selected Skills: 55 portable pstack workflows and engineering standards, seven Cursor Toolkit Skills (including two independent review rubrics, not dispatch), and the locked Agent Compatibility scanner as `/skill:scan-agent-compatibility`. It does not expose the full compatibility score, the Thermos workflow, pstack fan-out or native reviewer roles. It ships no extension or startup Hook and registers no MCP servers. Pi’s PR Review Canvas renders complete saved PR pages to local HTML without fetching, starting a server, or posting comments. The Pi statechart command checks approved disposable TLA+ models with explicitly installed Java and the pinned TLC jar; Lean and image rendering remain held.
+Pi uses its own native package format. The kit exposes 63 selected Skills: 55 portable pstack workflows and engineering standards, seven Cursor Toolkit Skills (including two independent review rubrics, not dispatch), and the locked Agent Compatibility scanner as `/skill:scan-agent-compatibility`. It does not expose the full compatibility score, the Thermos workflow, pstack fan-out or native reviewer roles. It ships no extension or startup Hook and registers no MCP servers. Pi’s PR Review Canvas renders complete saved PR pages to local HTML without fetching, starting a server, or posting comments. The Pi statechart command checks approved disposable TLA+ models with explicitly installed Java and the pinned TLC jar; Lean and image rendering remain held.
 
 ~~~bash
 python scripts/azhou_hub.py integrations super-engineering-kit plan --host pi
