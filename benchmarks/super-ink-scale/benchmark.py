@@ -107,6 +107,7 @@ def decide_frozen(plan_bytes, expected_sha256, ledger):
     runs = ledger["runs"]
     if not isinstance(runs, list):
         raise ValueError("Invalid frozen run ledger")
+    receipts = set()
     for row in runs:
         if not isinstance(row, dict) or set(row) != {
             "task", "arm", "replicate", "score", "hard_pass", "audit",
@@ -118,8 +119,12 @@ def decide_frozen(plan_bytes, expected_sha256, ledger):
             type(value) is not bool for value in declared.values()
         ) or type(row["hard_pass"]) is not bool or row["hard_pass"] != all(declared.values()):
             raise ValueError("Hard-check declaration missing or inconsistent")
-        if not _digest(row["audit_receipt_sha256"]):
+        receipt = row["audit_receipt_sha256"]
+        if not _digest(receipt):
             raise ValueError("Invalid declared audit receipt digest")
+        if receipt in receipts:
+            raise ValueError("Duplicate declared audit receipt digest")
+        receipts.add(receipt)
     return {
         **decide(tasks, runs),
         "plan_sha256": actual_sha256,

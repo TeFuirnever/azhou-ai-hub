@@ -25,7 +25,9 @@ def declarations():
     runs = ledger(tuple(plan["tasks"]), {("one", "B"): 7, ("two", "B"): 7})
     for run in runs:
         run["hard_checks"] = dict.fromkeys(plan["hard_checks"][run["task"]], True)
-        run["audit_receipt_sha256"] = "c" * 64
+        run["audit_receipt_sha256"] = hashlib.sha256(
+            f"{run['task']}:{run['arm']}:{run['replicate']}".encode()
+        ).hexdigest()
     return data, digest, {
         "tasks": plan["tasks"], "runs": runs, "plan_sha256": digest,
         "rubric_sha256": plan["rubric_sha256"],
@@ -121,3 +123,10 @@ class FrozenDecisionTest(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertEqual(report["selected"], "C")
             self.assertNotIn("plan_sha256", report)
+
+    def test_distinct_replicates_require_distinct_declared_audit_receipts(self):
+        plan, digest, book = declarations()
+        book["runs"][1]["audit_receipt_sha256"] = book["runs"][0]["audit_receipt_sha256"]
+        result = self.run_cli(plan, digest, book)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Duplicate declared audit receipt", result.stderr)
