@@ -7,8 +7,8 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createDispatch, dispatchReceipts, MAX_RESPONSE_CHARS, transitionDispatch } from "./dispatch-contract.ts";
-import type { DispatchCorrelation, DispatchOutcome } from "./dispatch-contract.ts";
+import { createDispatch, dispatchReceipts, MAX_RESPONSE_CHARS, transitionDispatch, isDispatchFailureCode } from "./dispatch-contract.ts";
+import type { DispatchCorrelation, DispatchOutcome, DispatchFailureCode } from "./dispatch-contract.ts";
 import { parseExactRoute } from "./route-contract.ts";
 import { copyPinnedNativeRuntime, nativeRuntimeDigest } from "./native-runtime-pin.ts";
 export {nativeRuntimeDigest};
@@ -46,7 +46,7 @@ export type NativeReviewerRequest = DispatchCorrelation & Readonly<{
 }>;
 export type NativeReadReceipt = Readonly<{id: string; name: string; text: string}>;
 export type NativeReviewReply = Readonly<{kind: "read"; id: string; name: string} |
-    {kind: "completed"; text: string} | {kind: "handoff"}>;
+    {kind: "completed"; text: string} | {kind: "handoff";failureCode?:DispatchFailureCode}>;
 export type NativeBridgeRequest = Omit<NativeReviewerRequest, "sources"> & Readonly<{sources:readonly Readonly<{name:string}>[]}>;
 export type NativeReviewBridge = (request: NativeBridgeRequest, history: readonly NativeReadReceipt[],
     signal: AbortSignal) => Promise<NativeReviewReply>;
@@ -103,10 +103,16 @@ export function validateNativeRequest(value: unknown): value is NativeReviewerRe
     return bytes <= 48_000;
 }
 
+const cleanReviewText=(text:string)=>text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+
 export function validateBridgeReply(request: NativeReviewerRequest, history: readonly NativeReadReceipt[],
     value: unknown): NativeReviewReply | undefined {
     if (!record(value)) return undefined;
-    if (value.kind === "handoff" && fields(value, ["kind"])) return {kind: "handoff"};
+    if (value.kind === "handoff") {
+        if(fields(value,["kind"]))return {kind:"handoff"};
+        if(fields(value,["kind","failureCode"]) && isDispatchFailureCode(value.failureCode))
+            return {kind:"handoff",failureCode:value.failureCode};
+    }
     if (value.kind === "read" && fields(value, ["kind", "id", "name"]) && history.length < MAX_READS &&
         boundedId(value.id) && typeof value.name === "string" &&
         request.sources.some(source => source.name === value.name) &&
@@ -115,7 +121,7 @@ export function validateBridgeReply(request: NativeReviewerRequest, history: rea
     if (value.kind === "completed" && fields(value, ["kind", "text"]) && typeof value.text === "string" &&
         value.text.length <= MAX_RESPONSE_CHARS && history.length === request.sources.length &&
         request.sources.every(source=>history.some(receipt=>receipt.name===source.name))) {
-        const text = value.text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+        const text = cleanReviewText(value.text);
         if (text) return {kind: "completed", text};
     }
     return undefined;
@@ -262,15 +268,15 @@ export async function runNativeReviewer(request:NativeReviewerRequest,options:Na
 }
 
 export async function runNativeBuilder(request:NativeBuilderRequest,options:NativeBuilderOptions):Promise<NativeBuilderOutcome> {
-    if(!validateNativeBuilderRequest(request))return {kind:"handoff"};
+    if(!validateNativeBuilderRequest(request))return {kind:"handoff",failureCode:"invalid_response"};
     return runNativeTransport(request,options);
 }
 
 async function runNativeTransport(request:NativeBuilderRequest,options:NativeBuilderOptions):Promise<NativeBuilderOutcome> {
-    if (!validateNativeRequest(request)) return {kind:"handoff"};
+    if (!validateNativeRequest(request)) return {kind:"handoff",failureCode:"invalid_response"};
     if (options.signal.aborted) return {kind:"cancelled"};
     if (process.platform !== "darwin" || !isAbsolute(options.piPath) || !isAbsolute(options.sandboxPath) ||
-        !/^[a-f0-9]{64}$/.test(options.piSha256) || !/^[a-f0-9]{64}$/.test(options.sandboxSha256)) return {kind:"handoff"};
+        !/^[a-f0-9]{64}$/.test(options.piSha256) || !/^[a-f0-9]{64}$/.test(options.sandboxSha256)) return {kind:"handoff",failureCode:"transport_failure"};
     const {requestId,generation,roleId,receiverId,route} = request;
     const correlation = {requestId,generation,roleId,receiverId,route};
     const snapshot = Object.freeze({...correlation, brief: request.brief,
@@ -283,7 +289,7 @@ async function runNativeTransport(request:NativeBuilderRequest,options:NativeBui
     const finish = (outcome: DispatchOutcome,artifacts:readonly NativeArtifact[]=[]): NativeBuilderOutcome => {
         state = transitionDispatch(state,{...correlation,...outcome});
         const receipt = dispatchReceipts(state)[0];
-        return receipt?.kind === "completed" ? {kind:"completed",text:receipt.text,artifacts:Object.freeze([...artifacts])} : {kind:receipt?.kind ?? "failed"};
+        return receipt?.kind === "completed" ? {kind:"completed",text:receipt.text,artifacts:Object.freeze([...artifacts])} : receipt?.kind==="handoff"||receipt?.kind==="failed"?{kind:receipt.kind,...(receipt.failureCode?{failureCode:receipt.failureCode}:{})}:{kind:receipt?.kind??"failed"};
     };
     const controller = new AbortController();
     const signal = controller.signal;
@@ -308,11 +314,11 @@ async function runNativeTransport(request:NativeBuilderRequest,options:NativeBui
         root = await mkdtemp(join(await realpath(tmpdir()),"azhou-native-review-"));
         const pinnedLauncher=join(root,"sandbox-launcher");
         if(!await copyPinnedLauncher(launcher,pinnedLauncher,options.sandboxSha256,signal))
-            return finish({kind:"handoff"});
+            return finish({kind:"handoff",failureCode:"transport_failure"});
         const packageRoot=join(root,"pi-runtime");
         const pi=await copyPinnedNativeRuntime(options.piPath,packageRoot,options.piSha256,signal);
         if(!pi || JSON.parse(await readFile(join(packageRoot,"package.json"),"utf8")).name!=="@earendil-works/pi-coding-agent")
-            return finish({kind:"handoff"});
+            return finish({kind:"handoff",failureCode:"transport_failure"});
         const dirs = ["selected","requests","responses","home","profile","tmp","launcher","artifacts"].map(name=>join(root!,name));
         const [selected,requests,responses,home,profile,tmp,config,artifactsDir] = dirs;
         await Promise.all(dirs.map(path=>mkdir(path,{mode:0o700})));
@@ -339,7 +345,7 @@ async function runNativeTransport(request:NativeBuilderRequest,options:NativeBui
         sentinel.listen(0,"127.0.0.1");
         await wait(once(sentinel,"listening"),signal);
         const address=sentinel.address();
-        if(!address || typeof address==="string") return finish({kind:"handoff"});
+        if(!address || typeof address==="string") return finish({kind:"handoff",failureCode:"transport_failure"});
         for (const source of snapshot.sources)
             await writeFile(join(selected,sourceNames.get(source.name)!),source.text,{mode:0o600,flag:"wx"});
         const roots = [[selected,"read"],[responses,"read"],[requests,"write"],[home,"write"],
@@ -452,8 +458,15 @@ async function runNativeTransport(request:NativeBuilderRequest,options:NativeBui
             if(signal.aborted || broken || ended) throw new Error("worker ended");
             const proposal=await wait(Promise.resolve().then(()=>{signal.throwIfAborted();if(broken||ended)throw new Error("worker ended");
                 return options.bridge(bridgeRequest,Object.freeze([...history]),signal);}),signal);
+            if(signal.aborted || broken || ended) throw new Error("worker ended");
             const reply=builder?validateBuilderReply(snapshot,history,proposal):validateBridgeReply(snapshot,history,proposal);
-            if(!reply || reply.kind==="handoff") return finish({kind:"handoff"});
+            if(!reply) {
+                const failureCode=record(proposal) && (proposal.kind==="read"||proposal.kind==="write")?"invalid_tool":
+                    record(proposal) && proposal.kind==="completed" && fields(proposal,["kind","text"]) && typeof proposal.text==="string" && cleanReviewText(proposal.text) && proposal.text.length<=MAX_RESPONSE_CHARS && (history.filter(item=>item.kind==="read").length!==snapshot.sources.length ||
+                        (builder && history.filter(item=>item.kind==="write").length!==snapshot.outputs.length))?"incomplete_evidence":"invalid_response";
+                return finish({kind:"handoff",failureCode});
+            }
+            if(reply.kind==="handoff") return finish(reply);
             if(signal.aborted || broken || ended) throw new Error("worker ended");
             pending=reply.kind==="read"||reply.kind==="write"?reply:undefined;
             const response=reply.kind==="read"?{...reply,file:sourceNames.get(reply.name)}:
@@ -466,7 +479,7 @@ async function runNativeTransport(request:NativeBuilderRequest,options:NativeBui
         }
         const result=await wait(close,signal);
         if(broken||tcpCalls!==0||result.code!==0||!settled||expectedText===undefined||finalText!==expectedText||
-            !nativeSession||observedPid===undefined||pid===undefined||groupExists(pid)) return finish({kind:"failed"});
+            !nativeSession||observedPid===undefined||pid===undefined||groupExists(pid)) return finish({kind:"failed",failureCode:"transport_failure"});
         if(builder){
             await assertArtifactDir([...artifactNames.values()]);
             for(const artifact of artifacts)
@@ -476,7 +489,7 @@ async function runNativeTransport(request:NativeBuilderRequest,options:NativeBui
         if(signal.aborted)return finish({kind:timedOut?"timed_out":"cancelled"});
         return finish({kind:"completed",text:expectedText},snapshot.outputs.map(name=>artifacts.find(item=>item.name===name)!));
     } catch {
-        return finish({kind:signal.aborted?(timedOut?"timed_out":"cancelled"):"failed"});
+        return finish(signal.aborted?{kind:timedOut?"timed_out":"cancelled"}:{kind:"failed",failureCode:"transport_failure"});
     } finally {
         clearTimeout(timer);
         options.signal.removeEventListener("abort",cancel);
@@ -485,6 +498,6 @@ async function runNativeTransport(request:NativeBuilderRequest,options:NativeBui
         if(close && !ended) await Promise.race([close,new Promise(resolve=>setTimeout(resolve,2000))]);
         sentinel?.close();
         if(root && (pid===undefined || !groupExists(pid))) await rm(root,{recursive:true,force:true});
-        else if(pid!==undefined && groupExists(pid)) return {kind:"failed"};
+        else if(pid!==undefined && groupExists(pid)) return {kind:"failed",failureCode:"transport_failure"};
     }
 }

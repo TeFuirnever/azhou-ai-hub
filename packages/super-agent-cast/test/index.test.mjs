@@ -233,7 +233,7 @@ test("a thrown provider error discloses no details, and a later request can comp
     const h = make({ result });
     await h.dispatch();
     await h.flush();
-    assert.match(h.notices.at(-1)[0], /handoff, not completed delegation.*could not be reached/);
+    assert.match(h.notices.at(-1)[0], /handoff, not completed delegation.*provider_error/);
     assert.doesNotMatch(h.notices.at(-1)[0], /private provider failure/);
     await h.dispatch();
     await h.flush();
@@ -411,4 +411,15 @@ test("builder requires its own exact trusted role, reviewed launch pins and boun
     } finally {
         rmSync(cwd,{recursive:true,force:true});
     }
+});
+
+test("queued text cancellation before provider dispatch makes zero requests",async()=>{
+    const h=make();
+    const dispatched=h.dispatch();
+    await h.cancel();
+    await dispatched;
+    await h.flush();
+    assert.equal(h.requests.length,0);
+    assert.match(h.notices.at(-1)[0],/cancelled/);
+    assert.doesNotMatch(h.notices.at(-1)[0],/provider_error/);
 });

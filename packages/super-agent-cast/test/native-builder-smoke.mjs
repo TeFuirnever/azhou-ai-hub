@@ -38,7 +38,7 @@ for(const next of [
 ]){
     let calls=0;
     const denied=await runNativeBuilder(request,{...options,async bridge(_actual,history){calls++;return history.length?next[history.length-1]:read;}});
-    assert.deepEqual(denied,{kind:"handoff"});
+    assert.deepEqual(denied,{kind:"handoff",failureCode:next[0].kind==="completed"?"incomplete_evidence":"invalid_tool"});
     assert.equal(calls,next.length+1);
 }
 const cancelled=new AbortController();
@@ -71,7 +71,7 @@ try {
         return completed;
     }});
     assert.equal(tamperPerformed,true,"actual equal-length artifact drift must occur after verified writes");
-    assert.deepEqual(drifted,{kind:"failed"});
+    assert.deepEqual(drifted,{kind:"failed",failureCode:"transport_failure"});
 } finally {
     if(previousTmpdir===undefined)delete process.env.TMPDIR;
     else process.env.TMPDIR=previousTmpdir;
@@ -79,6 +79,6 @@ try {
     await rmdir(fixture);
 }
 let calls=0;
-assert.deepEqual(await runNativeBuilder(request,{...options,sandboxSha256:"0".repeat(64),async bridge(){calls++;return completed;}}),{kind:"handoff"});
+assert.deepEqual(await runNativeBuilder(request,{...options,sandboxSha256:"0".repeat(64),async bridge(){calls++;return completed;}}),{kind:"handoff",failureCode:"transport_failure"});
 assert.equal(calls,0);
 console.log("PASS: native builder mediated read/write, exact artifacts and denied invalid output/replay/cancel/pin using synthetic bridge");

@@ -5,7 +5,7 @@ import { createDispatch, transitionDispatch, dispatchReceipts } from "./dispatch
 import { createRoleFactory } from "./role-consumer.ts";
 import type { NativeLaunchPins, RoleInvocation, RoleTransport } from "./role-consumer.ts";
 import { NATIVE_REVIEW_TIMEOUT_MS, validateNativeBuilderRequest, validateNativeRequest } from "./native-reviewer.ts";
-import type { DispatchCorrelation, DispatchOutcome, DispatchState } from "./dispatch-contract.ts";
+import type { DispatchCorrelation, DispatchOutcome, DispatchState, DispatchFailureCode } from "./dispatch-contract.ts";
 
 const FLAG = "azhou-cast-reviewer";
 const ROLE_FLAG = "azhou-cast-role";
@@ -17,6 +17,20 @@ const MAX_BRIEF_BYTES = 12_000;
 const TEXT_TIMEOUT_MS = 30_000;
 const NATIVE_TIMEOUT_MS = NATIVE_REVIEW_TIMEOUT_MS + 5_000;
 const HANDOFF = "Super Agent Cast: handoff, not completed delegation. ";
+
+const failureText:Record<DispatchFailureCode,string>={
+    route_unavailable:"The configured route is no longer available.",
+    response_identity_mismatch:"The returned provider or model did not match the selected route.",
+    reported_model_mismatch:"The provider reported a different model.",
+    provider_error:"The provider did not complete the request.",
+    invalid_tool:"The requested tool or its inputs were not allowed.",
+    invalid_response:"The response was incomplete or invalid.",
+    incomplete_evidence:"The worker did not finish the approved reads or writes.",
+    transport_failure:"The isolated transport could not be verified.",
+};
+function failureNotice(code:DispatchFailureCode):string {
+    return failureText[code]+" Reason: "+code+".";
+}
 
 type Run = {
     controller: AbortController;
@@ -129,7 +143,9 @@ export default function activate(pi: ExtensionAPI): void {
                 const result = await consumer.run(ctx, configured, model, invocation, signal);
                 if (signal.aborted) return;
                 const receipt = record(run, result.outcome);
-                if (receipt && result.reason) handoff(ctx, result.reason);
+                if (receipt && receipt.kind!=="completed") {
+                    handoff(ctx,receipt.kind==="cancelled"?"The Cast task was cancelled.":receipt.kind==="timed_out"?"The Cast task timed out.":failureNotice(("failureCode" in receipt?receipt.failureCode:undefined)??"transport_failure"));
+                }
                 if (receipt?.kind === "completed") {
                     ctx.ui.notify("Super Agent Cast · " + receipt.route + " · " + (isBuild ? "isolated native unverified build" : (isNative ? "isolated native " : "") + "unverified review") + "\n" + receipt.text);
                     if (isBuild && result.artifacts) {
@@ -139,7 +155,7 @@ export default function activate(pi: ExtensionAPI): void {
                     }
                 }
             } catch {
-                if (!signal.aborted && record(run, { kind: "failed" })) handoff(ctx, isBuild ? "The named builder could not be reached." : "The named reviewer could not be reached.");
+                if (!signal.aborted && record(run, { kind: "failed",failureCode:"transport_failure" })) handoff(ctx, failureNotice("transport_failure"));
             } finally {
                 clearTimeout(run.timer);
                 if (active === run) active = undefined;

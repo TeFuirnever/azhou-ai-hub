@@ -31,13 +31,13 @@ test("bridge fails closed on mismatched route, alias, virtual route, arbitrary t
         {...ok,stopReason:"toolUse",content:[{type:"toolCall",name:"write",id:"x",arguments:{name:"invoice.py"}}]},
         {...ok,stopReason:"toolUse",content:[{type:"toolCall",name:"read_snapshot",id:"1",arguments:{name:"invoice.py"}},
             {type:"toolCall",name:"read_snapshot",id:"2",arguments:{name:"invoice.py"}}]}]){
-        const f=context(result);assert.deepEqual(await createNativeRegistryBridge(f.ctx,"fixture/reviewer")(request,[],signal),{kind:"handoff"});
+        const f=context(result);assert.deepEqual(await createNativeRegistryBridge(f.ctx,"fixture/reviewer")(request,[],signal),{kind:"handoff",failureCode:result.model!==ok.model?"response_identity_mismatch":result.responseModel!==undefined?"reported_model_mismatch":"invalid_tool"});
     }
     const f=context(ok);const bridge=createNativeRegistryBridge(f.ctx,"fixture/reviewer");
-    assert.deepEqual(await bridge({...request,route:"fixture/other"},[],signal),{kind:"handoff"});
+    assert.deepEqual(await bridge({...request,route:"fixture/other"},[],signal),{kind:"handoff",failureCode:"route_unavailable"});
     assert.equal(f.calls.length,0);
     f.ctx.modelRegistry.find=()=>({...model,api:"pi-virtual"});
-    assert.deepEqual(await bridge(request,[],signal),{kind:"handoff"});assert.equal(f.calls.length,0);
+    assert.deepEqual(await bridge(request,[],signal),{kind:"handoff",failureCode:"route_unavailable"});assert.equal(f.calls.length,0);
 });
 
 test("builder bridge exposes only exact approved read and write artifact tools",async()=>{
@@ -50,7 +50,7 @@ test("builder bridge exposes only exact approved read and write artifact tools",
     assert.deepEqual(f.calls[0].context.tools.map(tool=>tool.name),["read_snapshot","write_artifact"]);
     assert.deepEqual(JSON.parse(f.calls[0].context.messages[0].content),{role:"native-builder",brief:request.brief,
         approvedNames:["invoice.py"],verifiedReads:[{name:"invoice.py",text:"subtotal=2400"}],approvedOutputs:["result.txt"],verifiedWrites:[]});
-    assert.deepEqual(await createNativeRegistryBridge(f.ctx,"fixture/reviewer")(request,[],signal),{kind:"handoff"});
+    assert.deepEqual(await createNativeRegistryBridge(f.ctx,"fixture/reviewer")(request,[],signal),{kind:"handoff",failureCode:"invalid_tool"});
 });
 
 for (const [kind,factory] of [["reviewer",createNativeRegistryBridge],["builder",createNativeBuilderRegistryBridge]]) test(`native ${kind} bridge refuses selected compatibility endpoint or backend identity drift before another request`,async()=>{
@@ -65,15 +65,32 @@ for (const [kind,factory] of [["reviewer",createNativeRegistryBridge],["builder"
     assert.equal(fixture.calls.length,1);
     assert.equal(typeof fixture.calls[0].options.fetch,"function");
     current={...approved,baseUrl:"http://127.0.0.1:12346/v1"};
-    assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff"});
+    assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff",failureCode:"route_unavailable"});
     assert.equal(fixture.calls.length,1);
     current={...approved,api:"openai-completions"};
-    assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff"});
+    assert.deepEqual(await bridge(requestCompat,[],signal),{kind:"handoff",failureCode:"route_unavailable"});
     assert.equal(fixture.calls.length,1);
     current=approved;
     for(const responseModel of ["fallback",""]){
         const wrong=context({...completed,responseModel});
         wrong.ctx.modelRegistry.find=()=>approved;
-        assert.deepEqual(await factory(wrong.ctx,requestCompat.route,approved)(requestCompat,[],signal),{kind:"handoff"});
+        assert.deepEqual(await factory(wrong.ctx,requestCompat.route,approved)(requestCompat,[],signal),{kind:"handoff",failureCode:"reported_model_mismatch"});
     }
+});
+
+test("SDK exceptions and terminal error details are never propagated",async()=>{
+    const fixture=context({provider:"fixture",model:"reviewer",stopReason:"error",errorMessage:"private body"});
+    const bridge=createNativeRegistryBridge(fixture.ctx,request.route);
+    assert.deepEqual(await bridge(request,[],signal),{kind:"handoff",failureCode:"provider_error"});
+    fixture.ctx.modelRegistry.streamSimple=()=>{throw new Error("private token");};
+    assert.deepEqual(await bridge(request,[],signal),{kind:"handoff",failureCode:"provider_error"});
+});
+
+test("queued cancellation prevents provider invocation, not merely receipt acceptance",async()=>{
+    const fixture=context({provider:"fixture",model:"reviewer",stopReason:"stop",content:[{type:"text",text:"late"}]});
+    const controller=new AbortController();
+    const pending=createNativeRegistryBridge(fixture.ctx,request.route)(request,[],controller.signal);
+    controller.abort();
+    assert.deepEqual(await pending,{kind:"handoff",failureCode:"provider_error"});
+    assert.equal(fixture.calls.length,0);
 });

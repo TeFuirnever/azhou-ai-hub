@@ -47,6 +47,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Fixed
 
+- Super Agent Cast: report bounded failure reason codes through correlated receipts without exposing raw provider errors, endpoints or credentials.
+
 - Super Agent Cast distinguishes the Messages-compatible wire protocol from retired Claude identities. An explicitly selected declared GLM-5.3-Flash route is accepted only at a canonical numeric loopback endpoint; exact API/endpoint, payload and response identity, no fallback and no redirect are enforced. Only synthetic loopback behavior is verified. The proxy's real back end is not attested.
 
 - Windows checkout setup now defaults to a copy. An explicitly requested link that fails with WinError 1314 explains the required privilege and asks for a newly reviewed copy plan instead of silently switching modes. [#799](https://github.com/TeFuirnever/azhou-ai-hub/issues/799)

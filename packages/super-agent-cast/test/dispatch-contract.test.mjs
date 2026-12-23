@@ -77,3 +77,19 @@ test("ambiguous role or observed receiver identities cannot be registered as dis
     assert.throws(() => createDispatch({ ...plan, roles: [plan.roles[0], plan.roles[0]] }), /role/);
     assert.throws(() => createDispatch({ ...plan, roles: [plan.roles[0], { ...plan.roles[1], receiverId: plan.roles[0].receiverId }] }), /receiver/);
 });
+
+test("failure receipt copies only its allowlisted code and retains first terminal correlation",()=>{
+    const running=transitionDispatch(createDispatch(plan),event(0,"started"));
+    for(const code of ["provider_error","reported_model_mismatch","invalid_tool"]){
+        const terminal=transitionDispatch(running,event(0,"handoff",{failureCode:code,error:"private"}));
+        assert.deepEqual(dispatchReceipts(terminal),[event(0,"handoff",{failureCode:code})]);
+        assert.equal(transitionDispatch(terminal,event(0,"failed",{failureCode:"transport_failure"})),terminal);
+    }
+    for(const code of ["https://private","__proto__",null,{message:"private"}]){
+        assert.deepEqual(dispatchReceipts(transitionDispatch(running,event(0,"failed",{failureCode:code}))),[event(0,"failed")]);
+    }
+    for(const kind of ["cancelled","timed_out","completed"]){
+        const receipt=dispatchReceipts(transitionDispatch(running,event(0,kind,{text:"ok",failureCode:"provider_error"})))[0];
+        assert.equal(receipt.failureCode,undefined);
+    }
+});

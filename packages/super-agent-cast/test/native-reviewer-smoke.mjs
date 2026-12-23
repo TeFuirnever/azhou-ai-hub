@@ -24,18 +24,18 @@ assert.equal(observed,3);
 for(const reply of [{kind:"read",id:"x",name:"../outside"},{kind:"write",id:"x",name:"invoice.py"},
     {kind:"completed",text:"unread"}]) {
     let calls=0;
-    assert.deepEqual(await runNativeReviewer(request,{...options,bridge:async()=>{calls++;return reply;}}),{kind:"handoff"});
+    assert.deepEqual(await runNativeReviewer(request,{...options,bridge:async()=>{calls++;return reply;}}),{kind:"handoff",failureCode:reply.kind==="completed"?"incomplete_evidence":"invalid_tool"});
     assert.equal(calls,1);
 }
 for(const reply of [{kind:"read",id:"read-1",name:"invoice.py"},{kind:"completed",text:"x".repeat(6001)}]) {
     let calls=0;
     assert.deepEqual(await runNativeReviewer(request,{...options,bridge:async(_request,history)=>{
         calls++;return history.length?reply:{kind:"read",id:"read-1",name:"invoice.py"};
-    }}),{kind:"handoff"});
+    }}),{kind:"handoff",failureCode:reply.kind==="completed"?"invalid_response":"invalid_tool"});
     assert.equal(calls,2);
 }
 let deniedCalls=0;
-assert.deepEqual(await runNativeReviewer(request,{...options,sandboxSha256:"0".repeat(64),bridge:async()=>{deniedCalls++;return {kind:"handoff"};}}),{kind:"handoff"});
+assert.deepEqual(await runNativeReviewer(request,{...options,sandboxSha256:"0".repeat(64),bridge:async()=>{deniedCalls++;return {kind:"handoff"};}}),{kind:"handoff",failureCode:"transport_failure"});
 assert.equal(deniedCalls,0);
 const prepareAbort=new AbortController();
 const timer=setTimeout(()=>prepareAbort.abort(),10);

@@ -59,8 +59,10 @@ class Provider(BaseHTTPRequestHandler):
 
 
 def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_extension=None, role_selector=None,
-          launch_flags=(), message="/azhou-cast Approved brief: verify two plus two."):
+          launch_flags=(), cancel_when=None, native_tmp=None, message="/azhou-cast Approved brief: verify two plus two."):
     env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb"}
+    if native_tmp is not None:
+        env["TMPDIR"] = str(native_tmp)
     flags = ["--azhou-cast-reviewer", selector] if selector else []
     if role_selector is not None:
         flags.extend(["--azhou-cast-role", role_selector])
@@ -81,9 +83,15 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
         end = time.monotonic() + (100 if message.startswith(("/azhou-cast-native ", "/azhou-cast-build ")) else 12)
         buffer = b""
         seen_command = seen_result = False
+        cancelled = cancel_when is None
+        cancel_sent = False
         notices = []
-        while time.monotonic() < end and not (seen_command and seen_result):
-            if not select.select([proc.stdout], [], [], 1)[0]:
+        while time.monotonic() < end and not (seen_command and seen_result and cancelled):
+            if seen_command and cancel_when is not None and not cancel_sent and cancel_when():
+                proc.stdin.write(b'{"id":"cancel","type":"prompt","message":"/azhou-cast-cancel"}\n')
+                proc.stdin.flush()
+                cancel_sent = True
+            if not select.select([proc.stdout], [], [], 0.1 if cancel_when is not None else 1)[0]:
                 continue
             chunk = os.read(proc.stdout.fileno(), 8192)
             assert chunk, f"Pi exited early with {proc.poll()}"
@@ -95,12 +103,20 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
                     assert event.get("success"), event
                     assert event["data"]["disposition"] == "handled", event
                     seen_command = True
+                if event.get("id") == "cancel":
+                    assert cancel_sent and event.get("success") and event["data"]["disposition"] == "handled", event
+                    cancelled = True
                 if event.get("method") == "notify":
                     notices.append(event.get("message", ""))
                     if expected in event.get("message", ""):
                         seen_result = True
                 assert event["type"] not in ("tool_execution_start", "agent_start"), event
-        assert seen_command and seen_result, (trust, selector, seen_command, seen_result, notices, [r.get("model") for r in REQUESTS])
+        assert seen_command and seen_result and cancelled, (trust, selector, seen_command, seen_result, notices, [r.get("model") for r in REQUESTS])
+        if native_tmp is not None:
+            cleanup_deadline = time.monotonic() + 10
+            while time.monotonic() < cleanup_deadline and list(native_tmp.glob("azhou-native-review-*")):
+                time.sleep(0.1)
+            assert not list(native_tmp.glob("azhou-native-review-*")), "native child cleanup not verified"
         return notices
     finally:
         proc.terminate()
