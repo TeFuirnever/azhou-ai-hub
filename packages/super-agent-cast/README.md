@@ -17,7 +17,7 @@ Installing the package doesn't call a model. Check that /azhou-cast appears in P
 
     pi remove /absolute/path/to/azhou-ai-hub/packages/super-agent-cast/plugins/pi --local
 
-The route uses the exact configured reviewer, never the active model or an implicit fallback. It passes a fresh tool-free context to Pi's registry without workspace contents, other skills, MCP or previous dialogue. Denied trust, missing or retired routes, errors and timeouts produce a handoff rather than a completion. The extension shows returned text as unverified evidence, not as instructions or a model turn. The operator's provider owns its own back-end routing and data handling. No write delegation or general Pi subagent support is claimed.
+The shared route preflight uses the exact configured provider and model, rejects mismatched identities and registry errors before dispatch, and never falls back to the active model. It passes a fresh tool-free context to Pi's registry without workspace contents, other skills, MCP or previous dialogue. Denied trust, missing or retired routes, errors and timeouts produce a handoff rather than a completion. The extension shows returned text as unverified evidence, not as instructions or a model turn. The operator's provider owns its own back-end routing and data handling. No write delegation or general Pi subagent support is claimed.
 
 ## Verify
 

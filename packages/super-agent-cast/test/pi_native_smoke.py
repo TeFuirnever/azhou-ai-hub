@@ -143,6 +143,8 @@ def main():
             probe(pi, project, profile, "--no-approve", route, "not trusted", direct=True)
             probe(pi, project, profile, "--approve", None, "No allowed named reviewer")
             probe(pi, project, profile, "--approve", "cast-loopback/unlisted", "exact reviewer is unavailable")
+            probe(pi, project, profile, "--approve", "other-provider/" + MODEL, "exact reviewer is unavailable")
+            probe(pi, project, profile, "--approve", "cast-loopback/primary-fixture", "exact reviewer is unavailable")
             assert REQUESTS == [], REQUESTS
             probe(pi, project, profile, "--approve", route, REPLY)
             assert len(REQUESTS) == 1
@@ -158,7 +160,7 @@ def main():
         assert not discover(pi, project, profile, env, "--approve")
         assert (PACKAGE / "index.ts").is_file()
         assert user_settings.read_bytes() == immutable_settings
-    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, three blocked cases sent zero requests.")
+    print("PASS: Pi native install/reinstall/trust/RPC/remove: unique commands, one exact tool-free request, five blocked cases sent zero requests.")
 
 
 if __name__ == "__main__":
