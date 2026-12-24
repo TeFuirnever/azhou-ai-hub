@@ -5,7 +5,7 @@
       const locale = host?.locale;
       const changed = locale !== hostLocale;
       hostLocale = locale;
-      const next = !locale || /^zh(?:[-_]|$)/i.test(locale) ? "zh-CN" : "en-US";
+      const next = workbenchLocale(locale, ...(navigator.languages ?? []), navigator.language);
       if (next !== hostLanguage) {
         hostLanguage = next;
         setPanelLanguage(next, next === "en-US"
@@ -233,6 +233,14 @@
       else resourceRequest = undefined;
     });
     renderResources();
+    window.addEventListener("languagechange", () => {
+      const previous = hostLanguage;
+      syncHostLanguage();
+      if (hostLanguage !== previous) {
+        renderHistory();
+        renderResources();
+      }
+    });
     function scheduleRead() {
       clearTimeout(readTimer);
       if (!document.hidden && !nativePending) readTimer = setTimeout(read, 1000);
@@ -254,6 +262,7 @@
         ready = true;
         syncHostLanguage();
         renderHistory();
+        renderResources();
         refresh.hidden = false;
         history.hidden = false;
         resources.hidden = false;

@@ -15,6 +15,7 @@ import tempfile
 import termios
 import threading
 import time
+import unicodedata
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +62,7 @@ def local_provider():
             thread.join()
 
 
-def tui(argv, cwd, env, *, want_widget, columns=80):
+def tui(argv, cwd, env, *, want_widget, columns=80, chinese=False):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, columns, 0, 0))
     process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave)
@@ -93,17 +94,22 @@ def tui(argv, cwd, env, *, want_widget, columns=80):
     plain = ANSI.sub("", captured.decode(errors="replace"))
     assert "WORKBENCH_OK" in plain, plain[-1600:]
     assert "你好" in plain, plain[-1600:]
-    heading = "Workbench  Turn "
+    heading = "Workbench  本轮 " if chinese else "Workbench  Turn "
     assert (heading in plain) == want_widget, plain[-1600:]
     if want_widget:
         rows = re.findall(
-            re.escape(heading) + r"\d+\.\d{2}s, [\d.]+ tok/s(?:   Cache hit rate \(last request\) \d+%)?",
+            re.escape(heading) + (r"\d+\.\d{2} 秒(?:, [\d.]+ tok/s)?(?:   缓存命中率（最近请求） \d+%)?" if chinese else r"\d+\.\d{2}s, [\d.]+ tok/s(?:   Cache hit rate \(last request\) \d+%)?"),
             plain,
         )
         assert rows and "workbench-fixture" in plain, plain[-1600:]
         for row in rows:
-            assert row.isascii() and len(row) <= columns, row
-            assert row.endswith("Cache hit rate (last request) 25%") == (columns >= 80), row
+            assert sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in row) <= columns, row
+            cache_label = "缓存命中率（最近请求） 25%" if chinese else "Cache hit rate (last request) 25%"
+            if columns >= 80:
+                assert row.endswith(cache_label) and "tok/s" in row, row
+            if columns <= 35:
+                assert not row.endswith(cache_label), row
+                assert not ", " in row, row
         print(f"Pi TUI {columns} columns: {rows[-1]}")
 
 
@@ -137,7 +143,7 @@ def verify(pi):
             "models": [{"id": "workbench-fixture"}],
         }}}), encoding="utf-8")
         env = {"HOME": str(home), "PATH": os.environ["PATH"], "TERM": "xterm-256color",
-               "CI": "1", "PI_OFFLINE": "1", "NO_COLOR": "1"}
+               "CI": "1", "PI_OFFLINE": "1", "NO_COLOR": "1", "LC_ALL": "en_US.UTF-8"}
         prefix = [str(pi), "--agent-dir", str(profile)]
 
         def run(*args):
@@ -164,11 +170,11 @@ def verify(pi):
                     assert f"    {path}" not in lines, listing
             assert "packages" not in json.loads(user.read_text(encoding="utf-8"))
 
-        def session(trusted, want_widget, columns=80):
+        def session(trusted, want_widget, columns=80, chinese=False):
             requests = MockProvider.requests
             tui([*prefix, "--approve" if trusted else "--no-approve", "--no-session", "--no-tools",
                  "--provider", "workbench-local", "--model", "workbench-fixture", "Reply with the fixture marker."],
-                project, env, want_widget=want_widget, columns=columns)
+                project, {**env, "LC_ALL": "zh_CN.UTF-8"} if chinese else env, want_widget=want_widget, columns=columns, chinese=chinese)
             assert MockProvider.requests == requests + 1
 
         verify_registration([])
@@ -179,6 +185,8 @@ def verify(pi):
         session(True, True)
         session(True, True, columns=130)
         session(True, True, columns=46)
+        session(True, True, columns=80, chinese=True)
+        session(True, True, columns=35, chinese=True)
         run("remove", str(package), "--local", "--approve")
         run("install", str(candidate), "--local", "--approve")
         verify_registration([candidate])

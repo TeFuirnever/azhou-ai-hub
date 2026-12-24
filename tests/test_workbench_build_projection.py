@@ -14,8 +14,8 @@ SPEC.loader.exec_module(BUILD)
 class WorkbenchBuildProjectionTest(unittest.TestCase):
     def test_generated_artifacts_match_checked_in_delivery(self):
         artifacts = list(BUILD.artifacts())
-        self.assertEqual(len(artifacts), 13)
-        self.assertEqual(len({path for path, _ in artifacts}), 13)
+        self.assertEqual(len(artifacts), 15)
+        self.assertEqual(len({path for path, _ in artifacts}), 15)
         for path, expected in artifacts:
             with self.subTest(path=path.relative_to(ROOT)):
                 self.assertEqual(path.read_bytes(), expected)
@@ -23,7 +23,7 @@ class WorkbenchBuildProjectionTest(unittest.TestCase):
     def test_non_panel_projection_reuses_the_same_shared_metrics_without_html(self):
         pi_root = ROOT / "plugins/pi"
         artifacts = {path.name: data for path, data in BUILD.artifacts() if pi_root in path.parents}
-        self.assertEqual(set(artifacts), {"performance.sql", "workbench-performance.mjs"})
+        self.assertEqual(set(artifacts), {"performance.sql", "workbench-performance.mjs", "workbench-locale.mjs"})
         for name, data in artifacts.items():
             self.assertEqual((ROOT / "shared" / name).read_bytes(), data)
 
@@ -43,7 +43,7 @@ class WorkbenchBuildProjectionTest(unittest.TestCase):
             ):
                 artifacts = {path.relative_to(root).as_posix(): data for path, data in BUILD.artifacts()}
 
-        self.assertEqual(set(artifacts), {"performance.sql", "workbench-performance.mjs", "custom.html"})
+        self.assertEqual(set(artifacts), {"performance.sql", "workbench-performance.mjs", "workbench-locale.mjs", "custom.html"})
         panel = artifacts["custom.html"].decode()
         self.assertIn("/* example bridge */", panel)
         self.assertIn("example history", panel)

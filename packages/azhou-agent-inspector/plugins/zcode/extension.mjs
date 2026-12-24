@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { systemMetrics } from "./scripts/lib/collect-core.mjs";
 import { readTurnState, timingWindows, turnCutoff, verifiedSubmitAt } from "./scripts/lib/session.mjs";
 import { performance } from "./workbench-performance.mjs";
+import { workbenchLocale } from "./workbench-locale.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
 const compactNumbers = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -54,7 +55,7 @@ const english = {
   open: "Open Super Workbench",
 };
 
-const copyForLocale = (locale) => /^zh(?:[-_]|$)/i.test(locale) ? chinese : english;
+const copyForLocale = (locale) => workbenchLocale(locale, Intl.DateTimeFormat().resolvedOptions().locale) === "zh-CN" ? chinese : english;
 
 function observedAfterRecord(record, stream) {
   return stream?.requestId && (!record || ((record.source === "session-start" || record.source === "stop") &&

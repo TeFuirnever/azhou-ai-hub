@@ -205,6 +205,21 @@ def summarize_turns(events, performance):
     return result
 
 
+def launcher_copy(params):
+    meta = params.get("_meta")
+    explicit = meta.get("openai/locale") if isinstance(meta, dict) else None
+    for candidate in (explicit, os.environ.get("LC_ALL"), os.environ.get("LC_MESSAGES"), os.environ.get("LANG")):
+        if not isinstance(candidate, str):
+            continue
+        tag = candidate.strip().split(".", 1)[0].replace("_", "-")
+        if not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", tag):
+            continue
+        if tag.split("-", 1)[0].lower() == "zh":
+            return "会话性能", "读取当前会话的耗时与用量。"
+        break
+    return "Session performance", "Read timing and usage for this conversation."
+
+
 def dispatch(method, params, home):
     if method == "initialize":
         offered = params.get("protocolVersion")
@@ -215,13 +230,15 @@ def dispatch(method, params, home):
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": [{"name": TOOL, "description": "Read timing and usage for this conversation.",
+        title, description = launcher_copy(params)
+        return {"tools": [{"name": TOOL, "title": title, "description": description,
                            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
                            "annotations": {"readOnlyHint": True, "openWorldHint": False},
                            "_meta": {"ui": {"resourceUri": URI}, "openai/outputTemplate": URI,
                                      "openai/ui": {"entrypoints": [{"type": "thread"}]}}}]}
     if method == "resources/list":
-        return {"resources": [{"uri": URI, "name": "Session performance", "mimeType": MIME}]}
+        title, _ = launcher_copy(params)
+        return {"resources": [{"uri": URI, "name": "Session performance", "title": title, "mimeType": MIME}]}
     if method == "resources/templates/list":
         return {"resourceTemplates": []}
     if method == "resources/read" and params.get("uri") == URI:

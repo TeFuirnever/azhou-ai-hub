@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import activate from "../plugins/pi/workbench.ts";
+import { workbenchLocale } from "../shared/workbench-locale.mjs";
+
+process.env.LC_ALL = "en_US.UTF-8";
 
 function host() {
   const events = new Map();
@@ -271,7 +274,38 @@ test("Pi fits complete metric groups in one themed row and never splits a label"
   assert.match(row(26)[0], /^Workbench  Turn .*s$/);
   assert.deepEqual(row(6), []);
   assert.match(row(100)[0], /Cache hit rate \(last request\) 33\.3%$/);
-  for (const width of [6, 26, 42, 100]) {
+  for (let width = 1; width <= 100; width++) {
     assert.ok(row(width).every(line => line.length <= width && /^[\x20-\x7e]+$/.test(line)));
+  }
+});
+
+
+test("shared locale normalization has explicit precedence and deterministic fallback", () => {
+  for (const [candidates, expected] of [
+    [["zh_CN.UTF-8"], "zh-CN"], [["zh-Hant-TW"], "zh-CN"], [["en_GB"], "en-US"],
+    [[undefined, "", "zh-CN"], "zh-CN"], [["fr-FR", "zh-CN"], "en-US"],
+    [["invalid locale", "zh_CN"], "zh-CN"], [[{}, null, "C"], "en-US"],
+  ]) assert.equal(workbenchLocale(...candidates), expected);
+});
+
+test("Pi localizes Chinese widget and preserves whole metric groups at narrow widths", () => {
+  const original = process.env.LC_ALL;
+  try {
+    process.env.LC_ALL = "zh_CN.UTF-8";
+    const { stream, end, widget } = cacheTurn();
+    stream({ usage: rawUsage(3, 1) });
+    end("a", 1, "completed", 1);
+    const factory = widget.at(-1).content;
+    const component = factory(null, { fg: (_color, text) => text });
+    assert.match(component.render(100)[0], /^Workbench  本轮 .+ 秒.*缓存命中率（最近请求） 33\.3%$/);
+    for (let width = 1; width <= 100; width++) {
+      for (const row of component.render(width)) {
+        assert.ok(Array.from(row).reduce((n, c) => n + (/\p{Script=Han}|[（）]/u.test(c) ? 2 : 1), 0) <= width);
+        assert.ok(!row.includes("缓存") || row.includes("缓存命中率（最近请求） 33.3%"));
+        assert.doesNotMatch(row, /Turn|Cache hit rate/);
+      }
+    }
+  } finally {
+    process.env.LC_ALL = original;
   }
 });
