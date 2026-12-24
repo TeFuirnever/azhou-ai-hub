@@ -61,7 +61,7 @@ changes to a daily profile. For exact evidence, see the
 ## ZCode: native Skills-only marketplace build candidate
 
 Build and inspect the local marketplace containing one plugin with 31 selected
-pstack Skills. The CLI registration and removal do not establish Desktop invocation,
+pstack Skills and the shared offline PR Review Canvas (32 Skills total). The CLI registration and removal do not establish Desktop invocation,
 independent reviewer dispatch, or project-scoped installation.
 
 ~~~bash
@@ -77,8 +77,11 @@ ZCode CLI 0.18.4 registers this as user-scoped; the builder never changes your
 installation. Inspect the qualified names and the nested plugin receipt first.
 Remove only this plugin via native uninstall and remove its marketplace separately.
 No agent roles, Hook, MCP, slash-command or live model invocation is claimed.
-The Toolkit and scanner are retained upstream but not exposed in this bounded
-ZCode projection. See the [native receipt](../evidence/super-engineering-kit-zcode-2026-12-23.md).
+The offline PR Review Canvas renders complete saved diff and review-comment pages
+to local HTML using the same renderer as Pi and Antigravity. It does not fetch
+PRs or post comments, and is not independent review. Other Toolkit Skills and
+the compatibility scanner remain held. See the [native receipt and canvas
+checks](../evidence/super-engineering-kit-zcode-canvas-2026-12-24.md).
 
 ## Enable reviewer roles in one Codex project
 
