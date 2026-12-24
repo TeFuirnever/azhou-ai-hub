@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, linkSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, linkSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import activate from "../plugins/pi/index.ts";
@@ -45,10 +45,12 @@ function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = tru
     activate(pi);
     const dispatch = (brief = "Check the supplied claim: two equals three.") => commands.get("azhou-cast")(brief, ctx);
     const nativeDispatch = (input) => commands.get("azhou-cast-native")(input, ctx);
+    const explainDispatch = (input) => commands.get("azhou-cast-explain")(input, ctx);
     const buildDispatch = (input) => commands.get("azhou-cast-build")(input, ctx);
+    const check = (args = "") => commands.get("azhou-cast-check")(args, ctx);
     const cancel = () => commands.get("azhou-cast-cancel")("", ctx);
     const flush = () => new Promise((ok) => setImmediate(ok));
-    return { dispatch, nativeDispatch, buildDispatch, cancel, flush, searched, requests, notices, hooks, ctx };
+    return { dispatch, nativeDispatch, explainDispatch, buildDispatch, check, cancel, flush, searched, requests, notices, hooks, ctx };
 }
 
 test("no route, trust denied, or malformed model never contacts the registry", async () => {
@@ -342,6 +344,67 @@ test("explicit trusted project role config is consumed only when exact selector 
     }
 });
 
+test("explicit role preflight checks the same registry consumer without dispatch or mutation", { skip: typeof process.getuid !== "function" }, async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cast-role-check-"));
+    try {
+        mkdirSync(join(cwd, ".pi"), { mode: 0o700 });
+        const config = join(cwd, ".pi", "azhou-cast-roles.json");
+        const roles = [
+            { id:"reviewer", transport:"text", route:selection, effort:"off" },
+            { id:"native-reviewer", transport:"native", route:selection, effort:"off" },
+            { id:"native-builder", transport:"native-build", route:selection, effort:"off" },
+            { id:"native-explainer", transport:"native-explain", route:selection, effort:"off" },
+        ];
+        const sheet = JSON.stringify({schema:"azhou-cast.roles.v1",roles});
+        writeFileSync(config,sheet,{mode:0o600});
+        for (const role of roles) {
+            const h = make({flag:"",roleFlag:role.id+"="+selection,cwd});
+            await h.check();
+            assert.match(h.notices.at(-1)[0], /Route eligible/);
+            assert.ok(h.notices.at(-1)[0].includes(role.id+" ("+role.transport+")"));
+            assert.deepEqual(h.searched, [[identity.provider, identity.id]]);
+            assert.equal(h.requests.length, 0);
+        }
+        const legacy = make({cwd});
+        await legacy.check();
+        assert.match(legacy.notices.at(-1)[0], /Route eligible/);
+        assert.equal(legacy.requests.length, 0);
+        const settings = {flag:"",roleFlag:"reviewer="+selection,cwd};
+        for (const blocked of [
+            {...settings, route:null}, {...settings, auth:false}, {...settings, current:identity},
+            {...settings, scopedModels:[{model:primary}]}, {...settings, failAt:"auth"}, {...settings, failAt:"find"},
+        ]) {
+            const h = make(blocked);
+            await h.check();
+            assert.match(h.notices.at(-1)[0], /Route unavailable/);
+            assert.deepEqual(h.searched, [[identity.provider, identity.id]]);
+            assert.equal(h.requests.length, 0);
+            assert.doesNotMatch(h.notices.at(-1)[0], /private registry failure|private auth failure/);
+        }
+        for (const blocked of [
+            {...settings, trusted:false}, {...settings, flag:selection},
+            {...settings, roleFlag:"unknown="+selection}, {...settings, roleFlag:"reviewer=auto"},
+            {...settings, roleFlag:"reviewer=inherit-parent"},
+            {...settings, roleFlag:"reviewer=other-provider/review-model"},
+        ]) {
+            const h = make(blocked);
+            await h.check();
+            assert.match(h.notices.at(-1)[0], /Route not configured/);
+            assert.deepEqual(h.searched, []);
+            assert.equal(h.requests.length, 0);
+        }
+        const args = make(settings);
+        await args.check("PRIVATE_PAYLOAD");
+        assert.match(args.notices.at(-1)[0], /takes no arguments/);
+        assert.deepEqual(args.searched, []);
+        assert.equal(args.requests.length, 0);
+        assert.doesNotMatch(args.notices.at(-1)[0], /PRIVATE_PAYLOAD/);
+        assert.equal(readFileSync(config,"utf8"),sheet);
+    } finally {
+        rmSync(cwd,{recursive:true,force:true});
+    }
+});
+
 test("native and text entry points cannot consume the other role or invoke without reviewed launch pins", { skip: typeof process.getuid !== "function" }, async () => {
     const cwd = mkdtempSync(join(tmpdir(), "cast-native-role-"));
     try {
@@ -422,4 +485,40 @@ test("queued text cancellation before provider dispatch makes zero requests",asy
     assert.equal(h.requests.length,0);
     assert.match(h.notices.at(-1)[0],/cancelled/);
     assert.doesNotMatch(h.notices.at(-1)[0],/provider_error/);
+});
+
+test("bounded explanation requires its own exact trusted native-explainer role and never consumes another role", {skip:typeof process.getuid!=="function"}, async()=>{
+    const cwd=mkdtempSync(join(tmpdir(),"cast-explain-role-"));
+    try {
+        mkdirSync(join(cwd,".pi"),{mode:0o700});
+        const rows=[{id:"native-explainer",transport:"native-explain",route:selection,effort:"off"},
+            {id:"native-reviewer",transport:"native",route:selection,effort:"off"}];
+        writeFileSync(join(cwd,".pi","azhou-cast-roles.json"),JSON.stringify({schema:"azhou-cast.roles.v1",roles:rows}),{mode:0o600});
+        const flags={"azhou-cast-native-pi":"/nonexistent/pi","azhou-cast-native-sandbox":"/nonexistent/sandbox",
+            "azhou-cast-native-pi-sha256":"0".repeat(64),"azhou-cast-native-sandbox-sha256":"0".repeat(64)};
+        const payload={brief:"Explain reserve",sources:[{name:"fixture.txt",text:"Synthetic"}]};
+        const settings={flag:"",cwd,roleFlag:"native-explainer="+selection,nativeFlags:flags};
+        for(const [config,input] of [[{...settings,trusted:false},payload],
+            [{...settings,roleFlag:"native-reviewer="+selection},payload],
+            [{...settings,roleFlag:"native-explainer=other/model"},payload],
+            [{...settings,flag:selection},payload],
+            [{...settings,nativeFlags:{}},payload],
+            [settings,{...payload,outputs:["result.txt"]}],
+            [settings,{...payload,sources:[{name:"../outside",text:"secret"}]}]]) {
+            const h=make(config); await h.explainDispatch(JSON.stringify(input));
+            assert.equal(h.requests.length,0);
+            assert.match(h.notices.at(-1)[0],/handoff, not completed delegation/);
+        }
+        const cross=make(settings);
+        await cross.dispatch();
+        await cross.nativeDispatch(JSON.stringify(payload));
+        await cross.buildDispatch(JSON.stringify({...payload,outputs:["result.txt"]}));
+        assert.equal(cross.searched.length,0);
+        assert.equal(cross.requests.length,0);
+        const missing=make({...settings,auth:false});
+        await missing.explainDispatch(JSON.stringify(payload));
+        assert.deepEqual(missing.searched,[[identity.provider,identity.id]]);
+        assert.equal(missing.requests.length,0);
+        assert.match(missing.notices.at(-1)[0],/exact explainer is unavailable/);
+    } finally {rmSync(cwd,{recursive:true,force:true});}
 });

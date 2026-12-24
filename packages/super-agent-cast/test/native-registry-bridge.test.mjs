@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {createNativeRegistryBridge,createNativeBuilderRegistryBridge} from "../plugins/pi/native-registry-bridge.ts";
+import {createNativeRegistryBridge,createNativeBuilderRegistryBridge,createNativeExplainerRegistryBridge} from "../plugins/pi/native-registry-bridge.ts";
 const model={provider:"fixture",id:"reviewer",api:"fixture-api"};
 const request={requestId:"r",generation:1,roleId:"native-reviewer",receiverId:"x",route:"fixture/reviewer",
     brief:"Review approved invoice",sources:[{name:"invoice.py"}]};
@@ -114,4 +114,54 @@ test("Reviewer only offers reading while approved sources remain, then answers w
     assert.match(f.calls[0].context.systemPrompt,/without tools/);
     const unexpected=context(toolCall("total.txt"));
     assert.deepEqual(await createNativeRegistryBridge(unexpected.ctx,approved.route)(approved,all,signal),{kind:"handoff",failureCode:"invalid_tool"});
+});
+
+test("native explainer receives distinct immutable role policy and exact verified source citations",async()=>{
+    const approved={...request,roleId:"native-explainer",brief:"How does reserve work?"};
+    const history=[{id:"read-1",name:"invoice.py",text:"stock=5\nstock-=2"}];
+    const answer={explanation:"The operation subtracts two from stock.",citations:[{name:"invoice.py",line:2,quote:"stock-=2"}]};
+    const f=context({provider:"fixture",model:"reviewer",stopReason:"stop",content:[{type:"text",text:JSON.stringify(answer)}]});
+    const bridge=createNativeExplainerRegistryBridge(f.ctx,approved.route,model);
+    const reply=await bridge(approved,history,signal);
+    assert.equal(reply.kind,"completed");
+    assert.match(reply.text,/The operation subtracts two from stock\./);
+    assert.match(reply.text,/invoice\.py:2.*stock-=2/);
+    assert.match(reply.text,/rationale.*not established/i);
+    assert.deepEqual(f.calls[0].context.tools,[]);
+    assert.match(f.calls[0].context.systemPrompt,/senior engineer/);
+    assert.match(f.calls[0].context.systemPrompt,/approved snapshots/);
+    assert.doesNotMatch(f.calls[0].context.systemPrompt,/bounded findings|Identify concrete issues/);
+    assert.equal(await bridge(request,history,signal).then(value=>value.kind),"handoff");
+    assert.equal(f.calls.length,1);
+});
+
+test("explainer accepts exact physical line content regardless of LF or CRLF and rejects forged evidence",async()=>{
+    const approved={...request,roleId:"native-explainer"};
+    const reply={provider:"fixture",model:"reviewer",stopReason:"stop"};
+    const answer={explanation:"The operation subtracts two.",citations:[{name:"invoice.py",line:2,quote:"stock-=2"}]};
+    const completed=value=>context({...reply,content:[{type:"text",text:JSON.stringify(value)}]});
+    const exact=[{id:"r1",name:"invoice.py",text:"stock=5\r\nstock-=2\r\n"}];
+    let f=completed(answer);
+    assert.equal((await createNativeExplainerRegistryBridge(f.ctx,approved.route)(approved,exact,signal)).kind,"completed");
+    for(const value of [
+        {...answer,citations:[{...answer.citations[0],line:1}]},
+        {...answer,citations:[{...answer.citations[0],name:"foreign.py"}]},
+        {...answer,citations:[{...answer.citations[0],quote:"stock-=3"}]},
+        {...answer,citations:[...answer.citations,...answer.citations]},
+        {...answer,citations:[]},
+        {...answer,citations:[{...answer.citations[0],line:2.5}]},
+        {...answer,explanation:"hidden\u202ereversed"},
+        {...answer,reason:"invented rationale"},
+        {...answer,explanation:"   "},
+    ]) {
+        f=completed(value);
+        assert.deepEqual(await createNativeExplainerRegistryBridge(f.ctx,approved.route)(approved,exact,signal),{kind:"handoff",failureCode:"invalid_response"});
+    }
+    const malformed=context({...reply,content:[{type:"text",text:"\x60\x60\x60json "+JSON.stringify(answer)+"\x60\x60\x60"}]});
+    assert.deepEqual(await createNativeExplainerRegistryBridge(malformed.ctx,approved.route)(approved,exact,signal),{kind:"handoff",failureCode:"invalid_response"});
+    f=completed(answer);
+    assert.deepEqual(await createNativeExplainerRegistryBridge(f.ctx,approved.route)(approved,[],signal),{kind:"handoff",failureCode:"incomplete_evidence"});
+    const tool=context({...reply,stopReason:"toolUse",content:[{type:"toolCall",id:"r2",name:"write_artifact",arguments:{name:"out",text:"bad"}}]});
+    assert.deepEqual(await createNativeExplainerRegistryBridge(tool.ctx,approved.route)(approved,exact,signal),{kind:"handoff",failureCode:"invalid_tool"});
+    assert.deepEqual(tool.calls[0].context.tools,[]);
 });
