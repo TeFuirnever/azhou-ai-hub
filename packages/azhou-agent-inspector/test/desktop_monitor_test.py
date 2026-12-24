@@ -321,6 +321,18 @@ class PanelTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LC_ALL": "zh_CN.UTF-8"}):
             self.assertEqual("会话性能", monitor.launcher_copy({})[0])
 
+    def test_launcher_respects_posix_locale_precedence(self):
+        for env, explicit, title in (
+            ({"LC_ALL": "C", "LC_MESSAGES": "zh_CN.UTF-8", "LANG": "zh_CN.UTF-8"}, None, "Session performance"),
+            ({"LC_ALL": "C.UTF-8", "LANG": "zh_CN.UTF-8"}, None, "Session performance"),
+            ({"LC_ALL": "POSIX", "LANG": "zh_CN.UTF-8"}, None, "Session performance"),
+            ({"LC_MESSAGES": "C.UTF-8", "LANG": "zh_CN.UTF-8"}, None, "Session performance"),
+            ({"LC_ALL": "C.UTF-8", "LANG": "zh_CN.UTF-8"}, "zh-CN", "会话性能"),
+            ({"LC_ALL": "", "LC_MESSAGES": "zh_CN.UTF-8", "LANG": "en_US.UTF-8"}, None, "会话性能"),
+        ):
+            with self.subTest(env=env, explicit=explicit), mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(title, monitor.launcher_copy({"_meta": {"openai/locale": explicit}})[0])
+
     def test_resource_is_registered_and_self_contained(self):
         listed = monitor.dispatch("tools/list",{},None)["tools"][0]
         self.assertEqual([{"type":"thread"}],listed["_meta"]["openai/ui"]["entrypoints"])

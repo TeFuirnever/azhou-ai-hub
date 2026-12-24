@@ -285,6 +285,9 @@ test("shared locale normalization has explicit precedence and deterministic fall
     [["zh_CN.UTF-8"], "zh-CN"], [["zh-Hant-TW"], "zh-CN"], [["en_GB"], "en-US"],
     [[undefined, "", "zh-CN"], "zh-CN"], [["fr-FR", "zh-CN"], "en-US"],
     [["invalid locale", "zh_CN"], "zh-CN"], [[{}, null, "C"], "en-US"],
+    [["C", "zh_CN.UTF-8"], "en-US"], [["C.UTF-8", "zh_CN.UTF-8"], "en-US"],
+    [["POSIX", "zh_CN.UTF-8"], "en-US"], [["", "C.UTF-8", "zh_CN"], "en-US"],
+    [["zh_CN", "C"], "zh-CN"],
   ]) assert.equal(workbenchLocale(...candidates), expected);
 });
 

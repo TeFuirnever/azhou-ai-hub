@@ -212,6 +212,8 @@ def launcher_copy(params):
         if not isinstance(candidate, str):
             continue
         tag = candidate.strip().split(".", 1)[0].replace("_", "-")
+        if tag.lower() in {"c", "posix"}:
+            break
         if not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", tag):
             continue
         if tag.split("-", 1)[0].lower() == "zh":
