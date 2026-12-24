@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DOMParser } from "linkedom";
+import { DOMParser } from "../lib/dom.cjs";
 import { parsePage, renderPage, site } from "./copy-page.mjs";
 import { calls, configure } from "./pagefind-fixture.mjs";
 

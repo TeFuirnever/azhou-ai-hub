@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { DOMParser } from "linkedom";
+import { DOMParser } from "../lib/dom.cjs";
 import downloads from "../lib/downloads.js";
 import site from "../_data/site.js";
 import library from "../_data/sourceLibrary.js";

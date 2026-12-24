@@ -10,9 +10,9 @@
     "test:browser": "node test-browser/smoke.mjs"
   },
   "devDependencies": {
-    "@11ty/eleventy": "3.1.8",
+    "@11ty/eleventy": "3.2.0",
     "gray-matter": "4.0.3",
-    "linkedom": "0.18.15",
+    "jsdom": "31.3.0",
     "nunjucks": "3.2.4",
     "pagefind": "1.6.0"
   }

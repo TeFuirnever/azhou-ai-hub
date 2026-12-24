@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { parseHTML } from "linkedom";
+import { parseHTML } from "../lib/dom.cjs";
 
 test("an official player responds immediately, times out with a fallback, and can be closed", () => {
   const { document, window } = parseHTML(`

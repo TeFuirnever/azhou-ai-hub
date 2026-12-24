@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { parseHTML } from "linkedom";
+import { parseHTML } from "../lib/dom.cjs";
 import site from "../_data/site.js";
 import downloads from "../lib/downloads.js";
 import { startBuiltSite } from "../test-support/built-site.mjs";

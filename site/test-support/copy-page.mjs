@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
 import matter from "gray-matter";
-import { parseHTML } from "linkedom";
+import { parseHTML } from "../lib/dom.cjs";
 import nunjucks from "nunjucks";
 
 import site from "../_data/site.js";
