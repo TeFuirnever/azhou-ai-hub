@@ -27,6 +27,8 @@ The project, directory and file must be owned by the local user and not writable
 
 Do not also pass `--azhou-cast-reviewer`. A missing or invalid role sheet, changed selection that no longer matches the exact pin, untrusted project, unsupported role or effort, virtual route, and unavailable exact model all fail closed. The factory registers the text reviewer, the bounded native reviewer, explainer and builder with off effort (no reasoning override sent, not a guarantee of provider-internal reasoning); a role sheet alone cannot enable any role or an unattended provider call. Each command accepts only its own transport. The explicit user command and approved brief are still required. On hosts without verified local ownership checks the role-sheet path holds; the existing explicit direct reviewer route remains separate.
 
+Before supplying a brief or starting a native worker, enter `/azhou-cast-check` with no arguments. It checks the explicitly selected role and exact model against the same trusted-project, registry, session-scope and configured-auth checks used by dispatch. A route is eligible only for its configured role; unknown models, missing configured authentication, current-model aliases and invalid sheets are rejected. It neither probes the provider nor refreshes credentials, validates launcher pins, reads evidence, writes configuration, or starts a worker. Eligibility is a local configuration observation, not proof of working authentication or model execution. Re-run the check after changing the selection; dispatch still verifies the route itself.
+
 ### Optional experimental isolated native reviewer (macOS)
 
 The same role sheet can include another row, initially inactive:

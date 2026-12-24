@@ -175,7 +175,7 @@ export function createRoleFactory(consumers: readonly RoleConsumer[] = [textRevi
         return role?.route.label === route.label ? role : undefined;
     }
 
-    function select(ctx: ExtensionContext, legacy: boolean | string | undefined, selector: boolean | string | undefined, expectedTransport: RoleTransport = "text") {
+    function selectRole(ctx: ExtensionContext, legacy: boolean | string | undefined, selector: boolean | string | undefined, expectedTransport?: RoleTransport) {
         try {
             if (!ctx.isProjectTrusted()) return { kind: "unconfigured" } as const;
             let role: RoleSpec | undefined;
@@ -187,12 +187,21 @@ export function createRoleFactory(consumers: readonly RoleConsumer[] = [textRevi
                 if (route) role = { roleId: "reviewer", transport: "text", route, effort: "off" };
             }
             const consumer = role && byId.get(role.roleId);
-            if (!role || !consumer || consumer.transport !== role.transport || role.transport !== expectedTransport) return { kind: "unconfigured" } as const;
+            if (!role || !consumer || consumer.transport !== role.transport || (expectedTransport !== undefined && role.transport !== expectedTransport)) return { kind: "unconfigured" } as const;
             const model = resolveExactRoute(role.route, ctx);
             return model ? { kind: "selected", role, consumer, model } as const : { kind: "unavailable" } as const;
         } catch {
             return { kind: "unconfigured" } as const;
         }
     }
-    return { select };
+    function select(ctx: ExtensionContext, legacy: boolean | string | undefined, selector: boolean | string | undefined, expectedTransport: RoleTransport = "text") {
+        return selectRole(ctx, legacy, selector, expectedTransport);
+    }
+
+    function inspect(ctx: ExtensionContext, legacy: boolean | string | undefined, selector: boolean | string | undefined) {
+        const selection = selectRole(ctx, legacy, selector);
+        return selection.kind === "selected" ? { kind: "eligible", role: selection.role } as const : selection;
+    }
+
+    return { select, inspect };
 }

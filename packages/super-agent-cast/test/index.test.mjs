@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, linkSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, linkSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import activate from "../plugins/pi/index.ts";
@@ -47,9 +47,10 @@ function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = tru
     const nativeDispatch = (input) => commands.get("azhou-cast-native")(input, ctx);
     const explainDispatch = (input) => commands.get("azhou-cast-explain")(input, ctx);
     const buildDispatch = (input) => commands.get("azhou-cast-build")(input, ctx);
+    const check = (args = "") => commands.get("azhou-cast-check")(args, ctx);
     const cancel = () => commands.get("azhou-cast-cancel")("", ctx);
     const flush = () => new Promise((ok) => setImmediate(ok));
-    return { dispatch, nativeDispatch, explainDispatch, buildDispatch, cancel, flush, searched, requests, notices, hooks, ctx };
+    return { dispatch, nativeDispatch, explainDispatch, buildDispatch, check, cancel, flush, searched, requests, notices, hooks, ctx };
 }
 
 test("no route, trust denied, or malformed model never contacts the registry", async () => {
@@ -340,6 +341,66 @@ test("explicit trusted project role config is consumed only when exact selector 
         assert.equal(hardlinked.searched.length, 0);
     } finally {
         rmSync(cwd, { recursive: true, force: true });
+    }
+});
+
+test("explicit role preflight checks the same registry consumer without dispatch or mutation", { skip: typeof process.getuid !== "function" }, async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cast-role-check-"));
+    try {
+        mkdirSync(join(cwd, ".pi"), { mode: 0o700 });
+        const config = join(cwd, ".pi", "azhou-cast-roles.json");
+        const roles = [
+            { id:"reviewer", transport:"text", route:selection, effort:"off" },
+            { id:"native-reviewer", transport:"native", route:selection, effort:"off" },
+            { id:"native-builder", transport:"native-build", route:selection, effort:"off" },
+        ];
+        const sheet = JSON.stringify({schema:"azhou-cast.roles.v1",roles});
+        writeFileSync(config,sheet,{mode:0o600});
+        for (const role of roles) {
+            const h = make({flag:"",roleFlag:role.id+"="+selection,cwd});
+            await h.check();
+            assert.match(h.notices.at(-1)[0], /Route eligible/);
+            assert.ok(h.notices.at(-1)[0].includes(role.id+" ("+role.transport+")"));
+            assert.deepEqual(h.searched, [[identity.provider, identity.id]]);
+            assert.equal(h.requests.length, 0);
+        }
+        const legacy = make({cwd});
+        await legacy.check();
+        assert.match(legacy.notices.at(-1)[0], /Route eligible/);
+        assert.equal(legacy.requests.length, 0);
+        const settings = {flag:"",roleFlag:"reviewer="+selection,cwd};
+        for (const blocked of [
+            {...settings, route:null}, {...settings, auth:false}, {...settings, current:identity},
+            {...settings, scopedModels:[{model:primary}]}, {...settings, failAt:"auth"}, {...settings, failAt:"find"},
+        ]) {
+            const h = make(blocked);
+            await h.check();
+            assert.match(h.notices.at(-1)[0], /Route unavailable/);
+            assert.deepEqual(h.searched, [[identity.provider, identity.id]]);
+            assert.equal(h.requests.length, 0);
+            assert.doesNotMatch(h.notices.at(-1)[0], /private registry failure|private auth failure/);
+        }
+        for (const blocked of [
+            {...settings, trusted:false}, {...settings, flag:selection},
+            {...settings, roleFlag:"unknown="+selection}, {...settings, roleFlag:"reviewer=auto"},
+            {...settings, roleFlag:"reviewer=inherit-parent"},
+            {...settings, roleFlag:"reviewer=other-provider/review-model"},
+        ]) {
+            const h = make(blocked);
+            await h.check();
+            assert.match(h.notices.at(-1)[0], /Route not configured/);
+            assert.deepEqual(h.searched, []);
+            assert.equal(h.requests.length, 0);
+        }
+        const args = make(settings);
+        await args.check("PRIVATE_PAYLOAD");
+        assert.match(args.notices.at(-1)[0], /takes no arguments/);
+        assert.deepEqual(args.searched, []);
+        assert.equal(args.requests.length, 0);
+        assert.doesNotMatch(args.notices.at(-1)[0], /PRIVATE_PAYLOAD/);
+        assert.equal(readFileSync(config,"utf8"),sheet);
+    } finally {
+        rmSync(cwd,{recursive:true,force:true});
     }
 });
 

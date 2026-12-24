@@ -189,6 +189,18 @@ export default function activate(pi: ExtensionAPI): void {
             if (cancel()) handoff(ctx, "The Cast task was cancelled.");
         },
     });
+    pi.registerCommand("azhou-cast-check", {
+        description: "Check the explicitly configured Cast role and model route without dispatch.",
+        async handler(args, ctx) {
+            if (args.trim()) return ctx.ui.notify("Super Agent Cast: /azhou-cast-check takes no arguments.", "warning");
+            const result = factory.inspect(ctx, pi.getFlag(FLAG), pi.getFlag(ROLE_FLAG));
+            if (result.kind === "unconfigured") return ctx.ui.notify("Super Agent Cast: Route not configured. Check project trust, role sheet and exact selector. No request made.", "warning");
+            if (result.kind === "unavailable") return ctx.ui.notify("Super Agent Cast: Route unavailable. Check the exact model, session scope and configured authentication. No request made.", "warning");
+            const { roleId, transport, route } = result.role;
+            ctx.ui.notify("Super Agent Cast: Route eligible — " + roleId + " (" + transport + "), " + route.label +
+                ". No request made; launcher and model execution not checked.");
+        },
+    });
     pi.on("session_before_switch", () => { cancel(); });
     pi.on("session_before_fork", () => { cancel(); });
     pi.on("session_before_tree", () => { cancel(); });

@@ -144,7 +144,7 @@ def discover(pi, project, profile, env, trust):
         assert select.select([proc.stdout], [], [], 12)[0], "RPC discovery timed out"
         response = json.loads(proc.stdout.readline())
         assert response.get("id") == "commands" and response.get("success"), response
-        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-explain", "azhou-cast-native")]
+        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-check", "azhou-cast-explain", "azhou-cast-native")]
     finally:
         proc.terminate()
         proc.wait(timeout=5)
@@ -179,7 +179,7 @@ def main():
         assert [(settings_path.parent / item).resolve() for item in entries] == [PACKAGE]
         assert str(PACKAGE) in native("list", "--approve")
         registered = discover(pi, project, profile, env, "--approve")
-        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-explain", "azhou-cast-native"], registered
+        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-check", "azhou-cast-explain", "azhou-cast-native"], registered
         assert all(c["source"] == "extension" for c in registered)
         assert not discover(pi, project, profile, env, "--no-approve")
         subprocess.run(["git", "init", "-q", str(project)], check=True)
@@ -191,6 +191,10 @@ def main():
                     "baseUrl": f"http://127.0.0.1:{provider.server_port}/v1",
                     "api": "openai-completions", "apiKey": "local-fixture",
                     "models": [{"id": "primary-fixture"}, {"id": MODEL}],
+                }, "cast-no-auth": {
+                    "baseUrl": f"http://127.0.0.1:{provider.server_port}/v1",
+                    "api": "openai-completions",
+                    "models": [{"id": MODEL}],
                 }}
             }), encoding="utf-8")
             route = "cast-loopback/" + MODEL
@@ -238,6 +242,31 @@ def main():
                     probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector=role_selector)
                 assert not REQUESTS, REQUESTS
                 write_role(role)
+                request_count = len(REQUESTS)
+                preflight = "/azhou-cast-check"
+                def check_route(selector, expected, *, trust="--approve", direct=False, message=preflight):
+                    protected = (role_path, settings_path, user_settings, profile / "models.json")
+                    before = [path.read_bytes() for path in protected]
+                    probe(pi, project, profile, trust, None, expected, role_selector=selector, direct=direct, message=message)
+                    assert [path.read_bytes() for path in protected] == before
+                    assert len(REQUESTS) == request_count == 0, REQUESTS
+                check_route(role_selector, "Route eligible")
+                check_route(role_selector, "takes no arguments", message=preflight+" unused")
+                check_route(role_selector, "Route not configured", trust="--no-approve", direct=True)
+                check_route("reviewer=auto", "Route not configured")
+                for unavailable in ("cast-loopback/unlisted", "cast-loopback/primary-fixture", "cast-no-auth/"+MODEL):
+                    write_role({**role, "route":unavailable})
+                    check_route("reviewer="+unavailable, "Route unavailable")
+                auth_probe = subprocess.run(
+                    [*prefix, "auth", "check", "--provider", "cast-no-auth", "--model", MODEL,
+                     "--json", "--no-refresh", "--offline"], cwd=project, env=env, capture_output=True,
+                    text=True, encoding="utf-8", timeout=15)
+                auth_state = json.loads(auth_probe.stdout)
+                assert auth_state["status"] == "not_ready" and auth_state["reason"] == "credentials_not_configured", auth_state
+                write_role(role)
+                assert settings_path.read_bytes() == before_role_settings and user_settings.read_bytes() == immutable_settings
+                assert len(REQUESTS) == request_count == 0, REQUESTS
+                print("PASS: explicit model route preflight; seven offline command checks including known, unknown and no-auth models, zero requests and unchanged settings.")
                 probe(pi, project, profile, "--approve", None, REPLY, role_selector=role_selector)
                 assert len(REQUESTS) == 1, REQUESTS
                 assert REQUESTS[0]["model"] == MODEL
