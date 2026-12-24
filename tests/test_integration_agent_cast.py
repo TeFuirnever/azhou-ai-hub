@@ -132,3 +132,4 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         self.assertIn("PASS: explicit native builder command", result.stdout)
         self.assertIn("PASS: explicit model route preflight", result.stdout)
         self.assertIn("PASS: explicit native explainer command", result.stdout)
+        self.assertIn("PASS: three-source explainer uses four requests; batched call rejected after one", result.stdout)

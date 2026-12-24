@@ -51,6 +51,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Fixed
 
+- Super Agent Cast: explicitly instruct the Pi snapshot explainer to request one unread approved source per response with one exact name argument, reject batches, and classify tool protocol failures using fixed codes. A real three-source Flash invocation previously handed off before reading a snapshot; its exact rejected shape is unknown and no live revalidation is claimed.
+
 - Super Agent Cast: limit native Reviewer snapshot-reading affordance to unread approved inputs and use a tool-free final answer. Unsolicited calls stay rejected.
 
 - Super Agent Cast: report bounded failure reason codes through correlated receipts without exposing raw provider errors, endpoints or credentials.

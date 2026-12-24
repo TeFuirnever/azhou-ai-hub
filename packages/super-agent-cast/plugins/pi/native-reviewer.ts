@@ -33,7 +33,7 @@ function exactUtf8(value:string):boolean {
     }
     return true;
 }
-const boundedId = (value: unknown): value is string =>
+export const boundedId = (value: unknown): value is string =>
     typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const record = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
