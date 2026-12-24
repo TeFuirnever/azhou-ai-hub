@@ -4,7 +4,7 @@
 
 [English](README.md) · [找技能](https://tefuirnever.github.io/azhou-ai-hub/zh/skills/) · [安装 Ask Azhou](#安装-ask-azhou) · [打开来源库](https://tefuirnever.github.io/azhou-ai-hub/zh/library/)
 
-[按宿主选择安装方式](docs/installation.md#choose-your-agent-host)：ChatGPT Desktop、ZCode、Antigravity Desktop（实验性）和 Pi（有限支持）。建议使用宿主最新的官方稳定版。各能力已验证的宿主版本见[支持矩阵](docs/support-matrix.md)。ChatGPT Desktop 使用 Codex 引擎，CLI 检查不能代替桌面端验证。
+[按宿主选择安装方式](docs/installation.md#choose-your-agent-host)：ChatGPT Desktop、ZCode、Antigravity Desktop（实验性）和 Pi（有限支持）。建议使用宿主最新的官方稳定版。各能力已验证的宿主版本见[支持矩阵](docs/support-matrix.md)。ChatGPT Desktop 使用 Codex 引擎，CLI 检查不能代替桌面端验证。 已有安装时，请先查看[升级和卸载说明（英文）](docs/installation.md#upgrade-or-uninstall)。
 
 官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
 

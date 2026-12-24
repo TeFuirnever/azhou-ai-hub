@@ -8,8 +8,6 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 - **Breaking:** Claude host support is retired. Prior release receipts and upstream attribution remain historical; no existing user installation is removed automatically.
 
-- **Breaking:** ZCode no longer registers `/dashboard` or an alias. Click the generation rate below the composer to open Super Workbench. Session history and system resources expand in the same panel. [Upgrade instructions](packages/azhou-agent-inspector/README.md) · [#812](https://github.com/TeFuirnever/azhou-ai-hub/pull/812) · [#821](https://github.com/TeFuirnever/azhou-ai-hub/pull/821)
-
 - The Pi preview file `examples/pi-workbench.ts` has been removed. Drop any old `-e` argument and follow the [native Pi installation and migration guide](packages/azhou-agent-inspector/README.md#pi-terminal-workbench) before starting a fresh session. Existing installations and user settings are not changed automatically.
 
 ### Added
@@ -25,14 +23,13 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 - Pi Engineering Kit: add a bounded TLA+ statechart projection using checksum-pinned upstream TLC, explicit Java and Node, real pass/finding fixtures, and no automatic installs. Lean and Pele rendering remain held.
 
-- Added a bounded ZCode native marketplace Engineering Kit candidate of 31 selected pstack Skills. CLI registration and removal are verified in a disposable profile; no Desktop invocation, project-scoped installation, roles, hooks, MCP, or independent dispatch is claimed.
+- The ZCode native marketplace Engineering Kit candidate initially packaged 31 selected pstack Skills before adding the offline PR Review Canvas above. CLI registration and removal are verified in a disposable profile; no Desktop invocation, project-scoped installation, roles, hooks, MCP, or independent dispatch is claimed.
 
 - Super Agent Cast adds a separate, opt-in [native Pi reviewer](packages/super-agent-cast/README.md). It sends only the approved text brief to the explicitly selected provider/model when the user runs `/azhou-cast`; the provider may charge for that request. There is no automatic dispatch, and the Skill keeps its handoff when no authorized route is available.
 - On macOS, Pi 1.11.0 [acceptance](evidence/pi-native-skills-acceptance-2026-12-22.md) verified all 25 canonical Hub Skills in a trusted project: managed package copies, native discovery, and explicit slash expansion against a loopback fixture. Project trust declined exposed none. Real provider and model-task results are not claimed.
 - Session Insights adds an opt-in Pi v3 linear snapshot preview for an explicit store root. A native Pi 1.11.0 SDK fixture and the installed Hub CLI verified synthetic input. It does not discover the default store, cache or excerpt prompts, or count unknown or forked histories. [Evidence](evidence/pi-session-insights-preview-2026-12-22.md)
-- Super Maker’s Mark is an opt-in Skill that previews a credit for AI assistance without replacing human credit or confusing the current host with the source of the artifact. [#815](https://github.com/TeFuirnever/azhou-ai-hub/pull/815)
 - Pi can install Super Workbench natively in a trusted project with `pi install <package> --local`. The inline summary shows timing and corroborated usage after a completed turn. Pi 1.11.0 on macOS passed native install, upgrade, rollback and removal with a disposable project and loopback usage; live-provider metrics were not exercised. [Pi installation, upgrade and removal](packages/azhou-agent-inspector/README.md#pi-terminal-workbench).
-- Super Engineering Kit is available as an opt-in native Pi project package candidate with 52 Skills and no reviewer roles, independent dispatch, hooks, or MCP. Pi 1.11.0 on macOS discovered all 52 Skills in an approved temporary project and none when approval was denied or after native removal. Five additions package technical writing, bounded engineering principles, and project-local verification; their explicit native Skill expansion was loopback-tested. No live model was called. PR Review Canvas renders complete saved pages to offline HTML; it does not fetch or publish. [Installation and limitations](docs/super-engineering-kit.md).
+- Super Engineering Kit is available as an opt-in native Pi project package candidate, initially verified with 52 Skills and now packaging 63 Skills (62 selected source Skills plus the bounded compatibility scanner), with no reviewer roles, independent dispatch, hooks, or MCP. Pi 1.11.0 on macOS verified native discovery for all 63 Skills in an approved temporary project and none when approval was denied or after native removal; the initial five additions package technical writing, bounded engineering principles, and project-local verification; their explicit native Skill expansion was loopback-tested. No live model was called. PR Review Canvas renders complete saved pages to offline HTML; it does not fetch or publish. [Installation and limitations](docs/super-engineering-kit.md).
 - Pi Engineering Kit adds a bounded local architect workflow with independent arena explicitly held; native discovery and tool-free expansion cover the 60-Skill candidate.
 - Pi Engineering Kit adds bounded recall from explicitly approved project evidence and automate-me from direct user answers, with no automatic session mining, write authorization or independent dispatch.
 - Pi Engineering Kit adds selected-material reflect requiring user-approved redacted active conversation evidence and the separately installed Session Insights validator; no automatic transcript mining.
@@ -40,18 +37,22 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 - Pi Engineering Kit adds a read-only poteto-help router with packaged-only Pi commands. Full dispatch-dependent workflows remain gated.
 - Pi Engineering Kit grows from 52 to 56 Skills with local formal verification creation and maintenance, ketchup, and ketchup-video. Temporary native discovery and loopback expansion were checked; Z3 and local video artifact fixtures cover bounded success and failure. No live model, independent dispatch, Hook or MCP was enabled.
 - Super Engineering Kit adds an experimental native Antigravity plugin build candidate via `--host antigravity`. Antigravity CLI 1.6.1 on macOS passed strict validation, native install/list, repeated install and uninstall with 52 Skill names in a disposable profile. No reviewer roles, independent dispatch, hooks, MCP, model invocation or Antigravity Desktop invocation is claimed. [Native evidence and limits](evidence/super-engineering-kit-antigravity-2026-12-22.md).
-- The experimental Antigravity panel can show a completed-turn cache rate when its optional usage Hook records complete input counts. [#818](https://github.com/TeFuirnever/azhou-ai-hub/pull/818)
 
 ### Changed
 
-- Engineering Kit build plans now include a deterministic reviewed Skill identity, dependency and host-projection catalog. Existing Codex and Pi payloads remain unchanged; the additive receipt describes package availability, not invocation or reviewer support. [Design and staged plan](docs/decisions/engineering-kit-capability-catalog.md)
+- Pi Workbench uses one compact, width-aware inline summary. Long metric groups are omitted as a whole at narrow widths; the host footer is untouched. [#832](https://github.com/TeFuirnever/azhou-ai-hub/pull/832)
 
-- Workbench keeps unknown cache measurements hidden, displays measured zero as `0%`, and shows positive values below display precision as `<0.1%`. In ZCode, a zero cache count must be corroborated by the same turn’s request data. [#813](https://github.com/TeFuirnever/azhou-ai-hub/pull/813) · [#814](https://github.com/TeFuirnever/azhou-ai-hub/pull/814) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817)
-- ChatGPT Desktop’s compatibility-file reader is separate from turn metrics. The refactor does not change token attribution or introduce a public active-thread binding. [#804](https://github.com/TeFuirnever/azhou-ai-hub/pull/804)
+- Updated the locked Super Excalidraw jsdom dependency to 31.3.0; the actual renderer output was checked in headless Chrome. [#834](https://github.com/TeFuirnever/azhou-ai-hub/pull/834)
 
-**从 v4.0.0 升级：**ZCode 不再提供旧 `/dashboard` 或兼容别名；点击输入框下方的生成速度，在同一工作台查看历史和本机资源。缓存命中率缺失时不显示，实测零显示 `0%`，很小的正值显示 `<0.1%`。Pi 不再提供旧 `examples/pi-workbench.ts` 预览入口；移除原来的 `-e` 参数，按[项目级原生安装与回退指引](packages/azhou-agent-inspector/README.md#pi-terminal-workbench)操作，缓存率仅对应最近一次请求。Antigravity 仍为实验性，整轮读数需要可选用量 Hook。Super Maker’s Mark 可按需预览 AI 协助署名，不覆盖人类作者署名。
+- Engineering Kit build plans now include a deterministic reviewed Skill identity, dependency and host-projection catalog. The catalog refactor preserved the existing Codex and Pi payloads; the additive receipt describes package availability, not invocation or reviewer support. [Design and staged plan](docs/decisions/engineering-kit-capability-catalog.md)
+
+**从 v5.0.0 升级：** Claude 宿主支持已结束，现有安装与会话数据不会被自动删除；请使用对应的 [旧版本托管卸载步骤](docs/installation.md#upgrade-or-uninstall)。Pi 原 `examples/pi-workbench.ts` 预览入口已移除，请移除旧 `-e` 参数，按[项目级原生安装与回退指引](packages/azhou-agent-inspector/README.md#pi-terminal-workbench)迁移。Engineering Kit 的 ZCode 32 个、Pi 63 个和 Antigravity 52 个 Skills 均为有界候选能力，不自动开启审查角色、调度、Hook 或 MCP；Antigravity Desktop 仍为实验性支持。Windows 新建安装默认复制，原链接和收据不自动迁移。
 
 ### Fixed
+
+- Website build and test dependencies now use Eleventy 3.2.0 and jsdom 31.3.0. Both vulnerable domutils paths are removed; the sole remaining version is 4.1.2, and the current npm audit reported zero vulnerabilities. The static site, download archives and Chrome experience were verified against the prior build. [#861](https://github.com/TeFuirnever/azhou-ai-hub/pull/861)
+
+- Windows managed-copy publication now explains access and sharing denials and reports unconfirmed staging cleanup. This improves safe recovery for [#798](https://github.com/TeFuirnever/azhou-ai-hub/issues/798); the intermittent field root cause remains unresolved. No automatic retry or permission change.
 
 - Super Agent Cast: explicitly instruct the Pi snapshot explainer to request one unread approved source per response with one exact name argument, reject batches, and classify tool protocol failures using fixed codes. A real three-source Flash invocation previously handed off before reading a snapshot; its exact rejected shape is unknown and no live revalidation is claimed.
 
@@ -63,7 +64,27 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 - Windows checkout setup now defaults to a copy. An explicitly requested link that fails with WinError 1314 explains the required privilege and asks for a newly reviewed copy plan instead of silently switching modes. [#799](https://github.com/TeFuirnever/azhou-ai-hub/issues/799)
 
-- Super Arch Doc reports validation results on Windows CP936 without crashing. The scaffolder also preserves its exit status when a path contains characters the terminal cannot display.
+- Super Arch Doc reports validation results on Windows CP936 without crashing. The scaffolder also preserves its exit status when a path contains characters the terminal cannot display. [#800](https://github.com/TeFuirnever/azhou-ai-hub/issues/800)
+
+## [5.0.0] - 2026-12-21
+
+### Removed
+
+- **Breaking:** ZCode no longer registers `/dashboard` or an alias. Click the generation rate below the composer to open Super Workbench. Session history and system resources expand in the same panel. [Upgrade instructions](packages/azhou-agent-inspector/README.md) · [#812](https://github.com/TeFuirnever/azhou-ai-hub/pull/812) · [#821](https://github.com/TeFuirnever/azhou-ai-hub/pull/821)
+
+### Added
+
+- Super Maker’s Mark is an opt-in Skill that previews a credit for AI assistance without replacing human credit or confusing the current host with the source of the artifact. [#815](https://github.com/TeFuirnever/azhou-ai-hub/pull/815)
+- Pi’s opt-in terminal preview and Claude Code’s opt-in status line can show the latest request’s measured cache hit rate. The experimental Antigravity panel can show a completed-turn rate when its optional usage hook records complete input counts. These are distinct from native installation or live-provider verification. [#816](https://github.com/TeFuirnever/azhou-ai-hub/pull/816) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817) · [#818](https://github.com/TeFuirnever/azhou-ai-hub/pull/818)
+
+### Changed
+
+- Workbench keeps unknown cache measurements hidden, displays measured zero as `0%`, and shows positive values below display precision as `<0.1%`. In ZCode, a zero cache count must be corroborated by the same turn’s request data. [#813](https://github.com/TeFuirnever/azhou-ai-hub/pull/813) · [#814](https://github.com/TeFuirnever/azhou-ai-hub/pull/814) · [#817](https://github.com/TeFuirnever/azhou-ai-hub/pull/817)
+- ChatGPT Desktop’s compatibility-file reader is separate from turn metrics. The refactor does not change token attribution or introduce a public active-thread binding. [#804](https://github.com/TeFuirnever/azhou-ai-hub/pull/804)
+
+**从 v4.0.0 升级：**ZCode 不再提供旧 `/dashboard` 或兼容别名；点击输入框下方的生成速度，在同一工作台查看历史和本机资源。缓存命中率缺失时不显示，实测零显示 `0%`，很小的正值显示 `<0.1%`。Claude Code 状态栏与 Pi 终端预览需主动启用，只显示最近一次请求；Antigravity 仍为实验性，整轮读数需要可选用量 Hook。Super Maker’s Mark 可按需预览 AI 协助署名，不覆盖人类作者署名。
+
+### Fixed
 
 - Managed receipts survive a macOS reboot. The v2 receipt records the installed object's device number, inode and mode, and macOS can give the same volume a new device number after a reboot. `doctor` then reported `managed artifact identity differs from receipt` for every unchanged managed copy, and `repair`, `uninstall` and `migrate` refused to run. A difference confined to the device number is now treated as the same object when inode and mode are unchanged; content, inode and mode drift still fail closed. Existing receipts need no migration. An uninstall record kept across a reboot is still recognised as well, so `doctor` keeps passing for a Skill root that holds one. This resolves both halves of [#803](https://github.com/TeFuirnever/azhou-ai-hub/issues/803).
 
@@ -413,7 +434,8 @@ _No `v0.7.0` tag or GitHub release exists; these changes first shipped in the `v
 - Scoped CodeQL write permissions to the analysis job.
 - Secret scanning/push protection, dependency alerts and private vulnerability reporting are repository requirements.
 
-[Unreleased]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.0.1...v3.0.0
 [2.0.1]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.0.0...v2.0.1
