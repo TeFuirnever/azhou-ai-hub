@@ -13,8 +13,8 @@ const sha = body => createHash("sha256").update(body).digest("hex");
 function approvedReading(t) {
   const path = mkdtempSync(join(tmpdir(), "azhou-reading-"));
   t.after(() => rmSync(path, { force: true, recursive: true }));
-  const original = '<h2 id="opening">Opening</h2><p>Source text.</p>';
-  const translation = '<h2 id="opening">开篇</h2><p>正文。</p>';
+  const original = 'Lead &amp; &lt;<!-- before --><h2 id="opening">Opening</h2><p>Source text.</p>';
+  const translation = '前言 &amp; &lt;<!-- before --><h2 id="opening">开篇</h2><p>正文。</p>';
   writeFileSync(join(path, "source.html"), original);
   writeFileSync(join(path, "translation.html"), translation);
   const entry = {
@@ -43,7 +43,7 @@ function approvedReading(t) {
       else process.env.AZHOU_LIBRARY_PREVIEW = priorPreview;
     }
   };
-  return { entry, read, translation };
+  return { entry, read, original, translation };
 }
 
 test("a translation gets a locale-appropriate default, same-chapter alternate paths, and available essays", t => {
@@ -79,7 +79,7 @@ test("translation rejects stale source bindings, invalid bytes, and mismatched c
 });
 
 test("official video entries use verified player URLs and stay at the reading anchor in both languages", t => {
-  const { entry, read } = approvedReading(t);
+  const { entry, read, original, translation } = approvedReading(t);
   entry.videos = [
     { title: "A clip", url: "https://www.youtube.com/watch?v=M7lc1UVf-VE&autoplay=1",
       embed: "youtube", after: "opening" },
@@ -93,6 +93,7 @@ test("official video entries use verified player URLs and stay at the reading an
     assert.match(view.bodyParts[0].html, /<h2 id="opening">/);
     assert.equal(view.bodyParts[0].videos[0].playerUrl, "https://www.youtube-nocookie.com/embed/M7lc1UVf-VE");
     assert.match(view.bodyParts[1].html, /<p>/);
+    assert.equal(view.bodyParts.map(part => part.html).join(""), view.readingLanguage === "en" ? original : translation);
   }
 });
 

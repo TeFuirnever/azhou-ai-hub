@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DOMParser } from "linkedom";
+import { DOMParser } from "../lib/dom.cjs";
 import { renderFeed } from "../lib/rss.mjs";
 
 const entry = {
@@ -27,10 +27,14 @@ test("RSS escapes channel fields, article text, and attribute URLs without chang
     assert.equal(elements[0].textContent, text);
   }
   for (const selector of ["channel > link", "item > link"]) {
-    const elements = document.querySelectorAll(selector);
+    const elements = Array.from(document.querySelectorAll(selector)).filter(element => element.namespaceURI === null);
     assert.equal(elements.length, 1, selector);
     assert.equal(elements[0].textContent, address);
   }
+  const atomLinks = document.getElementsByTagNameNS("http://www.w3.org/2005/Atom", "link");
+  assert.equal(atomLinks.length, 1);
+  assert.equal(atomLinks[0].getAttribute("href"), address);
+  assert.equal(atomLinks[0].getAttribute("rel"), "self");
   assert.ok(xml.includes('href="https://example.org/notes?q=&lt;one&gt;&amp;name=&quot;two&quot;&amp;author=O&apos;Reilly"'));
   assert.ok(xml.includes("&lt;one&gt; &amp; &quot;two&quot; / O&apos;Reilly"));
   assert.equal(document.getElementsByTagName("one").length, 0);

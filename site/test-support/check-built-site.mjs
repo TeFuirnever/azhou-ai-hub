@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parseHTML } from "linkedom";
+import { parseHTML } from "../lib/dom.cjs";
 import site from "../_data/site.js";
 import library from "../_data/sourceLibrary.js";
 import { startBuiltSite } from "./built-site.mjs";

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { parseHTML } from "linkedom";
+import { parseHTML } from "../lib/dom.cjs";
 import { checkBuiltSite } from "../test-support/check-built-site.mjs";
 import library from "../_data/sourceLibrary.js";
 import site from "../_data/site.js";
@@ -51,20 +51,20 @@ test("the build gate rejects subscription URLs that lose the GitHub Pages projec
 test("the build gate rejects missing subscription metadata rather than passing an empty loop", async t => {
   const root = await damagedBuild(t);
   const path = join(root, "index.html");
-  const { document } = parseHTML(await readFile(path, "utf8"));
+  const { document, serialize } = parseHTML(await readFile(path, "utf8"));
   for (const element of document.querySelectorAll('link[rel="alternate"][type="application/rss+xml"], details.rss-subscribe')) {
     element.remove();
   }
-  await writeFile(path, document.toString());
+  await writeFile(path, serialize());
   await assert.rejects(checkBuiltSite({ root }), /Missing RSS autodiscovery:/);
 });
 
 test("RSS autodiscovery cannot mask a missing visible feed link", async t => {
   const root = await damagedBuild(t);
   const path = join(root, "index.html");
-  const { document } = parseHTML(await readFile(path, "utf8"));
+  const { document, serialize } = parseHTML(await readFile(path, "utf8"));
   document.querySelector(".rss-panel > a[href]").remove();
-  await writeFile(path, document.toString());
+  await writeFile(path, serialize());
   await assert.rejects(checkBuiltSite({ root }), /Expected one RSS feed link per panel:/);
 });
 
@@ -72,9 +72,9 @@ test("required styles and copy modules cannot disappear from one page", async t 
   for (const selector of ['link[rel="stylesheet"]', 'script[src$="/copy-control.js"]']) {
     const root = await damagedBuild(t);
     const path = join(root, "index.html");
-    const { document } = parseHTML(await readFile(path, "utf8"));
+    const { document, serialize } = parseHTML(await readFile(path, "utf8"));
     document.querySelector(selector).remove();
-    await writeFile(path, document.toString());
+    await writeFile(path, serialize());
     await assert.rejects(checkBuiltSite({ root }), /Required RSS (stylesheet|copy module):/);
   }
 });

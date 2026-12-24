@@ -2,7 +2,7 @@
 const { createHash } = require("node:crypto");
 const { existsSync, readFileSync } = require("node:fs");
 const { dirname, join, resolve } = require("node:path");
-const { parseHTML } = require("linkedom");
+const { parseHTML } = require("../lib/dom.cjs");
 const registeredSources = require("../library-content/sources.json");
 
 const preview = process.env.AZHOU_LIBRARY_PREVIEW === "1";
@@ -103,8 +103,10 @@ function afterReadingAnchors(html, videos) {
   const parts = [];
   const placed = new Set();
   let text = "";
-  for (const node of document.firstElementChild.childNodes) {
-    text += node.toString();
+  const serializer = document.createElement("article");
+  for (const node of document.querySelector("article").childNodes) {
+    serializer.replaceChildren(node.cloneNode(true));
+    text += serializer.innerHTML;
     const attached = node.id ? videos.filter(video => video.after === node.id && !placed.has(video)) : [];
     if (attached.length) {
       parts.push({ html: text, videos: attached });
