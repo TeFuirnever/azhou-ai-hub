@@ -353,6 +353,7 @@ test("explicit role preflight checks the same registry consumer without dispatch
             { id:"reviewer", transport:"text", route:selection, effort:"off" },
             { id:"native-reviewer", transport:"native", route:selection, effort:"off" },
             { id:"native-builder", transport:"native-build", route:selection, effort:"off" },
+            { id:"native-explainer", transport:"native-explain", route:selection, effort:"off" },
         ];
         const sheet = JSON.stringify({schema:"azhou-cast.roles.v1",roles});
         writeFileSync(config,sheet,{mode:0o600});

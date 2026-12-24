@@ -14,6 +14,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Added
 
+- Super Agent Cast for Pi adds `/azhou-cast-check` to check the explicitly selected role and exact route against the shared trust, registry, session and configured-auth checks without launching a worker or making a model request. Local eligibility is not live credential or launcher acceptance.
+
 - Super Agent Cast for Pi adds an explicit experimental macOS read-only snapshot explainer (`/azhou-cast-explain`), with a dedicated role and exact line citations validated against approved snapshots. The returned explanation is unverified semantic evidence; no repository or Git history access or upstream How/Teach support is claimed. Native synthetic loopback acceptance only. [Usage and limits](packages/super-agent-cast/README.md).
 
 - Super Agent Cast for Pi adds an explicit experimental macOS isolated builder (`/azhou-cast-build`) using the same trusted role sheet, reviewed native pins and exact provider route. It receives approved snapshots and output names, permits bounded scratch-only artifact writes, and returns a correlated hashed preview without applying it to the project; up to nine provider requests. Native synthetic loopback/bridge evidence only; no live model or general independent dispatch claim. [Usage and limits](packages/super-agent-cast/README.md).

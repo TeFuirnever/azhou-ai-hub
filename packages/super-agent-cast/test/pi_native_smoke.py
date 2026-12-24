@@ -53,9 +53,9 @@ class Provider(BaseHTTPRequestHandler):
                 ({}, "tool_calls"),
             ]
         elif approved.get("role") == "native-explainer":
-            line = 2 if approved.get("brief") == "Incorrect citation fixture." else 1
-            explanation = {"explanation": "The source defines stock.",
-                           "citations": [{"name": "fixture.txt", "line": line, "quote": "stock=5"}]}
+            line = 1 if approved.get("brief") == "Incorrect citation fixture." else 2
+            explanation = {"explanation": "The source subtracts two from stock.",
+                           "citations": [{"name": "fixture.txt", "line": line, "quote": "stock-=2"}]}
             events = [({"role": "assistant", "content": json.dumps(explanation)}, None), ({}, "stop")]
         else:
             events = [({"role": "assistant", "content": BUILD_REPLY if approved.get("approvedOutputs") else REPLY}, None), ({}, "stop")]
@@ -324,11 +324,12 @@ def main():
                     REQUESTS.clear()
                     explainer_role = {**role, "id":"native-explainer", "transport":"native-explain"}
                     explain_selector = "native-explainer=" + route
-                    explain = {"brief":"How does this fixture work?", "sources":[{"name":"fixture.txt","text":"stock=5"}]}
+                    explain = {"brief":"How does this fixture work?", "sources":[{"name":"fixture.txt","text":"stock=5\r\nstock-=2\r\n"}]}
                     explain_message = "/azhou-cast-explain " + json.dumps(explain)
                     probe(pi, project, profile, "--approve", None, "No allowed named explainer", role_selector=selector,
                           launch_flags=launch, message=explain_message)
                     write_role(explainer_role)
+                    check_route(explain_selector, "Route eligible")
                     probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector=explain_selector,
                           launch_flags=launch, message=message)
                     probe(pi, project, profile, "--no-approve", None, "not trusted", direct=True,
@@ -339,7 +340,7 @@ def main():
                     notices = probe(pi, project, profile, "--approve", None, "isolated native unverified explanation",
                                     role_selector=explain_selector, launch_flags=launch, message=explain_message, native_tmp=native_tmp)
                     output = "\n".join(notices)
-                    assert "The source defines stock." in output and 'fixture.txt:1 "stock=5"' in output
+                    assert "The source subtracts two from stock." in output and 'fixture.txt:2 "stock-=2"' in output
                     assert "Design rationale: not established" in output
                     assert len(REQUESTS) == 2
                     assert all("senior engineer" in request["messages"][0]["content"] for request in REQUESTS)
