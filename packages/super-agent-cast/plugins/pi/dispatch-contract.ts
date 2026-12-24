@@ -9,7 +9,8 @@ export type DispatchPlan = Readonly<{
 export type DispatchCorrelation = RolePlan & Pick<DispatchPlan, "requestId" | "generation">;
 
 const failureCodes = ["route_unavailable","response_identity_mismatch","reported_model_mismatch","provider_error",
-    "invalid_tool","invalid_response","incomplete_evidence","transport_failure"] as const;
+    "invalid_tool","invalid_tool_count","invalid_tool_name","invalid_tool_arguments","invalid_tool_source","invalid_tool_id",
+    "invalid_tool_stop_reason","invalid_response","incomplete_evidence","transport_failure"] as const;
 export type DispatchFailureCode = typeof failureCodes[number];
 export function isDispatchFailureCode(value:unknown):value is DispatchFailureCode {
     return typeof value==="string" && (failureCodes as readonly string[]).includes(value);

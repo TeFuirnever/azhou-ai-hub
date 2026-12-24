@@ -66,7 +66,7 @@ class EngineeringKitTest(unittest.TestCase):
         codex = kit.plan("codex", common.ROOT)
         pi = kit.plan("pi", common.ROOT)
         antigravity = kit.plan("antigravity", common.ROOT)
-        for plan, count in ((codex, 79), (pi, 63), (antigravity, 52), (kit.plan("zcode", common.ROOT), 31)):
+        for plan, count in ((codex, 79), (pi, 63), (antigravity, 52), (kit.plan("zcode", common.ROOT), 32)):
             with self.subTest(host=plan["host"]):
                 receipt = plan["catalog"]
                 rows = receipt["skills"]

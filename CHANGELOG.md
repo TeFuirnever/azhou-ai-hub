@@ -14,6 +14,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Added
 
+- ZCode Engineering Kit adds the same offline PR Review Canvas already used by Pi and Antigravity. Its native marketplace candidate now has 32 Skills, and the saved-page renderer still does not fetch, publish, or dispatch reviewers. [Native and artifact evidence](evidence/super-engineering-kit-zcode-canvas-2026-12-24.md).
+
 - Super Agent Cast for Pi adds `/azhou-cast-check` to check the explicitly selected role and exact route against the shared trust, registry, session and configured-auth checks without launching a worker or making a model request. Local eligibility is not live credential or launcher acceptance.
 
 - Super Agent Cast for Pi adds an explicit experimental macOS read-only snapshot explainer (`/azhou-cast-explain`), with a dedicated role and exact line citations validated against approved snapshots. The returned explanation is unverified semantic evidence; no repository or Git history access or upstream How/Teach support is claimed. Native synthetic loopback acceptance only. [Usage and limits](packages/super-agent-cast/README.md).
@@ -50,6 +52,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 **从 v4.0.0 升级：**ZCode 不再提供旧 `/dashboard` 或兼容别名；点击输入框下方的生成速度，在同一工作台查看历史和本机资源。缓存命中率缺失时不显示，实测零显示 `0%`，很小的正值显示 `<0.1%`。Pi 不再提供旧 `examples/pi-workbench.ts` 预览入口；移除原来的 `-e` 参数，按[项目级原生安装与回退指引](packages/azhou-agent-inspector/README.md#pi-terminal-workbench)操作，缓存率仅对应最近一次请求。Antigravity 仍为实验性，整轮读数需要可选用量 Hook。Super Maker’s Mark 可按需预览 AI 协助署名，不覆盖人类作者署名。
 
 ### Fixed
+
+- Super Agent Cast: explicitly instruct the Pi snapshot explainer to request one unread approved source per response with one exact name argument, reject batches, and classify tool protocol failures using fixed codes. A real three-source Flash invocation previously handed off before reading a snapshot; its exact rejected shape is unknown and no live revalidation is claimed.
 
 - Super Agent Cast: limit native Reviewer snapshot-reading affordance to unread approved inputs and use a tool-free final answer. Unsolicited calls stay rejected.
 
