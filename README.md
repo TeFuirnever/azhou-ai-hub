@@ -6,7 +6,7 @@ Give your agent a skill to draw diagrams, explain complex ideas, or review code.
 
 [简体中文](README.zh-CN.md) · [Find skills](https://tefuirnever.github.io/azhou-ai-hub/skills/) · [Install Ask Azhou](#install-ask-azhou) · [Browse the Source Library](https://tefuirnever.github.io/azhou-ai-hub/library/)
 
-[Choose your host](docs/installation.md#choose-your-agent-host): ChatGPT Desktop, ZCode, Antigravity Desktop (experimental), and Pi (limited). Start with the host's latest official stable release. The [support matrix](docs/support-matrix.md) shows which capabilities and versions have been verified. ChatGPT Desktop uses the Codex engine; CLI checks alone do not verify its UI.
+[Choose your host](docs/installation.md#choose-your-agent-host): ChatGPT Desktop, ZCode, Antigravity Desktop (experimental), and Pi (limited). Start with the host's latest official stable release. The [support matrix](docs/support-matrix.md) shows which capabilities and versions have been verified. ChatGPT Desktop uses the Codex engine; CLI checks alone do not verify its UI. Upgrading an existing installation? Check the [upgrade and uninstall steps](docs/installation.md#upgrade-or-uninstall) first.
 
 Official website support is limited to Google Chrome and Safari on desktop. See [website compatibility](docs/support-matrix.md#website).
 
