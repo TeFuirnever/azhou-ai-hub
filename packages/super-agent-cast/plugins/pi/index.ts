@@ -87,6 +87,8 @@ export default function activate(pi: ExtensionAPI): void {
 
     async function requestRole(kind: RoleTransport, args: string, ctx: ExtensionContext) {
         const isBuild = kind === "native-build";
+        const isExplain = kind === "native-explain";
+        const roleName = isBuild ? "builder" : isExplain ? "explainer" : "reviewer";
         const isNative = kind !== "text";
         if (!ctx.isProjectTrusted()) return handoff(ctx, "This project is not trusted.");
         if (active || !ctx.isIdle()) return handoff(ctx, "Wait for the current Cast task or turn.");
@@ -108,8 +110,8 @@ export default function activate(pi: ExtensionAPI): void {
         if (typeof brief !== "string" || !brief.trim() || new TextEncoder().encode(brief).length > MAX_BRIEF_BYTES)
             return handoff(ctx, "Supply a nonempty, reviewed brief of at most 12,000 bytes.");
         const selected = factory.select(ctx, pi.getFlag(FLAG), pi.getFlag(ROLE_FLAG), kind);
-        if (selected.kind === "unconfigured") return handoff(ctx, isBuild ? "No allowed named builder is configured." : "No allowed named reviewer is configured.");
-        if (selected.kind !== "selected") return handoff(ctx, isBuild ? "The exact builder is unavailable or not allowed in this Pi session." : "The exact reviewer is unavailable or not allowed in this Pi session.");
+        if (selected.kind === "unconfigured") return handoff(ctx, "No allowed named " + roleName + " is configured.");
+        if (selected.kind !== "selected") return handoff(ctx, "The exact " + roleName + " is unavailable or not allowed in this Pi session.");
         const { role: configured, model, consumer } = selected;
         const role = { roleId: configured.roleId, route: configured.route.label,
             ...(isNative ? {receiverId: randomUUID()} : {}) };
@@ -121,7 +123,7 @@ export default function activate(pi: ExtensionAPI): void {
             invocation = { correlation, brief, sources:request.sources, outputs:request.outputs, native };
         } else if (isNative) {
             const request = {...correlation, brief, sources: (input as {sources:unknown}).sources};
-            if (!validateNativeRequest(request)) return handoff(ctx, "The reviewed snapshots violate native reviewer limits.");
+            if (!validateNativeRequest(request)) return handoff(ctx, "The reviewed snapshots violate native " + roleName + " limits.");
             invocation = { correlation, brief, sources: request.sources, native };
         } else {
             invocation = { correlation, brief, sources: [] };
@@ -134,10 +136,10 @@ export default function activate(pi: ExtensionAPI): void {
         active = run;
         run.timer = setTimeout(() => {
             if (active !== run || !cancel("timed_out")) return;
-            handoff(ctx, isBuild ? "The builder timed out." : "The reviewer timed out.");
+            handoff(ctx, "The " + roleName + " timed out.");
         }, isNative ? NATIVE_TIMEOUT_MS : TEXT_TIMEOUT_MS);
         const signal = run.controller.signal;
-        ctx.ui.notify("Super Agent Cast: " + (isBuild ? "building with " : "reviewing with ") + role.route + ".");
+        ctx.ui.notify("Super Agent Cast: " + (isBuild ? "building with " : isExplain ? "explaining with " : "reviewing with ") + role.route + ".");
         void (async () => {
             try {
                 const result = await consumer.run(ctx, configured, model, invocation, signal);
@@ -147,7 +149,7 @@ export default function activate(pi: ExtensionAPI): void {
                     handoff(ctx,receipt.kind==="cancelled"?"The Cast task was cancelled.":receipt.kind==="timed_out"?"The Cast task timed out.":failureNotice(("failureCode" in receipt?receipt.failureCode:undefined)??"transport_failure"));
                 }
                 if (receipt?.kind === "completed") {
-                    ctx.ui.notify("Super Agent Cast · " + receipt.route + " · " + (isBuild ? "isolated native unverified build" : (isNative ? "isolated native " : "") + "unverified review") + "\n" + receipt.text);
+                    ctx.ui.notify("Super Agent Cast · " + receipt.route + " · " + (isBuild ? "isolated native unverified build" : isExplain ? "isolated native unverified explanation" : (isNative ? "isolated native " : "") + "unverified review") + "\n" + receipt.text);
                     if (isBuild && result.artifacts) {
                         const artifacts = JSON.stringify({requestId:receipt.requestId,generation:receipt.generation,roleId:receipt.roleId,receiverId:receipt.receiverId,route:receipt.route,artifacts:result.artifacts})
                             .replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0"));
@@ -177,6 +179,10 @@ export default function activate(pi: ExtensionAPI): void {
         handler: (args, ctx) => requestRole("native-build",args,ctx),
     });
 
+    pi.registerCommand("azhou-cast-explain", {
+        description: "Explain explicitly approved inline snapshots; no repository or history traversal.",
+        handler: (args, ctx) => requestRole("native-explain",args,ctx),
+    });
     pi.registerCommand("azhou-cast-cancel", {
         description: "Abort the current Cast task.",
         async handler(_args, ctx) {

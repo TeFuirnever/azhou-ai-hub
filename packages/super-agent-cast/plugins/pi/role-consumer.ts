@@ -7,7 +7,7 @@ import { parseExactRoute, resolveExactRoute, compatibilityRequestOptions } from 
 import type { ExactRoute } from "./route-contract.ts";
 import { runNativeBuilder, runNativeReviewer } from "./native-reviewer.ts";
 import type { NativeBuilderOutcome, NativeSource, NativeReviewerOptions } from "./native-reviewer.ts";
-import { createNativeBuilderRegistryBridge, createNativeRegistryBridge } from "./native-registry-bridge.ts";
+import { createNativeBuilderRegistryBridge, createNativeRegistryBridge, createNativeExplainerRegistryBridge } from "./native-registry-bridge.ts";
 
 const MAX_ROLE_BYTES = 16_384;
 const TIMEOUT_MS = 30_000;
@@ -17,7 +17,7 @@ const SYSTEM_PROMPT =
     "inspected other files, or performed changes. Do not request more access.";
 
 type RouteModel = NonNullable<ReturnType<typeof resolveExactRoute>>;
-export type RoleTransport = "text" | "native" | "native-build";
+export type RoleTransport = "text" | "native" | "native-build" | "native-explain";
 export type RoleSpec = Readonly<{ roleId: string; transport: RoleTransport; route: ExactRoute; effort: "off" }>;
 type RoleResult = { outcome: DispatchOutcome; artifacts?: Extract<NativeBuilderOutcome, {kind:"completed"}>["artifacts"] };
 export type NativeLaunchPins = Pick<NativeReviewerOptions, "piPath" | "piSha256" | "sandboxPath" | "sandboxSha256">;
@@ -113,17 +113,23 @@ const textReviewer: RoleConsumer = {
     },
 };
 
-const nativeReviewer: RoleConsumer = {
-    roleId: "native-reviewer", transport: "native",
-    async run(ctx, role, model, invocation, signal) {
-        const { correlation, brief, sources, native } = invocation;
-        if (!native || !correlation.receiverId || invocation.outputs !== undefined) return { outcome: {kind: "handoff"} };
-        const outcome = await runNativeReviewer({ ...correlation, receiverId: correlation.receiverId, brief, sources }, {
-            ...native, signal, bridge: createNativeRegistryBridge(ctx, role.route.label, model),
-        });
-        return {outcome};
-    },
-};
+function nativeReadOnly(roleId:string,transport:"native"|"native-explain",
+    bridgeFactory:typeof createNativeRegistryBridge):RoleConsumer {
+    return {
+        roleId, transport,
+        async run(ctx, role, model, invocation, signal) {
+            const { correlation, brief, sources, native } = invocation;
+            if (!native || !correlation.receiverId || invocation.outputs !== undefined) return { outcome: {kind: "handoff"} };
+            const outcome = await runNativeReviewer({ ...correlation, receiverId: correlation.receiverId, brief, sources }, {
+                ...native, signal, bridge: bridgeFactory(ctx, role.route.label, model),
+            });
+            return {outcome};
+        },
+    };
+}
+
+const nativeReviewer=nativeReadOnly("native-reviewer","native",createNativeRegistryBridge);
+const nativeExplainer=nativeReadOnly("native-explainer","native-explain",createNativeExplainerRegistryBridge);
 
 const nativeBuilder: RoleConsumer = {
     roleId: "native-builder", transport: "native-build",
@@ -138,7 +144,7 @@ const nativeBuilder: RoleConsumer = {
     },
 };
 
-export function createRoleFactory(consumers: readonly RoleConsumer[] = [textReviewer, nativeReviewer, nativeBuilder]) {
+export function createRoleFactory(consumers: readonly RoleConsumer[] = [textReviewer, nativeReviewer, nativeBuilder, nativeExplainer]) {
     const byId = new Map<string, RoleConsumer>();
     for (const consumer of consumers) {
         if (byId.has(consumer.roleId)) throw new Error("Duplicate role consumer");

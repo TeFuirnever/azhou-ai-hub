@@ -52,6 +52,11 @@ class Provider(BaseHTTPRequestHandler):
                   "function":{"name":"write_artifact","arguments":json.dumps({"name":name,"text":text})}}]}, None),
                 ({}, "tool_calls"),
             ]
+        elif approved.get("role") == "native-explainer":
+            line = 2 if approved.get("brief") == "Incorrect citation fixture." else 1
+            explanation = {"explanation": "The source defines stock.",
+                           "citations": [{"name": "fixture.txt", "line": line, "quote": "stock=5"}]}
+            events = [({"role": "assistant", "content": json.dumps(explanation)}, None), ({}, "stop")]
         else:
             events = [({"role": "assistant", "content": BUILD_REPLY if approved.get("approvedOutputs") else REPLY}, None), ({}, "stop")]
         for delta, finish in events:
@@ -85,7 +90,7 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
             "id": "cast", "type": "prompt", "message": message,
         }).encode() + b"\n")
         proc.stdin.flush()
-        end = time.monotonic() + (100 if message.startswith(("/azhou-cast-native ", "/azhou-cast-build ")) else 12)
+        end = time.monotonic() + (100 if message.startswith(("/azhou-cast-native ", "/azhou-cast-build ", "/azhou-cast-explain ")) else 12)
         buffer = b""
         seen_command = seen_result = False
         cancelled = cancel_when is None
@@ -139,7 +144,7 @@ def discover(pi, project, profile, env, trust):
         assert select.select([proc.stdout], [], [], 12)[0], "RPC discovery timed out"
         response = json.loads(proc.stdout.readline())
         assert response.get("id") == "commands" and response.get("success"), response
-        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-native")]
+        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-explain", "azhou-cast-native")]
     finally:
         proc.terminate()
         proc.wait(timeout=5)
@@ -174,7 +179,7 @@ def main():
         assert [(settings_path.parent / item).resolve() for item in entries] == [PACKAGE]
         assert str(PACKAGE) in native("list", "--approve")
         registered = discover(pi, project, profile, env, "--approve")
-        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-native"], registered
+        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-explain", "azhou-cast-native"], registered
         assert all(c["source"] == "extension" for c in registered)
         assert not discover(pi, project, profile, env, "--no-approve")
         subprocess.run(["git", "init", "-q", str(project)], check=True)
@@ -287,6 +292,40 @@ def main():
                     assert inputs[1]["verifiedReads"] == approved["sources"]
                     assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS)
                     print("PASS: explicit native role command, seven denied invocations sent zero requests; two exact approved snapshot loopback calls.")
+                    REQUESTS.clear()
+                    explainer_role = {**role, "id":"native-explainer", "transport":"native-explain"}
+                    explain_selector = "native-explainer=" + route
+                    explain = {"brief":"How does this fixture work?", "sources":[{"name":"fixture.txt","text":"stock=5"}]}
+                    explain_message = "/azhou-cast-explain " + json.dumps(explain)
+                    probe(pi, project, profile, "--approve", None, "No allowed named explainer", role_selector=selector,
+                          launch_flags=launch, message=explain_message)
+                    write_role(explainer_role)
+                    probe(pi, project, profile, "--approve", None, "No allowed named reviewer", role_selector=explain_selector,
+                          launch_flags=launch, message=message)
+                    probe(pi, project, profile, "--no-approve", None, "not trusted", direct=True,
+                          role_selector=explain_selector, launch_flags=launch, message=explain_message)
+                    assert not REQUESTS, REQUESTS
+                    native_tmp = root / "native-tmp"
+                    native_tmp.mkdir()
+                    notices = probe(pi, project, profile, "--approve", None, "isolated native unverified explanation",
+                                    role_selector=explain_selector, launch_flags=launch, message=explain_message, native_tmp=native_tmp)
+                    output = "\n".join(notices)
+                    assert "The source defines stock." in output and 'fixture.txt:1 "stock=5"' in output
+                    assert "Design rationale: not established" in output
+                    assert len(REQUESTS) == 2
+                    assert all("senior engineer" in request["messages"][0]["content"] for request in REQUESTS)
+                    assert [[tool["function"]["name"] for tool in request.get("tools", [])] for request in REQUESTS] == [["read_snapshot"], []]
+                    assert json.loads(REQUESTS[0]["messages"][-1]["content"])["verifiedReads"] == []
+                    assert json.loads(REQUESTS[1]["messages"][-1]["content"])["verifiedReads"] == explain["sources"]
+                    assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS)
+                    REQUESTS.clear()
+                    notices = probe(pi, project, profile, "--approve", None, "invalid_response", role_selector=explain_selector,
+                                    launch_flags=launch, message="/azhou-cast-explain " + json.dumps({**explain, "brief":"Incorrect citation fixture."}),
+                                    native_tmp=native_tmp)
+                    assert len(REQUESTS) == 2 and not any("unverified explanation" in notice for notice in notices)
+                    assert (project / "AGENTS.md").read_text(encoding="utf-8") == "PROJECT_FILE_CANARY_NEVER_SEND"
+                    assert settings_path.read_bytes() == before_role_settings
+                    print("PASS: explicit native explainer command, exact snapshot citation accepted, forged citation rejected, four synthetic requests.")
                     REQUESTS.clear()
                     builder_role = {**role, "id":"native-builder", "transport":"native-build"}
                     write_role(builder_role)

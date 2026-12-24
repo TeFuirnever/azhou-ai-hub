@@ -45,10 +45,11 @@ function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = tru
     activate(pi);
     const dispatch = (brief = "Check the supplied claim: two equals three.") => commands.get("azhou-cast")(brief, ctx);
     const nativeDispatch = (input) => commands.get("azhou-cast-native")(input, ctx);
+    const explainDispatch = (input) => commands.get("azhou-cast-explain")(input, ctx);
     const buildDispatch = (input) => commands.get("azhou-cast-build")(input, ctx);
     const cancel = () => commands.get("azhou-cast-cancel")("", ctx);
     const flush = () => new Promise((ok) => setImmediate(ok));
-    return { dispatch, nativeDispatch, buildDispatch, cancel, flush, searched, requests, notices, hooks, ctx };
+    return { dispatch, nativeDispatch, explainDispatch, buildDispatch, cancel, flush, searched, requests, notices, hooks, ctx };
 }
 
 test("no route, trust denied, or malformed model never contacts the registry", async () => {
@@ -422,4 +423,40 @@ test("queued text cancellation before provider dispatch makes zero requests",asy
     assert.equal(h.requests.length,0);
     assert.match(h.notices.at(-1)[0],/cancelled/);
     assert.doesNotMatch(h.notices.at(-1)[0],/provider_error/);
+});
+
+test("bounded explanation requires its own exact trusted native-explainer role and never consumes another role", {skip:typeof process.getuid!=="function"}, async()=>{
+    const cwd=mkdtempSync(join(tmpdir(),"cast-explain-role-"));
+    try {
+        mkdirSync(join(cwd,".pi"),{mode:0o700});
+        const rows=[{id:"native-explainer",transport:"native-explain",route:selection,effort:"off"},
+            {id:"native-reviewer",transport:"native",route:selection,effort:"off"}];
+        writeFileSync(join(cwd,".pi","azhou-cast-roles.json"),JSON.stringify({schema:"azhou-cast.roles.v1",roles:rows}),{mode:0o600});
+        const flags={"azhou-cast-native-pi":"/nonexistent/pi","azhou-cast-native-sandbox":"/nonexistent/sandbox",
+            "azhou-cast-native-pi-sha256":"0".repeat(64),"azhou-cast-native-sandbox-sha256":"0".repeat(64)};
+        const payload={brief:"Explain reserve",sources:[{name:"fixture.txt",text:"Synthetic"}]};
+        const settings={flag:"",cwd,roleFlag:"native-explainer="+selection,nativeFlags:flags};
+        for(const [config,input] of [[{...settings,trusted:false},payload],
+            [{...settings,roleFlag:"native-reviewer="+selection},payload],
+            [{...settings,roleFlag:"native-explainer=other/model"},payload],
+            [{...settings,flag:selection},payload],
+            [{...settings,nativeFlags:{}},payload],
+            [settings,{...payload,outputs:["result.txt"]}],
+            [settings,{...payload,sources:[{name:"../outside",text:"secret"}]}]]) {
+            const h=make(config); await h.explainDispatch(JSON.stringify(input));
+            assert.equal(h.requests.length,0);
+            assert.match(h.notices.at(-1)[0],/handoff, not completed delegation/);
+        }
+        const cross=make(settings);
+        await cross.dispatch();
+        await cross.nativeDispatch(JSON.stringify(payload));
+        await cross.buildDispatch(JSON.stringify({...payload,outputs:["result.txt"]}));
+        assert.equal(cross.searched.length,0);
+        assert.equal(cross.requests.length,0);
+        const missing=make({...settings,auth:false});
+        await missing.explainDispatch(JSON.stringify(payload));
+        assert.deepEqual(missing.searched,[[identity.provider,identity.id]]);
+        assert.equal(missing.requests.length,0);
+        assert.match(missing.notices.at(-1)[0],/exact explainer is unavailable/);
+    } finally {rmSync(cwd,{recursive:true,force:true});}
 });
