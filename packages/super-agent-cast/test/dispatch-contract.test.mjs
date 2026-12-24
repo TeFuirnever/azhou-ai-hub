@@ -80,7 +80,7 @@ test("ambiguous role or observed receiver identities cannot be registered as dis
 
 test("failure receipt copies only its allowlisted code and retains first terminal correlation",()=>{
     const running=transitionDispatch(createDispatch(plan),event(0,"started"));
-    for(const code of ["provider_error","reported_model_mismatch","invalid_tool"]){
+    for(const code of ["provider_error","reported_model_mismatch","invalid_tool","invalid_tool_count","invalid_tool_name","invalid_tool_arguments","invalid_tool_source","invalid_tool_id","invalid_tool_stop_reason"]){
         const terminal=transitionDispatch(running,event(0,"handoff",{failureCode:code,error:"private"}));
         assert.deepEqual(dispatchReceipts(terminal),[event(0,"handoff",{failureCode:code})]);
         assert.equal(transitionDispatch(terminal,event(0,"failed",{failureCode:"transport_failure"})),terminal);

@@ -162,6 +162,56 @@ test("explainer accepts exact physical line content regardless of LF or CRLF and
     f=completed(answer);
     assert.deepEqual(await createNativeExplainerRegistryBridge(f.ctx,approved.route)(approved,[],signal),{kind:"handoff",failureCode:"incomplete_evidence"});
     const tool=context({...reply,stopReason:"toolUse",content:[{type:"toolCall",id:"r2",name:"write_artifact",arguments:{name:"out",text:"bad"}}]});
-    assert.deepEqual(await createNativeExplainerRegistryBridge(tool.ctx,approved.route)(approved,exact,signal),{kind:"handoff",failureCode:"invalid_tool"});
+    assert.deepEqual(await createNativeExplainerRegistryBridge(tool.ctx,approved.route)(approved,exact,signal),{kind:"handoff",failureCode:"invalid_tool_name"});
     assert.deepEqual(tool.calls[0].context.tools,[]);
+});
+
+test("explainer first read requires exactly one call and distinguishes bounded invalid shapes",async()=>{
+    const approved={...request,roleId:"native-explainer",sources:[{name:"invoice.py"},{name:"total.txt"}]};
+    const first={type:"toolCall",name:"read_snapshot",id:"read-1",arguments:{name:"invoice.py"}};
+    const second={...first,id:"read-2",arguments:{name:"total.txt"}};
+    for(const [stopReason,content,failureCode] of [
+        ["toolUse",[first,second],"invalid_tool_count"],
+        ["toolUse",[],"invalid_tool_count"],
+        ["toolUse",[{...first,name:"private-provider-tool"}],"invalid_tool_name"],
+        ["toolUse",[{...first,arguments:{name:"invoice.py",secret:"private-value"}}],"invalid_tool_arguments"],
+        ["toolUse",[{...first,arguments:{names:["invoice.py","total.txt"]}}],"invalid_tool_arguments"],
+        ["toolUse",[{...first,arguments:{name:"private-path"}}],"invalid_tool_source"],
+        ["toolUse",[{...first,id:"private/path"}],"invalid_tool_id"],
+        ["stop",[first],"invalid_tool_stop_reason"],
+    ]) {
+        const f=context({provider:"fixture",model:"reviewer",stopReason,content});
+        const result=await createNativeExplainerRegistryBridge(f.ctx,approved.route)(approved,[],signal);
+        assert.deepEqual(result,{kind:"handoff",failureCode});
+        assert.equal(f.calls.length,1);
+        assert.doesNotMatch(JSON.stringify(result),/private-(?:provider|value|path)|private\/path/);
+    }
+});
+
+test("explainer explicitly requests one unread snapshot per response then tool-free final",async()=>{
+    const approved={...request,roleId:"native-explainer",sources:[{name:"invoice.py"},{name:"total.txt"}]};
+    const first={type:"toolCall",name:"read_snapshot",id:"read-1",arguments:{name:"invoice.py"}};
+    const second={...first,id:"read-2",arguments:{name:"total.txt"}};
+    const read1={id:"read-1",name:"invoice.py",text:"subtotal=2400"};
+    const read2={id:"read-2",name:"total.txt",text:"total=2400"};
+    const result=content=>context({provider:"fixture",model:"reviewer",stopReason:"toolUse",content});
+    for(const [call,history,want] of [[first,[],read1],[second,[read1],read2]]) {
+        const f=result([call]);
+        assert.deepEqual(await createNativeExplainerRegistryBridge(f.ctx,approved.route)(approved,history,signal),
+            {kind:"read",id:want.id,name:want.name});
+        assert.match(f.calls[0].context.systemPrompt,/exactly one read_snapshot call per response/);
+        assert.match(f.calls[0].context.systemPrompt,/never batch/i);
+        assert.match(f.calls[0].context.systemPrompt,/exactly one key, name/);
+        assert.match(f.calls[0].context.systemPrompt,/For the final tool-free answer, return only JSON/);
+        assert.deepEqual(f.calls[0].context.tools.map(t=>t.name),["read_snapshot"]);
+    }
+    const duplicate=result([{...second,id:read1.id}]);
+    assert.deepEqual(await createNativeExplainerRegistryBridge(duplicate.ctx,approved.route)(approved,[read1],signal),{kind:"handoff",failureCode:"invalid_tool_id"});
+    const already=result([first]);
+    assert.deepEqual(await createNativeExplainerRegistryBridge(already.ctx,approved.route)(approved,[read1],signal),{kind:"handoff",failureCode:"invalid_tool_source"});
+    const f=context({provider:"fixture",model:"reviewer",stopReason:"stop",content:[{type:"text",text:JSON.stringify({
+        explanation:"The totals agree.",citations:[{name:read1.name,line:1,quote:read1.text},{name:read2.name,line:1,quote:read2.text}]})}]});
+    const completed=await createNativeExplainerRegistryBridge(f.ctx,approved.route)(approved,[read1,read2],signal);
+    assert.equal(completed.kind,"completed");
+    assert.deepEqual(f.calls[0].context.tools,[]);
 });

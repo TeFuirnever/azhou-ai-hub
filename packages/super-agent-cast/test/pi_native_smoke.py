@@ -37,7 +37,15 @@ class Provider(BaseHTTPRequestHandler):
             approved = {}
         if not isinstance(approved, dict) or "verifiedReads" not in approved:
             approved = {}
-        if payload.get("tools") and not approved.get("verifiedReads"):
+        if payload.get("tools") and approved.get("role") == "native-explainer":
+            remaining = [name for name in approved["approvedNames"] if name not in
+                         [receipt["name"] for receipt in approved["verifiedReads"]]]
+            names = remaining if approved["brief"] == "Batch read fixture." else remaining[:1]
+            calls = [{"index": index, "id": "native-explain-read-" + str(len(approved["verifiedReads"]) + index),
+                      "type": "function", "function": {"name": "read_snapshot",
+                      "arguments": json.dumps({"name": name})}} for index, name in enumerate(names)]
+            events = [({"role": "assistant", "tool_calls": calls}, None), ({}, "tool_calls")]
+        elif payload.get("tools") and not approved.get("verifiedReads"):
             events = [
                 ({"role":"assistant","tool_calls":[{"index":0,"id":"native-read-1","type":"function",
                   "function":{"name":"read_snapshot","arguments":json.dumps({"name":"fixture.txt"})}}]}, None),
@@ -56,6 +64,9 @@ class Provider(BaseHTTPRequestHandler):
             line = 1 if approved.get("brief") == "Incorrect citation fixture." else 2
             explanation = {"explanation": "The source subtracts two from stock.",
                            "citations": [{"name": "fixture.txt", "line": line, "quote": "stock-=2"}]}
+            if approved.get("brief") == "Multi-source fixture.":
+                explanation["citations"] += [{"name": receipt["name"], "line": 1, "quote": receipt["text"].splitlines()[0]}
+                                             for receipt in approved["verifiedReads"] if receipt["name"] != "fixture.txt"]
             events = [({"role": "assistant", "content": json.dumps(explanation)}, None), ({}, "stop")]
         else:
             events = [({"role": "assistant", "content": BUILD_REPLY if approved.get("approvedOutputs") else REPLY}, None), ({}, "stop")]
@@ -356,6 +367,27 @@ def main():
                     assert (project / "AGENTS.md").read_text(encoding="utf-8") == "PROJECT_FILE_CANARY_NEVER_SEND"
                     assert settings_path.read_bytes() == before_role_settings
                     print("PASS: explicit native explainer command, exact snapshot citation accepted, forged citation rejected, four synthetic requests.")
+                    REQUESTS.clear()
+                    multiple = {**explain, "brief":"Multi-source fixture.", "sources":explain["sources"] + [
+                        {"name":"other.txt","text":"other evidence"}, {"name":"third.txt","text":"third evidence"}]}
+                    notices = probe(pi, project, profile, "--approve", None, "isolated native unverified explanation",
+                                    role_selector=explain_selector, launch_flags=launch,
+                                    message="/azhou-cast-explain " + json.dumps(multiple), native_tmp=native_tmp)
+                    assert len(REQUESTS) == 4
+                    assert "other.txt:1" in "\n".join(notices) and "third.txt:1" in "\n".join(notices)
+                    for index, request in enumerate(REQUESTS):
+                        assert [tool["function"]["name"] for tool in request.get("tools", [])] == (["read_snapshot"] if index < 3 else [])
+                        assert json.loads(request["messages"][-1]["content"])["verifiedReads"] == multiple["sources"][:index]
+                        assert "exactly one read_snapshot call per response" in request["messages"][0]["content"]
+                    REQUESTS.clear()
+                    notices = probe(pi, project, profile, "--approve", None, "invalid_tool_count",
+                                    role_selector=explain_selector, launch_flags=launch,
+                                    message="/azhou-cast-explain " + json.dumps({**multiple,"brief":"Batch read fixture."}), native_tmp=native_tmp)
+                    assert len(REQUESTS) == 1 and not any("unverified explanation" in notice for notice in notices)
+                    assert not any("native-explain-read-" in notice or "other.txt" in notice for notice in notices)
+                    assert (project / "AGENTS.md").read_text(encoding="utf-8") == "PROJECT_FILE_CANARY_NEVER_SEND"
+                    assert settings_path.read_bytes() == before_role_settings
+                    print("PASS: three-source explainer uses four requests; batched call rejected after one, no raw tool details.")
                     REQUESTS.clear()
                     builder_role = {**role, "id":"native-builder", "transport":"native-build"}
                     write_role(builder_role)
