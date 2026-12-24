@@ -14,6 +14,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Added
 
+- ZCode Engineering Kit adds the same offline PR Review Canvas already used by Pi and Antigravity. Its native marketplace candidate now has 32 Skills, and the saved-page renderer still does not fetch, publish, or dispatch reviewers. [Native and artifact evidence](evidence/super-engineering-kit-zcode-canvas-2026-12-24.md).
+
 - Super Agent Cast for Pi adds `/azhou-cast-check` to check the explicitly selected role and exact route against the shared trust, registry, session and configured-auth checks without launching a worker or making a model request. Local eligibility is not live credential or launcher acceptance.
 
 - Super Agent Cast for Pi adds an explicit experimental macOS read-only snapshot explainer (`/azhou-cast-explain`), with a dedicated role and exact line citations validated against approved snapshots. The returned explanation is unverified semantic evidence; no repository or Git history access or upstream How/Teach support is claimed. Native synthetic loopback acceptance only. [Usage and limits](packages/super-agent-cast/README.md).

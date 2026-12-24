@@ -33,8 +33,12 @@ class ZCodeKitTest(unittest.TestCase):
             self.assertEqual(market["plugins"][0]["source"], "./" + kit.COMPONENT)
             self.assertEqual(json.loads((package / ".zcode-plugin/plugin.json").read_bytes())["skills"], "./skills/")
             names = {row["native_name"] for row in plan["catalog"]["skills"] if row["gate"] == "packaged"}
-            self.assertEqual(names, catalog.ZCODE_PSTACK)
-            self.assertEqual(len(names), 31)
+            self.assertEqual(names, catalog.ZCODE_PSTACK | {"pr-review-canvas"})
+            self.assertEqual(len(names), 32)
+            canvas = package / "skills/pr-review-canvas"
+            self.assertIn("# PR Review Canvas for ZCode", (canvas / "SKILL.md").read_text())
+            self.assertEqual((canvas / "render_pi_review_canvas.py").read_bytes(),
+                             (common.ROOT / "packages/cursor-toolkit/render_pi_review_canvas.py").read_bytes())
             self.assertEqual({x.parent.name for x in package.glob("skills/*/SKILL.md")}, names)
             self.assertFalse({p.name.lower() for p in package.rglob("*")} &
                              {"agents", "hooks", "hooks.json", "mcp.json", ".mcp.json",
@@ -64,7 +68,7 @@ class ZCodeKitTest(unittest.TestCase):
             def names():
                 return {row["qualifiedName"] for row in zcode("skills", "list", "--cwd", str(base))["skills"]
                         if row.get("pluginName") == kit.COMPONENT}
-            expected = {kit.COMPONENT + ":" + name for name in catalog.ZCODE_PSTACK}
+            expected = {kit.COMPONENT + ":" + name for name in catalog.ZCODE_PSTACK | {"pr-review-canvas"}}
             self.assertEqual(names(), set())
             checked = zcode("plugins", "validate", str(package))
             self.assertTrue(checked["ok"])

@@ -356,8 +356,8 @@ ZCODE_PSTACK = frozenset({
 
 def zcode_projections(entries: Iterable[Entry]) -> tuple[Projection, ...]:
     gates = _reviewed_portable_gates()
+    available = {_pstack(name) for name in ZCODE_PSTACK} | {_toolkit("cursor-team-kit", "pr-review-canvas")}
     return tuple(Projection(entry.id, _native_name(entry.id),
                             Gate.ADAPTER_REQUIRED
-                            if gates[entry.id] == Gate.PACKAGED and not
-                            (entry.id.component == "pstack" and entry.id.name in ZCODE_PSTACK)
+                            if gates[entry.id] == Gate.PACKAGED and entry.id not in available
                             else gates[entry.id]) for entry in entries)
