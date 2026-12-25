@@ -4,6 +4,20 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+### Fixed
+
+- ZCode Workbench preserves open history, measured metrics and pending refreshes when the host changes its presentation language or theme. Ambiguous context changes still invalidate session-bound readings. The static Metrics URL setting uses one English fallback because ZCode exposes plain-string option labels. Browser bridge acceptance covers both paths; no native Desktop walkthrough is claimed.
+
+- The experimental macOS Azhou Cursor Pendant follows the app language for its menu, tooltip, accessibility label and display name (English or Simplified Chinese, with English fallback). Native Bundle resource selection is verified; no installed application is changed.
+
+- Super Agent Cast for Pi follows the same system-locale selection as Super Workbench for native command descriptions and operational notices; command IDs, failure codes and provider output stay unchanged.
+
+- Super Workbench uses the host language when available and otherwise follows the system or browser locale, with English or Simplified Chinese labels. Machine tool IDs, resource URIs and metrics stay unchanged; localized labels and compact terminal widths are verified through native Pi and browser bridge tests. [#863](https://github.com/TeFuirnever/azhou-ai-hub/pull/863)
+
+**Upgrading:** v6.0.0 users have no new migration requirement. If upgrading from an earlier version with the legacy Pi `examples/pi-workbench.ts` preview, remove that `-e` argument and follow the [native Pi Workbench guide](packages/azhou-agent-inspector/README.md#pi-terminal-workbench) for `pi install` and rollback.
+
+## [6.0.0] - 2026-12-24
+
 ### Removed
 
 - **Breaking:** Claude host support is retired. Prior release receipts and upstream attribution remain historical; no existing user installation is removed automatically.
@@ -49,12 +63,6 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 **从 v5.0.0 升级：** Claude 宿主支持已结束，现有安装与会话数据不会被自动删除；请使用对应的 [旧版本托管卸载步骤](docs/installation.md#upgrade-or-uninstall)。Pi 原 `examples/pi-workbench.ts` 预览入口已移除，请移除旧 `-e` 参数，按[项目级原生安装与回退指引](packages/azhou-agent-inspector/README.md#pi-terminal-workbench)迁移。Engineering Kit 的 ZCode 32 个、Pi 63 个和 Antigravity 52 个 Skills 均为有界候选能力，不自动开启审查角色、调度、Hook 或 MCP；Antigravity Desktop 仍为实验性支持。Windows 新建安装默认复制，原链接和收据不自动迁移。
 
 ### Fixed
-
-- ZCode Workbench preserves open history, measured metrics and pending refreshes when the host changes its presentation language or theme. Ambiguous context changes still invalidate session-bound readings. The static Metrics URL setting uses one English fallback because ZCode exposes plain-string option labels. Browser bridge acceptance covers both paths; no native Desktop walkthrough is claimed.
-
-- The experimental macOS Azhou Cursor Pendant follows the app language for its menu, tooltip, accessibility label and display name (English or Simplified Chinese, with English fallback). Native Bundle resource selection is verified; no installed application is changed.
-
-- Super Agent Cast for Pi follows the same system-locale selection as Super Workbench for native command descriptions and operational notices; command IDs, failure codes and provider output stay unchanged.
 
 - Website build and test dependencies now use Eleventy 3.2.0 and jsdom 31.3.0. Both vulnerable domutils paths are removed; the sole remaining version is 4.1.2, and the current npm audit reported zero vulnerabilities. The static site, download archives and Chrome experience were verified against the prior build. [#861](https://github.com/TeFuirnever/azhou-ai-hub/pull/861)
 
@@ -440,7 +448,8 @@ _No `v0.7.0` tag or GitHub release exists; these changes first shipped in the `v
 - Scoped CodeQL write permissions to the analysis job.
 - Secret scanning/push protection, dependency alerts and private vulnerability reporting are repository requirements.
 
-[Unreleased]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v5.0.0...HEAD
+[Unreleased]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v6.0.0...HEAD
+[6.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v5.0.0...v6.0.0
 [5.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/TeFuirnever/azhou-ai-hub/compare/v2.0.1...v3.0.0

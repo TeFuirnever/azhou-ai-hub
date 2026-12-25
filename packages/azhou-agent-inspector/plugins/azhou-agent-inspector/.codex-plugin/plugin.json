@@ -1,6 +1,6 @@
 {
   "name": "azhou-agent-inspector",
-  "version": "6.0.0",
+  "version": "6.0.1",
   "description": "Read-only performance details for the current desktop conversation",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

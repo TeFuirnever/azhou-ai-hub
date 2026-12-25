@@ -1,6 +1,6 @@
 {
   "name": "azhou-super-workbench",
-  "version": "6.0.0",
+  "version": "6.0.1",
   "description": "Super Workbench session metrics for Pi",
   "private": true,
   "type": "module",
