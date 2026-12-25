@@ -14,6 +14,10 @@ bundle_dir=$(mktemp -d "$package/.build/azhou-cursor-app.XXXXXX")
 bundle="$bundle_dir/Azhou Cursor Pendant.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$package/Info.plist" "$bundle/Contents/Info.plist"
+for localization in "$package/Resources/"*.lproj; do
+    plutil -lint "$localization/Localizable.strings" "$localization/InfoPlist.strings" >&2
+    cp -R "$localization" "$bundle/Contents/Resources/"
+done
 cp "$bin/AzhouCursorPendant" "$bundle/Contents/MacOS/AzhouCursorPendant"
 cp "$repo/site/assets/cursors/grab@2x.png" "$bundle/Contents/Resources/PendantIdle.png"
 cp "$repo/site/assets/cursors/pendant-blink@2x.png" "$bundle/Contents/Resources/PendantBlink.png"

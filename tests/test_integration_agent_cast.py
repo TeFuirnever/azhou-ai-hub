@@ -39,11 +39,22 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
             "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts", "plugins/pi/route-contract.ts",
             "plugins/pi/role-consumer.ts", "plugins/pi/native-reviewer.ts", "plugins/pi/native-worker-provider.ts",
             "plugins/pi/native-registry-bridge.ts", "plugins/pi/native-runtime-pin.ts",
+            "plugins/pi/cast-copy.ts", "plugins/pi/ui-locale.mjs",
         }, set(lock["files"]))
 
         native = json.loads((package / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(lock["version"], native["version"])
         self.assertEqual({"extensions": ["./index.ts"], "skills": [], "prompts": [], "themes": []}, native["pi"])
+
+    def test_locale_projection_is_shared_and_self_contained(self):
+        workbench = ROOT / "packages" / "azhou-agent-inspector"
+        cast_locale = ROOT / "packages" / COMPONENT / "plugins" / "pi" / "ui-locale.mjs"
+        self.assertEqual((workbench / "shared" / "workbench-locale.mjs").read_bytes(), cast_locale.read_bytes())
+        result = subprocess.run(
+            [sys.executable, str(workbench / "scripts" / "build-shared.py"), "--check"],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     @unittest.skipUnless(
         sys.platform == "darwin" and os.environ.get("AZHOU_TEST_PI"),

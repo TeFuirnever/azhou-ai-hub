@@ -50,8 +50,16 @@ The rest of this document is in Chinese.
 
 ## 验证与来源
 
-使用 Xcode 提供的 Swift 工具链运行 `swift test --package-path packages/azhou-cursor-pendant`，核对跟随、摆幅、回稳、屏幕边缘和表情反应。安装后在 Finder 和另一款应用之间移动鼠标，检查跟随和点击，再从菜单栏暂停并恢复。
+使用 Xcode 提供的 Swift 工具链运行 `swift test --package-path packages/azhou-cursor-pendant`，核对跟随、摆幅、回稳、屏幕边缘和表情反应。菜单、提示及辅助功能文案跟随 macOS 为应用选择的首选语言，提供简体中文和英文，其他语言回退到英文。
+
+本地构建后，不启动挂件即可检查真实应用包资源与原生 Bundle 的语言选择：
+
+```sh
+./packages/azhou-cursor-pendant/test-localization.sh
+```
+
+安装后在 Finder 和另一款应用之间移动鼠标，检查跟随和点击，再从菜单栏暂停并恢复。
 
 位置计算与弹簧由 `CursorPendantMotion` 持有。AppKit 控制器读取鼠标和屏幕坐标，用不接收鼠标事件的浮窗显示现有阿舟素材。挂件为当前用户运行，启动由用户控制。代码与素材来源见[来源记录](../../docs/integration-provenance.md#azhou-cursor-pendant)。
 
-The standalone menu bar app follows the mouse across macOS apps. Build it from the repository with the command above, then open the resulting app. The Azhou icon in the menu bar can pause, resume, or quit the pendant.
+The standalone menu bar app follows the mouse across macOS apps. Build it from the repository with the command above, then open the resulting app. The Azhou icon in the menu bar can pause, resume, or quit the pendant. Menu and accessibility copy use the macOS-selected app language (English or Simplified Chinese, with English fallback).

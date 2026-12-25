@@ -80,8 +80,8 @@ class Provider(BaseHTTPRequestHandler):
 
 
 def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_extension=None, role_selector=None,
-          launch_flags=(), cancel_when=None, native_tmp=None, message="/azhou-cast Approved brief: verify two plus two."):
-    env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb"}
+          launch_flags=(), cancel_when=None, native_tmp=None, locale_env=None, message="/azhou-cast Approved brief: verify two plus two."):
+    env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb", **(locale_env if locale_env is not None else {"LC_ALL": "C"})}
     if native_tmp is not None:
         env["TMPDIR"] = str(native_tmp)
     flags = ["--azhou-cast-reviewer", selector] if selector else []
@@ -172,7 +172,7 @@ def main():
         user_settings = profile / "settings.json"
         user_settings.write_text('{"quietStartup":true}\n', encoding="utf-8")
         immutable_settings = user_settings.read_bytes()
-        env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb"}
+        env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb", "LC_ALL": "C"}
         prefix = [pi, "--agent-dir", str(profile)]
 
         def native(*args):
@@ -192,6 +192,9 @@ def main():
         registered = discover(pi, project, profile, env, "--approve")
         assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-check", "azhou-cast-explain", "azhou-cast-native"], registered
         assert all(c["source"] == "extension" for c in registered)
+        localized = discover(pi, project, profile, {**env, "LC_ALL": "zh_CN.UTF-8"}, "--approve")
+        assert {c["name"] for c in localized} == {c["name"] for c in registered}, localized
+        assert all(any("\u3400" <= ch <= "\u9fff" for ch in c["description"]) for c in localized), localized
         assert not discover(pi, project, profile, env, "--no-approve")
         subprocess.run(["git", "init", "-q", str(project)], check=True)
         (project / "AGENTS.md").write_text("PROJECT_FILE_CANARY_NEVER_SEND", encoding="utf-8")
@@ -209,6 +212,16 @@ def main():
                 }}
             }), encoding="utf-8")
             route = "cast-loopback/" + MODEL
+            locale_probes = (
+                ({"LC_ALL": "zh_CN.UTF-8", "LANG": "en_US.UTF-8"}, "未配置路由"),
+                ({"LC_MESSAGES": "zh_CN.UTF-8", "LANG": "en_US.UTF-8"}, "未配置路由"),
+                ({"LC_ALL": "C.UTF-8", "LANG": "zh_CN.UTF-8"}, "Route not configured"),
+                ({"LC_ALL": "POSIX", "LANG": "zh_CN.UTF-8"}, "Route not configured"),
+            )
+            for locale_env, expected in locale_probes:
+                probe(pi, project, profile, "--approve", None, expected, locale_env=locale_env, message="/azhou-cast-check")
+            assert not REQUESTS, REQUESTS
+            print("PASS: six native command descriptions localized; four locale preflight checks, zero requests.")
             probe(pi, project, profile, "--no-approve", route, "not trusted", direct=True)
             probe(pi, project, profile, "--approve", None, "No allowed named reviewer")
             probe(pi, project, profile, "--approve", "cast-loopback/unlisted", "exact reviewer is unavailable")
