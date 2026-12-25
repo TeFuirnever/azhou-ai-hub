@@ -631,6 +631,7 @@ const performanceHost = `<script>
   Object.defineProperty(navigator, "languages", { get: () => [deviceLocale] });
   Object.defineProperty(navigator, "language", { get: () => deviceLocale });
   let session = "A";
+  let fixtureHostContext = { theme: "light" };
   let onSwitch;
   let finishOld;
   let delayNext = false;
@@ -647,6 +648,7 @@ const performanceHost = `<script>
   let reads = 0;
   window.zcode = {
     async ready() {},
+    get hostContext() { return fixtureHostContext; },
     subscribe(onChange) { onSwitch = onChange; },
     async callTool(name) {
       if (name === "artwork") return { structuredContent: {
@@ -684,15 +686,17 @@ const performanceHost = `<script>
   };
   window.fixture = {
     reads: () => reads,
-    locale: value => { window.zcode.locale = value; onSwitch(); },
+    locale: value => { fixtureHostContext = { ...fixtureHostContext, locale: value }; window.zcode.locale = value; onSwitch(); },
+    theme: value => { fixtureHostContext = { ...fixtureHostContext, theme: value }; onSwitch(); },
     deviceLocale: value => { deviceLocale = value; window.dispatchEvent(new Event("languagechange")); },
     fail: value => { failPerformance = value; },
     running: value => { running = value; },
     hold: () => { delayNext = true; },
     readyToSwitch: () => Boolean(finishOld),
-    switchSession: (next = "B", locale) => {
+    switchSession: (next = "B", locale, contextScope = false) => {
       session = next;
       if (locale) window.zcode.locale = locale;
+      if (contextScope) fixtureHostContext = { ...fixtureHostContext, locale, sessionId: next };
       onSwitch();
     },
     resolveOld: () => {
@@ -815,6 +819,22 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     if (frame.contentDocument !== sameDocument || sameDocument.activeElement !== toggle || !details.open) {
       throw Error("Showing history moved the user away from their work");
     }
+    const beforeContextChange = [fixture.reads(), fixture.historyReads(), fixture.resourceReads()];
+    fixture.failHistory(true);
+    fixture.locale("zh-CN");
+    if (select("#session-history summary").textContent !== "会话历史" ||
+        select("#history-tokens").textContent !== "1,234 tok" || select("#session-history dl").hidden ||
+        select(".rate").textContent !== "42.5 tok/s" || select("#snapshot").hidden) {
+      throw Error("Host locale change discarded the open history or primary reading");
+    }
+    fixture.theme("dark");
+    if (select("#history-tokens").textContent !== "1,234 tok" || select(".rate").textContent !== "42.5 tok/s" ||
+        select("#session-history dl").hidden || select("#snapshot").hidden ||
+        [fixture.reads(), fixture.historyReads(), fixture.resourceReads()].some((n, i) => n !== beforeContextChange[i])) {
+      throw Error("Host presentation context change discarded metrics or issued redundant reads");
+    }
+    fixture.locale("en-US");
+    fixture.failHistory(false);
     fixture.holdHistory();
     select("#refresh").click();
     await until(fixture.historyPending, "Expected delayed history refresh");
@@ -837,7 +857,7 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     await until(fixture.historyPending, "Expected an in-flight history read");
     fixture.switchSession("B", "zh-CN");
     fixture.releaseHistory();
-    if (select("#history-tokens").textContent !== "") throw Error("Previous session persisted on combined locale and session change");
+    if (select("#history-tokens").textContent !== "" || !select("#snapshot").hidden) throw Error("Previous session persisted on ambiguous combined locale and session change");
     await until(() => history.open && select("#history-status").textContent.includes("暂无可用"),
       "Combined locale and session change did not render only the new session");
     if (select("#history-tokens").textContent !== "") throw Error("Old in-flight history leaked into the new session");
@@ -878,6 +898,7 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
         select("#feedback").textContent !== "Refreshing…") {
       throw Error("Repeated clicks did not queue one refresh behind the poll");
     }
+    fixture.theme("light");
     fixture.locale("zh-TW");
     if (fixture.reads() !== reads || refresh.getAttribute("aria-disabled") !== "true" ||
         select("#feedback").textContent !== "正在刷新…" || select("#snapshot").hidden ||
@@ -897,8 +918,8 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     await until(fixture.readyToSwitch, "ZCode did not start the next automatic poll");
     const beforeSwitch = fixture.reads();
     refresh.click();
-    fixture.switchSession();
-    if (!select("#snapshot").hidden || select("#feedback").textContent) throw Error("A queued click survived a session switch");
+    fixture.switchSession("B", "en-US", true);
+    if (!select("#snapshot").hidden || select("#feedback").textContent) throw Error("A queued click survived an ambiguous session and locale switch");
     fixture.hold();
     fixture.resolveOld();
     await until(() => fixture.readyToSwitch() && fixture.reads() === beforeSwitch + 1, "ZCode did not request the new session");
