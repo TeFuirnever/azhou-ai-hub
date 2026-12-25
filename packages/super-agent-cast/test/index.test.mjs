@@ -10,15 +10,17 @@ const selection = "review-provider/review-model";
 const identity = { provider: "review-provider", id: "review-model", api: "openai-completions" };
 const primary = { provider: "primary", id: "primary-model", api: "openai-completions" };
 
-function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = true, route = identity, result, scopedModels = [], current = primary, auth = true, failAt } = {}) {
+function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = true, route = identity, result, scopedModels = [], current = primary, auth = true, failAt, localeEnv = { LC_ALL: "C" } } = {}) {
     const commands = new Map();
+    const descriptions = new Map();
+    const flagDescriptions = new Map();
     const hooks = new Map();
     const requests = [];
     const notices = [];
     const searched = [];
     const pi = {
-        registerCommand: (name, handler) => commands.set(name, handler.handler),
-        registerFlag: () => {},
+        registerCommand: (name, handler) => { commands.set(name, handler.handler); descriptions.set(name, handler.description); },
+        registerFlag: (name, flag) => flagDescriptions.set(name, flag.description),
         getFlag: (name) => name === "azhou-cast-role" ? roleFlag : name === "azhou-cast-reviewer" ? flag : nativeFlags[name],
         on: (name, handler) => hooks.set(name, handler),
     };
@@ -42,7 +44,20 @@ function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = tru
             },
         },
     };
-    activate(pi);
+    const keys = ["LC_ALL", "LC_MESSAGES", "LANG"];
+    const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+    try {
+        for (const key of keys) {
+            if (localeEnv[key] === undefined) delete process.env[key];
+            else process.env[key] = localeEnv[key];
+        }
+        activate(pi);
+    } finally {
+        for (const key of keys) {
+            if (previous[key] === undefined) delete process.env[key];
+            else process.env[key] = previous[key];
+        }
+    }
     const dispatch = (brief = "Check the supplied claim: two equals three.") => commands.get("azhou-cast")(brief, ctx);
     const nativeDispatch = (input) => commands.get("azhou-cast-native")(input, ctx);
     const explainDispatch = (input) => commands.get("azhou-cast-explain")(input, ctx);
@@ -50,8 +65,53 @@ function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = tru
     const check = (args = "") => commands.get("azhou-cast-check")(args, ctx);
     const cancel = () => commands.get("azhou-cast-cancel")("", ctx);
     const flush = () => new Promise((ok) => setImmediate(ok));
-    return { dispatch, nativeDispatch, explainDispatch, buildDispatch, check, cancel, flush, searched, requests, notices, hooks, ctx };
+    return { dispatch, nativeDispatch, explainDispatch, buildDispatch, check, cancel, flush, searched, requests, notices, hooks, ctx, descriptions, flagDescriptions };
 }
+
+test("Pi Cast follows the same locale as Workbench without changing command and flag IDs", async () => {
+    const chinese = make({ flag: "", localeEnv: { LC_ALL: "zh_CN.UTF-8", LANG: "en_US.UTF-8" } });
+    const english = make({ flag: "", localeEnv: { LC_ALL: "C.UTF-8", LANG: "zh_CN.UTF-8" } });
+    assert.deepEqual([...chinese.descriptions.keys()], ["azhou-cast", "azhou-cast-native", "azhou-cast-build", "azhou-cast-explain", "azhou-cast-cancel", "azhou-cast-check"]);
+    assert.deepEqual([...chinese.descriptions.keys()], [...english.descriptions.keys()]);
+    assert.deepEqual([...chinese.flagDescriptions.keys()], [...english.flagDescriptions.keys()]);
+    for (const description of [...chinese.descriptions.values(), ...chinese.flagDescriptions.values()]) assert.match(description, /[\u3400-\u9fff]/u);
+    for (const description of [...english.descriptions.values(), ...english.flagDescriptions.values()]) assert.doesNotMatch(description, /[\u3400-\u9fff]/u);
+    for (const [localeEnv, expected] of [
+        [{ LC_ALL: "C", LC_MESSAGES: "zh_CN.UTF-8" }, /Route not configured/],
+        [{ LC_ALL: "C.UTF-8", LANG: "zh_CN.UTF-8" }, /Route not configured/],
+        [{ LC_ALL: "POSIX", LANG: "zh_CN.UTF-8" }, /Route not configured/],
+        [{ LC_MESSAGES: "zh_CN.UTF-8", LANG: "en_US.UTF-8" }, /未配置路由/],
+        [{ LANG: "zh_CN.UTF-8" }, /未配置路由/],
+        [{ LC_ALL: "de_DE.UTF-8", LANG: "zh_CN.UTF-8" }, /Route not configured/],
+    ]) {
+        const h = make({ flag: "", localeEnv });
+        await h.check();
+        assert.match(h.notices.at(-1)[0], expected);
+        assert.equal(h.requests.length, 0);
+        assert.equal(h.searched.length, 0);
+    }
+    await chinese.check();
+    assert.match(chinese.notices.at(-1)[0], /未配置路由.*未发送请求/);
+    await chinese.dispatch();
+    assert.match(chinese.notices.at(-1)[0], /未完成委派.*审查者/);
+    await chinese.nativeDispatch("{}");
+    assert.match(chinese.notices.at(-1)[0], /启动器.*哈希/);
+    assert.equal(chinese.requests.length, 0);
+});
+
+test("Pi Cast localizes safety notices but preserves machine failure codes and provider output", async () => {
+    const localeEnv = { LANG: "zh_CN.UTF-8" };
+    const failed = make({ localeEnv, result: () => Promise.reject(new Error("PRIVATE_ERROR")) });
+    await failed.dispatch();
+    await failed.flush();
+    assert.match(failed.notices.at(-1)[0], /未完成委派.*provider_error/);
+    assert.doesNotMatch(failed.notices.at(-1)[0], /PRIVATE_ERROR/);
+    const succeeded = make({ localeEnv });
+    await succeeded.dispatch();
+    await succeeded.flush();
+    assert.match(succeeded.notices.at(-1)[0], /review-provider\/review-model.*未经验证的审查\nUse a counterexample\./);
+    assert.equal(succeeded.requests.length, 1);
+});
 
 test("no route, trust denied, or malformed model never contacts the registry", async () => {
     for (const settings of [{ flag: "" }, { trusted: false }, { flag: "wrong" }]) {
