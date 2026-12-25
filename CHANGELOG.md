@@ -50,6 +50,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Fixed
 
+- The experimental macOS Azhou Cursor Pendant follows the app language for its menu, tooltip, accessibility label and display name (English or Simplified Chinese, with English fallback). Native Bundle resource selection is verified; no installed application is changed.
+
 - Website build and test dependencies now use Eleventy 3.2.0 and jsdom 31.3.0. Both vulnerable domutils paths are removed; the sole remaining version is 4.1.2, and the current npm audit reported zero vulnerabilities. The static site, download archives and Chrome experience were verified against the prior build. [#861](https://github.com/TeFuirnever/azhou-ai-hub/pull/861)
 
 - Windows managed-copy publication now explains access and sharing denials and reports unconfirmed staging cleanup. This improves safe recovery for [#798](https://github.com/TeFuirnever/azhou-ai-hub/issues/798); the intermittent field root cause remains unresolved. No automatic retry or permission change.

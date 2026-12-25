@@ -74,13 +74,13 @@ final class PendantController: NSObject, NSApplicationDelegate {
         }
         mark.isTemplate = true
         item.button?.image = mark
-        item.button?.setAccessibilityLabel("阿舟跟随挂件")
-        item.button?.toolTip = "阿舟跟随挂件"
+        item.button?.setAccessibilityLabel(NSLocalizedString("Azhou Cursor Pendant", comment: ""))
+        item.button?.toolTip = NSLocalizedString("Azhou Cursor Pendant", comment: "")
         let menu = NSMenu()
-        let following = menu.addItem(withTitle: "暂停跟随", action: #selector(toggleFollowing), keyEquivalent: "")
+        let following = menu.addItem(withTitle: NSLocalizedString("Pause Following", comment: ""), action: #selector(toggleFollowing), keyEquivalent: "")
         following.target = self
         menu.addItem(.separator())
-        let quit = menu.addItem(withTitle: "退出阿舟跟随挂件", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = menu.addItem(withTitle: NSLocalizedString("Quit Azhou Cursor Pendant", comment: ""), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         item.menu = menu
         followingItem = following
@@ -98,7 +98,7 @@ final class PendantController: NSObject, NSApplicationDelegate {
 
     private func updateFollowing() {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        followingItem?.title = reduced ? "系统已开启「减少动态效果」" : (wantsFollowing ? "暂停跟随" : "恢复跟随")
+        followingItem?.title = reduced ? NSLocalizedString("Reduce Motion is enabled", comment: "") : (wantsFollowing ? NSLocalizedString("Pause Following", comment: "") : NSLocalizedString("Resume Following", comment: ""))
         followingItem?.action = reduced ? nil : #selector(toggleFollowing)
         if reduced {
             visibility = PendantVisibility()
