@@ -63,7 +63,7 @@ const codexPage = `<!doctype html><body>${harness}<script>
     const { method, id, params } = event.data;
     if (method === "ui/initialize") {
       appVersion = params?.appInfo?.version;
-      send({ id, result: { protocolVersion: "2026-01-26", hostCapabilities: {} } });
+      send({ id, result: { protocolVersion: "2026-01-26", hostCapabilities: {}, hostContext: { locale: "en-GB" } } });
     } else if (method === "ui/notifications/initialized") {
       push(usage(42.5));
     } else if (method === "tools/call" && params.name === "session_performance") {
@@ -87,17 +87,46 @@ const codexPage = `<!doctype html><body>${harness}<script>
   checkUi(async () => {
     await until(() => text(".rate") === "42.5 tok/s", "Codex did not render the initial tool result");
     if (appVersion !== ${JSON.stringify(codexVersion)}) throw Error("Codex handshake reported " + appVersion);
+    await until(() => frame.contentDocument.documentElement.lang === "en-US", "Codex ignored host locale");
+    if (text("#duration-label") !== "Turn duration (Codex record)" || text("#refresh") !== "Refresh" ||
+        text("#performance") !== "Performance details" || !panel("#performance").title.includes("Time to first token 0.2 s") ||
+        panel("#refresh").getAttribute("aria-label") !== "Refresh session data") throw Error("Codex English labels are mixed");
+    send({ method: "ui/notifications/host-context-changed", params: { theme: "dark" } });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    if (frame.contentDocument.documentElement.lang !== "en-US") throw Error("Unrelated host context reset locale");
+    send({ method: "ui/notifications/host-context-changed", params: { locale: "zh-Hant-TW" } });
+    await until(() => frame.contentDocument.documentElement.lang === "zh-CN", "Codex ignored live locale change");
+    if (text(".rate") !== "42.5 tok/s" || text("#duration-label") !== "整轮耗时（Codex 记录）") throw Error("Codex lost metrics on locale change");
     const legacy = document.createElement("iframe");
     legacy.src = "/codex-panel";
     document.body.append(legacy);
     const legacyRefresh = () => legacy.contentDocument?.getElementById("refresh");
     await until(() => legacyRefresh()?.hidden, "A panel awaiting a host should hide Refresh");
     const legacyWindow = legacy.contentWindow;
+    Object.defineProperty(legacyWindow.navigator, "language", { configurable: true, value: "en-GB" });
+    legacyWindow.dispatchEvent(new legacyWindow.Event("languagechange"));
+    if (legacy.contentDocument.documentElement.lang !== "en-US" ||
+        legacy.contentDocument.querySelector("#state").textContent !== "Open Workbench in Codex to see session data.") {
+      throw Error("Codex ignored browser locale fallback");
+    }
+    Object.defineProperty(legacyWindow.navigator, "language", { configurable: true, value: "zh-Hant-TW" });
+    legacyWindow.dispatchEvent(new legacyWindow.Event("languagechange"));
+    if (legacy.contentDocument.documentElement.lang !== "zh-CN") throw Error("Codex ignored live browser locale fallback");
     legacyWindow.openai = { callTool: async () => ({ structuredContent: usage(18) }) };
     legacyWindow.dispatchEvent(new legacyWindow.CustomEvent("openai:set_globals", {
-      detail: { globals: { toolOutput: usage(17) } },
+      detail: { globals: { toolOutput: usage(17), locale: "zh-CN" } },
     }));
     if (legacyRefresh().hidden) throw new Error("A late legacy host did not enable Refresh");
+    if (legacy.contentDocument.documentElement.lang !== "zh-CN") throw Error("Legacy host locale ignored");
+    legacyWindow.dispatchEvent(new legacyWindow.CustomEvent("openai:set_globals", {detail: { globals: {locale: "en-US"} }}));
+    if (legacy.contentDocument.documentElement.lang !== "en-US" || legacyRefresh().textContent !== "Refresh" ||
+        legacy.contentDocument.querySelector(".rate").textContent !== "17 tok/s") throw Error("Legacy locale change lost data");
+    legacyWindow.dispatchEvent(new legacyWindow.Event("languagechange"));
+    if (legacy.contentDocument.documentElement.lang !== "en-US") throw Error("Browser locale overrode explicit legacy host locale");
+    const currentWindow = frame.contentWindow;
+    Object.defineProperty(currentWindow.navigator, "language", { configurable: true, value: "en-US" });
+    currentWindow.dispatchEvent(new currentWindow.Event("languagechange"));
+    if (frame.contentDocument.documentElement.lang !== "zh-CN") throw Error("Browser locale overrode explicit MCP host locale");
     legacyRefresh().click();
     await until(() => legacy.contentDocument.querySelector(".rate")?.textContent === "18 tok/s",
       "The late legacy host did not refresh the snapshot");
@@ -598,6 +627,9 @@ const overlayPage = `<!doctype html><body>${harness}<iframe title="Overlay" src=
 </script>`;
 
 const performanceHost = `<script>
+  let deviceLocale = "zh-CN";
+  Object.defineProperty(navigator, "languages", { get: () => [deviceLocale] });
+  Object.defineProperty(navigator, "language", { get: () => deviceLocale });
   let session = "A";
   let onSwitch;
   let finishOld;
@@ -653,6 +685,7 @@ const performanceHost = `<script>
   window.fixture = {
     reads: () => reads,
     locale: value => { window.zcode.locale = value; onSwitch(); },
+    deviceLocale: value => { deviceLocale = value; window.dispatchEvent(new Event("languagechange")); },
     fail: value => { failPerformance = value; },
     running: value => { running = value; },
     hold: () => { delayNext = true; },
@@ -730,7 +763,7 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
     const requestCount = select('[data-metric="requests"]');
     const responseRow = select('[data-metric="responses"]').parentElement;
     const generationRate = select('[data-metric="generationTps"]');
-    if (frame.contentDocument.documentElement.lang !== "zh-CN") throw Error("Missing locale changed the Chinese fallback");
+    if (frame.contentDocument.documentElement.lang !== "zh-CN") throw Error("Missing locale did not follow the device language");
     if (requestCount.textContent !== "3" || requestCount.previousElementSibling.textContent !== "模型请求数" ||
         requestCount.parentElement.hidden || !responseRow.hidden) {
       throw Error("ZCode did not distinguish model requests from responses");
@@ -739,8 +772,23 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
         generationRate.previousElementSibling.textContent !== "生成区段均速") {
       throw Error("ZCode did not show the measured generation segment average");
     }
+    const deviceReads = fixture.resourceReads();
+    fixture.deviceLocale("en-US");
+    if (frame.contentDocument.documentElement.lang !== "en-US" ||
+        select("#session-history summary").textContent !== "Session history" ||
+        select("#local-resources summary").textContent !== "System resources" ||
+        select(".rate").textContent !== "42.5 tok/s" || fixture.resourceReads() !== deviceReads) {
+      throw Error("Device locale did not update all sections without discarding metrics");
+    }
+    fixture.deviceLocale("zh-CN");
+    if (frame.contentDocument.documentElement.lang !== "zh-CN" ||
+        select("#local-resources summary").textContent !== "本机资源") {
+      throw Error("Device locale did not restore Chinese fallback");
+    }
     details.open = true;
     fixture.locale("en-US");
+    fixture.deviceLocale("zh-CN");
+    if (frame.contentDocument.documentElement.lang !== "en-US") throw Error("Device locale overrode host locale");
     if (frame.contentDocument.documentElement.lang !== "en-US" ||
         select("#refresh").textContent !== "Refresh" || select("#session-history summary")?.textContent !== "Session history" ||
         select("#duration-label").textContent !== "Turn duration (submit to finish)" ||
@@ -902,13 +950,47 @@ const performancePage = `<!doctype html><body>${harness}<iframe title="Session p
   });
 </script>`;
 
+const delayedLocalePage = `<!doctype html><body>${harness}<iframe title="Session performance" src="/performance-delayed-locale" width="280"></iframe><script>
+  const frame = document.querySelector("iframe");
+  const select = selector => frame.contentDocument?.querySelector(selector);
+  checkUi(async () => {
+    await until(() => select(".rate")?.textContent === "42.5 tok/s", "Delayed-locale panel did not render metrics");
+    const resources = select("#local-resources");
+    if (frame.contentDocument.documentElement.lang !== "en-US" ||
+        select("#refresh").textContent !== "Refresh" ||
+        select("#session-history summary").textContent !== "Session history" ||
+        resources.querySelector("summary").textContent !== "System resources" ||
+        resources.open || frame.contentWindow.fixture.resourceReads() !== 0) {
+      throw Error("Ready-time host locale did not translate all collapsed sections");
+    }
+    resources.querySelector("summary").click();
+    await until(() => select("#resource-cpu").textContent === "0%", "Resource read failed after ready-time localization");
+    if (resources.querySelector("summary").textContent !== "System resources") {
+      throw Error("Resource label changed when expanded");
+    }
+  });
+</script>`;
+
 const codexStandalone = codexPanel.replace("</body>", `${harness}<script>
   checkUi(async () => {
-    if (!document.querySelector("#state").textContent.includes("在 Codex 中打开工作台")) {
-      throw Error("Codex did not explain how to open a standalone panel");
-    }
-    if (!document.querySelector("#refresh").hidden || !document.querySelector("#snapshot").hidden) {
-      throw Error("A standalone Codex panel exposed session controls or data");
+    const assertStandalone = (expectedLanguage, expectedMessage) => {
+      if (document.documentElement.lang !== expectedLanguage ||
+          document.querySelector("#state").textContent !== expectedMessage) {
+        throw Error("Codex did not localize how to open a standalone panel");
+      }
+      if (!document.querySelector("#refresh").hidden || !document.querySelector("#snapshot").hidden) {
+        throw Error("A standalone Codex panel exposed session controls or data");
+      }
+    };
+    const englishMessage = "Open Workbench in Codex to see session data.";
+    const chineseMessage = "在 Codex 中打开工作台，即可查看会话数据。";
+    const initiallyChinese = /^zh(?:[-_]|$)/i.test(navigator.language);
+    assertStandalone(initiallyChinese ? "zh-CN" : "en-US", initiallyChinese ? chineseMessage : englishMessage);
+    for (const [locale, expectedLanguage, expectedMessage] of [["zh-TW", "zh-CN", chineseMessage],
+        ["en-GB", "en-US", englishMessage]]) {
+      Object.defineProperty(navigator, "language", { configurable: true, value: locale });
+      window.dispatchEvent(new Event("languagechange"));
+      assertStandalone(expectedLanguage, expectedMessage);
     }
   });
 </script></body>`);
@@ -924,6 +1006,8 @@ const routes = {
   "/wallpaper.webp": zcodeWallpaper,
   "/performance": performancePage,
   "/performance-panel": zcodePerformance.replace("<head>", "<head>" + performanceHost),
+  "/delayed-locale": delayedLocalePage,
+  "/performance-delayed-locale": zcodePerformance.replace("<head>", "<head>" + performanceHost.replace("async ready() {}", 'async ready() { this.locale = "en-US"; }')),
   "/overlay": overlayPage,
   "/overlay-panel": overlay.replace("<head>", "<head>" + overlayHost),
 };
@@ -958,7 +1042,7 @@ try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address();
-  for (const host of ["codex", "codex-standalone", "zcode", "performance", "overlay"]) {
+  for (const host of ["codex", "codex-standalone", "zcode", "performance", "delayed-locale", "overlay"]) {
     let result;
     for (let attempt = 1; !result; attempt++) {
       const launch = await launchChrome([

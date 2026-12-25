@@ -1,7 +1,25 @@
-    document.querySelector("#duration-label").textContent = "耗时（首次模型调用至空闲，含工具）";
-    document.querySelector("#throughput-label").textContent = "输出吞吐（首次模型调用至空闲）";
-    notices.unbound = "在当前对话输入 /azhou-workbench 或请求「打开 Super Workbench」后即可刷新。";
-    notices.unavailable = "暂无可用的会话耗时。";
+    const antigravityCopy = {
+      "zh-CN": {
+        duration: "耗时（首次模型调用至空闲，含工具）",
+        throughput: "输出吞吐（首次模型调用至空闲）",
+        unbound: "在当前对话输入 /azhou-workbench 或请求「打开 Super Workbench」后即可刷新。",
+        unavailable: "暂无可用的会话耗时。",
+      },
+      "en-US": {
+        duration: "Duration (first model call to idle, including tools)",
+        throughput: "Output throughput (first model call to idle)",
+        unbound: "Type /azhou-workbench in this conversation or ask to open Super Workbench to refresh.",
+        unavailable: "No session timing is available yet.",
+      },
+    };
+    let hostLocale;
+    let hostLocaleChanged = false;
+    function syncAntigravityLanguage() {
+      const next = workbenchLocale(hostLocale, navigator.language);
+      setPanelLanguage(next, antigravityCopy[next]);
+    }
+    window.addEventListener("languagechange", syncAntigravityLanguage);
+    syncAntigravityLanguage();
 
     let ready = false;
     let canMessage = false;
@@ -40,7 +58,7 @@
       try {
         const result = await rpc("ui/message", {
           role: "user",
-          content: [{ type: "text", text: "/azhou-workbench 打开 Super Workbench" }],
+          content: [{ type: "text", text: language === "en-US" ? "/azhou-workbench Open Super Workbench" : "/azhou-workbench 打开 Super Workbench" }],
         });
         if (result?.isError) throw Error("bind");
         if (binding === null) setFeedback("bindSent");
@@ -53,6 +71,12 @@
     });
 
     subscribeMcp(message => {
+      if (message.method === "ui/notifications/host-context-changed" &&
+          message.params && Object.hasOwn(message.params, "locale")) {
+        hostLocaleChanged = true;
+        hostLocale = message.params.locale;
+        syncAntigravityLanguage();
+      }
       if (message.method === "ui/notifications/tool-input") {
         binding = null;
         bindingPending = false;
@@ -74,10 +98,10 @@
     syncRefreshAvailability();
     if (parent !== window) {
       initializeMcp({ name: "azhou-agent-workbench", version: __PLUGIN_VERSION__ }).then(result => {
+        if (!hostLocaleChanged) hostLocale = result?.hostContext?.locale;
+        syncAntigravityLanguage();
         ready = true;
         canMessage = Boolean(result?.hostCapabilities?.message);
         syncRefreshAvailability();
       }).catch(syncRefreshAvailability);
-    } else {
-      state.textContent = "请在 Antigravity 当前对话中输入 /azhou-workbench 或请求「打开 Super Workbench」。";
     }

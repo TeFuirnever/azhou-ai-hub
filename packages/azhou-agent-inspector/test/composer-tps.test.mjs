@@ -121,6 +121,12 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.doesNotMatch(current.tooltips.get("app"), /Cache hit|Context|Memory/);
   assert.match(current.tooltips.get("app"), /Open Super Workbench$/);
   current.setLocale("zh-TW");
+  assert.match(current.tooltips.get("app"), /打开 Super Workbench$/);
+  current.setLocale("fr-FR");
+  assert.match(current.tooltips.get("app"), /Open Super Workbench$/);
+  current.setLocale("");
+  assert.match(current.tooltips.get("app"), /^zh(?:[-_]|$)/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? /打开 Super Workbench$/ : /Open Super Workbench$/);
+  current.setLocale("zh-TW");
   assert.deepEqual([...current.views.keys()], ["session-performance"]);
   assert.deepEqual([...current.commands.keys()], ["open-workbench"]);
   const dashboard = current.views.get("session-performance");

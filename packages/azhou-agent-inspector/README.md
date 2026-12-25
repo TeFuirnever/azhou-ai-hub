@@ -44,6 +44,12 @@ Context 占用需要宿主提供请求的实测用量和窗口上限。ZCode 4.0
 
 In ZCode, select the generation rate below the composer to open Super Workbench. The summary shows cache hit rate when measured. Expand **Session history** or **System resources** in the same panel when needed.
 
+### Workbench language
+
+The web panels follow the native host locale (when supplied) before browser language; the Pi terminal follows its process locale on session start. Simplified Chinese and English are shipped: Chinese locale variants use Simplified Chinese; other recognized languages use English. Language changes in an open web panel retain existing metrics. The name Super Workbench, native command IDs, resource URIs and technical units stay stable. The host owns its outer launcher chrome; localized MCP titles are provided where supported, but hosts may cache or ignore that metadata.
+
+网页面板优先使用宿主语言，其次使用浏览器语言；Pi 在会话启动时使用终端进程语言。中文地区使用简体中文，其他语言使用英文；切换语言不清空读数。宿主外层入口由宿主负责显示，不能保证宿主采纳动态标题。
+
 ### Pi terminal Workbench
 
 Use the latest stable Pi in the target project. The native Pi package adds an inline summary below the editor after a completed turn. It does not add a web panel, MCP server, commands, or global package registration. Review and grant project trust in Pi before running the native package commands below. Without trust, native commands reject project changes and may not list project packages.

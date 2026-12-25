@@ -52,11 +52,12 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
       versions.set(event.source, params?.appInfo?.version);
     }
     if (event.source === idle.contentWindow && method === 'ui/initialize') {
-      idle.contentWindow.postMessage({jsonrpc:'2.0', id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}}, '*');
+      idle.contentWindow.postMessage({jsonrpc:'2.0', method:'ui/notifications/host-context-changed', params:{locale:'en-US'}}, '*');
+      idle.contentWindow.postMessage({jsonrpc:'2.0', id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}, hostContext:{locale:'zh-CN'}}}, '*');
     }
     if (event.source === bindable.contentWindow) {
       if (method === 'ui/initialize') {
-        sendBindable({id, result:{protocolVersion:'2026-01-26', hostCapabilities:{message:{}}}});
+        sendBindable({id, result:{protocolVersion:'2026-01-26', hostCapabilities:{message:{}}, hostContext:{locale:'zh-CN'}}});
       }
       if (method === 'ui/message') {
         bindAttempts++;
@@ -73,7 +74,7 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
       }
     }
     if (event.source !== frame.contentWindow) return;
-    if (method === 'ui/initialize') send({id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}}});
+    if (method === 'ui/initialize') send({id, result:{protocolVersion:'2026-01-26', hostCapabilities:{}, hostContext:{locale:'zh-CN'}}});
     if (method === 'ui/notifications/initialized') send({method:'ui/notifications/tool-result', params:{structuredContent:{state:'running'}, _meta:{'azhou/refresh_token':token}}});
     if (method === 'tools/call') {
       if (event.data.params?.name !== 'refresh_session' || event.data.params?.arguments?.token !== token) throw Error('refresh binding');
@@ -93,12 +94,15 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     throw Error(label);
   }
   const settle = () => new Promise(resolve => setTimeout(resolve, 50));
-  const copy = {duration: 'Turn duration', unavailable: 'No session timing available.'};
-  const copyZh = {duration: '耗时（首次模型调用至空闲，含工具）', unavailable: '暂无可用的会话耗时。'};
+  const setHostLocale = (panel, locale) => panel.contentWindow.postMessage(
+    {jsonrpc:'2.0', method:'ui/notifications/host-context-changed', params:{locale}}, '*');
   async function inEnglish(panel, check) {
-    panel.contentWindow.setPanelLanguage('en-US', copy);
-    await settle();
-    try { return check(); } finally { panel.contentWindow.setPanelLanguage('zh-CN', copyZh); await settle(); }
+    setHostLocale(panel, 'en-US');
+    await wait(() => panel.contentDocument.documentElement.lang === 'en-US', 'host English locale');
+    try { return check(); } finally {
+      setHostLocale(panel, 'zh-CN');
+      await wait(() => panel.contentDocument.documentElement.lang === 'zh-CN', 'host Chinese locale');
+    }
   }
   function layout(doc) {
     const box = selector => doc.querySelector(selector).getBoundingClientRect();
@@ -118,6 +122,14 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     const metric = key => element('[data-metric=' + key + ']');
     const details = () => element('#performance').parentElement;
     const instruction = '在当前对话输入 /azhou-workbench 或请求「打开 Super Workbench」后即可刷新。';
+    await wait(() => idle.contentDocument?.querySelector('#state')?.textContent ===
+      'Type /azhou-workbench in this conversation or ask to open Super Workbench to refresh.' &&
+      idle.contentDocument.documentElement.lang === 'en-US' &&
+      !idle.contentDocument.querySelector('#refresh').hidden, 'newer English locale survived stale initialization');
+    idle.contentWindow.postMessage({jsonrpc:'2.0', method:'ui/notifications/host-context-changed', params:{theme:'dark'}}, '*');
+    await settle();
+    if (idle.contentDocument.documentElement.lang !== 'en-US') throw Error('partial host change reset locale');
+    setHostLocale(idle, 'zh-CN');
     await wait(() => idle.contentDocument?.querySelector('#state')?.textContent === instruction &&
       !idle.contentDocument.querySelector('#refresh').hidden, 'manual sidebar initial instructions');
     if (!idle.contentDocument.querySelector('#bind-session').hidden) {
@@ -314,9 +326,17 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
     const inputLabel = () => metric('inputTokens').previousElementSibling.textContent;
     if (inputLabel() !== '未缓存输入 Token') throw Error('uncached input not labeled in Chinese');
     await inEnglish(frame, () => {
+      if (element('#duration-label').textContent !== 'Duration (first model call to idle, including tools)' ||
+          element('#throughput-label').textContent !== 'Output throughput (first model call to idle)') {
+        throw Error('Antigravity host-specific meaning was lost in English');
+      }
       if (inputLabel() !== 'Uncached input tokens') throw Error('uncached input not labeled in English');
     });
-    if (inputLabel() !== '未缓存输入 Token') throw Error('uncached input label did not restore after locale switch');
+    if (inputLabel() !== '未缓存输入 Token' ||
+        element('#duration-label').textContent !== '耗时（首次模型调用至空闲，含工具）' ||
+        element('#throughput-label').textContent !== '输出吞吐（首次模型调用至空闲）') {
+      throw Error('host-specific Chinese copy did not restore after locale switch');
+    }
     const manualBoundZh = layout(frame.contentDocument);
     const manualBoundEn = await inEnglish(frame, () => layout(frame.contentDocument));
     respond = 'expired';
@@ -374,7 +394,8 @@ const page = `<!doctype html><meta charset="utf-8"><output id="result" data-resu
 const standalone = panel.replace('</body>', `<output id="result" data-result="pending"></output>
 <script>
   const openedInHost = document.querySelector('#state').textContent.includes('/azhou-workbench');
-  const privatePanel = document.querySelector('#snapshot').hidden &&
+  const expectedLanguage = /^zh(?:[-_]|$)/i.test(navigator.language) ? 'zh-CN' : 'en-US';
+  const privatePanel = document.documentElement.lang === expectedLanguage && document.querySelector('#snapshot').hidden &&
     document.querySelector('#refresh').hidden &&
     document.querySelector('#bind-session').hidden;
   document.querySelector('#result').dataset.result = openedInHost && privatePanel ? 'pass' : 'fail';

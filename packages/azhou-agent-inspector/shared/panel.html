@@ -181,6 +181,7 @@
 __WORKBENCH_HISTORY__    <footer>Azhou artwork © 小亮（阿舟 / Azhou） · CC BY-NC-ND 4.0</footer>
   </main>
   <script>
+__WORKBENCH_LOCALE__
     const notices = {
       unbound: "宿主未提供可核对的会话身份。",
       unavailable: "未找到唯一匹配的本地会话记录。",
@@ -284,15 +285,17 @@ __WORKBENCH_HISTORY__    <footer>Azhou artwork © 小亮（阿舟 / Azhou） · 
     let activeRefresh;
     let feedbackReset;
     let feedbackRetire;
-    function setPanelLanguage(next, { duration, unavailable }) {
+    function setPanelLanguage(next, { duration, throughput, unavailable, unbound } = {}) {
       language = next;
       document.documentElement.lang = language;
       formatNumbers();
       const translations = language === "en-US" ? english : {};
-      Object.assign(notices, language === "en-US" ? enNotices : zhNotices, { unavailable });
+      Object.assign(notices, language === "en-US" ? enNotices : zhNotices);
+      if (unavailable !== undefined) notices.unavailable = unavailable;
+      if (unbound !== undefined) notices.unbound = unbound;
       for (const { node, text, label } of translatable) {
         const key = node.dataset.copy;
-        if (key) node.textContent = key === "duration" ? duration : translations[key] ?? text;
+        if (key) node.textContent = ({ duration, throughput })[key] ?? translations[key] ?? text;
         if (node.dataset.copyAria) {
           node.setAttribute("aria-label", translations[node.dataset.copyAria] ?? label);
         }

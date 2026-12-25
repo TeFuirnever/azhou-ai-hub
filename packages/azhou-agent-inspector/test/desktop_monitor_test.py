@@ -306,6 +306,33 @@ class PanelTests(unittest.TestCase):
         for view in zcode["extension"]["contributes"]["views"]:
             self.assertEqual({"Super Workbench"}, set(view["title"].values()))
 
+    def test_launcher_localizes_visible_metadata_without_changing_ids(self):
+        with mock.patch.dict(os.environ, {"LC_ALL": "en_US.UTF-8"}):
+            for locale, title in (("zh-Hant-TW", "会话性能"), ("en-GB", "Session performance"),
+                                  ("fr-FR", "Session performance"), ("invalid!", "Session performance")):
+                params = {"_meta": {"openai/locale": locale}}
+                tool = monitor.dispatch("tools/list", params, None)["tools"][0]
+                resource = monitor.dispatch("resources/list", params, None)["resources"][0]
+                self.assertEqual(title, tool["title"])
+                self.assertEqual(title, resource["title"])
+                self.assertEqual(monitor.TOOL, tool["name"])
+                self.assertEqual(monitor.URI, tool["_meta"]["ui"]["resourceUri"])
+                self.assertEqual(monitor.URI, resource["uri"])
+        with mock.patch.dict(os.environ, {"LC_ALL": "zh_CN.UTF-8"}):
+            self.assertEqual("会话性能", monitor.launcher_copy({})[0])
+
+    def test_launcher_respects_posix_locale_precedence(self):
+        for env, explicit, title in (
+            ({"LC_ALL": "C", "LC_MESSAGES": "zh_CN.UTF-8", "LANG": "zh_CN.UTF-8"}, None, "Session performance"),
+            ({"LC_ALL": "C.UTF-8", "LANG": "zh_CN.UTF-8"}, None, "Session performance"),
+            ({"LC_ALL": "POSIX", "LANG": "zh_CN.UTF-8"}, None, "Session performance"),
+            ({"LC_MESSAGES": "C.UTF-8", "LANG": "zh_CN.UTF-8"}, None, "Session performance"),
+            ({"LC_ALL": "C.UTF-8", "LANG": "zh_CN.UTF-8"}, "zh-CN", "会话性能"),
+            ({"LC_ALL": "", "LC_MESSAGES": "zh_CN.UTF-8", "LANG": "en_US.UTF-8"}, None, "会话性能"),
+        ):
+            with self.subTest(env=env, explicit=explicit), mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(title, monitor.launcher_copy({"_meta": {"openai/locale": explicit}})[0])
+
     def test_resource_is_registered_and_self_contained(self):
         listed = monitor.dispatch("tools/list",{},None)["tools"][0]
         self.assertEqual([{"type":"thread"}],listed["_meta"]["openai/ui"]["entrypoints"])

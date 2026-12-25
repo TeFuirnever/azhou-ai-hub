@@ -36,8 +36,12 @@ def artifacts():
     for plugin, projection in PROJECTIONS.items():
         for name in ("performance.sql", projection.loader):
             yield PLUGINS / plugin / name, (SHARED / name).read_bytes()
+        if projection.loader.endswith(".mjs"):
+            yield PLUGINS / plugin / "workbench-locale.mjs", (SHARED / "workbench-locale.mjs").read_bytes()
 
     template = (SHARED / "panel.html").read_text(encoding="utf-8")
+    locale = (SHARED / "workbench-locale.mjs").read_text(encoding="utf-8").replace("export function", "function", 1)
+    template = template.replace("__WORKBENCH_LOCALE__", locale.rstrip())
     mcp = (SHARED / "panel-mcp.js").read_text(encoding="utf-8").rstrip() + "\n\n"
     for plugin, projection in PROJECTIONS.items():
         if projection.panel is None:
