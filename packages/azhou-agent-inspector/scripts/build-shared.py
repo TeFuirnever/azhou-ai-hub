@@ -65,14 +65,18 @@ def artifacts():
                 yield PLUGINS / plugin / name, (PLUGINS / projection.art_source / name).read_bytes()
 
 
+def cast_locale_artifact():
+    return ROOT.parent / "super-agent-cast" / "plugins" / "pi" / "ui-locale.mjs", (SHARED / "workbench-locale.mjs").read_bytes()
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Generate the shared Workbench files in each native plugin.")
+    parser = argparse.ArgumentParser(description="Generate shared Workbench files and the Pi Cast locale projection.")
     parser.add_argument("--check", action="store_true", help="Report stale installed-package inputs")
     args = parser.parse_args()
-    for path, expected in artifacts():
+    for path, expected in (*artifacts(), cast_locale_artifact()):
         if args.check:
             if not path.is_file() or path.read_bytes() != expected:
-                parser.exit(1, f"Stale Workbench file: {path.relative_to(ROOT)}\n")
+                parser.exit(1, f"Stale generated file: {path.relative_to(ROOT.parent)}\n")
         else:
             path.write_bytes(expected)
 

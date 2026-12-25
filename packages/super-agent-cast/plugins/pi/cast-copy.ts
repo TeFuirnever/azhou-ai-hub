@@ -1,0 +1,118 @@
+import { workbenchLocale } from "./ui-locale.mjs";
+import type { DispatchFailureCode } from "./dispatch-contract.ts";
+import type { RoleTransport } from "./role-consumer.ts";
+
+const failures: Record<DispatchFailureCode, string> = {
+    route_unavailable: "The configured route is no longer available.",
+    response_identity_mismatch: "The returned provider or model did not match the selected route.",
+    reported_model_mismatch: "The provider reported a different model.",
+    provider_error: "The provider did not complete the request.",
+    invalid_tool: "The requested tool or its inputs were not allowed.",
+    invalid_tool_count: "The explainer did not request exactly one snapshot.",
+    invalid_tool_name: "The explainer requested a disallowed tool.",
+    invalid_tool_arguments: "The explainer used an invalid snapshot argument shape.",
+    invalid_tool_source: "The explainer requested a source that was not approved and unread.",
+    invalid_tool_id: "The explainer used an invalid or repeated tool call ID.",
+    invalid_tool_stop_reason: "The explainer response included an unexpected tool call.",
+    invalid_response: "The response was incomplete or invalid.",
+    incomplete_evidence: "The worker did not finish the approved reads or writes.",
+    transport_failure: "The isolated transport could not be verified.",
+};
+const failuresZh: Record<DispatchFailureCode, string> = {
+    route_unavailable: "配置的路由已不可用。",
+    response_identity_mismatch: "返回的提供商或模型与选定路由不一致。",
+    reported_model_mismatch: "提供商报告了不同的模型。",
+    provider_error: "提供商未完成请求。",
+    invalid_tool: "请求的工具或输入不在允许范围内。",
+    invalid_tool_count: "解释者未恰好请求一份快照。",
+    invalid_tool_name: "解释者请求了未获允许的工具。",
+    invalid_tool_arguments: "解释者使用了无效的快照参数结构。",
+    invalid_tool_source: "解释者请求的来源未经批准或已读取。",
+    invalid_tool_id: "解释者使用了无效或重复的工具调用 ID。",
+    invalid_tool_stop_reason: "解释者的响应包含非预期工具调用。",
+    invalid_response: "响应不完整或无效。",
+    incomplete_evidence: "执行者未完成获准的读取或写入。",
+    transport_failure: "无法验证隔离传输。",
+};
+
+const en = {
+    handoff: "Super Agent Cast: handoff, not completed delegation. ",
+    reviewerFlag: "Opt in to one exact provider/model for the explicit /azhou-cast reviewer command.",
+    roleFlag: "Opt in to a project-configured role and exact route (role=provider/model).",
+    nativeFlag: (key: string) => `Explicit reviewed native worker ${key}.`,
+    roles: { builder: "builder", explainer: "explainer", reviewer: "reviewer" },
+    untrusted: "This project is not trusted.",
+    wait: "Wait for the current Cast task or turn.",
+    launchPins: "Provide explicit reviewed native launcher paths and hashes.",
+    input: (isBuild: boolean) => "Provide reviewed inline JSON with " + (isBuild ? "brief, sources and outputs only." : "brief and sources only."),
+    invalidBrief: "Supply a nonempty, reviewed brief of at most 12,000 bytes.",
+    unconfigured: (role: string) => `No allowed named ${role} is configured.`,
+    unavailable: (role: string) => `The exact ${role} is unavailable or not allowed in this Pi session.`,
+    builderLimits: "The reviewed sources or outputs violate native builder limits.",
+    snapshotLimits: (role: string) => `The reviewed snapshots violate native ${role} limits.`,
+    timeout: (role: string) => `The ${role} timed out.`,
+    progress: (kind: RoleTransport, route: string) => "Super Agent Cast: " + (kind === "native-build" ? "building with " : kind === "native-explain" ? "explaining with " : "reviewing with ") + route + ".",
+    cancelled: "The Cast task was cancelled.",
+    timedOut: "The Cast task timed out.",
+    failure: (code: DispatchFailureCode) => `${failures[code]} Reason: ${code}.`,
+    completed: {
+        text: "unverified review", native: "isolated native unverified review",
+        "native-build": "isolated native unverified build", "native-explain": "isolated native unverified explanation",
+    },
+    artifactPreview: "Super Agent Cast · artifact preview (not applied)",
+    commands: {
+        text: "Send only the supplied review brief to the configured text reviewer.",
+        native: "Review explicitly approved inline snapshots in an isolated native reviewer.",
+        "native-build": "Build bounded preview artifacts from explicitly approved inline snapshots; never apply them to the project.",
+        "native-explain": "Explain explicitly approved inline snapshots; no repository or history traversal.",
+        cancel: "Abort the current Cast task.",
+        check: "Check the explicitly configured Cast role and model route without dispatch.",
+    },
+    checkArgs: "Super Agent Cast: /azhou-cast-check takes no arguments.",
+    checkUnconfigured: "Super Agent Cast: Route not configured. Check project trust, role sheet and exact selector. No request made.",
+    checkUnavailable: "Super Agent Cast: Route unavailable. Check the exact model, session scope and configured authentication. No request made.",
+    eligible: (roleId: string, transport: string, route: string) => `Super Agent Cast: Route eligible — ${roleId} (${transport}), ${route}. No request made; launcher and model execution not checked.`,
+};
+
+const zh: typeof en = {
+    handoff: "Super Agent Cast：交接，未完成委派。 ",
+    reviewerFlag: "为显式 /azhou-cast 审查命令指定唯一提供商/模型。",
+    roleFlag: "指定项目中配置的角色及精确路由（role=provider/model）。",
+    nativeFlag: (key) => `显式指定已审查的原生执行者参数 ${key}。`,
+    roles: { builder: "构建者", explainer: "解释者", reviewer: "审查者" },
+    untrusted: "此项目未获信任。",
+    wait: "请等待当前 Cast 任务或对话轮次结束。",
+    launchPins: "请提供经过审查的原生启动器路径和哈希值。",
+    input: (isBuild) => "请提供已审查的内联 JSON，仅包含" + (isBuild ? " brief、sources 和 outputs。" : " brief 和 sources。"),
+    invalidBrief: "请提供非空、已审查且不超过 12,000 字节的任务说明。",
+    unconfigured: (role) => `未配置获准的命名${role}。`,
+    unavailable: (role) => `指定的${role}不可用，或当前 Pi 会话不允许使用。`,
+    builderLimits: "已审查的来源或输出超出原生构建限制。",
+    snapshotLimits: (role) => `已审查的快照超出原生${role}限制。`,
+    timeout: (role) => `${role}执行超时。`,
+    progress: (kind, route) => `Super Agent Cast：正在使用 ${route} ${kind === "native-build" ? "构建" : kind === "native-explain" ? "解释" : "审查"}。`,
+    cancelled: "Cast 任务已取消。",
+    timedOut: "Cast 任务已超时。",
+    failure: (code) => `${failuresZh[code]} 原因：${code}。`,
+    completed: {
+        text: "未经验证的审查", native: "隔离原生审查（未经验证）",
+        "native-build": "隔离原生构建（未经验证）", "native-explain": "隔离原生解释（未经验证）",
+    },
+    artifactPreview: "Super Agent Cast · 产物预览（未应用）",
+    commands: {
+        text: "仅将已提供的审查说明发送给已配置的文本审查者。",
+        native: "使用隔离的原生审查者审查明确批准的内联快照。",
+        "native-build": "根据明确批准的内联快照构建有界预览产物，不应用到项目。",
+        "native-explain": "解释明确批准的内联快照，不遍历仓库或历史记录。",
+        cancel: "取消当前 Cast 任务。",
+        check: "检查显式配置的 Cast 角色和模型路由，不执行委派。",
+    },
+    checkArgs: "Super Agent Cast：/azhou-cast-check 不接受参数。",
+    checkUnconfigured: "Super Agent Cast：未配置路由。请检查项目信任、角色配置及精确选择器。未发送请求。",
+    checkUnavailable: "Super Agent Cast：路由不可用。请核对精确模型、会话范围和已配置的认证。未发送请求。",
+    eligible: (roleId, transport, route) => `Super Agent Cast：路由符合条件，${roleId}（${transport}），${route}。未发送请求；尚未检查启动器或模型执行。`,
+};
+
+export function castCopy(): typeof en {
+    return workbenchLocale(process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG, Intl.DateTimeFormat().resolvedOptions().locale) === "zh-CN" ? zh : en;
+}
