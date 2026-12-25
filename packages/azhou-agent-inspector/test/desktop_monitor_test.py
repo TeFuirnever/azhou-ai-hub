@@ -306,6 +306,14 @@ class PanelTests(unittest.TestCase):
         for view in zcode["extension"]["contributes"]["views"]:
             self.assertEqual({"Super Workbench"}, set(view["title"].values()))
 
+    def test_zcode_static_metrics_config_uses_one_copy_language(self):
+        manifest = monitor.ROOT.parents[1] / "plugins/zcode/.zcode-plugin/plugin.json"
+        setting = json.loads(manifest.read_text("utf8"))["userConfig"]["metrics_url"]
+        self.assertTrue(setting["title"].isascii())
+        self.assertTrue(setting["description"].isascii())
+        self.assertEqual("string", setting["type"])
+        self.assertEqual("", setting["default"])
+
     def test_launcher_localizes_visible_metadata_without_changing_ids(self):
         with mock.patch.dict(os.environ, {"LC_ALL": "en_US.UTF-8"}):
             for locale, title in (("zh-Hant-TW", "会话性能"), ("en-GB", "Session performance"),

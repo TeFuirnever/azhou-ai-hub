@@ -63,7 +63,7 @@
   "userConfig": {
     "metrics_url": {
       "title": "Metrics URL",
-      "description": "HTTP 接口地址，返回包含 tps/qps 字段的 JSON；留空则使用演示数据。",
+      "description": "HTTP endpoint returning JSON with tps/qps fields. Leave blank to use demo data.",
       "type": "string",
       "required": false,
       "default": ""

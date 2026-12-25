@@ -1,6 +1,18 @@
     const host = window.zcode;
     let hostLocale;
     let hostLanguage;
+    let hostContext;
+    const presentationFields = new Set([
+      "theme", "locale", "displayMode", "availableDisplayModes", "containerDimensions",
+      "safeAreaInsets", "platform", "userAgent", "timeZone", "deviceCapabilities", "styles", "titleBar",
+    ]);
+    function presentationChanged() {
+      const previous = hostContext;
+      const next = hostContext = host?.hostContext;
+      if (!previous || !next || previous === next) return false;
+      const changed = Object.keys({ ...previous, ...next }).filter(key => !Object.is(previous[key], next[key]));
+      return changed.length > 0 && changed.every(key => presentationFields.has(key));
+    }
     function syncHostLanguage() {
       const locale = host?.locale;
       const changed = locale !== hostLocale;
@@ -260,6 +272,7 @@
     if (host?.callTool) {
       host.ready().then(() => {
         ready = true;
+        hostContext = host.hostContext;
         syncHostLanguage();
         renderHistory();
         renderResources();
@@ -267,12 +280,18 @@
         history.hidden = false;
         resources.hidden = false;
         host.subscribe?.(() => {
+          const presentationOnly = presentationChanged();
+          const previousLanguage = hostLanguage;
           const localeChanged = syncHostLanguage();
-          resetHistory(localeChanged);
-          if (localeChanged) {
-            renderResources();
+          if (presentationOnly) {
+            if (hostLanguage !== previousLanguage) {
+              renderHistory();
+              renderResources();
+            }
             return;
           }
+          resetHistory(localeChanged);
+          if (hostLanguage !== previousLanguage) renderResources();
           manualQueued = false;
           acceptSnapshot(null);
           refresh.disabled = nativePending;
