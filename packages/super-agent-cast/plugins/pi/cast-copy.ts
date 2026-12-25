@@ -75,7 +75,7 @@ const en = {
 };
 
 const zh: typeof en = {
-    handoff: "Super Agent Cast：已交回主代理，未完成委派。 ",
+    handoff: "Super Agent Cast：交接，未完成委派。 ",
     reviewerFlag: "为显式 /azhou-cast 审查命令指定唯一提供商/模型。",
     roleFlag: "指定项目中配置的角色及精确路由（role=provider/model）。",
     nativeFlag: (key) => `显式指定已审查的原生执行者参数 ${key}。`,
