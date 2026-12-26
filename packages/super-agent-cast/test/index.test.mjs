@@ -677,15 +677,16 @@ test("cross judge strict wire guard permits one exact loopback POST and never fo
     try {
         const baseUrl="http://127.0.0.1:"+server.address().port+"/v1",model={api:"openai-completions",id:"review-model",baseUrl};
         const url=baseUrl+"/chat/completions";
-        const request=(post={model:model.id})=>({method:"POST",body:JSON.stringify(post)});
+        const request=(post={model:model.id,max_tokens:600})=>({method:"POST",body:JSON.stringify(post)});
         assert.equal(strictCrossJudgeEndpoint(model),true);
         for(const bad of [{...model,baseUrl:baseUrl.replace("127.0.0.1","localhost")},{...model,baseUrl:baseUrl+"/../secret"},
             {...model,api:"pi-virtual"},{...model,api:"anthropic-messages"},{...model,baseUrl:"https://example.com/v1"}])
             assert.equal(strictCrossJudgeEndpoint(bad),false);
         let armed=true;
         const hook=strictCrossJudgeRequestOptions(model,()=>armed).fetch;
-        for(const [target,options] of [[url+"?q=1",request()],[url+"/bad",request()],[url,request({model:"different"})],
-            [url,request({model:model.id,models:["alternate"]})],[url,request({model:model.id,fallbacks:["alternate"]})], [url,{method:"GET"}]])
+        for(const [target,options] of [[url+"?q=1",request()],[url+"/bad",request()],[url,request({model:"different",max_tokens:600})],
+            [url,request({model:model.id,max_tokens:600,models:["alternate"]})],[url,request({model:model.id,max_tokens:600,fallbacks:["alternate"]})], [url,request({model:model.id})],[url,request({model:model.id,max_tokens:601})],
+            [url,request({model:model.id,max_tokens:600,max_completion_tokens:600})],[url,{method:"GET"}]])
             await assert.rejects(hook(target,options));
         assert.equal(observed.length,0);
         armed=false;await assert.rejects(hook(url,request()));assert.equal(observed.length,0);
@@ -698,5 +699,15 @@ test("cross judge strict wire guard permits one exact loopback POST and never fo
         let checks=0;
         const revoked=strictCrossJudgeRequestOptions(model,()=>++checks===1).fetch;
         await assert.rejects(revoked(url,request()));assert.equal(observed.length,2);
+        const completion=strictCrossJudgeRequestOptions(model,()=>true).fetch;
+        assert.equal((await completion(url,request({model:model.id,max_completion_tokens:600}))).status,200);
+        const glm={api:"anthropic-messages",id:"GLM-5.3-Flash",baseUrl},messages=baseUrl+"/v1/messages";
+        const glmHook=strictCrossJudgeRequestOptions(glm,()=>true).fetch;
+        await assert.rejects(glmHook(messages,request({model:glm.id,max_completion_tokens:600})));
+        await assert.rejects(glmHook(messages,request({model:glm.id,max_tokens:601})));
+        assert.equal(observed.length,3);
+        assert.equal((await glmHook(messages,request({model:glm.id,max_tokens:600}))).status,200);
+        assert.equal(observed.length,4);
+        assert.equal(observed.at(-1).body.max_tokens,600);
     }finally{await new Promise(resolve=>server.close(resolve));}
 });

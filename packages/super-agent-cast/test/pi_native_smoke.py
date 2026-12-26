@@ -35,6 +35,12 @@ class Provider(BaseHTTPRequestHandler):
             approved = {}
         if not isinstance(approved, dict) or "verifiedReads" not in approved:
             approved = {}
+        if approved.get("role") == "native-cross-judge" and (
+                len([key for key in ("max_tokens","max_completion_tokens") if key in payload])!=1 or
+                payload.get("max_tokens",payload.get("max_completion_tokens"))!=600):
+            self.send_response(400)
+            self.end_headers()
+            return
         if approved.get("role") == "native-cross-judge" and any(
                 receipt["text"] == "Redirect fixture" for receipt in approved["verifiedReads"]):
             self.send_response(307)
@@ -53,15 +59,17 @@ class Provider(BaseHTTPRequestHandler):
                 events = [({"role": "assistant", "tool_calls": calls}, None), ({}, "tool_calls")]
             else:
                 criteria = json.loads(reads[0]["text"])
-                scores = []
-                for candidate, receipt in zip("AB", reads[1:]):
-                    line = receipt["text"].splitlines()[0]
-                    for criterion in criteria:
-                        scores.append({"candidate": candidate, "criterion": criterion["id"], "score": 2 if candidate=="A" else 1,
-                                       "evidence": {"name": receipt["name"], "line": 1, "quote": line}})
+                scores = [[candidate, ordinal, 2 if candidate=="A" else 1, 1]
+                          for candidate in "AB" for ordinal in range(1,len(criteria)+1)]
                 if reads[1]["text"] == "Forge citation":
-                    scores[0]["evidence"]["quote"] = "Forged line"
-                events = [({"role": "assistant", "content": json.dumps(scores,separators=(",", ":"))}, None), ({}, "stop")]
+                    scores[0][3] = 999
+                content=json.dumps(scores,separators=(",",":"))
+                cap=payload.get("max_tokens",payload.get("max_completion_tokens"))
+                if len(content.encode("utf-8"))>cap:
+                    events=[({"role":"assistant","content":content.encode("utf-8")[:cap].decode("utf-8","ignore")},None),({},"length")]
+                else:
+                    events=[({"role":"assistant","content":content},None),({},"stop")]
+
         elif payload.get("tools") and approved.get("role") == "native-explainer":
             remaining = [name for name in approved["approvedNames"] if name not in
                          [receipt["name"] for receipt in approved["verifiedReads"]]]
@@ -346,15 +354,20 @@ def main():
                 check_route(judge_selector, sheet_hash)
                 check_route(judge_selector+"="+judge_route, "Route not configured")
                 check_route(judge_selector, "Route not configured", trust="--no-approve",direct=True)
-                criteria=[{"id": item,"description":item} for item in ("correct","safe","clear")]
+                criteria=[{"id": item,"description":item} for item in ("correct","safe","clear","complete","bounded","cited")]
                 judge_sources=[{"name":"rubric.json","text":json.dumps(criteria,separators=(",",":"))},
-                               {"name":"candidate-a.txt","text":"A result"},{"name":"candidate-b.txt","text":"B result"}]
+                               {"name":"candidate-a.txt","text":"9"*255},{"name":"candidate-b.txt","text":"汉"*128+"\\"*128}]
                 judge_input={"roleSheetSha256":sheet_hash,"judgeRoute":judge_route,"maxRequests":4,"sources":judge_sources}
                 fake_launch=["--azhou-cast-native-pi","/not-present","--azhou-cast-native-pi-sha256","0"*64,
                              "--azhou-cast-native-sandbox","/not-present","--azhou-cast-native-sandbox-sha256","0"*64]
                 for invalid in [{**judge_input,"roleSheetSha256":"0"*64},{**judge_input,"judgeRoute":route},
                                 {**judge_input,"maxRequests":5}]:
                     probe(pi,project,profile,"--approve",None,"handoff, not completed delegation",
+                          role_selector=judge_selector,launch_flags=fake_launch,
+                          message="/azhou-cast-cross-judge "+json.dumps(invalid))
+                for invalid_text in ("   ","9"*257,"bad\u202eevidence"):
+                    invalid={**judge_input,"sources":[judge_sources[0],{"name":"candidate-a.txt","text":invalid_text},judge_sources[2]]}
+                    probe(pi,project,profile,"--approve",None,"Supply reviewed inline JSON",
                           role_selector=judge_selector,launch_flags=fake_launch,
                           message="/azhou-cast-cross-judge "+json.dumps(invalid))
                 assert not REQUESTS
@@ -485,10 +498,17 @@ def main():
                     receipt=json.loads(next(notice.split("\n",1)[1] for notice in notices if "unverified cross-judge aggregate" in notice))
                     assert receipt["roleId"]==judge_selector and receipt["route"]==judge_route and receipt["roleSheetSha256"]==sheet_hash
                     assert receipt["receiverId"] and receipt["requestId"] and receipt["generation"]>=1
-                    assert receipt["totals"]=={"A":6,"B":3} and receipt["winner"]=="A" and receipt["declaredVendor"]=="judge-vendor"
+                    assert receipt["totals"]=={"A":12,"B":6} and receipt["winner"]=="A" and receipt["declaredVendor"]=="judge-vendor"
                     assert receipt["snapshotHashes"]==[{"name":source["name"],"sha256":hashlib.sha256(source["text"].encode()).hexdigest()} for source in judge_sources]
+                    assert len(receipt["grades"])==12
+                    for i,grade in enumerate(receipt["grades"]):
+                        candidate="A" if i<6 else "B"
+                        source=judge_sources[1 if i<6 else 2]
+                        assert grade=={"candidate":candidate,"criterion":criteria[i%6]["id"],"score":2 if i<6 else 1,
+                                       "evidence":{"name":source["name"],"line":1,"quote":source["text"]}}
                     assert len(REQUESTS)==4 and all(request["model"]==MODEL for request in REQUESTS)
                     for index, request in enumerate(REQUESTS):
+                        assert request.get("max_tokens",request.get("max_completion_tokens"))==600
                         assert [tool["function"]["name"] for tool in request.get("tools",[])]==(["read_snapshot"] if index<3 else [])
                         assert json.loads(request["messages"][-1]["content"])["verifiedReads"]==judge_sources[:index]
                     assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS)
@@ -497,9 +517,10 @@ def main():
                     notices=probe(pi,project,profile,"--approve",None,"invalid_response",
                                   role_selector=judge_selector,launch_flags=launch,
                                   message="/azhou-cast-cross-judge "+json.dumps(forged),native_tmp=native_tmp)
-                    assert len(REQUESTS)==4 and not any("unverified cross-judge aggregate" in notice for notice in notices)
+                    assert len(REQUESTS)==4 and all(request.get("max_tokens",request.get("max_completion_tokens"))==600 for request in REQUESTS)
+                    assert not any("unverified cross-judge aggregate" in notice for notice in notices)
                     assert [path.read_bytes() for path in protected]==prior
-                    print("PASS: explicit native cross-judge command, four exact approved requests per invocation, correct score and forged citation withheld, cleanup and unchanged settings.")
+                    print("PASS: explicit native cross-judge command, four exact approved requests per invocation, six-criterion long digit/CJK/escaped-line score 12/6 under 600 tokens, invalid line withheld, cleanup and unchanged settings.")
                     REQUESTS.clear()
                     redirected = {**judge_input, "sources": [judge_sources[0],
                                   {"name": "candidate-a.txt", "text": "Redirect fixture"}, judge_sources[2]]}

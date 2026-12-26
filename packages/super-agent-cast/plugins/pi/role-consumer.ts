@@ -29,7 +29,7 @@ type JudgeRole = Readonly<{roleId:"native-cross-judge";transport:"native-judge";
 export type RoleSpec = SingleRole | JudgeRole;
 export type JudgeApproval = Readonly<{roleSheetSha256:string;judgeRoute:string;maxRequests:4}>;
 type RoleResult = { outcome: DispatchOutcome; artifacts?: Extract<NativeBuilderOutcome, {kind:"completed"}>["artifacts"];
-    judge?: Readonly<{aggregate:{totals:{A:number;B:number};winner:"A"|"B"|"tie"};snapshotHashes:readonly {name:string;sha256:string}[];roleSheetSha256:string;declaredVendor:string}> };
+    judge?: Readonly<{aggregate:{totals:{A:number;B:number};winner:"A"|"B"|"tie"};grades:readonly {candidate:"A"|"B";criterion:string;score:number;evidence:{name:string;line:number;quote:string}}[];snapshotHashes:readonly {name:string;sha256:string}[];roleSheetSha256:string;declaredVendor:string}> };
 export type NativeLaunchPins = Pick<NativeReviewerOptions, "piPath" | "piSha256" | "sandboxPath" | "sandboxSha256">;
 export type RoleInvocation = Readonly<{
     correlation: DispatchCorrelation; brief: string; sources: readonly NativeSource[];
@@ -168,8 +168,8 @@ const nativeJudge:RoleConsumer={
             return {outcome:{kind:"handoff"}};
         const stillApproved=()=>{try{return ctx.cwd===role.projectRoot&&ctx.isProjectTrusted()&&readOwnedRoleSheet(role.projectRoot)?.sha256===role.sheetSha256;}catch{return false;}};
         const result=await runSelectedCrossJudge(ctx,role.selection,sources,native,signal,correlation,undefined,stillApproved,true);
-        return {outcome:result.outcome,...(result.outcome.kind==="completed"&&result.aggregate&&result.snapshotHashes?
-            {judge:{aggregate:result.aggregate,snapshotHashes:result.snapshotHashes,roleSheetSha256:role.sheetSha256,declaredVendor:role.selection.row.vendor}}:{})};
+        return {outcome:result.outcome,...(result.outcome.kind==="completed"&&result.aggregate&&result.grades&&result.snapshotHashes?
+            {judge:{aggregate:result.aggregate,grades:result.grades,snapshotHashes:result.snapshotHashes,roleSheetSha256:role.sheetSha256,declaredVendor:role.selection.row.vendor}}:{})};
     },
 };
 

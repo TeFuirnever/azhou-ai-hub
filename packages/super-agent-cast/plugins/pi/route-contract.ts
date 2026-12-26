@@ -105,6 +105,9 @@ export function strictCrossJudgeRequestOptions(model:Readonly<{api:string;id:str
             ["models","provider","route","routing","model_routing"].some(key=>Object.hasOwn(payload,key))||
             (Object.hasOwn(payload,"fallbacks")&&(!Array.isArray(payload.fallbacks)||payload.fallbacks.length!==0)))
             throw Error("Cross judge request model changed");
+        const budgetFields=["max_tokens","max_completion_tokens"].filter(key=>Object.hasOwn(payload,key));
+        if(budgetFields.length!==1||(api==="anthropic-messages"&&budgetFields[0]!=="max_tokens")||
+            payload[budgetFields[0]]!==600)throw Error("Cross judge request budget changed");
         if(requested||!approved())throw Error("Cross judge request not approved");
         requested=true;
         return globalThis.fetch(request);

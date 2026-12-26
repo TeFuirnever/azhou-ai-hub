@@ -152,12 +152,12 @@ export default function activate(pi: ExtensionAPI): void {
                     handoff(ctx,receipt.kind==="cancelled"?copy.cancelled:receipt.kind==="timed_out"?copy.timedOut:copy.failure(("failureCode" in receipt?receipt.failureCode:undefined)??"transport_failure"));
                 }
                 if (receipt?.kind === "completed") {
-                    ctx.ui.notify("Super Agent Cast · " + receipt.route + " · " + copy.completed[kind] + "\n" + receipt.text);
+                    if (!isJudge) ctx.ui.notify("Super Agent Cast · " + receipt.route + " · " + copy.completed[kind] + "\n" + receipt.text);
                     if (isJudge && result.judge) {
-                        const {aggregate,snapshotHashes,roleSheetSha256,declaredVendor}=result.judge;
+                        const {aggregate,grades,snapshotHashes,roleSheetSha256,declaredVendor}=result.judge;
                         ctx.ui.notify(copy.judgeResult+"\n"+JSON.stringify({
                             requestId:receipt.requestId,generation:receipt.generation,roleId:receipt.roleId,
-                            receiverId:receipt.receiverId,route:receipt.route,declaredVendor,roleSheetSha256,snapshotHashes,...aggregate}));
+                            receiverId:receipt.receiverId,route:receipt.route,declaredVendor,roleSheetSha256,snapshotHashes,...aggregate,grades}));
                     }
                     if (isBuild && result.artifacts) {
                         const artifacts = JSON.stringify({requestId:receipt.requestId,generation:receipt.generation,roleId:receipt.roleId,receiverId:receipt.receiverId,route:receipt.route,artifacts:result.artifacts})

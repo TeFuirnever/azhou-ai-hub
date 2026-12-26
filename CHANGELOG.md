@@ -6,7 +6,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Added
 
-- Super Agent Cast for Pi adds an explicit experimental macOS ordered cross judge over three reviewed inline snapshots, within the existing versioned role sheet, native isolation and dispatch lifecycle. Preflight is request-free; a separately confirmed selected route, sheet hash and four-request limit are required, without retries or fallback. Aggregates are computed locally from cite-checked unverified scores; no formal Engineering Kit capability promotion. [Usage and limits](packages/super-agent-cast/README.md#optional-experimental-ordered-cross-judge-macos).
+- Super Agent Cast for Pi adds an explicit experimental macOS ordered cross judge over three reviewed inline snapshots, within the existing versioned role sheet, native isolation and dispatch lifecycle. Preflight is request-free; a separately confirmed selected route, sheet hash and four-request limit are required, without retries or fallback. Compact candidate/criterion/score/line tuples avoid repeating source text within the unchanged 600-token budget; exact quoted evidence and aggregates are reconstructed locally from unverified scores; no formal Engineering Kit capability promotion. [Usage and limits](packages/super-agent-cast/README.md#optional-experimental-ordered-cross-judge-macos).
 
 ### Fixed
 
