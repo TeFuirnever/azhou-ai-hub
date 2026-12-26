@@ -122,6 +122,16 @@ Complete the PR template:
 
 Three independent paired judges with reversed A/B order are required for skill promotion. Automated scores are triage, not promotion authority. The exact diff still needs human approval.
 
+For a new agent-authored Azhou AI Hub PR under the approved maintainer workflow, prepare the complete editable PR body with [Super Maker’s Mark](skills/super-makers-mark/SKILL.md) before opening it. Use the existing stdout-only formatter with the verified creation origin. For example, where ChatGPT Dot actually contributed:
+
+~~~bash
+python skills/super-makers-mark/scripts/mark.py add --reviewed-markdown --hub-participated --declared-origin chatgpt-dot < draft.md > marked.md
+~~~
+
+Use only an established origin from the helper’s choices; omit `--declared-origin` if none is known and use `--hub-participated` only when Hub participation is established. The English footer describes creation, not the current host or a reviewer. Keep actual GitHub Codex review attribution in GitHub's native review record, not the creation footer; a requested review is not a completed review.
+
+Submit the complete marked body with the ordinary authorized creation tool (for example, `gh pr create --body-file marked.md` or the connector's body field). Read the created PR back to check the footer is present once, at the end, with the reviewed content intact. If the formatter detects a conflicting or modified footer, stop the attribution change; do not overwrite credit. This is a creation-time workflow, not an automatic GitHub write hook, retroactive edit, or requirement for human or dependency-bot PRs. Other documents remain opt-in.
+
 ## License and sources
 
 By contributing, you agree your contribution is available under the repository [MIT License](LICENSE) and that you have the right to submit it.

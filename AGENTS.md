@@ -78,6 +78,8 @@ If rebase conflicts occur:
 
 ## Issues and PRs
 
+When creating a new approved agent-authored Hub PR, prepare and verify its English Maker’s Mark footer as part of [Pull request evidence](CONTRIBUTING.md#pull-request-evidence). Use only established creation provenance and keep review attribution separate. Do not retroactively apply the mark to existing PR bodies or require a mark on human or dependency-bot PRs.
+
 When reviewing PRs:
 
 - Do not run `gh pr checkout`, `git switch`, or otherwise move the worktree to the PR branch unless the user explicitly asks.

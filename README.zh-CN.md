@@ -82,7 +82,7 @@ npx skills add https://tefuirnever.github.io/azhou-ai-hub/downloads/super-ask-az
 | [Super Margin Sieve](skills/super-margin-sieve/SKILL.md) | 审计代码注释，把重要决策写入 ADR，并用 ratchet 防止注释债反弹。 |
 | [称墨 · Super Ink Scale](skills/super-ink-scale/SKILL.md) | 把 Agent 指令中的可执行规则交给代码，再用盲测判断哪些文字值得留下。 |
 | [Super Agent Cast](skills/super-agent-cast/SKILL.md) | 通过宿主已授权的入口，请另一位 Agent 出方案、做复核或执行独立任务。 |
-| [Super Maker’s Mark](skills/super-makers-mark/SKILL.md) | 为 Markdown 文档或 PR 草稿添加可选、可撤回的产物署名。 |
+| [Super Maker’s Mark](skills/super-makers-mark/SKILL.md) | 为 Markdown 文档或 PR 草稿添加可选、可撤回的产物署名；经授权的 Agent 贡献 PR 在创建时使用。 |
 | [Super Sounding Line](skills/super-sounding-line/SKILL.md) | 用专家动作、原始材料、具体方法和独立验证把任务做深，不扩大范围。 |
 | [Rederive](skills/super-rederive/SKILL.md) | 通过重新推导设计，理解一个代码库。 |
 | [i-have-adhd](skills/super-i-have-adhd/SKILL.md) | 把下一步放在最前面，每次给 ADHD 读者一小组行动。 |

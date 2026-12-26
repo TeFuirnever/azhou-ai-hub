@@ -6,6 +6,7 @@ from pathlib import Path
 
 HOSTS = {
     "chatgpt-desktop": "ChatGPT Desktop",
+    "chatgpt-dot": "ChatGPT Dot",
     "codex-cli": "Codex CLI",
     "zcode": "ZCode",
     "antigravity-desktop": "Antigravity Desktop",
