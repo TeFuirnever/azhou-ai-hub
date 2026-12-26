@@ -8,7 +8,7 @@
 
 官网的正式支持范围仅限桌面版 Google Chrome 和 Safari。详见[官网兼容性](https://tefuirnever.github.io/azhou-ai-hub/zh/support/#website-support)。
 
-macOS 和 Windows 的 CLI、CI 与桌面宿主验证范围见[操作系统支持矩阵](docs/support-matrix.md#operating-system-support-deterministic-gate)。 Windows 从本地仓库安装时默认复制独立快照；macOS 和 Linux 仍默认创建链接。托管卸载只完成部分操作时，参阅[卸载记录与恢复说明](docs/foundations.md#managed-checkout-lifecycle-explicit-opt-in)。在 macOS 上重启可能改变卷的设备号。安装对象的 inode、mode 与包摘要仍与受管理收据一致时，该收据继续有效，重启前留下的卸载记录也仍被认可。 Session Insights 的 Windows 发布条件见[私有输出说明](skills/super-session-insights/references/reflection-contract.md#output-security-by-platform)。
+macOS 和 Windows 的 CLI、CI 与桌面宿主验证范围见[操作系统支持矩阵](docs/support-matrix.md#operating-system-support-deterministic-gate)。 Windows 从本地仓库安装时默认复制独立快照；macOS 和 Linux 仍默认创建链接。托管卸载只完成部分操作时，参阅[卸载记录与恢复说明](docs/foundations.md#managed-checkout-lifecycle-explicit-opt-in)；Windows 复制安装无法确认暂存目录已清理时，参阅[恢复说明](docs/installation.md#windows-notes)，不要盲目重试。在 macOS 上重启可能改变卷的设备号。安装对象的 inode、mode 与包摘要仍与受管理收据一致时，该收据继续有效，重启前留下的卸载记录也仍被认可。 Session Insights 的 Windows 发布条件见[私有输出说明](skills/super-session-insights/references/reflection-contract.md#output-security-by-platform)。
 
 https://github.com/user-attachments/assets/4f126787-9da4-44d1-8968-7b122eda2efa
 
