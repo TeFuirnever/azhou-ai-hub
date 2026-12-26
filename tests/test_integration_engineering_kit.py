@@ -21,6 +21,12 @@ from scripts import integration_common as common
 from scripts import integration_engineering_kit as kit
 
 
+PI_BABYSIT_DESCRIPTION = (
+    "Inspect CI, mergeability, and review threads for one explicitly authorized GitHub pull request. "
+    "Report status or run a bounded read-only watch; no fixes, reruns, pushes, or merges."
+)
+
+
 PI_ADAPTER_TRANCHE = {
     "create-verification-skill",
     "principle-build-the-lever",
@@ -247,6 +253,22 @@ class EngineeringKitTest(unittest.TestCase):
                     self.assertEqual(skill.read_bytes(),
                                      original.replace(b"name: review", b"name: toolkit-review", 1))
 
+    def test_pi_babysit_discovery_matches_read_only_watcher(self):
+        source = kit._pstack(common.ROOT, "skills-root") / "skills/babysit/SKILL.md"
+        original = source.read_bytes()
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "kit"
+            result = kit.build("pi", output, common.ROOT)
+            projected = (output / "skills/babysit/SKILL.md").read_text(encoding="utf-8")
+            header = projected.split("---", 2)[1].splitlines()
+            self.assertEqual([line for line in header if line.startswith("description:")],
+                             ["description: " + PI_BABYSIT_DESCRIPTION])
+            self.assertIn("The bundled watcher is read-only", projected)
+            self.assertEqual(len(list(output.glob("skills/*/SKILL.md"))), 63)
+            self.assertEqual(result["activation"], {"hooks": False, "mcp": False,
+                                                      "project_roles": "unsupported"})
+        self.assertEqual(source.read_bytes(), original)
+
     def test_pi_babysit_entrypoint_is_canonical_under_crlf_text_defaults(self):
         write_text = Path.write_text
 
@@ -454,6 +476,9 @@ class EngineeringKitTest(unittest.TestCase):
                 result = next(item for line in commands.splitlines() if line.strip()
                               for item in [json.loads(line)] if item.get("id") == "skills")
                 self.assertTrue(result["success"], result)
+                for item in result["data"]["commands"]:
+                    if item["source"] == "skill" and item["name"] == "skill:babysit":
+                        self.assertEqual(item["description"], PI_BABYSIT_DESCRIPTION)
                 return {item["name"]: item["sourceInfo"] for item in result["data"]["commands"]
                         if item["source"] == "skill"}
 

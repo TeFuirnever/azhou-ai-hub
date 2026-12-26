@@ -231,6 +231,18 @@ Use the packaged unslop Skill and current Pi project's native Skill authoring co
         body = prefix + (b"If using TLA+, interpret the installed checker result directly. " +
                          (b"Use /skill:statechart for approved disposable TLA+ checks only, if its explicit prerequisites are available. Lean and image rendering remain held.\n\n" if "statechart" in packaged else b"The standalone statechart workflow is not packaged for Pi. Do not claim unavailable visualisation.\n\n")) + end + suffix
     if name == "babysit":
+        description = (
+            "description: Watch an open PR — fix failing CI, handle the straightforward review comments, "
+            "and drive it to a mergeable state. Claude Code analog of Cursor's built-in /babysit. "
+            "Use after opening a PR when the user wants the agent to shepherd it without re-prompting."
+        ).encode("utf-8")
+        if header.count(description) != 1:
+            raise ValueError("unexpected babysit workflow description")
+        header = header.replace(description, (
+            b"description: Inspect CI, mergeability, and review threads for one explicitly authorized "
+            b"GitHub pull request. Report status or run a bounded read-only watch; no fixes, reruns, "
+            b"pushes, or merges."
+        ))
         body = b"""# Babysit a PR in Pi
 
 Use this only when the user requests a specific PR watch. Declare the selected repository

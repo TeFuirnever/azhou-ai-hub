@@ -291,16 +291,21 @@ test("shared locale normalization has explicit precedence and deterministic fall
   ]) assert.equal(workbenchLocale(...candidates), expected);
 });
 
-test("Pi localizes Chinese widget and preserves whole metric groups at narrow widths", () => {
+test("Pi localizes Chinese widget and preserves whole metric groups at narrow widths", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
   const original = process.env.LC_ALL;
   try {
     process.env.LC_ALL = "zh_CN.UTF-8";
     const { stream, end, widget } = cacheTurn();
     stream({ usage: rawUsage(3, 1) });
+    now = 160;
     end("a", 1, "completed", 1);
     const factory = widget.at(-1).content;
     const component = factory(null, { fg: (_color, text) => text });
     assert.match(component.render(100)[0], /^Workbench  本轮 .+ 秒.*缓存命中率（最近请求） 33\.3%$/);
+    assert.deepEqual(component.render(35), ["Workbench  本轮 0.16 秒, 43.8 tok/s"], "whole throughput group fits at 35 columns");
+    assert.deepEqual(component.render(34), ["Workbench  本轮 0.16 秒"], "one less column drops the entire group");
     for (let width = 1; width <= 100; width++) {
       for (const row of component.render(width)) {
         assert.ok(Array.from(row).reduce((n, c) => n + (/\p{Script=Han}|[（）]/u.test(c) ? 2 : 1), 0) <= width);
