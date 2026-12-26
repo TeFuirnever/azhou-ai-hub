@@ -1,6 +1,6 @@
 ## Outcome
 
-<!-- What real task or failure does this PR resolve? -->
+<!-- What real task or failure does this PR resolve? For approved agent-authored Hub PRs, follow the Maker’s Mark creation workflow in CONTRIBUTING.md before submitting the complete body. -->
 
 ## Scope and risk
 

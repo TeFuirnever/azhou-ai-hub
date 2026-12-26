@@ -22,6 +22,31 @@ class MakerMarkTests(unittest.TestCase):
         self.assertEqual(mark.footer(True, "pi").decode(), "Azhou AI Hub · AI assistance: Pi")
         self.assertEqual(mark.footer(False, "codex-cli"), b"AI assistance: Codex CLI")
 
+    def test_new_pr_body_from_dot_uses_actual_origin_not_review_tool(self):
+        draft = b"## Outcome\n\nFix evidence boundary.\n\nAuthor: maintainer.\n"
+        env = dict(os.environ, ACTIVE_HOST="codex-cli", GITHUB_REVIEWER="GitHub Codex")
+        args = [sys.executable, SCRIPT, "add", "--reviewed-markdown",
+                "--hub-participated", "--declared-origin", "chatgpt-dot"]
+        expected = draft + mark.block("Azhou AI Hub · AI assistance: ChatGPT Dot".encode(), b"\n")
+        body = subprocess.check_output(args, input=draft, env=env)
+        self.assertEqual(body, expected)
+        self.assertEqual(subprocess.check_output(args, input=body, env=env), body)
+        self.assertEqual(subprocess.check_output(
+            [sys.executable, SCRIPT, "remove", "--reviewed-markdown"], input=body), draft)
+
+    def test_review_tool_cannot_be_declared_as_creation_origin(self):
+        p = subprocess.run([sys.executable, SCRIPT, "add", "--reviewed-markdown",
+                            "--hub-participated", "--declared-origin", "github-codex"],
+                           input=b"## Outcome", capture_output=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, b"")
+
+    def test_new_pr_unknown_creation_origin_has_no_inferred_host(self):
+        env = dict(os.environ, ACTIVE_HOST="chatgpt-dot", GITHUB_REVIEWER="GitHub Codex")
+        body = subprocess.check_output([sys.executable, SCRIPT, "add", "--reviewed-markdown",
+                                        "--hub-participated"], input=b"## Outcome", env=env)
+        self.assertEqual(body, b"## Outcome" + mark.block(b"Azhou AI Hub", b"\n"))
+
     def test_no_evidence_no_mark(self):
         self.assertEqual(mark.footer(), b"")
         self.assertEqual(mark.transform(b"# Draft", "add"), b"# Draft")
