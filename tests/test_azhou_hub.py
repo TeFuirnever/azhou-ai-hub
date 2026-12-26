@@ -1785,6 +1785,7 @@ class AzhouHubCliTest(unittest.TestCase):
                     mock.patch.object(shutil, "rmtree") as remove:
                 rc, failed = self._json_main([*argv, "--apply", "--plan-id", preview["planId"]], root=root)
             self.assertEqual(1, rc)
+            self.assertEqual("partial", failed["status"])
             self.assertFalse(failed["applied"])
             self.assertFalse(Path(preview["planned_receipt"]).exists())
             self.assertFalse((target / "sample").exists())
@@ -1794,6 +1795,92 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertIn("Staging cleanup could not be confirmed", details)
             self.assertIn(str(stage.resolve()), details)
             self.assertIn("Do not reapply", details)
+
+    def test_copy_staging_cleanup_partial_still_rolls_back_previous_install(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, target = self._fixture_repo(directory)
+            shutil.copytree(source, source.with_name("second"))
+            argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--skill", "second", "--json"]
+            _, preview = self._json_main(argv, root=root)
+            actual_publish = azhou_hub._publish_exclusively
+            actual_remove = shutil.rmtree
+            denied = PermissionError(errno.EACCES, "simulated Windows deny")
+            denied.winerror = 5
+
+            def publish(stage, destination, **kwargs):
+                if destination.name == "second":
+                    raise denied
+                return actual_publish(stage, destination, **kwargs)
+
+            def remove(path, *args, **kwargs):
+                if not Path(path).name.startswith(".second.stage-"):
+                    return actual_remove(path, *args, **kwargs)
+
+            with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=publish), \
+                    mock.patch.object(shutil, "rmtree", side_effect=remove):
+                rc, failed = self._json_main([*argv, "--apply", "--plan-id", preview["planId"]], root=root)
+            self.assertEqual(1, rc)
+            self.assertEqual("partial", failed["status"])
+            self.assertFalse(failed["applied"])
+            self.assertEqual(["rolled_back", "error"], [row["status"] for row in failed["skills"]])
+            self.assertFalse((target / "sample").exists())
+            self.assertFalse((target / "second").exists())
+            stage, = target.glob(".second.stage-*")
+            self.assertIn(str(stage.resolve()), failed["skills"][1]["details"])
+            self.assertIn("Do not reapply", failed["skills"][1]["details"])
+
+    def test_migrate_copy_staging_cleanup_not_confirmed_reports_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, target, receipt = self._managed_fixture(directory)
+            old_receipt = receipt.read_bytes()
+            destination = target / "sample"
+            old_link = os.readlink(destination)
+            denied = PermissionError(errno.EACCES, "simulated Windows deny")
+            denied.winerror = 5
+            actual_remove = shutil.rmtree
+
+            def remove(path, *args, **kwargs):
+                if not (Path(path).name.startswith("..sample.migrate-") and ".stage-" in Path(path).name):
+                    return actual_remove(path, *args, **kwargs)
+
+            with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=denied), \
+                    mock.patch.object(shutil, "rmtree", side_effect=remove):
+                rc, failed = self._json_main(
+                    ["migrate", "--receipt", str(receipt), "--target", str(target), "--mode", "copy", "--apply", "--json"],
+                    root=root,
+                )
+            self.assertEqual(1, rc)
+            self.assertEqual("partial", failed["status"])
+            self.assertTrue(destination.is_symlink())
+            self.assertEqual(old_link, os.readlink(destination))
+            self.assertEqual(old_receipt, receipt.read_bytes())
+            stage, = target.glob("..sample.migrate-*.stage-*")
+            self.assertIn(str(stage.resolve()), failed["error"])
+            self.assertIn("do not automatically delete or retry", failed["error"])
+
+    def test_copy_staging_cleanup_unreadable_reports_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, target = self._fixture_repo(directory)
+            argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--managed", "--json"]
+            _, preview = self._json_main(argv, root=root)
+            actual_lstat = Path.lstat
+            denied = PermissionError(errno.EACCES, "simulated Windows deny")
+            denied.winerror = 32
+
+            def lstat(path, *args, **kwargs):
+                if path.name.startswith(".sample.stage-"):
+                    raise PermissionError(errno.EACCES, "simulated unreadable staging path")
+                return actual_lstat(path, *args, **kwargs)
+
+            with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=denied), \
+                    mock.patch.object(Path, "lstat", autospec=True, side_effect=lstat):
+                rc, failed = self._json_main([*argv, "--apply", "--plan-id", preview["planId"]], root=root)
+            self.assertEqual(1, rc)
+            self.assertEqual("partial", failed["status"])
+            self.assertFalse(failed["applied"])
+            self.assertFalse((target / "sample").exists())
+            self.assertFalse(Path(preview["planned_receipt"]).exists())
+            self.assertIn("Staging cleanup could not be confirmed", failed["skills"][0]["details"])
 
     @unittest.skipUnless(os.name == "nt", "requires a real Windows directory handle")
     def test_managed_copy_windows_native_lock_releases_before_explicit_retry(self) -> None:
@@ -1824,6 +1911,36 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertEqual(0, rc)
             self.assertEqual("pass", installed["status"])
             self.assertTrue(Path(preview["planned_receipt"]).is_file())
+
+    @unittest.skipUnless(os.name == "nt", "requires a real Windows directory handle")
+    def test_managed_copy_windows_native_persistent_lock_reports_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            root, _, target = self._fixture_repo(directory)
+            argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--managed", "--json"]
+            _, preview = self._json_main(argv, root=root)
+            apply = [*argv, "--apply", "--plan-id", preview["planId"]]
+            actual_publish = azhou_hub._publish_exclusively
+
+            with azhou_windows_path_guard.PathGuard() as guard:
+                def lock_stage_then_publish(stage, destination, **kwargs):
+                    guard.hold(stage, directory=True)
+                    actual_publish(stage, destination, **kwargs)
+
+                with mock.patch.object(azhou_hub, "_publish_exclusively", side_effect=lock_stage_then_publish) as publish:
+                    rc, failed = self._json_main(apply, root=root)
+                self.assertEqual(1, rc)
+                self.assertEqual("partial", failed["status"])
+                self.assertFalse(failed["applied"])
+                self.assertEqual(1, publish.call_count)
+                self.assertFalse((target / "sample").exists())
+                self.assertFalse(Path(preview["planned_receipt"]).exists())
+                stage, = target.glob(".sample.stage-*")
+                self.assertTrue(stage.is_dir())
+                details = failed["skills"][0]["details"]
+                self.assertRegex(details, r"publish staged skill .*WinError (5|32|33)")
+                self.assertIn("Staging cleanup could not be confirmed", details)
+                self.assertIn(str(stage.resolve()), details)
+                self.assertIn("Do not reapply", details)
 
     def test_setup_preserves_directory_created_during_copy(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1860,6 +1977,38 @@ class AzhouHubCliTest(unittest.TestCase):
             self.assertIn("publication is unavailable", payload["skills"][0]["details"])
             self.assertFalse((target / "sample").exists())
             self.assertEqual([], list(target.glob(".sample.stage-*")))
+
+    def test_setup_published_copy_without_proof_reports_partial(self) -> None:
+        for failure in ("identity", "digest"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                root, _, target = self._fixture_repo(directory)
+                destination = target.resolve() / "sample"
+                argv = ["setup", "--target", str(target), "--mode", "copy", "--skill", "sample", "--managed", "--json"]
+                _, preview = self._json_main(argv, root=root)
+                actual_identity, actual_digest = azhou_hub._path_identity, azhou_hub.package_digest
+
+                def identity(path, *args, **kwargs):
+                    if Path(path) == destination and path.exists():
+                        return None
+                    return actual_identity(path, *args, **kwargs)
+
+                def digest(path, *args, **kwargs):
+                    if Path(path) == destination and path.exists():
+                        raise PermissionError(errno.EACCES, "cannot inspect published copy")
+                    return actual_digest(path, *args, **kwargs)
+
+                seam = mock.patch.object(azhou_hub, "_path_identity", side_effect=identity) if failure == "identity" \
+                    else mock.patch.object(azhou_hub, "package_digest", side_effect=digest)
+                with seam:
+                    rc, failed = self._json_main([*argv, "--apply", "--plan-id", preview["planId"]], root=root)
+                self.assertEqual(1, rc)
+                self.assertEqual("partial", failed["status"])
+                self.assertFalse(failed["applied"])
+                self.assertFalse(Path(preview["planned_receipt"]).exists())
+                self.assertEqual("sample\n", (destination / "SKILL.md").read_text(encoding="utf-8"))
+                self.assertEqual([], list(target.glob(".sample.stage-*")))
+                self.assertIn(str(destination), failed["skills"][0]["details"])
+                self.assertIn("do not automatically delete or retry", failed["skills"][0]["details"])
 
     def test_setup_preserves_target_when_copy_proof_seam_is_mutated(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

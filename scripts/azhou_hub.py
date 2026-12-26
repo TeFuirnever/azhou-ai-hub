@@ -76,6 +76,10 @@ class PackageError(RuntimeError):
     """Raised when a source package cannot be copied or compared safely."""
 
 
+class CopyStageCleanupError(PackageError):
+    """A failed copy left staging cleanup unconfirmed."""
+
+
 class UninstallRecordReview(PackageError):
     """A published record needs a person to inspect its current ownership."""
 
@@ -1067,6 +1071,8 @@ def _receipt_chain_step(receipts: Path) -> str:
 def _failure_step(error: BaseException) -> str:
     if isinstance(error, ReceiptWriteError):
         return error.step
+    if isinstance(error, CopyStageCleanupError):
+        return "Stop concurrent changes and inspect the staging path manually; do not automatically delete or retry."
     return "Resolve the cause, then run this command again"
 
 
@@ -1697,9 +1703,10 @@ def _copy_package(source: Path, destination: Path) -> None:
             except OSError:
                 pass
         if isinstance(exc, OSError):
-            raise PackageError(f"cannot {operation}: {exc}{cleanup}") from exc
+            error_type = CopyStageCleanupError if cleanup else PackageError
+            raise error_type(f"cannot {operation}: {exc}{cleanup}") from exc
         if cleanup and isinstance(exc, PackageError):
-            raise PackageError(f"{exc}{cleanup}") from exc
+            raise CopyStageCleanupError(f"{exc}{cleanup}") from exc
         raise
 
 
@@ -1938,16 +1945,19 @@ def setup_skills(
             continue
         source = Path(row["source"])
         destination = Path(row["destination"])
+        published_without_proof = False
         try:
             if mode == "link":
                 destination.symlink_to(source, target_is_directory=True)
             else:
                 _copy_package(source, destination)
+            published_without_proof = True
             identity = _path_identity(destination)
             if identity is None:
                 raise PackageError("installed artifact identity cannot be proven")
             proof = os.readlink(destination) if mode == "link" else package_digest(destination)
             created.append((destination, identity, proof))
+            published_without_proof = False
             if mode == "copy" and proof != row["source_digest"]:
                 raise PackageError("installed copy does not match the reviewed source digest")
             if package_digest(source) != row["source_digest"]:
@@ -1961,8 +1971,13 @@ def setup_skills(
                     "Preview setup again with --mode copy and apply its new plan ID for a standalone snapshot. "
                     "To keep links, enable Developer Mode or use a terminal with symlink creation privilege."
                 )
+            if published_without_proof:
+                details += (
+                    f" Ownership of the published artifact at {destination} could not be proven. "
+                    "Stop concurrent changes and inspect it manually; do not automatically delete or retry."
+                )
             row["details"] = details
-            rollback_failed = roll_back(details)
+            rollback_failed = roll_back(details) or published_without_proof or isinstance(exc, CopyStageCleanupError)
             break
         row["status"] = "installed"
         row["details"] = f"canonical package {mode} installed"
@@ -2845,7 +2860,7 @@ def migrate_receipt(*, receipt_path: Path, target: Path, root: Path, mode: str, 
             remains = ", but a receipt written by this command may remain" if _receipt_may_remain(unconfirmed) else ""
             failure += f". The mode switch was undone and the previous installation is back in place{remains}. {_failure_step(exc)}"
         return _lifecycle_report(
-            "rolled_back" if restored and unconfirmed is None else "partial",
+            "rolled_back" if restored and unconfirmed is None and not isinstance(exc, CopyStageCleanupError) else "partial",
             new_items, error=failure, receipt=str(receipt_path), **recovery,
         )
     cleanup_errors = []

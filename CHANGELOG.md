@@ -6,6 +6,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Fixed
 
+- Foundation setup and managed mode migration report `partial` when copy staging cleanup cannot be confirmed. Setup also reports `partial` when a published artifact lacks rollback proof. Setup retains an unproven published artifact for manual inspection and does not automatically retry the copy. This improves recovery for [#798](https://github.com/TeFuirnever/azhou-ai-hub/issues/798); the intermittent Windows root cause remains unresolved.
+
 - Pi Engineering Kit's native Babysit Skill description now presents its existing bounded read-only PR watcher instead of advertising automatic repairs or a mergeable-state guarantee. Skill names, permissions and available workflows are unchanged.
 
 - ZCode Workbench preserves open history, measured metrics and pending refreshes when the host changes its presentation language or theme. Ambiguous context changes still invalidate session-bound readings. The static Metrics URL setting uses one English fallback because ZCode exposes plain-string option labels. Browser bridge acceptance covers both paths; no native Desktop walkthrough is claimed.
