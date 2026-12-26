@@ -39,7 +39,7 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
             "plugins/pi/index.ts", "plugins/pi/package.json", "plugins/pi/dispatch-contract.ts", "plugins/pi/route-contract.ts",
             "plugins/pi/role-consumer.ts", "plugins/pi/native-reviewer.ts", "plugins/pi/native-worker-provider.ts",
             "plugins/pi/native-registry-bridge.ts", "plugins/pi/native-runtime-pin.ts",
-            "plugins/pi/cast-copy.ts", "plugins/pi/ui-locale.mjs",
+            "plugins/pi/cast-copy.ts", "plugins/pi/ui-locale.mjs", "plugins/pi/cross-judge-contract.mjs",
         }, set(lock["files"]))
 
         native = json.loads((package / "package.json").read_text(encoding="utf-8"))
@@ -136,11 +136,13 @@ class PiAgentCastIntegrationTest(unittest.TestCase):
         fixture = ROOT / "packages" / COMPONENT / "test" / "pi_native_smoke.py"
         result = subprocess.run(
             [sys.executable, str(fixture), os.environ["AZHOU_TEST_PI"]],
-            capture_output=True, text=True, encoding="utf-8", check=False, timeout=180,
+            capture_output=True, text=True, encoding="utf-8", check=False, timeout=240,
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("PASS: explicit native role command", result.stdout)
         self.assertIn("PASS: explicit native builder command", result.stdout)
         self.assertIn("PASS: explicit model route preflight", result.stdout)
         self.assertIn("PASS: explicit native explainer command", result.stdout)
+        self.assertIn("PASS: explicit native cross-judge command", result.stdout)
+        self.assertIn("PASS: actual Pi SDK cross-judge wire redirect denied", result.stdout)
         self.assertIn("PASS: three-source explainer uses four requests; batched call rejected after one", result.stdout)

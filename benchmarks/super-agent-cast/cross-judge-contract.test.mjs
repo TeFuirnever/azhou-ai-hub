@@ -43,19 +43,21 @@ test("exact bridge reads three approved snapshots, verifies criteria and compute
     assert.equal(result.receipt.kind,"completed");
     assert.equal(result.receipt.route,judge.route);
     assert.deepEqual(result.aggregate,{totals:{A:6,B:3},winner:"A"});
+    assert.deepEqual(result.grades[0],{candidate:"A",criterion:"correct",score:2,evidence:{name:"candidate-a.txt",line:1,quote:"A result"}});
     assert.equal(f.calls.length,4);
     assert.ok(f.calls.every(c=>c.model.provider==="judge"));
-    const tied=context(scored().map(value=>({...value,score:1})));
+    const tied=context(scored().map(([candidate,ordinal,_score,line])=>[candidate,ordinal,1,line]));
     assert.deepEqual((await run(tied)).aggregate,{totals:{A:3,B:3},winner:"tie"});
 });
 
 test("malformed, incomplete or foreign grade records withhold aggregate",async()=>{
     const values=scored();
-    for(const answer of [values.slice(1),[...values,values[0]],values.map((x,i)=>i?x:{...x,score:2.5}),
-        values.map((x,i)=>i?x:{...x,evidence:{...x.evidence,name:"candidate-b.txt"}}),
-        values.map((x,i)=>i?x:{...x,evidence:{...x.evidence,quote:"invented"}}),
-        values.map((x,i)=>i?x:{...x,criterion:"unknown"}),
-        values.map((x,i)=>i?x:{...x,candidate:["A"],evidence:{name:"candidate-b.txt",line:1,quote:"B result"}}),
+    for(const answer of [values.slice(1),[...values,values[0]],values.map((x,i)=>i?x:["A",1,2.5,1]),
+        values.map((x,i)=>i?x:["B",1,2,1]),values.map((x,i)=>i?x:["A",1,2,999]),
+        values.map((x,i)=>i?x:["A",2,2,1]),values.map((x,i)=>i?x:["A",1,2,1,"forged"]),
+        values.map((x,i)=>i?x:[["A"],1,2,1]),values.map((x,i)=>i?x:["A",1,2,"1"]),
+        values.map((x,i)=>i?x:["A",1,2,0]),values.map((x,i)=>i?x:["A",1,2,1.5]),
+        [values[1],values[0],...values.slice(2)],new Array(values.length),
         {scores:values,winner:"B"}]){
         const f=context(answer);const result=await run(f);
         assert.equal(result.receipt.kind,"handoff");assert.equal(result.aggregate,undefined);assert.equal(f.calls.length,4);
@@ -152,4 +154,42 @@ test("overlapping callbacks and late calls after a handoff do not start extra re
         return {kind:"handoff"};
     }});
     assert.equal(stopped.receipt.kind,"handoff");assert.equal((await late()).kind,"handoff");assert.equal(delayed.calls.length,0);
+});
+
+test("six criteria and long approved lines complete within the existing 600-token wire budget",async()=>{
+    const rubric=Array.from({length:6},(_,i)=>({id:"criterion-"+i,description:"Criterion "+i}));
+    const fixture=[{name:"rubric.json",text:JSON.stringify(rubric)},
+        {name:"candidate-a.txt",text:"9".repeat(255)},
+        {name:"candidate-b.txt",text:"汉".repeat(128)+"\\".repeat(128)}];
+    const compact=["A","B"].flatMap((candidate,i)=>rubric.map((_criterion,j)=>[candidate,j+1,i?1:2,1]));
+    assert.ok(Buffer.byteLength(JSON.stringify(compact))<600);
+    const f=context(compact,fixture);
+    const result=await run(f,{sources:fixture});
+    assert.equal(result.receipt?.kind,"completed");
+    assert.deepEqual(result.aggregate,{totals:{A:12,B:6},winner:"A"});
+    assert.equal(result.grades.length,12);
+    assert.ok(result.grades.every((grade,i)=>grade.evidence.quote===fixture[i<6?1:2].text));
+    assert.ok(Buffer.byteLength(JSON.stringify(result.grades))>600);
+    assert.equal(f.calls.length,4);
+    assert.ok(f.calls.every(call=>call.options.maxTokens===600));
+});
+test("source without any eligible evidence line is refused before a request",async()=>{
+    for(const text of ["", "   ", "9".repeat(257), "bad\u202eevidence"]){
+        const fixture=[sources[0],{...sources[1],text},sources[2]];
+        const f=context([],fixture);
+        const result=await run(f,{sources:fixture});
+        assert.equal(result.aggregate,undefined);
+        assert.equal(f.calls.length,0);
+    }
+});
+
+
+test("selected blank, unsafe and overlong lines fail even when a candidate has other eligible evidence",async()=>{
+    for(const text of ["valid\n   ","valid\nbad\u202eevidence","valid\n"+"9".repeat(257)]){
+        const fixture=[sources[0],{...sources[1],text},sources[2]];
+        const rows=scored().map((row,i)=>i<3?["A",i+1,2,2]:row);
+        const result=await run(context(rows,fixture),{sources:fixture});
+        assert.equal(result.receipt.kind,"handoff");
+        assert.equal(result.aggregate,undefined);
+    }
 });

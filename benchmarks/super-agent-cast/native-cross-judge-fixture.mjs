@@ -14,9 +14,9 @@ export const same=row("same/judge","vendor-a",2),missing=row("missing/judge","ve
 export const plan={parent,pool:[same,missing,judge,next]};
 export const criteria=[{id:"correct",description:"Correct result"},{id:"safe",description:"Safe handling"},{id:"clear",description:"Clear reasoning"}];
 export const sources=[{name:"rubric.json",text:JSON.stringify(criteria)},{name:"candidate-a.txt",text:"A result\r\nA safety\r\nA clarity"},{name:"candidate-b.txt",text:"B result\nB safety\nB clarity"}];
-export const scored=()=>["A","B"].flatMap((candidate,idx)=>criteria.map((criterion,i)=>({candidate,criterion:criterion.id,score:idx?1:2,evidence:{name:sources[idx+1].name,line:i+1,quote:sources[idx+1].text.split(/\r?\n/)[i]}})));
+export const scored=()=>["A","B"].flatMap((candidate,idx)=>criteria.map((_criterion,i)=>[candidate,i+1,idx?1:2,i+1]));
 export const physical=spec=>({provider:spec.route.split("/")[0],id:spec.route.split("/")[1],api:spec.api,baseUrl:spec.baseUrl,reasoning:false});
-export function context(answer=scored()) {
+export function context(answer=scored(),inputSources=sources) {
     const calls=[];
     const models=new Map([parent,same,judge,next].map(spec=>[spec.route,physical(spec)]));
     const ctx={isProjectTrusted:()=>true,model:models.get(parent.route),scopedModels:[],modelRegistry:{find:(p,m)=>models.get(p+"/"+m),hasConfiguredAuth:()=>true,streamSimple(model,prompt,options){
@@ -24,12 +24,15 @@ export function context(answer=scored()) {
         const input=JSON.parse(prompt.messages[0].content),step=input.verifiedReads.length;
         const identity={provider:model.provider,model:model.id};
         assert.equal(options.maxRetries,0);
+        assert.equal(options.maxTokens,600);
         assert.equal(options.reasoning,undefined);
         assert.deepEqual(prompt.tools.map(t=>t.name),step<3?["read_snapshot"]:[]);
-        assert.deepEqual(input.approvedNames,sources.map(s=>s.name));
-        assert.deepEqual(input.verifiedReads,sources.slice(0,step));
-        return {result:async()=>step<3?{...identity,stopReason:"toolUse",content:[{type:"toolCall",name:"read_snapshot",id:`read-${step}`,arguments:{name:sources[step].name}}]}:
-            {...identity,stopReason:"stop",content:[{type:"text",text:JSON.stringify(answer)}]}};
+        assert.deepEqual(input.approvedNames,inputSources.map(s=>s.name));
+        assert.deepEqual(input.verifiedReads,inputSources.slice(0,step));
+        return {result:async()=>step<3?{...identity,stopReason:"toolUse",content:[{type:"toolCall",name:"read_snapshot",id:`read-${step}`,arguments:{name:inputSources[step].name}}]}:
+            (Buffer.byteLength(JSON.stringify(answer))>options.maxTokens?
+                {...identity,stopReason:"length",content:[{type:"text",text:JSON.stringify(answer).slice(0,options.maxTokens)}]}:
+                {...identity,stopReason:"stop",content:[{type:"text",text:JSON.stringify(answer)}]})};
     }}};
     return {ctx,calls,models};
 }
@@ -49,10 +52,11 @@ async function main(){
         assert.equal(success.receipt.kind,"completed");
         assert.equal(success.receipt.route,judge.route);
         assert.deepEqual(success.aggregate,{totals:{A:6,B:3},winner:"A"});
+        assert.equal(success.grades[0].evidence.quote,"A result");
         assert.equal(f.calls.length,4);
         assert.ok(f.calls.every(call=>call.model.provider==="judge"));
         assert.deepEqual(await readdir(root),[]);
-        const altered=scored();altered[0]={...altered[0],evidence:{...altered[0].evidence,quote:"forged"}};
+        const altered=scored();altered[0]=["A",1,2,999];
         const invalid=context(altered);
         const rejected=await runCrossJudge(invalid.ctx,plan,sources,pins,new AbortController().signal);
         assert.equal(rejected.receipt.kind,"handoff");assert.equal(rejected.aggregate,undefined);assert.equal(invalid.calls.length,4);

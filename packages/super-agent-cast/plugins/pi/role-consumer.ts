@@ -1,13 +1,16 @@
+import { createHash } from "node:crypto";
 import { constants, openSync, closeSync, fstatSync, lstatSync, realpathSync, readSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { DispatchOutcome, DispatchCorrelation } from "./dispatch-contract.ts";
 import { MAX_RESPONSE_CHARS } from "./dispatch-contract.ts";
-import { parseExactRoute, resolveExactRoute, compatibilityRequestOptions } from "./route-contract.ts";
+import { parseExactRoute, resolveExactRoute, compatibilityRequestOptions, strictCrossJudgeEndpoint } from "./route-contract.ts";
 import type { ExactRoute } from "./route-contract.ts";
 import { runNativeBuilder, runNativeReviewer } from "./native-reviewer.ts";
 import type { NativeBuilderOutcome, NativeSource, NativeReviewerOptions } from "./native-reviewer.ts";
 import { createNativeBuilderRegistryBridge, createNativeRegistryBridge, createNativeExplainerRegistryBridge } from "./native-registry-bridge.ts";
+
+import {parseCrossJudgePlan,selectCrossJudge,runSelectedCrossJudge,parseUnambiguousJson} from "./cross-judge-contract.mjs";
 
 const MAX_ROLE_BYTES = 16_384;
 const TIMEOUT_MS = 30_000;
@@ -17,13 +20,20 @@ const SYSTEM_PROMPT =
     "inspected other files, or performed changes. Do not request more access.";
 
 type RouteModel = NonNullable<ReturnType<typeof resolveExactRoute>>;
-export type RoleTransport = "text" | "native" | "native-build" | "native-explain";
-export type RoleSpec = Readonly<{ roleId: string; transport: RoleTransport; route: ExactRoute; effort: "off" }>;
-type RoleResult = { outcome: DispatchOutcome; artifacts?: Extract<NativeBuilderOutcome, {kind:"completed"}>["artifacts"] };
+type SingleTransport = "text" | "native" | "native-build" | "native-explain";
+export type RoleTransport = SingleTransport | "native-judge";
+type SingleRole = Readonly<{ roleId: string; transport: SingleTransport; route: ExactRoute; effort: "off" }>;
+type CrossJudgeSelection = NonNullable<ReturnType<typeof selectCrossJudge>>;
+type JudgeRole = Readonly<{roleId:"native-cross-judge";transport:"native-judge";route:ExactRoute;effort:"off";
+    selection:CrossJudgeSelection;sheetSha256:string;projectRoot:string}>;
+export type RoleSpec = SingleRole | JudgeRole;
+export type JudgeApproval = Readonly<{roleSheetSha256:string;judgeRoute:string;maxRequests:4}>;
+type RoleResult = { outcome: DispatchOutcome; artifacts?: Extract<NativeBuilderOutcome, {kind:"completed"}>["artifacts"];
+    judge?: Readonly<{aggregate:{totals:{A:number;B:number};winner:"A"|"B"|"tie"};grades:readonly {candidate:"A"|"B";criterion:string;score:number;evidence:{name:string;line:number;quote:string}}[];snapshotHashes:readonly {name:string;sha256:string}[];roleSheetSha256:string;declaredVendor:string}> };
 export type NativeLaunchPins = Pick<NativeReviewerOptions, "piPath" | "piSha256" | "sandboxPath" | "sandboxSha256">;
 export type RoleInvocation = Readonly<{
     correlation: DispatchCorrelation; brief: string; sources: readonly NativeSource[];
-    native?: NativeLaunchPins; outputs?: readonly string[];
+    native?: NativeLaunchPins; outputs?: readonly string[]; judge?:JudgeApproval;
 }>;
 export type RoleConsumer = Readonly<{
     roleId: string;
@@ -43,7 +53,7 @@ function sameIdentity(a: { dev: number; ino: number }, b: { dev: number; ino: nu
     return a.dev === b.dev && a.ino === b.ino;
 }
 
-function readOwnedRoleSheet(cwd: string): unknown {
+function readOwnedRoleSheet(cwd: string): {value:unknown;sha256:string}|undefined {
     if (!isAbsolute(cwd) || typeof process.getuid !== "function" || !constants.O_NOFOLLOW) return undefined;
     const uid = process.getuid();
     const root = realpathSync(cwd);
@@ -72,7 +82,12 @@ function readOwnedRoleSheet(cwd: string): unknown {
         const after = fstatSync(fd);
         if (length > MAX_ROLE_BYTES || stat.size !== after.size || stat.mtimeMs !== after.mtimeMs ||
             !sameIdentity(project, lstatSync(root)) || !sameIdentity(parent, lstatSync(dir)) || !sameIdentity(stat, lstatSync(path))) return undefined;
-        return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, length)));
+        if(after.nlink!==1||after.uid!==uid||(after.mode&0o022)!==0||
+            (lstatSync(root).mode&0o022)!==0||(lstatSync(dir).mode&0o022)!==0)return undefined;
+        const bytes=data.subarray(0,length),text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+        const value=JSON.parse(text);
+        if(isRecord(value)&&value.schema==="azhou-cast.roles.v2")parseUnambiguousJson(text);
+        return {value,sha256:createHash("sha256").update(bytes).digest("hex")};
     } finally {
         closeSync(fd);
     }
@@ -81,7 +96,7 @@ function readOwnedRoleSheet(cwd: string): unknown {
 const textReviewer: RoleConsumer = {
     roleId: "reviewer", transport: "text",
     async run(ctx, role, model, invocation, signal) {
-        if (invocation.sources.length || invocation.outputs !== undefined || invocation.native) return { outcome: { kind: "handoff" } };
+        if (invocation.sources.length || invocation.outputs !== undefined || invocation.native || invocation.judge) return { outcome: { kind: "handoff" } };
         const brief = invocation.brief;
         const result = await Promise.resolve().then(()=>{signal.throwIfAborted();return ctx.modelRegistry.streamSimple(model, {
             systemPrompt: SYSTEM_PROMPT,
@@ -119,7 +134,7 @@ function nativeReadOnly(roleId:string,transport:"native"|"native-explain",
         roleId, transport,
         async run(ctx, role, model, invocation, signal) {
             const { correlation, brief, sources, native } = invocation;
-            if (!native || !correlation.receiverId || invocation.outputs !== undefined) return { outcome: {kind: "handoff"} };
+            if (!native || !correlation.receiverId || invocation.outputs !== undefined || invocation.judge) return { outcome: {kind: "handoff"} };
             const outcome = await runNativeReviewer({ ...correlation, receiverId: correlation.receiverId, brief, sources }, {
                 ...native, signal, bridge: bridgeFactory(ctx, role.route.label, model),
             });
@@ -135,7 +150,7 @@ const nativeBuilder: RoleConsumer = {
     roleId: "native-builder", transport: "native-build",
     async run(ctx, role, model, invocation, signal) {
         const { correlation, brief, sources, native, outputs } = invocation;
-        if (!native || !correlation.receiverId || !outputs) return { outcome: {kind: "handoff"} };
+        if (!native || !correlation.receiverId || !outputs || invocation.judge) return { outcome: {kind: "handoff"} };
         const result = await runNativeBuilder({ ...correlation, receiverId: correlation.receiverId, brief, sources, outputs }, {
             ...native, signal, bridge: createNativeBuilderRegistryBridge(ctx, role.route.label, model),
         });
@@ -144,7 +159,21 @@ const nativeBuilder: RoleConsumer = {
     },
 };
 
-export function createRoleFactory(consumers: readonly RoleConsumer[] = [textReviewer, nativeReviewer, nativeBuilder, nativeExplainer]) {
+const nativeJudge:RoleConsumer={
+    roleId:"native-cross-judge",transport:"native-judge",
+    async run(ctx,role,_model,invocation,signal){
+        const {judge,native,correlation,sources}=invocation;
+        if(role.transport!=="native-judge"||!judge||!native||invocation.outputs!==undefined||
+            judge.roleSheetSha256!==role.sheetSha256||judge.judgeRoute!==role.route.label||judge.maxRequests!==4)
+            return {outcome:{kind:"handoff"}};
+        const stillApproved=()=>{try{return ctx.cwd===role.projectRoot&&ctx.isProjectTrusted()&&readOwnedRoleSheet(role.projectRoot)?.sha256===role.sheetSha256;}catch{return false;}};
+        const result=await runSelectedCrossJudge(ctx,role.selection,sources,native,signal,correlation,undefined,stillApproved,true);
+        return {outcome:result.outcome,...(result.outcome.kind==="completed"&&result.aggregate&&result.grades&&result.snapshotHashes?
+            {judge:{aggregate:result.aggregate,grades:result.grades,snapshotHashes:result.snapshotHashes,roleSheetSha256:role.sheetSha256,declaredVendor:role.selection.row.vendor}}:{})};
+    },
+};
+
+export function createRoleFactory(consumers: readonly RoleConsumer[] = [textReviewer, nativeReviewer, nativeBuilder, nativeExplainer, nativeJudge]) {
     const byId = new Map<string, RoleConsumer>();
     for (const consumer of consumers) {
         if (byId.has(consumer.roleId)) throw new Error("Duplicate role consumer");
@@ -152,27 +181,43 @@ export function createRoleFactory(consumers: readonly RoleConsumer[] = [textRevi
     }
 
     function readConfiguredRole(ctx: ExtensionContext, selector: string): RoleSpec | undefined {
-        const split = selector.indexOf("=");
-        if (split <= 0) return undefined;
-        const id = selector.slice(0, split);
-        const route = parseExactRoute(selector.slice(split + 1));
-        const consumer = byId.get(id);
-        if (!route || !consumer || !ctx.isProjectTrusted()) return undefined;
-        const sheet = readOwnedRoleSheet(ctx.cwd);
-        if (!isRecord(sheet) || !keysAre(sheet, ["schema", "roles"]) ||
-            sheet.schema !== "azhou-cast.roles.v1" || !Array.isArray(sheet.roles) ||
-            sheet.roles.length > 16) return undefined;
-        const roles = new Map<string, RoleSpec>();
-        for (const row of sheet.roles) {
-            if (!isRecord(row) || !keysAre(row, ["id", "transport", "route", "effort"]) ||
-                typeof row.id !== "string" || roles.has(row.id) || row.effort !== "off") return undefined;
-            const registered = byId.get(row.id);
-            const exact = typeof row.route === "string" ? parseExactRoute(row.route) : undefined;
-            if (!exact || !registered || registered.transport !== row.transport) return undefined;
-            roles.set(row.id, { roleId: row.id, transport: registered.transport, route: exact, effort: "off" });
+        const split=selector.indexOf("=");
+        const isJudge=selector==="native-cross-judge";
+        if(!isJudge&&split<=0)return undefined;
+        const id=isJudge?selector:selector.slice(0,split);
+        const route=isJudge?undefined:parseExactRoute(selector.slice(split+1));
+        const consumer=byId.get(id);
+        if((!isJudge&&!route)||!consumer||!ctx.isProjectTrusted())return undefined;
+        const loaded=readOwnedRoleSheet(ctx.cwd),sheet=loaded?.value;
+        if(!loaded||!isRecord(sheet)||!keysAre(sheet,["schema","roles"])||
+            (sheet.schema!=="azhou-cast.roles.v1"&&sheet.schema!=="azhou-cast.roles.v2")||
+            !Array.isArray(sheet.roles)||sheet.roles.length>16)return undefined;
+        const roles=new Map<string,SingleRole>();
+        let plan:ReturnType<typeof parseCrossJudgePlan>;
+        for(const row of sheet.roles){
+            if(!isRecord(row)||typeof row.id!=="string"||roles.has(row.id))return undefined;
+            const registered=byId.get(row.id);
+            if(row.transport==="native-judge"){
+                if(sheet.schema!=="azhou-cast.roles.v2"||row.id!=="native-cross-judge"||plan||
+                    registered?.transport!=="native-judge"||!keysAre(row,["id","transport","parent","pool"]))return undefined;
+                plan=parseCrossJudgePlan({parent:row.parent,pool:row.pool});
+                if(!plan)return undefined;
+                continue;
+            }
+            if(!keysAre(row,["id","transport","route","effort"])||row.effort!=="off")return undefined;
+            const exact=typeof row.route==="string"?parseExactRoute(row.route):undefined;
+            if(!exact||!registered||registered.transport==="native-judge"||registered.transport!==row.transport)return undefined;
+            roles.set(row.id,{roleId:row.id,transport:registered.transport,route:exact,effort:"off"});
         }
-        const role = roles.get(id);
-        return role?.route.label === route.label ? role : undefined;
+        if(isJudge){
+            if(!plan||consumer.transport!=="native-judge")return undefined;
+            const selection=selectCrossJudge(ctx,plan,strictCrossJudgeEndpoint);
+            if(!selection)return undefined;
+            return {roleId:"native-cross-judge",transport:"native-judge",route:selection.route,
+                effort:"off",selection,sheetSha256:loaded.sha256,projectRoot:ctx.cwd};
+        }
+        const role=roles.get(id);
+        return role?.route.label===route?.label?role:undefined;
     }
 
     function selectRole(ctx: ExtensionContext, legacy: boolean | string | undefined, selector: boolean | string | undefined, expectedTransport?: RoleTransport) {
@@ -189,6 +234,9 @@ export function createRoleFactory(consumers: readonly RoleConsumer[] = [textRevi
             const consumer = role && byId.get(role.roleId);
             if (!role || !consumer || consumer.transport !== role.transport || (expectedTransport !== undefined && role.transport !== expectedTransport)) return { kind: "unconfigured" } as const;
             const model = resolveExactRoute(role.route, ctx);
+            if(role.transport==="native-judge"&&(!model||!strictCrossJudgeEndpoint(model)||
+                model.api!==role.selection.row.api||model.baseUrl!==role.selection.row.baseUrl||model.reasoning!==false))
+                return {kind:"unavailable"} as const;
             return model ? { kind: "selected", role, consumer, model } as const : { kind: "unavailable" } as const;
         } catch {
             return { kind: "unconfigured" } as const;
