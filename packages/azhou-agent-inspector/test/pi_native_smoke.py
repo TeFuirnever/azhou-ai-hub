@@ -102,14 +102,18 @@ def tui(argv, cwd, env, *, want_widget, columns=80, chinese=False):
             plain,
         )
         assert rows and "workbench-fixture" in plain, plain[-1600:]
+        if columns <= 35:
+            elapsed = re.escape(heading) + (r"\d+\.\d{2} 秒" if chinese else r"\d+\.\d{2}s")
+            for match in re.finditer(elapsed, plain):
+                suffix = plain[match.end():]
+                assert not suffix.startswith(",") or re.match(r", \d+(?:\.\d+)? tok/s", suffix), suffix[:40]
         for row in rows:
             assert sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in row) <= columns, row
-            cache_label = "缓存命中率（最近请求） 25%" if chinese else "Cache hit rate (last request) 25%"
+            cache_label = "缓存命中率（最近请求）" if chinese else "Cache hit rate (last request)"
             if columns >= 80:
-                assert row.endswith(cache_label) and "tok/s" in row, row
+                assert row.endswith(cache_label + " 25%") and "tok/s" in row, row
             if columns <= 35:
-                assert not row.endswith(cache_label), row
-                assert not ", " in row, row
+                assert cache_label not in row, row
         print(f"Pi TUI {columns} columns: {rows[-1]}")
 
 
