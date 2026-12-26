@@ -6,6 +6,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Fixed
 
+- Engineering Kit now records the mandatory no-prose enforcement principle and its conditional poteto-mode Eval dependency in the shared catalog. Pi still withholds no-prose; no Skill count, permission, or supported workflow changes.
+
 - Foundation setup and managed mode migration report `partial` when copy staging cleanup cannot be confirmed. Setup also reports `partial` when a published artifact lacks rollback proof. Setup retains an unproven published artifact for manual inspection and does not automatically retry the copy. This improves recovery for [#798](https://github.com/TeFuirnever/azhou-ai-hub/issues/798); the intermittent Windows root cause remains unresolved.
 
 - Pi Engineering Kit's native Babysit Skill description now presents its existing bounded read-only PR watcher instead of advertising automatic repairs or a mergeable-state guarantee. Skill names, permissions and available workflows are unchanged.

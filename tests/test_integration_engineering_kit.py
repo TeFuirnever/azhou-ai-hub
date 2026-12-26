@@ -109,6 +109,10 @@ class EngineeringKitTest(unittest.TestCase):
         self.assertEqual(sum(row["gate"] == "adapter-required" for row in pi_rows.values()), 6)
         self.assertEqual(sum(row["gate"] == "independent-dispatch-required" for row in pi_rows.values()), 11)
         self.assertEqual(pi_rows["pstack/make-bot-ui"]["gate"], "adapter-required")
+        no_prose = pi_rows["pstack/no-prose"]
+        self.assertEqual(no_prose["gate"], "adapter-required")
+        self.assertEqual(no_prose["hard_dependencies"], ["pstack/principle-encode-lessons-in-structure"])
+        self.assertEqual(no_prose["missing_optional"], ["pstack/poteto-mode"])
         self.assertEqual(pi_rows["pstack/teach"]["blocked_by"], ["pstack/how"])
         self.assertEqual(pi_rows["pstack/architect"]["missing_optional"], ["pstack/arena"])
         self.assertEqual(pi_rows["pstack/blast-radius"]["blocked_by"], ["pstack/arena"])
@@ -148,6 +152,40 @@ class EngineeringKitTest(unittest.TestCase):
             self.assertNotIn(b"/skill:figure-it-out", help_text)
             self.assertNotIn(b"../figure-it-out/SKILL.md", help_text)
             self.assertEqual(len(list(output.glob("skills/*/SKILL.md"))), 63)
+
+    def test_no_prose_prerequisites_distinguish_enforcement_from_conditional_eval(self):
+        source = (kit._pstack(common.ROOT, "skills-root") / "skills/no-prose/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Apply the **principle-encode-lessons-in-structure** skill before ablating any prose.", source)
+        self.assertIn("If zero prose survives Step 2", source)
+        self.assertIn("Follow the [Eval playbook](../poteto-mode/playbooks/eval.md) of the **poteto-mode** skill", source)
+        names = [path.name for path in (kit._pstack(common.ROOT, "skills-root") / "skills").iterdir()]
+        entries = catalog.inventory(names, kit.toolkit.SELECTION, kit.compatibility.SKILL)
+        projections = catalog.pi_projections(entries)
+        identity = catalog.SkillId("pstack", "", "no-prose")
+        principle = catalog.SkillId("pstack", "", "principle-encode-lessons-in-structure")
+        mode = catalog.SkillId("pstack", "", "poteto-mode")
+        by_id = {row.entry.id: row for row in catalog.resolve(entries, projections)}
+        self.assertEqual(by_id[identity].entry.hard_dependencies, (principle,))
+        self.assertEqual(by_id[identity].entry.optional_dependencies, (mode,))
+        self.assertEqual(by_id[identity].gate, catalog.Gate.ADAPTER_REQUIRED)
+        self.assertEqual(by_id[identity].blocked_by, ())
+        self.assertEqual(by_id[identity].missing_optional, (mode,))
+
+        def candidate(with_principle):
+            return tuple(catalog.Projection(item.id, item.native_name,
+                         catalog.Gate.PACKAGED if item.id == identity else
+                         catalog.Gate.ADAPTER_REQUIRED if item.id == principle and not with_principle else item.gate)
+                         for item in projections)
+
+        for with_principle, gate, blocked in (
+            (True, catalog.Gate.PACKAGED, ()),
+            (False, catalog.Gate.DEPENDENCY_REQUIRED, (principle,)),
+        ):
+            rows = {row.entry.id: row for row in catalog.resolve(entries, candidate(with_principle))}
+            self.assertEqual(rows[identity].gate, gate)
+            self.assertEqual(rows[identity].blocked_by, blocked)
+            self.assertEqual(rows[identity].missing_optional, (mode,))
+            self.assertEqual(rows[mode].gate, catalog.Gate.ADAPTER_REQUIRED)
 
     def test_source_inventory_change_is_not_silently_projected(self):
         names = [path.name for path in (kit._pstack(common.ROOT, "skills-root") / "skills").iterdir()]
@@ -494,7 +532,7 @@ class EngineeringKitTest(unittest.TestCase):
             principle = Path(found[prerequisite]["path"]).resolve()
             self.assertTrue((principle.parent / "../../docs/harness/skills-root.md").is_file())
             self.assertFalse({"skill:blast-radius", "skill:arena", "skill:figure-it-out",
-                              "skill:poteto-mode", "skill:show-me-your-work"} & set(found))
+                              "skill:poteto-mode", "skill:show-me-your-work", "skill:no-prose"} & set(found))
             explain = "skill:principle-explain-the-number"
             self.assertIn(explain, set(found))
             self.assertEqual(Path(found[explain]["path"]).resolve().parent.parent / "benchmark-checklist/SKILL.md",
