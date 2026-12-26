@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import { test } from "node:test";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, linkSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import activate from "../plugins/pi/index.ts";
-import { parseExactRoute, resolveExactRoute, compatibilityRequestOptions } from "../plugins/pi/route-contract.ts";
+import { parseExactRoute, resolveExactRoute, compatibilityRequestOptions, strictCrossJudgeEndpoint, strictCrossJudgeRequestOptions } from "../plugins/pi/route-contract.ts";
 
 const selection = "review-provider/review-model";
 const identity = { provider: "review-provider", id: "review-model", api: "openai-completions" };
@@ -62,16 +64,17 @@ function make({ flag = selection, roleFlag, nativeFlags = {}, cwd, trusted = tru
     const nativeDispatch = (input) => commands.get("azhou-cast-native")(input, ctx);
     const explainDispatch = (input) => commands.get("azhou-cast-explain")(input, ctx);
     const buildDispatch = (input) => commands.get("azhou-cast-build")(input, ctx);
+    const judgeDispatch = input => commands.get("azhou-cast-cross-judge")(input, ctx);
     const check = (args = "") => commands.get("azhou-cast-check")(args, ctx);
     const cancel = () => commands.get("azhou-cast-cancel")("", ctx);
     const flush = () => new Promise((ok) => setImmediate(ok));
-    return { dispatch, nativeDispatch, explainDispatch, buildDispatch, check, cancel, flush, searched, requests, notices, hooks, ctx, descriptions, flagDescriptions };
+    return { dispatch, nativeDispatch, explainDispatch, buildDispatch, judgeDispatch, check, cancel, flush, searched, requests, notices, hooks, ctx, descriptions, flagDescriptions };
 }
 
 test("Pi Cast follows the same locale as Workbench without changing command and flag IDs", async () => {
     const chinese = make({ flag: "", localeEnv: { LC_ALL: "zh_CN.UTF-8", LANG: "en_US.UTF-8" } });
     const english = make({ flag: "", localeEnv: { LC_ALL: "C.UTF-8", LANG: "zh_CN.UTF-8" } });
-    assert.deepEqual([...chinese.descriptions.keys()], ["azhou-cast", "azhou-cast-native", "azhou-cast-build", "azhou-cast-explain", "azhou-cast-cancel", "azhou-cast-check"]);
+    assert.deepEqual([...chinese.descriptions.keys()], ["azhou-cast", "azhou-cast-native", "azhou-cast-build", "azhou-cast-explain", "azhou-cast-cross-judge", "azhou-cast-cancel", "azhou-cast-check"]);
     assert.deepEqual([...chinese.descriptions.keys()], [...english.descriptions.keys()]);
     assert.deepEqual([...chinese.flagDescriptions.keys()], [...english.flagDescriptions.keys()]);
     for (const description of [...chinese.descriptions.values(), ...chinese.flagDescriptions.values()]) assert.match(description, /[\u3400-\u9fff]/u);
@@ -581,4 +584,119 @@ test("bounded explanation requires its own exact trusted native-explainer role a
         assert.equal(missing.requests.length,0);
         assert.match(missing.notices.at(-1)[0],/exact explainer is unavailable/);
     } finally {rmSync(cwd,{recursive:true,force:true});}
+});
+
+test("v2 cross judge preflight binds exact sheet bytes and selected route without dispatch",{skip:typeof process.getuid!=="function"},async()=>{
+    const cwd=mkdtempSync(join(tmpdir(),"cast-judge-role-"));
+    try{
+        mkdirSync(join(cwd,".pi"));
+        const file=join(cwd,".pi","azhou-cast-roles.json");
+        const parent={route:"primary/primary-model",vendor:"alpha",api:"openai-completions",baseUrl:"http://127.0.0.1:10001"};
+        const same={route:"same/same-model",vendor:"alpha",api:"openai-completions",baseUrl:"http://127.0.0.1:10002",effort:"off"};
+        const judge={route:"judge/judge-model",vendor:"beta",api:"openai-completions",baseUrl:"http://127.0.0.1:10003",effort:"off"};
+        const role={id:"native-cross-judge",transport:"native-judge",parent,pool:[same,judge]};
+        const physical=row=>({provider:row.route.split("/")[0],id:row.route.split("/")[1],api:row.api,baseUrl:row.baseUrl,reasoning:false});
+        const models=new Map([parent,same,judge].map(row=>[row.route,physical(row)]));
+        const settings={flag:"",roleFlag:"native-cross-judge",cwd,current:physical(parent),nativeFlags:{
+            "azhou-cast-native-pi":"/not-present","azhou-cast-native-pi-sha256":"0".repeat(64),
+            "azhou-cast-native-sandbox":"/not-present","azhou-cast-native-sandbox-sha256":"0".repeat(64)}};
+        const makeJudge=(opts={})=>{
+            const h=make({...settings,...opts});
+            h.ctx.modelRegistry.find=(provider,model)=>models.get(provider+"/"+model);
+            return h;
+        };
+        const sheet={schema:"azhou-cast.roles.v2",roles:[{id:"reviewer",transport:"text",route:selection,effort:"off"},role]};
+        const bytes=JSON.stringify(sheet),hash=createHash("sha256").update(bytes).digest("hex");
+        writeFileSync(file,bytes);
+        const h=makeJudge();
+        const old=make({flag:"",roleFlag:"reviewer="+selection,cwd});
+        await old.check();assert.match(old.notices.at(-1)[0],/Route eligible/);assert.equal(old.requests.length,0);
+        await h.check();
+        assert.match(h.notices.at(-1)[0], /judge\/judge-model/);
+        assert.ok(h.notices.at(-1)[0].includes(hash));
+        assert.doesNotMatch(h.notices.at(-1)[0],/127\.0\.0\.1/);
+        assert.equal(h.requests.length,0);
+        const sources=[{name:"rubric.json",text:JSON.stringify(["a","b","c"].map(id=>({id,description:id})))},
+            {name:"candidate-a.txt",text:"A result"},{name:"candidate-b.txt",text:"B result"}];
+        const approval={roleSheetSha256:hash,judgeRoute:judge.route,maxRequests:4,sources};
+        for(const payload of [{...approval,roleSheetSha256:"0".repeat(64)},{...approval,judgeRoute:same.route},
+            {...approval,maxRequests:5},{...approval,sources:sources.slice(1)},{...approval,extra:true}]){
+            await h.judgeDispatch(JSON.stringify(payload));await h.flush();
+            assert.match(h.notices.at(-1)[0],/handoff/);
+            assert.equal(h.requests.length,0);
+        }
+        await h.dispatch();await h.flush();
+        assert.match(h.notices.at(-1)[0],/handoff/);assert.equal(h.requests.length,0);
+        for(const candidate of [{...sheet,schema:"azhou-cast.roles.v1"},{...sheet,roles:[role,role]},
+            {...sheet,roles:[{...role,pool:[{...judge,effort:"high"}]}]}]){
+            writeFileSync(file,JSON.stringify(candidate));
+            const blocked=makeJudge();
+            await blocked.check();
+            assert.doesNotMatch(blocked.notices.at(-1)[0],/Route eligible/);
+            assert.equal(blocked.requests.length,0);
+        }
+        for(const ambiguous of [bytes.replace('"schema":','"schema":"azhou-cast.roles.v1","schema":'),
+            bytes.replace('"id":"native-cross-judge"','"id":"ignored","i\\u0064":"native-cross-judge"')]){
+            writeFileSync(file,ambiguous);
+            const blocked=makeJudge();await blocked.check();
+            assert.doesNotMatch(blocked.notices.at(-1)[0],/Route eligible/);
+            assert.equal(blocked.requests.length,0);
+        }
+        writeFileSync(file,bytes);
+        await h.judgeDispatch(JSON.stringify(approval).replace('"maxRequests":4','"maxRequests":7,"maxRequests":4'));
+        assert.match(h.notices.at(-1)[0],/handoff/);
+        assert.equal(h.requests.length,0);
+        writeFileSync(file,bytes+" ");
+        await h.judgeDispatch(JSON.stringify(approval));await h.flush();
+        assert.match(h.notices.at(-1)[0],/handoff/);
+        assert.equal(h.requests.length,0);
+        for(const opts of [{trusted:false},{flag:selection},{roleFlag:"native-cross-judge="+judge.route},{roleFlag:undefined}]){
+            const blocked=makeJudge(opts);await blocked.check();
+            assert.doesNotMatch(blocked.notices.at(-1)[0],/Route eligible/);
+            await blocked.judgeDispatch(JSON.stringify(approval));await blocked.flush();
+            assert.equal(blocked.requests.length,0);
+        }
+    }finally{rmSync(cwd,{recursive:true,force:true});}
+});
+
+
+test("cross judge strict wire guard permits one exact loopback POST and never follows redirects",async()=>{
+    const observed=[];
+    const server=createServer((req,res)=>{
+        let body="";
+        req.on("data",chunk=>body+=chunk);
+        req.on("end",()=>{
+            observed.push({path:req.url,method:req.method,body:JSON.parse(body||"{}")});
+            if(req.url==="/v1/chat/completions"&&observed.length===2){
+                res.writeHead(307,{Location:"/redirect-target"});res.end();return;
+            }
+            res.writeHead(200,{"Content-Type":"application/json"});res.end("{}");
+        });
+    });
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    try {
+        const baseUrl="http://127.0.0.1:"+server.address().port+"/v1",model={api:"openai-completions",id:"review-model",baseUrl};
+        const url=baseUrl+"/chat/completions";
+        const request=(post={model:model.id})=>({method:"POST",body:JSON.stringify(post)});
+        assert.equal(strictCrossJudgeEndpoint(model),true);
+        for(const bad of [{...model,baseUrl:baseUrl.replace("127.0.0.1","localhost")},{...model,baseUrl:baseUrl+"/../secret"},
+            {...model,api:"pi-virtual"},{...model,api:"anthropic-messages"},{...model,baseUrl:"https://example.com/v1"}])
+            assert.equal(strictCrossJudgeEndpoint(bad),false);
+        let armed=true;
+        const hook=strictCrossJudgeRequestOptions(model,()=>armed).fetch;
+        for(const [target,options] of [[url+"?q=1",request()],[url+"/bad",request()],[url,request({model:"different"})],
+            [url,request({model:model.id,models:["alternate"]})],[url,request({model:model.id,fallbacks:["alternate"]})], [url,{method:"GET"}]])
+            await assert.rejects(hook(target,options));
+        assert.equal(observed.length,0);
+        armed=false;await assert.rejects(hook(url,request()));assert.equal(observed.length,0);
+        armed=true;assert.equal((await hook(url,request())).status,200);
+        await assert.rejects(hook(url,request()));assert.equal(observed.length,1);
+        const redirected=strictCrossJudgeRequestOptions(model,()=>true).fetch;
+        await assert.rejects(redirected(url,request()));assert.equal(observed.length,2);
+        await assert.rejects(redirected(url,request()));assert.equal(observed.length,2);
+        assert.ok(observed.every(row=>row.path==="/v1/chat/completions"&&row.method==="POST"&&row.body.model===model.id));
+        let checks=0;
+        const revoked=strictCrossJudgeRequestOptions(model,()=>++checks===1).fetch;
+        await assert.rejects(revoked(url,request()));assert.equal(observed.length,2);
+    }finally{await new Promise(resolve=>server.close(resolve));}
 });

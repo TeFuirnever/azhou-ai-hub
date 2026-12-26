@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PACKAGE = Path(__file__).resolve().parents[1] / "plugins" / "pi"
 EXTENSION = PACKAGE / "index.ts"
 REQUESTS = []
+REDIRECT_TARGET_REQUESTS = []
 MODEL = "review-fixture"
 REPLY = "Local fixture reviewer found one unchecked assumption."
 BUILT = "Synthetic artifact: two plus two is four.\n"
@@ -28,16 +29,40 @@ class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         REQUESTS.append(payload)
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
         try:
             approved = json.loads(payload["messages"][-1]["content"])
         except (ValueError, TypeError):
             approved = {}
         if not isinstance(approved, dict) or "verifiedReads" not in approved:
             approved = {}
-        if payload.get("tools") and approved.get("role") == "native-explainer":
+        if approved.get("role") == "native-cross-judge" and any(
+                receipt["text"] == "Redirect fixture" for receipt in approved["verifiedReads"]):
+            self.send_response(307)
+            self.send_header("Location", self.server.redirect_url)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        if approved.get("role") == "native-cross-judge":
+            reads = approved["verifiedReads"]
+            if payload.get("tools"):
+                remaining = [name for name in approved["approvedNames"] if name not in [receipt["name"] for receipt in reads]]
+                calls = [{"index": 0, "id": "judge-read-" + str(len(reads)), "type": "function",
+                          "function": {"name": "read_snapshot", "arguments": json.dumps({"name": remaining[0]})}}]
+                events = [({"role": "assistant", "tool_calls": calls}, None), ({}, "tool_calls")]
+            else:
+                criteria = json.loads(reads[0]["text"])
+                scores = []
+                for candidate, receipt in zip("AB", reads[1:]):
+                    line = receipt["text"].splitlines()[0]
+                    for criterion in criteria:
+                        scores.append({"candidate": candidate, "criterion": criterion["id"], "score": 2 if candidate=="A" else 1,
+                                       "evidence": {"name": receipt["name"], "line": 1, "quote": line}})
+                if reads[1]["text"] == "Forge citation":
+                    scores[0]["evidence"]["quote"] = "Forged line"
+                events = [({"role": "assistant", "content": json.dumps(scores,separators=(",", ":"))}, None), ({}, "stop")]
+        elif payload.get("tools") and approved.get("role") == "native-explainer":
             remaining = [name for name in approved["approvedNames"] if name not in
                          [receipt["name"] for receipt in approved["verifiedReads"]]]
             names = remaining if approved["brief"] == "Batch read fixture." else remaining[:1]
@@ -79,6 +104,16 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
+class RedirectTarget(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        REDIRECT_TARGET_REQUESTS.append(self.path)
+        self.send_response(418)
+        self.end_headers()
+
+
 def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_extension=None, role_selector=None,
           launch_flags=(), cancel_when=None, native_tmp=None, locale_env=None, message="/azhou-cast Approved brief: verify two plus two."):
     env = {"HOME": str(profile), "PATH": os.environ["PATH"], "PI_OFFLINE": "1", "TERM": "dumb", **(locale_env if locale_env is not None else {"LC_ALL": "C"})}
@@ -101,7 +136,7 @@ def probe(pi, root, profile, trust, selector, expected, *, direct=False, extra_e
             "id": "cast", "type": "prompt", "message": message,
         }).encode() + b"\n")
         proc.stdin.flush()
-        end = time.monotonic() + (100 if message.startswith(("/azhou-cast-native ", "/azhou-cast-build ", "/azhou-cast-explain ")) else 12)
+        end = time.monotonic() + (100 if message.startswith(("/azhou-cast-native ", "/azhou-cast-build ", "/azhou-cast-explain ", "/azhou-cast-cross-judge ")) else 12)
         buffer = b""
         seen_command = seen_result = False
         cancelled = cancel_when is None
@@ -155,7 +190,7 @@ def discover(pi, project, profile, env, trust):
         assert select.select([proc.stdout], [], [], 12)[0], "RPC discovery timed out"
         response = json.loads(proc.stdout.readline())
         assert response.get("id") == "commands" and response.get("success"), response
-        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-check", "azhou-cast-explain", "azhou-cast-native")]
+        return [c for c in response["data"]["commands"] if c["name"] in ("azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-check", "azhou-cast-cross-judge", "azhou-cast-explain", "azhou-cast-native")]
     finally:
         proc.terminate()
         proc.wait(timeout=5)
@@ -190,7 +225,7 @@ def main():
         assert [(settings_path.parent / item).resolve() for item in entries] == [PACKAGE]
         assert str(PACKAGE) in native("list", "--approve")
         registered = discover(pi, project, profile, env, "--approve")
-        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-check", "azhou-cast-explain", "azhou-cast-native"], registered
+        assert sorted(c["name"] for c in registered) == ["azhou-cast", "azhou-cast-build", "azhou-cast-cancel", "azhou-cast-check", "azhou-cast-cross-judge", "azhou-cast-explain", "azhou-cast-native"], registered
         assert all(c["source"] == "extension" for c in registered)
         localized = discover(pi, project, profile, {**env, "LC_ALL": "zh_CN.UTF-8"}, "--approve")
         assert {c["name"] for c in localized} == {c["name"] for c in registered}, localized
@@ -198,8 +233,11 @@ def main():
         assert not discover(pi, project, profile, env, "--no-approve")
         subprocess.run(["git", "init", "-q", str(project)], check=True)
         (project / "AGENTS.md").write_text("PROJECT_FILE_CANARY_NEVER_SEND", encoding="utf-8")
-        with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider:
+        with (ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider,
+              ThreadingHTTPServer(("127.0.0.1", 0), RedirectTarget) as target):
+            provider.redirect_url = f"http://127.0.0.1:{target.server_port}/redirect-target"
             threading.Thread(target=provider.serve_forever, daemon=True).start()
+            threading.Thread(target=target.serve_forever, daemon=True).start()
             (profile / "models.json").write_text(json.dumps({
                 "providers": {"cast-loopback": {
                     "baseUrl": f"http://127.0.0.1:{provider.server_port}/v1",
@@ -209,6 +247,10 @@ def main():
                     "baseUrl": f"http://127.0.0.1:{provider.server_port}/v1",
                     "api": "openai-completions",
                     "models": [{"id": MODEL}],
+                }, "cast-judge": {
+                    "baseUrl": f"http://127.0.0.1:{provider.server_port}/v1",
+                    "api": "openai-completions", "apiKey": "local-fixture",
+                    "models": [{"id": MODEL, "reasoning": False}],
                 }}
             }), encoding="utf-8")
             route = "cast-loopback/" + MODEL
@@ -221,7 +263,7 @@ def main():
             for locale_env, expected in locale_probes:
                 probe(pi, project, profile, "--approve", None, expected, locale_env=locale_env, message="/azhou-cast-check")
             assert not REQUESTS, REQUESTS
-            print("PASS: six native command descriptions localized; four locale preflight checks, zero requests.")
+            print("PASS: seven native command descriptions localized; four locale preflight checks, zero requests.")
             probe(pi, project, profile, "--no-approve", route, "not trusted", direct=True)
             probe(pi, project, profile, "--approve", None, "No allowed named reviewer")
             probe(pi, project, profile, "--approve", "cast-loopback/unlisted", "exact reviewer is unavailable")
@@ -291,6 +333,38 @@ def main():
                 assert settings_path.read_bytes() == before_role_settings and user_settings.read_bytes() == immutable_settings
                 assert len(REQUESTS) == request_count == 0, REQUESTS
                 print("PASS: explicit model route preflight; seven offline command checks including known, unknown and no-auth models, zero requests and unchanged settings.")
+                judge_selector = "native-cross-judge"
+                endpoint = f"http://127.0.0.1:{provider.server_port}/v1"
+                judge_route = "cast-judge/" + MODEL
+                judge_role = {"id": judge_selector, "transport":"native-judge",
+                              "parent":{"route":"cast-loopback/primary-fixture","vendor":"primary-vendor","api":"openai-completions","baseUrl":endpoint},
+                              "pool":[{"route":route,"vendor":"primary-vendor","api":"openai-completions","baseUrl":endpoint,"effort":"off"},
+                                      {"route":judge_route,"vendor":"judge-vendor","api":"openai-completions","baseUrl":endpoint,"effort":"off"}]}
+                judge_sheet = json.dumps({"schema":"azhou-cast.roles.v2","roles":[role,judge_role]})
+                role_path.write_text(judge_sheet,encoding="utf-8")
+                sheet_hash=hashlib.sha256(role_path.read_bytes()).hexdigest()
+                check_route(judge_selector, sheet_hash)
+                check_route(judge_selector+"="+judge_route, "Route not configured")
+                check_route(judge_selector, "Route not configured", trust="--no-approve",direct=True)
+                criteria=[{"id": item,"description":item} for item in ("correct","safe","clear")]
+                judge_sources=[{"name":"rubric.json","text":json.dumps(criteria,separators=(",",":"))},
+                               {"name":"candidate-a.txt","text":"A result"},{"name":"candidate-b.txt","text":"B result"}]
+                judge_input={"roleSheetSha256":sheet_hash,"judgeRoute":judge_route,"maxRequests":4,"sources":judge_sources}
+                fake_launch=["--azhou-cast-native-pi","/not-present","--azhou-cast-native-pi-sha256","0"*64,
+                             "--azhou-cast-native-sandbox","/not-present","--azhou-cast-native-sandbox-sha256","0"*64]
+                for invalid in [{**judge_input,"roleSheetSha256":"0"*64},{**judge_input,"judgeRoute":route},
+                                {**judge_input,"maxRequests":5}]:
+                    probe(pi,project,profile,"--approve",None,"handoff, not completed delegation",
+                          role_selector=judge_selector,launch_flags=fake_launch,
+                          message="/azhou-cast-cross-judge "+json.dumps(invalid))
+                assert not REQUESTS
+                if sys.platform != "darwin":
+                    probe(pi,project,profile,"--approve",None,"handoff, not completed delegation",
+                          role_selector=judge_selector,launch_flags=fake_launch,
+                          message="/azhou-cast-cross-judge "+json.dumps(judge_input))
+                    assert not REQUESTS
+                write_role(role)
+                print("PASS: native cross-judge v2 preflight and explicit consent denials; zero requests on unsupported host.")
                 probe(pi, project, profile, "--approve", None, REPLY, role_selector=role_selector)
                 assert len(REQUESTS) == 1, REQUESTS
                 assert REQUESTS[0]["model"] == MODEL
@@ -401,6 +475,43 @@ def main():
                     assert (project / "AGENTS.md").read_text(encoding="utf-8") == "PROJECT_FILE_CANARY_NEVER_SEND"
                     assert settings_path.read_bytes() == before_role_settings
                     print("PASS: three-source explainer uses four requests; batched call rejected after one, no raw tool details.")
+                    REQUESTS.clear()
+                    role_path.write_text(judge_sheet,encoding="utf-8")
+                    protected=[role_path,settings_path,user_settings,profile/"models.json",project/"AGENTS.md"]
+                    prior=[path.read_bytes() for path in protected]
+                    notices=probe(pi,project,profile,"--approve",None,"unverified cross-judge aggregate",
+                                  role_selector=judge_selector,launch_flags=launch,
+                                  message="/azhou-cast-cross-judge "+json.dumps(judge_input),native_tmp=native_tmp)
+                    receipt=json.loads(next(notice.split("\n",1)[1] for notice in notices if "unverified cross-judge aggregate" in notice))
+                    assert receipt["roleId"]==judge_selector and receipt["route"]==judge_route and receipt["roleSheetSha256"]==sheet_hash
+                    assert receipt["receiverId"] and receipt["requestId"] and receipt["generation"]>=1
+                    assert receipt["totals"]=={"A":6,"B":3} and receipt["winner"]=="A" and receipt["declaredVendor"]=="judge-vendor"
+                    assert receipt["snapshotHashes"]==[{"name":source["name"],"sha256":hashlib.sha256(source["text"].encode()).hexdigest()} for source in judge_sources]
+                    assert len(REQUESTS)==4 and all(request["model"]==MODEL for request in REQUESTS)
+                    for index, request in enumerate(REQUESTS):
+                        assert [tool["function"]["name"] for tool in request.get("tools",[])]==(["read_snapshot"] if index<3 else [])
+                        assert json.loads(request["messages"][-1]["content"])["verifiedReads"]==judge_sources[:index]
+                    assert "PROJECT_FILE_CANARY_NEVER_SEND" not in json.dumps(REQUESTS)
+                    REQUESTS.clear()
+                    forged={**judge_input,"sources":[judge_sources[0],{"name":"candidate-a.txt","text":"Forge citation"},judge_sources[2]]}
+                    notices=probe(pi,project,profile,"--approve",None,"invalid_response",
+                                  role_selector=judge_selector,launch_flags=launch,
+                                  message="/azhou-cast-cross-judge "+json.dumps(forged),native_tmp=native_tmp)
+                    assert len(REQUESTS)==4 and not any("unverified cross-judge aggregate" in notice for notice in notices)
+                    assert [path.read_bytes() for path in protected]==prior
+                    print("PASS: explicit native cross-judge command, four exact approved requests per invocation, correct score and forged citation withheld, cleanup and unchanged settings.")
+                    REQUESTS.clear()
+                    redirected = {**judge_input, "sources": [judge_sources[0],
+                                  {"name": "candidate-a.txt", "text": "Redirect fixture"}, judge_sources[2]]}
+                    notices = probe(pi, project, profile, "--approve", None, "provider_error",
+                                    role_selector=judge_selector, launch_flags=launch,
+                                    message="/azhou-cast-cross-judge " + json.dumps(redirected), native_tmp=native_tmp)
+                    assert len(REQUESTS) == 3 and not REDIRECT_TARGET_REQUESTS
+                    assert all(request["model"] == MODEL for request in REQUESTS)
+                    assert json.loads(REQUESTS[2]["messages"][-1]["content"])["verifiedReads"] == redirected["sources"][:2]
+                    assert not any("unverified cross-judge aggregate" in notice for notice in notices)
+                    assert [path.read_bytes() for path in protected] == prior
+                    print("PASS: actual Pi SDK cross-judge wire redirect denied, three calls, zero redirect-target requests, no fallback or aggregate.")
                     REQUESTS.clear()
                     builder_role = {**role, "id":"native-builder", "transport":"native-build"}
                     write_role(builder_role)

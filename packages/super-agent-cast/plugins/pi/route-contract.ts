@@ -75,3 +75,38 @@ export function compatibilityRequestOptions(model:Readonly<{api:string;id:string
         return globalThis.fetch(request);
     }};
 }
+
+
+export function strictCrossJudgeEndpoint(model:Readonly<{api:string;id:string;baseUrl?:string}>):boolean {
+    try{
+        if(!model.baseUrl)return false;
+        if(model.api==="anthropic-messages")return exactGlmLoopback(model.id,model.baseUrl);
+        if(model.api!=="openai-completions")return false;
+        const literal=/^https?:\/\/(?:127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?(\/[A-Za-z0-9._~/-]*)?$/.exec(model.baseUrl);
+        if(!literal||literal[1]?.includes("//"))return false;
+        const url=new URL(model.baseUrl);
+        return url.pathname===(literal[1]??"/")&&!url.username&&!url.password&&!url.search&&!url.hash;
+    }catch{return false;}
+}
+export function strictCrossJudgeRequestOptions(model:Readonly<{api:string;id:string;baseUrl:string}>,approved:()=>boolean):{fetch:typeof globalThis.fetch} {
+    if(!strictCrossJudgeEndpoint(model))throw Error("Cross judge endpoint unavailable");
+    const base=new URL(model.baseUrl),modelId=model.id,api=model.api;
+    const suffix=api==="anthropic-messages"?"/v1/messages":"/chat/completions";
+    const path=base.pathname.replace(/\/$/,"")+suffix;
+    let requested=false;
+    return {fetch:async(input,init)=>{
+        if(requested||!approved())throw Error("Cross judge request not approved");
+        const request=new Request(input,{...init,redirect:"error"}),url=new URL(request.url);
+        if(url.origin!==base.origin||url.pathname!==path||request.method!=="POST"||
+            (url.search!==""&&(api!=="anthropic-messages"||url.search!=="?beta=true"))||url.username||url.password||url.hash)
+            throw Error("Cross judge request endpoint changed");
+        const payload=await request.clone().json();
+        if(!payload||typeof payload!=="object"||payload.model!==modelId||
+            ["models","provider","route","routing","model_routing"].some(key=>Object.hasOwn(payload,key))||
+            (Object.hasOwn(payload,"fallbacks")&&(!Array.isArray(payload.fallbacks)||payload.fallbacks.length!==0)))
+            throw Error("Cross judge request model changed");
+        if(requested||!approved())throw Error("Cross judge request not approved");
+        requested=true;
+        return globalThis.fetch(request);
+    }};
+}

@@ -3,10 +3,11 @@ import { isAbsolute } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createDispatch, transitionDispatch, dispatchReceipts } from "./dispatch-contract.ts";
 import { createRoleFactory } from "./role-consumer.ts";
-import type { NativeLaunchPins, RoleInvocation, RoleTransport } from "./role-consumer.ts";
+import type { NativeLaunchPins, RoleInvocation, RoleTransport, JudgeApproval } from "./role-consumer.ts";
 import { NATIVE_REVIEW_TIMEOUT_MS, validateNativeBuilderRequest, validateNativeRequest } from "./native-reviewer.ts";
 import type { DispatchCorrelation, DispatchOutcome, DispatchState } from "./dispatch-contract.ts";
 
+import { CROSS_JUDGE_BRIEF,prepareCrossJudgeSources,parseUnambiguousJson } from "./cross-judge-contract.mjs";
 import { castCopy } from "./cast-copy.ts";
 
 const FLAG = "azhou-cast-reviewer";
@@ -75,7 +76,8 @@ export default function activate(pi: ExtensionAPI): void {
     async function requestRole(kind: RoleTransport, args: string, ctx: ExtensionContext) {
         const isBuild = kind === "native-build";
         const isExplain = kind === "native-explain";
-        const roleName = copy.roles[isBuild ? "builder" : isExplain ? "explainer" : "reviewer"];
+        const isJudge = kind === "native-judge";
+        const roleName = copy.roles[isBuild ? "builder" : isExplain ? "explainer" : isJudge ? "judge" : "reviewer"];
         const isNative = kind !== "text";
         if (!ctx.isProjectTrusted()) return handoff(ctx, copy.untrusted);
         if (active || !ctx.isIdle()) return handoff(ctx, copy.wait);
@@ -85,15 +87,19 @@ export default function activate(pi: ExtensionAPI): void {
         if (isNative) {
             try {
                 if (new TextEncoder().encode(args).length > 100_000) throw new Error("input too large");
-                input = JSON.parse(args);
-                if (!input || typeof input !== "object" || Array.isArray(input) ||
+                input = isJudge ? parseUnambiguousJson(args) : JSON.parse(args);
+                if (isJudge) {
+                    if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).length!==4||
+                        !["roleSheetSha256","judgeRoute","maxRequests","sources"].every(key=>Object.hasOwn(input as object,key)))
+                        throw Error("judge fields");
+                } else if (!input || typeof input !== "object" || Array.isArray(input) ||
                     Object.keys(input).length !== (isBuild ? 3 : 2) || !Object.hasOwn(input,"brief") || !Object.hasOwn(input,"sources") ||
                     (isBuild && !Object.hasOwn(input,"outputs"))) throw new Error("input fields");
             } catch {
-                return handoff(ctx, copy.input(isBuild));
+                return handoff(ctx, isJudge ? copy.judgeInput : copy.input(isBuild));
             }
         }
-        const brief = (input as {brief?:unknown}).brief;
+        const brief = isJudge ? CROSS_JUDGE_BRIEF : (input as {brief?:unknown}).brief;
         if (typeof brief !== "string" || !brief.trim() || new TextEncoder().encode(brief).length > MAX_BRIEF_BYTES)
             return handoff(ctx, copy.invalidBrief);
         const selected = factory.select(ctx, pi.getFlag(FLAG), pi.getFlag(ROLE_FLAG), kind);
@@ -104,7 +110,16 @@ export default function activate(pi: ExtensionAPI): void {
             ...(isNative ? {receiverId: randomUUID()} : {}) };
         const correlation = { ...role, requestId: `pi-cast-${++generation}`, generation };
         let invocation: RoleInvocation;
-        if (isBuild) {
+        if (isJudge) {
+            if(configured.transport!=="native-judge")return handoff(ctx,copy.judgeInput);
+            const approval=input as JudgeApproval & {sources?:unknown};
+            const sources=prepareCrossJudgeSources(approval.sources);
+            if(!sources||approval.roleSheetSha256!==configured.sheetSha256||approval.judgeRoute!==role.route||
+                approval.maxRequests!==4||!validateNativeRequest({...correlation,brief,sources}))
+                return handoff(ctx,copy.judgeInput);
+            invocation={correlation,brief,sources,native,judge:{
+                roleSheetSha256:approval.roleSheetSha256,judgeRoute:approval.judgeRoute,maxRequests:approval.maxRequests}};
+        } else if (isBuild) {
             const request = {...correlation, brief, sources:(input as {sources:unknown}).sources, outputs:(input as {outputs:unknown}).outputs};
             if (!validateNativeBuilderRequest(request)) return handoff(ctx, copy.builderLimits);
             invocation = { correlation, brief, sources:request.sources, outputs:request.outputs, native };
@@ -131,12 +146,19 @@ export default function activate(pi: ExtensionAPI): void {
             try {
                 const result = await consumer.run(ctx, configured, model, invocation, signal);
                 if (signal.aborted) return;
-                const receipt = record(run, result.outcome);
+                const receipt = record(run, isJudge && result.outcome.kind==="completed" && !result.judge ?
+                    {kind:"handoff",failureCode:"invalid_response"} : result.outcome);
                 if (receipt && receipt.kind!=="completed") {
                     handoff(ctx,receipt.kind==="cancelled"?copy.cancelled:receipt.kind==="timed_out"?copy.timedOut:copy.failure(("failureCode" in receipt?receipt.failureCode:undefined)??"transport_failure"));
                 }
                 if (receipt?.kind === "completed") {
                     ctx.ui.notify("Super Agent Cast · " + receipt.route + " · " + copy.completed[kind] + "\n" + receipt.text);
+                    if (isJudge && result.judge) {
+                        const {aggregate,snapshotHashes,roleSheetSha256,declaredVendor}=result.judge;
+                        ctx.ui.notify(copy.judgeResult+"\n"+JSON.stringify({
+                            requestId:receipt.requestId,generation:receipt.generation,roleId:receipt.roleId,
+                            receiverId:receipt.receiverId,route:receipt.route,declaredVendor,roleSheetSha256,snapshotHashes,...aggregate}));
+                    }
                     if (isBuild && result.artifacts) {
                         const artifacts = JSON.stringify({requestId:receipt.requestId,generation:receipt.generation,roleId:receipt.roleId,receiverId:receipt.receiverId,route:receipt.route,artifacts:result.artifacts})
                             .replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0"));
@@ -170,6 +192,10 @@ export default function activate(pi: ExtensionAPI): void {
         description: copy.commands["native-explain"],
         handler: (args, ctx) => requestRole("native-explain",args,ctx),
     });
+    pi.registerCommand("azhou-cast-cross-judge", {
+        description: copy.commands["native-judge"],
+        handler: (args,ctx)=>requestRole("native-judge",args,ctx),
+    });
     pi.registerCommand("azhou-cast-cancel", {
         description: copy.commands.cancel,
         async handler(_args, ctx) {
@@ -184,7 +210,10 @@ export default function activate(pi: ExtensionAPI): void {
             if (result.kind === "unconfigured") return ctx.ui.notify(copy.checkUnconfigured, "warning");
             if (result.kind === "unavailable") return ctx.ui.notify(copy.checkUnavailable, "warning");
             const { roleId, transport, route } = result.role;
-            ctx.ui.notify(copy.eligible(roleId, transport, route.label));
+            if(result.role.transport==="native-judge"){
+                const {row,parent}=result.role.selection;
+                ctx.ui.notify(copy.judgeEligible(route.label,parent.vendor,row.vendor,row.api,result.role.sheetSha256));
+            }else ctx.ui.notify(copy.eligible(roleId, transport, route.label));
         },
     });
     pi.on("session_before_switch", () => { cancel(); });
