@@ -6,6 +6,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ### Fixed
 
+- Pi Engineering Kit's native Babysit Skill description now presents its existing bounded read-only PR watcher instead of advertising automatic repairs or a mergeable-state guarantee. Skill names, permissions and available workflows are unchanged.
+
 - ZCode Workbench preserves open history, measured metrics and pending refreshes when the host changes its presentation language or theme. Ambiguous context changes still invalidate session-bound readings. The static Metrics URL setting uses one English fallback because ZCode exposes plain-string option labels. Browser bridge acceptance covers both paths; no native Desktop walkthrough is claimed.
 
 - The experimental macOS Azhou Cursor Pendant follows the app language for its menu, tooltip, accessibility label and display name (English or Simplified Chinese, with English fallback). Native Bundle resource selection is verified; no installed application is changed.
